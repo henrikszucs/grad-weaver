@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../../../src/index.js";
+import vulkan from "../../../src/backend/vulkan/index.js";
 import { Random } from "../../../src/core/random.js";
 import { assertClose } from "../../helpers/helpers.js";
 import { arrayDataset } from "../../helpers/models.js";
@@ -543,15 +544,17 @@ test("compile.fallback names another resource of this instance", async () => {
 test("backend resources", async () => {
     assert.equal(await gw.backend.isAvailable("js"), true);
     assert.equal(await gw.backend.isAvailable("cuda"), false);
-    // Depends on the machine: a GPU, and in Node the "webgpu" package.
+    // Depends on the machine: a GPU, and in Node the "webgpu" package, or Vulkan (Node 26.9 or
+    // later) on a GPU that "auto" takes it on.
     const gpu = await gw.backend.isAvailable("webgpu");
+    const fastest = await vulkan.isAvailable({ "auto": true }) ? "vulkan" : (gpu ? "webgpu" : "wasm");
 
     // "auto" takes the fastest backend available: a GPU, or the CPU in WebAssembly.
     const chosen = await gw.backend.addResource({ "backend": "auto" });
     const named = await gw.backend.addResource({ "id": "mine", "backend": "js" });
     assert.equal(named, "mine");
     const listed = gw.backend.listResources();
-    assert.deepEqual(listed.find((resource) => resource.id === chosen).backend, gpu ? "webgpu" : "wasm");
+    assert.deepEqual(listed.find((resource) => resource.id === chosen).backend, fastest);
     assert.ok(listed.find((resource) => resource.id === "mine").dtypes.includes("float32"));
 
     await assert.rejects(gw.backend.addResource({ "id": "mine", "backend": "js" }), /already exists/);

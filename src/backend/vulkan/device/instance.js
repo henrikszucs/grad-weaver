@@ -1,7 +1,7 @@
 // The Vulkan instance, made once a process, and the GPUs it finds: each physical device with
 // what the backend needs to know of it (properties.js), in the order listDevices() gives them:
 // discrete GPUs first, software ones (lavapipe) last. Also the choice of one by a resource's
-// `device` option (backend/devices.js).
+// `device` option (backend/devices.js), and where "auto" takes the backend.
 
 import { chooseDevice, noDeviceNamed } from "../../devices.js";
 import { openDriver } from "../driver/index.js";
@@ -16,6 +16,12 @@ const versionOf = (packed) => `${packed >>> 22}.${(packed >>> 12) & 0x3ff}`;
 // Devices of each VkPhysicalDeviceType, in the order they are listed: discrete, integrated,
 // virtual, other, CPU.
 const TYPE_ORDER = [2, 1, 3, 0, 4];
+const CPU_TYPE = 4;
+
+// The vendors on whose GPUs "auto" takes the backend, before "webgpu": those it was measured
+// faster on (step 4 of docs/plans/2026-12-15-vulkan-backend.md: NVIDIA's RTX 3090). On the
+// others' it passes over it until it is measured there (step 7).
+const FASTER_ON = new Set(["nvidia"]);
 
 let opening = null;
 
@@ -62,6 +68,15 @@ function handlesOf({ vk }, instance) {
     const handles = new BigUint64Array(count[0]);
     check(vk.vkEnumeratePhysicalDevices(instance, count, handles), "vkEnumeratePhysicalDevices");
     return Array.from(handles.subarray(0, count[0]));
+}
+
+/**
+ * True if "auto" takes the backend where Vulkan finds `devices` (openInstance()'s): the first
+ * listed, which it opens, is a GPU (not a CPU, as lavapipe is) of a vendor in FASTER_ON.
+ */
+export function takenByAuto(devices) {
+    const [first] = devices;
+    return first !== undefined && first.type !== CPU_TYPE && FASTER_ON.has(first.vendor);
 }
 
 /** The GPUs Vulkan offers here, as gw.backend.listDevices() gives them. */

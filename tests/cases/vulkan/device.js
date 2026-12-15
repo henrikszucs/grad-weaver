@@ -2,9 +2,10 @@
 // ranges of shared blocks of device memory, counted in gw.memory() as asked for; allocations
 // past the resource's limit or the GPU's are OutOfMemoryErrors; a freed buffer is refused, and a
 // removed resource's device throws ResourceLostError, its pending reads too; work given up is
-// dropped; the GPUs are listed and chosen as on the other GPU backends; and the probe's shader,
-// written with the SPIR-V builder, calculates as the backend needs. Run in Node by
-// tests/vulkan/vulkan-device.test.js; like the other GPU cases, nothing of Node is used here.
+// dropped; the GPUs are listed and chosen as on the other GPU backends, and "auto" takes the
+// backend on NVIDIA's; and the probe's shader, written with the SPIR-V builder, calculates as the
+// backend needs. Run in Node by tests/vulkan/vulkan-device.test.js; like the other GPU cases,
+// nothing of Node is used here.
 
 import gw from "../../../src/index.js";
 import { getResource } from "../../../src/backend/resources.js";
@@ -89,7 +90,7 @@ add("a freed buffer is refused, a removed resource's device throws ResourceLostE
     device.free(buffer);
 });
 
-add("listDevices() names each GPU Vulkan has, the device option chooses one by index or name, and \"auto\" passes over the backend", async () => {
+add("listDevices() names each GPU Vulkan has, the device option chooses one by index or name, and \"auto\" takes the backend on NVIDIA's GPUs only", async () => {
     const listed = await gw.backend.listDevices("vulkan");
     check(listed.length > 0 && listed.every((each, index) => each.index === index && typeof each.name === "string" && each.name !== ""), `the GPUs: ${JSON.stringify(listed)}`);
     for (const chosen of [0, listed[0].name, listed[0].name.toUpperCase()]) {
@@ -100,8 +101,11 @@ add("listDevices() names each GPU Vulkan has, the device option chooses one by i
     await rejects(gw.backend.addResource({ "backend": "vulkan", "device": listed.length }), (error) => error instanceof RangeError && /has no GPU/.test(error.message), "an index out of the list");
     await rejects(gw.backend.addResource({ "backend": "vulkan", "device": "no such gpu" }), (error) => error instanceof RangeError && /has no GPU named/.test(error.message), "a name no GPU has");
     await rejects(gw.backend.addResource({ "backend": "vulkan", "options": { "features": ["shader-f16"] } }), (error) => error instanceof TypeError && /float64, float16, int16, int8/.test(error.message), "a feature the backend does not know");
+    // Of the GPUs, "auto" opens the first listed: on NVIDIA's, where it was measured faster than
+    // "webgpu", it takes this backend; on the others', another.
     const auto = await gw.backend.addResource({ "backend": "auto" });
-    check(gw.backend.listResources().find((each) => each.id === auto).backend !== "vulkan", "\"auto\" takes another backend");
+    const taken = gw.backend.listResources().find((each) => each.id === auto).backend;
+    check((taken === "vulkan") === (listed[0].vendor === "nvidia"), `"auto" took "${taken}" on ${listed[0].name}`);
     await gw.backend.removeResource(auto);
 });
 

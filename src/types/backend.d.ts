@@ -7,9 +7,8 @@ import { DType, DTypeLike, TypedArray } from "./shared.js";
 export namespace backend {
     /**
      * Name of a backend. "js" is the CPU backend and always available; "wasm" is the CPU in
-     * WebAssembly. "webgpu", "webgl2" (WebGL 2), "webgl" (WebGL 1), "vulkan" (being built: in
-     * Node.js 26.9 or later; "auto" does not take it yet) and the planned "cuda" run on a GPU
-     * through the API of that name.
+     * WebAssembly. "webgpu", "webgl2" (WebGL 2), "webgl" (WebGL 1), "vulkan" (in Node.js 26.9 or
+     * later, through node:ffi) and the planned "cuda" run on a GPU through the API of that name.
      * "remote" is a resource of another GradWeaver instance (distributed computing).
      */
     export type BackendName = "js" | "wasm" | "webgpu" | "webgl2" | "webgl" | "cuda" | "vulkan" | "remote" | (string & {});
@@ -19,11 +18,11 @@ export namespace backend {
         id?: string;
         /**
          * Which backend runs the resource. "auto" picks the fastest local backend that is
-         * available: "cuda" where it is installed (planned), then "webgpu", "webgl2", "webgl", "wasm", "js",
+         * available: "cuda" where it is installed (planned), "vulkan" on NVIDIA's GPUs (the vendor
+         * it was measured faster than "webgpu" on), then "webgpu", "webgl2", "webgl", "wasm", "js",
          * passing over WebGL where the browser's renderer is software (SwiftShader, llvmpipe), on
          * which "wasm" is faster, over a GPU that its probe refuses (`errors.DeviceRefusedError`),
          * and over one whose device cannot be made (a WebGL context the browser no longer gives).
-         * "auto" passes over "vulkan" while it is being built.
          */
         backend: BackendName | "auto";
         /**

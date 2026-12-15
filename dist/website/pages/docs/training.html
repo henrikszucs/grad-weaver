@@ -7,7 +7,8 @@ the batch size, which also changes how the model learns a little.
 <h2 class="h6" id="device">Use the fastest device</h2>
 <p>
 A GPU trains far faster than the CPU. <code>"auto"</code> picks the fastest backend there is:
-WebGPU, else WebGL on a GPU, else <code>"wasm"</code> on the CPU. A model without resources
+Vulkan in Node.js on an NVIDIA GPU, else WebGPU, else WebGL on a GPU, else <code>"wasm"</code>
+on the CPU. A model without resources
 trains on <code>"js"</code>, the slowest.
 </p>
 <pre><code class="language-js">const gpu = await gw.backend.addResource({ "id": "gpu", "backend": "auto" });

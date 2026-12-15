@@ -7,6 +7,7 @@ How GradWeaver is built, one document per part: Moved from AGENTS.md on 2026-12-
 - [cpu-backends.md](cpu-backends.md): the `"js"` and `"wasm"` backends, their kernels and threads
 - [webgpu.md](webgpu.md): the `"webgpu"` backend
 - [webgl.md](webgl.md): the `"webgl2"` and `"webgl"` backends
+- [vulkan.md](vulkan.md): the `"vulkan"` backend: Vulkan through `node:ffi`, its device, and its compiler of WGSL into SPIR-V
 - [backend-features.md](backend-features.md): what each backend does and what it lacks: its capabilities, and every dtype and op by backend (those tables generated from the registries, `src/features/`)
 - [model.md](model.md): the model's graph, several resources, remote peers, precision plans, saving and loading, export to PyTorch, layers and default names
 - [formats.md](formats.md): the codecs of other tools' files (zip, pickle), and the seam of a second bundle

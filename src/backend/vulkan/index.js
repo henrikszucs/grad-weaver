@@ -3,15 +3,15 @@
 // docs/plans/2026-12-15-vulkan-backend.md. The device (device/), with its memory, transfers and
 // submits; the probe, whose shader the SPIR-V builder writes (spirv/); and the kernels (kernels/):
 // the element-wise ops' and their fused groups', and those of the "webgpu" backend's shaders and
-// list for the others, WGSL that the backend's compiler turns into SPIR-V (wgsl/). "auto" passes
-// over it until the plan's step 5, though it is faster than "webgpu" here since step 4.
+// list for the others, WGSL that the backend's compiler turns into SPIR-V (wgsl/). "auto" takes it
+// first on the GPUs it was measured faster on (device/instance.js).
 
 // The ops must exist before kernels can be registered for them, and the host work of a step
 // on this device runs on the "js" backend's kernels.
 import "../../ops/definitions/index.js";
 import "../js/index.js";
 import { VulkanDevice } from "./device/index.js";
-import { listPhysicalDevices, openInstance, physicalDeviceFor } from "./device/instance.js";
+import { listPhysicalDevices, openInstance, physicalDeviceFor, takenByAuto } from "./device/instance.js";
 import { OPTIONAL_FEATURES, openDevice } from "./device/open.js";
 import "./kernels/index.js";
 import { requireCapable } from "./probe.js";
@@ -19,13 +19,11 @@ import { requireCapable } from "./probe.js";
 export default {
     "name": "vulkan",
     "interfaceVersion": 1,
-    // True where Vulkan 1.3 has a GPU here; never for "auto" yet.
+    // True where Vulkan 1.3 has a GPU here; for "auto", where that GPU is of a vendor the backend
+    // was measured faster on than "webgpu" (takenByAuto()).
     async isAvailable({ auto = false } = {}) {
-        if (auto) {
-            return false;
-        }
         const vulkan = await openInstance();
-        return !vulkan.missing && vulkan.devices.length > 0;
+        return !vulkan.missing && vulkan.devices.length > 0 && (!auto || takenByAuto(vulkan.devices));
     },
     // The GPUs Vulkan offers here (gw.backend.listDevices()): discrete ones first, software last.
     listDevices() {

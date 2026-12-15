@@ -1,14 +1,15 @@
 // What of the "vulkan" backend needs no GPU: the structures' layouts against the Vulkan headers'
 // sizes and offsets (vulkan_core.h, on 64-bit Windows and Linux), structures written and read by
-// name, the memory type a block takes, how each dtype is held, and the SPIR-V builder's words
-// (checked by spirv-val too where the Vulkan SDK has put it on the PATH). The GPU cases are in
-// tests/vulkan/.
+// name, the memory type a block takes, how each dtype is held, where "auto" takes the backend,
+// and the SPIR-V builder's words (checked by spirv-val too where the Vulkan SDK has put it on the
+// PATH). The GPU cases are in tests/vulkan/.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cString, layoutOf, memberOf, owned, Structure } from "../../../src/backend/vulkan/driver/layouts.js";
 import { check, resultName, VulkanError } from "../../../src/backend/vulkan/driver/results.js";
 import { STRUCTURES } from "../../../src/backend/vulkan/driver/structures.js";
+import { takenByAuto } from "../../../src/backend/vulkan/device/instance.js";
 import { memoryTypeFor } from "../../../src/backend/vulkan/device/memory.js";
 import { layoutOf as dtypeLayout, nativeDTypes, storageDTypeOf } from "../../../src/backend/vulkan/dtypes.js";
 import { probeShader } from "../../../src/backend/vulkan/probe.js";
@@ -146,6 +147,17 @@ test("each dtype is held in its own width where the device has the feature, wide
     assert.deepEqual(calculated("float24_e8m15", full), ["f64", "f64", "float"]);
     assert.deepEqual(nativeDTypes(full), ["float32", "int32", "uint32", "bool", "float64"]);
     assert.deepEqual(nativeDTypes(none), ["float32", "int32", "uint32", "bool"]);
+});
+
+test("\"auto\" takes the backend where the GPU it opens, the first listed, is NVIDIA's, and never on a CPU", () => {
+    const gpu = (vendor, type = 2) => ({ vendor, type });
+    assert.equal(takenByAuto([gpu("nvidia")]), true);
+    assert.equal(takenByAuto([gpu("nvidia", 1), gpu("intel", 1)]), true);
+    assert.equal(takenByAuto([gpu("amd"), gpu("nvidia")]), false);
+    assert.equal(takenByAuto([gpu("intel", 1)]), false);
+    assert.equal(takenByAuto([gpu("mesa", 4)]), false);
+    assert.equal(takenByAuto([gpu("nvidia", 4)]), false);
+    assert.equal(takenByAuto([]), false);
 });
 
 test("the SPIR-V builder declares each type and constant once, and writes the sections in the specification's order", () => {

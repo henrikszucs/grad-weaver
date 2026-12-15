@@ -13,7 +13,8 @@ const table = (head, rows) => [row(head), row(head.map(() => "---")), ...rows.ma
 // The dtypes each backend holds, a row per dtype.
 function dtypeTable() {
     const names = backends();
-    const columns = [...names, "webgpu+f16"];
+    // "webgpu" with "shader-f16" beside "webgpu".
+    const columns = names.flatMap((name) => (name === "webgpu" ? [name, "webgpu+f16"] : [name]));
     const title = (column) => (column === "webgpu+f16" ? "`\"webgpu\"` with `shader-f16`" : quoted(column));
     const rows = dtypeRows().map(({ dtype, held, given }) => [code(dtype), ...columns.map((column) => {
         if (held[column] === null) {

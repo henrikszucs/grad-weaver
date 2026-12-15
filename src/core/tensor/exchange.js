@@ -29,6 +29,15 @@ export async function fromPixels(source, { resource = "host", channels = 3, dtyp
         return make.host(await valuesOfImages(images, channels, resize, round), shape, name);
     }
     requireStorable(device, resource, name);
+    if (device.pixels === undefined) {
+        // A device that reads no images itself ("vulkan") is given the values read on the host.
+        const read = make.host(await valuesOfImages(images, channels, resize, round), shape, name);
+        try {
+            return await read.to(resource);
+        } finally {
+            read.dispose();
+        }
+    }
     const buffer = await withBuffer(device, name, sizeOf(shape), (target) => device.pixels.read(images, { channels, "dtype": name, resize, round }, target));
     return make.onResource({ resource, device, buffer }, shape, name);
 }

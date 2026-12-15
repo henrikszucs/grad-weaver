@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../../../src/index.js";
 import { listKernels, registerKernel } from "../../../src/backend/kernels.js";
+import vulkan from "../../../src/backend/vulkan/index.js";
 import wasm from "../../../src/backend/wasm/index.js";
 import { WasmMemory } from "../../../src/backend/wasm/memory.js";
 import { BATCH } from "../../../src/core/graph/batch.js";
@@ -208,9 +209,10 @@ test("the backend is offered by name, with threads, and picked by \"auto\" where
     for (const threads of [0, 1.5, "2"]) {
         await assert.rejects(gw.backend.addResource({ "backend": "wasm", "options": { threads } }), /"threads" option of the "wasm" backend must be a whole number of at least 1/);
     }
+    // "wasm" where "auto" finds no GPU: neither Vulkan on a GPU it takes, nor WebGPU.
     const chosen = await gw.backend.addResource({ "backend": "auto" });
-    const gpu = await gw.backend.isAvailable("webgpu");
-    assert.equal(gw.backend.listResources().find((info) => info.id === chosen).backend, gpu ? "webgpu" : "wasm");
+    const gpu = await vulkan.isAvailable({ "auto": true }) ? "vulkan" : (await gw.backend.isAvailable("webgpu") ? "webgpu" : null);
+    assert.equal(gw.backend.listResources().find((info) => info.id === chosen).backend, gpu ?? "wasm");
     await gw.backend.removeResource(chosen);
 });
 

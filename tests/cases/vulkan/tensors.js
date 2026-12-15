@@ -2,7 +2,7 @@
 // float64 too, in the dtype's own width where the GPU has the feature, and widened as WebGPU
 // widens them where the device is opened without it; the GPU cases of tensors on any GPU that need
 // no kernel (cases/webgpu/tensors.js, tensor-datasets.js); and a model on the resource, which runs
-// every op there, predicting as the CPU.
+// every op there, predicting as the CPU; images read on the host for the resource.
 // Run in Node by tests/vulkan/vulkan-tensors.test.js.
 
 import gw from "../../../src/index.js";
@@ -100,6 +100,27 @@ add("a model on the resource runs its ops there, without a fallback, and predict
         [onGpu, onCpu].forEach((model) => model.dispose());
     });
     await gw.backend.removeResource(cpu);
+});
+
+// A fixed bug: fromPixels() onto the resource read the images with the device's `pixels`, which
+// this backend has none of, and threw a TypeError of a missing property.
+add("fromPixels() onto the resource reads the images on the host, in any dtype, and toPixels() draws them back", async () => {
+    await onResource({ "backend": "vulkan", "options": {} }, async (resource) => {
+        const [width, height] = [3, 2];
+        const data = Uint8ClampedArray.from({ "length": width * height * 4 }, (_, k) => (k * 37) % 256);
+        for (const [dtype, channels] of [["float32", 3], ["uint8", 4], ["float64", 1]]) {
+            const onHost = await gw.data.Tensor.fromPixels({ data, width, height }, { channels, dtype });
+            const onGpu = await gw.data.Tensor.fromPixels({ data, width, height }, { channels, dtype, resource });
+            check(onGpu.resource === resource && onGpu.dtype === dtype, `${dtype}: on the resource`);
+            same(Array.from(await onGpu.data()), Array.from(await onHost.data()), `${dtype}, ${channels} channels: the host's values`);
+            [onHost, onGpu].forEach((tensor) => tensor.dispose());
+        }
+        const image = await gw.data.Tensor.fromPixels({ data, width, height }, { "channels": 4, "dtype": "uint8", resource });
+        const drawn = { "data": new Uint8ClampedArray(data.length), width, height };
+        await image.toPixels(drawn);
+        same(Array.from(drawn.data), Array.from(data), "drawn back");
+        image.dispose();
+    });
 });
 
 // The cases of tensors on any GPU that need no kernel of the GPU.

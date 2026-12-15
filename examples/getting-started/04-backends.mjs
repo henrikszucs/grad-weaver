@@ -1,6 +1,5 @@
-// Mock-up: everything up to the last part works today. The last part trains on two resources,
-// which works too, but on the "cuda" backend and with its "device" option, which are not
-// implemented yet; and the dataset holds no samples, so the file does not run as it is.
+// Mock-up: every part works today, but the dataset holds no samples, so the file does not run as
+// it is. The last part needs two GPUs, and Node 26.9 or later for the "vulkan" backend.
 //
 // Use the fastest backend that is available, train on two GPUs, look at what the compiler
 // chose, stop training early, handle device errors, and keep values on the GPU.
@@ -9,8 +8,9 @@ import gw from "gradweaver";
 
 // --- Pick a backend -------------------------------------------------------------------------
 
-// "auto" takes the fastest backend this machine has: a native GPU backend if one is installed,
-// then WebGPU, then WebGL, then the CPU ("wasm", or "js" where WebAssembly cannot run).
+// "auto" takes the fastest backend this machine has: a native GPU backend where it was measured
+// faster ("vulkan" in Node on NVIDIA's GPUs), then WebGPU, then WebGL, then the CPU ("wasm", or
+// "js" where WebAssembly cannot run).
 const resource = await gw.backend.addResource({ "backend": "auto" });
 console.log(gw.backend.listResources());   // shows which backend was picked
 
@@ -89,8 +89,9 @@ await gw.backend.removeResource(resource);
 
 // --- Two GPUs in one machine (Node): each batch is divided between them ---------------------
 
-await gw.backend.addResource({ "id": "gpu0", "backend": "cuda", "device": 0 });
-await gw.backend.addResource({ "id": "gpu1", "backend": "cuda", "device": 1 });
+// listDevices("vulkan") names them, discrete GPUs first; "device" takes an index or a name.
+await gw.backend.addResource({ "id": "gpu0", "backend": "vulkan", "device": 0 });
+await gw.backend.addResource({ "id": "gpu1", "backend": "vulkan", "device": 1 });
 
 const parallel = await gw.model.create({
     "inputs": [input],

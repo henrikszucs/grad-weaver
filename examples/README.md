@@ -22,7 +22,7 @@ The tasks run in Node.js. Some use well-known datasets (MNIST, CIFAR-10, Iris, t
 | [01-first-model.mjs](getting-started/01-first-model.mjs) | Getting started | train, evaluate, predict |
 | [02-custom-layers.mjs](getting-started/02-custom-layers.mjs) | Getting started | custom activation, layers and loss; several inputs and outputs |
 | [03-save-load-finetune.mjs](getting-started/03-save-load-finetune.mjs) | Getting started | save, checkpoint, load, fine-tuning, export to PyTorch |
-| [04-backends.mjs](getting-started/04-backends.mjs) | Getting started | choosing a backend, several GPUs, stopping early, device errors (planned API) |
+| [04-backends.mjs](getting-started/04-backends.mjs) | Getting started | choosing a backend, several GPUs, stopping early, device errors (a mock-up: its dataset is empty) |
 | [05-distributed/](getting-started/05-distributed/) | Getting started | training with a GPU on another machine or in another process |
 | [06-platforms/](getting-started/06-platforms/) | Getting started | the same model in Node.js, Bun, Deno, browsers and Electron |
 | [07-custom-ops.mjs](getting-started/07-custom-ops.mjs) | Getting started | ops of one's own, a kernel for a backend and a rewrite rule |

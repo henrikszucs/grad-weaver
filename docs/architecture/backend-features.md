@@ -1,59 +1,59 @@
 # What each backend does, and what is missing
 
-For a developer or a user who wants to know, per backend, what works and what does not. The tables of dtypes and ops are generated from the registries (`npm run features`, `src/features/`), so they cannot drift from the code; the rest is written by hand from the code, and [How this document is kept](#how-this-document-is-kept) says which is which. How each backend is built is in [cpu-backends.md](cpu-backends.md), [webgpu.md](webgpu.md) and [webgl.md](webgl.md); what is tested where, in [testing-and-tools.md](testing-and-tools.md).
+For a developer or a user who wants to know, per backend, what works and what does not. The tables of dtypes and ops are generated from the registries (`npm run features`, `src/features/`), so they cannot drift from the code; the rest is written by hand from the code, and [How this document is kept](#how-this-document-is-kept) says which is which. How each backend is built is in [cpu-backends.md](cpu-backends.md), [webgpu.md](webgpu.md), [webgl.md](webgl.md) and [vulkan.md](vulkan.md); what is tested where, in [testing-and-tools.md](testing-and-tools.md).
 
 ## The backends
 
-- **Implemented**, in `src/backend/`: `"js"` (the CPU in JavaScript: the default and the reference), `"wasm"` (the CPU, with kernels in WebAssembly SIMD), `"webgl"` (a GPU through WebGL 1; in two configurations, texels of floats or, where WebGL 1 cannot render to float textures, of bytes), `"webgl2"` (WebGL 2), `"webgpu"`, and `"remote"` (a resource of another GradWeaver instance, which runs it on one of the five).
-- **Planned, not implemented**: `"cuda"` ([its plan](../plans/2026-12-15-cuda-backend.md)) and `"vulkan"` ([its plan](../plans/2026-12-15-vulkan-backend.md)). `gw.backend.isAvailable()` resolves to false for each, and `addResource()` rejects. `"rocm"`, `"oneapi"`, `"directx"` and `"metal"` are not planned ([the GPU backends plan](../plans/2026-11-27-desktop-gpu-acceleration.md#decisions), decision 15).
+- **Implemented**, in `src/backend/`: `"js"` (the CPU in JavaScript: the default and the reference), `"wasm"` (the CPU, with kernels in WebAssembly SIMD), `"webgl"` (a GPU through WebGL 1; in two configurations, texels of floats or, where WebGL 1 cannot render to float textures, of bytes), `"webgl2"` (WebGL 2), `"webgpu"`, `"vulkan"` (a GPU through Vulkan, in Node.js 26.9 or later, on Windows so far), and `"remote"` (a resource of another GradWeaver instance, which runs it on one of the six).
+- **Planned, not implemented**: `"cuda"` ([its plan](../plans/2026-12-15-cuda-backend.md)). `gw.backend.isAvailable()` resolves to false for it, and `addResource()` rejects. `"rocm"`, `"oneapi"`, `"directx"` and `"metal"` are not planned ([the GPU backends plan](../plans/2026-11-27-desktop-gpu-acceleration.md#decisions), decision 15).
 
 ## Capabilities by backend
 
 "Host" is the CPU of the instance that runs the model. A step on a GPU backend runs there what the GPU cannot: with the `"js"` kernels, on the calling thread.
 
-| | `"js"` | `"wasm"` | `"webgl"` | `"webgl2"` | `"webgpu"` | `"remote"` |
-| --- | --- | --- | --- | --- | --- | --- |
-| Training, evaluation, inference | yes | yes | yes | yes | yes | yes, on the other instance |
-| Runs in | every runtime | every runtime whose WebAssembly has SIMD (1) | browsers: pages, and workers with `OffscreenCanvas`; not Node.js, Deno or Bun | as `"webgl"` | browsers with WebGPU; Node.js with the `webgpu` package (Dawn); Deno | wherever a channel reaches the other instance |
-| `"auto"` picks it | last | where no GPU backend is taken | third, not on a software renderer | second, not on a software renderer | first | never |
-| Threads (`options.threads`) | yes (2) | yes (2) | no | no | no | the other resource's |
-| Results | the reference: the interpreter's, bit for bit, for any number of threads | those of `"js"`, bit for bit | within float32 precision; integers exactly (3) | as `"webgl"` | as `"webgl"` | its backend's |
-| NaN, infinities, -0 | as the reference (which NaN, its payload, is not promised) | as `"js"` | not promised (4) | kept (5) | kept (5) | its backend's |
-| Dtypes | every dtype, in its host array | as `"js"` | what float32 holds exactly, as float32 values; int32 only as indices (6) | in 32-bit words | in 32 bits, narrow floats in 16 with `shader-f16`; int8 and int4 variables that are not trained (a quantized file's codes) packed in 8 and 4 bits | the other resource's |
-| A probe refuses a device that calculates wrongly | no device to probe | — | yes (7) | yes (7) | yes (7) | — |
-| Choosing a GPU (`listDevices()`, `device`) | — | — | by power preference, which a browser may ignore | as `"webgl"` | by index or name; in Node.js any GPU Dawn sees, by name | — |
-| The application's own device | — | — | its WebGL 1 context, or a canvas | its WebGL 2 context, or a canvas | its `GPUDevice` | — |
-| Tensors kept on the resource (`tensor.to()`, `predict()` on them, batches of a dataset) | host memory | host memory | yes | yes | yes | no: a `TypeError` (8) |
-| `fromPixels()` and `toPixels()` | on the host | on the host | on the GPU: images, video frames, canvases, its context's textures; draws into a texture or the context's canvas | as `"webgl"` | on the GPU: the same sources and a `GPUTexture`; draws into a `GPUTexture`, a canvas's current texture included | no |
-| `fromBuffer()` and `toBuffer()` | — | — | no | a `WebGLBuffer` | a `GPUBuffer` | — |
-| Fused element-wise groups (`compile.fusion`) | generated JavaScript (9) | WebAssembly for groups of float32 and bool values, JavaScript for the others (9) | fragment shaders, GLSL ES 1.00 (10) | fragment shaders, GLSL ES 3.00 (10) | compute shaders, WGSL (10) | its backend's |
-| Rewrites (`compile.rewrites`): `dense`, `conv2dBias`, `matmulTransposed` | yes | yes | yes | yes | yes | its backend's |
-| Attention as one op | yes (11) | yes (11) | no: its parts | without dropout (11) | yes (11) | its backend's |
-| Random numbers in a step (dropout, noise) | a kernel | the `"js"` kernel | on the host | on the GPU | on the GPU | its backend's |
-| Dropout inside attention's kernels | yes | yes | no | no: its parts | yes | its backend's |
-| A step at a new batch size | a new plan; nothing to compile but generated loops | as `"js"` | a new plan, whose programs are compiled | as `"webgl"` | a new plan, on shaders that read sizes as parameters, shared by batch sizes (12) | its backend's |
-| Assignments made in the variable's memory | — | — | no (a draw cannot read the texture it writes) | no | yes | its backend's |
-| `compile.kernels`, `compile.precision` | yes | yes | yes | yes | yes | yes |
-| `compile.fallback` | nothing to fall back from (13) | as `"js"` | yes: `"resource:<id>"` of any local backend | as `"webgl"` | as `"webgl"` | the other instance's CPU (13) |
-| Kernels of plugins (`gw.backend.registerKernel()`) | yes | yes, and it runs those of `"js"` | yes | yes | yes | no: they are registered in the other instance |
-| What ends a device, after which its steps fail | its removal; a worker thread that ended by itself | as `"js"` | its removal; the context lost (it is not restored) | as `"webgl"` | its removal; the `GPUDevice` lost | its removal; the channel closed; a request past its `timeout` |
-| `gw.memory()` counts | its buffers | its buffers, and the model's variables | its textures (four values' memory a value on float texels) | its textures | its buffers, not the staging buffers of reads | what this instance's models hold on the other instance, as of its last answer |
-| A limit of its memory (`addResource({ memory })`) | yes, its variables too | yes | yes | yes | yes | that of the resource it stands for, or the offer's (`offerResources({ memory })`), the smaller |
-| Models on several resources by `distribution` (`"replicas"`, `"sections"`) | yes | yes | not tested yet | not tested yet | yes | yes |
-| `model.plan()`, `model.diagnostics()` | yes | yes | yes | yes | yes | the other instance's, for the batch size it last ran |
+| | `"js"` | `"wasm"` | `"webgl"` | `"webgl2"` | `"webgpu"` | `"vulkan"` | `"remote"` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Training, evaluation, inference | yes | yes | yes | yes | yes | yes | yes, on the other instance |
+| Runs in | every runtime | every runtime whose WebAssembly has SIMD (1) | browsers: pages, and workers with `OffscreenCanvas`; not Node.js, Deno or Bun | as `"webgl"` | browsers with WebGPU; Node.js with the `webgpu` package (Dawn); Deno | Node.js 26.9 or later, through `node:ffi`; on Windows so far (Linux next); not browsers, Deno or Bun yet | wherever a channel reaches the other instance |
+| `"auto"` picks it | last | where no GPU backend is taken | third, not on a software renderer | second, not on a software renderer | first, but after `"vulkan"` where that is taken | first, on NVIDIA's GPUs, where it was measured faster than `"webgpu"`; not on other vendors' yet, nor on a CPU (lavapipe) | never |
+| Threads (`options.threads`) | yes (2) | yes (2) | no | no | no | no | the other resource's |
+| Results | the reference: the interpreter's, bit for bit, for any number of threads | those of `"js"`, bit for bit | within float32 precision; integers exactly (3) | as `"webgl"` | as `"webgl"` | as `"webgl"`; float64 in float64, its functions within 1e-12 of the host's | its backend's |
+| NaN, infinities, -0 | as the reference (which NaN, its payload, is not promised) | as `"js"` | not promised (4) | kept (5) | kept (5) | kept (5) | its backend's |
+| Dtypes | every dtype, in its host array | as `"js"` | what float32 holds exactly, as float32 values; int32 only as indices (6) | in 32-bit words | in 32 bits, narrow floats in 16 with `shader-f16`; int8 and int4 variables that are not trained (a quantized file's codes) packed in 8 and 4 bits | each in its own width where the GPU has the feature (float64, float16, the 8- and 16-bit integers), else as `"webgpu"`; the narrow floats in float16 | the other resource's |
+| A probe refuses a device that calculates wrongly | no device to probe | — | yes (7) | yes (7) | yes (7) | yes (7) | — |
+| Choosing a GPU (`listDevices()`, `device`) | — | — | by power preference, which a browser may ignore | as `"webgl"` | by index or name; in Node.js any GPU Dawn sees, by name | by index or name, any GPU Vulkan sees, discrete ones first | — |
+| The application's own device | — | — | its WebGL 1 context, or a canvas | its WebGL 2 context, or a canvas | its `GPUDevice` | no | — |
+| Tensors kept on the resource (`tensor.to()`, `predict()` on them, batches of a dataset) | host memory | host memory | yes | yes | yes | yes | no: a `TypeError` (8) |
+| `fromPixels()` and `toPixels()` | on the host | on the host | on the GPU: images, video frames, canvases, its context's textures; draws into a texture or the context's canvas | as `"webgl"` | on the GPU: the same sources and a `GPUTexture`; draws into a `GPUTexture`, a canvas's current texture included | on the host, the tensor then copied to the resource | no |
+| `fromBuffer()` and `toBuffer()` | — | — | no | a `WebGLBuffer` | a `GPUBuffer` | no | — |
+| Fused element-wise groups (`compile.fusion`) | generated JavaScript (9) | WebAssembly for groups of float32 and bool values, JavaScript for the others (9) | fragment shaders, GLSL ES 1.00 (10) | fragment shaders, GLSL ES 3.00 (10) | compute shaders, WGSL (10) | compute shaders, WGSL compiled to SPIR-V (10) | its backend's |
+| Rewrites (`compile.rewrites`): `dense`, `conv2dBias`, `matmulTransposed` | yes | yes | yes | yes | yes | yes | its backend's |
+| Attention as one op | yes (11) | yes (11) | no: its parts | without dropout (11) | yes (11) | yes (11) | its backend's |
+| Random numbers in a step (dropout, noise) | a kernel | the `"js"` kernel | on the host | on the GPU | on the GPU | on the GPU | its backend's |
+| Dropout inside attention's kernels | yes | yes | no | no: its parts | yes | yes | its backend's |
+| A step at a new batch size | a new plan; nothing to compile but generated loops | as `"js"` | a new plan, whose programs are compiled | as `"webgl"` | a new plan, on shaders that read sizes as parameters, shared by batch sizes (12) | a new plan, whose kernels are compiled for it (12) | its backend's |
+| Assignments made in the variable's memory | — | — | no (a draw cannot read the texture it writes) | no | yes | yes | its backend's |
+| `compile.kernels`, `compile.precision` | yes | yes | yes | yes | yes | yes | yes |
+| `compile.fallback` | nothing to fall back from (13) | as `"js"` | yes: `"resource:<id>"` of any local backend | as `"webgl"` | as `"webgl"` | as `"webgl"` | the other instance's CPU (13) |
+| Kernels of plugins (`gw.backend.registerKernel()`) | yes | yes, and it runs those of `"js"` | yes | yes | yes | yes | no: they are registered in the other instance |
+| What ends a device, after which its steps fail | its removal; a worker thread that ended by itself | as `"js"` | its removal; the context lost (it is not restored) | as `"webgl"` | its removal; the `GPUDevice` lost | its removal; the device lost (`VK_ERROR_DEVICE_LOST`) | its removal; the channel closed; a request past its `timeout` |
+| `gw.memory()` counts | its buffers | its buffers, and the model's variables | its textures (four values' memory a value on float texels) | its textures | its buffers, not the staging buffers of reads | its buffers, not its staging memory | what this instance's models hold on the other instance, as of its last answer |
+| A limit of its memory (`addResource({ memory })`) | yes, its variables too | yes | yes | yes | yes | yes | that of the resource it stands for, or the offer's (`offerResources({ memory })`), the smaller |
+| Models on several resources by `distribution` (`"replicas"`, `"sections"`) | yes | yes | not tested yet | not tested yet | yes | not tested yet | yes |
+| `model.plan()`, `model.diagnostics()` | yes | yes | yes | yes | yes | yes | the other instance's, for the batch size it last ran |
 
 1. `isAvailable("wasm")` compiles a small SIMD module: false without WebAssembly SIMD, or under a Content Security Policy without `'wasm-unsafe-eval'`.
 2. More than one thread needs `SharedArrayBuffer`: Node.js, Deno and Bun have it, a browser only on a cross-origin isolated page; without it `addResource()` rejects. On a page's main thread a step returns a Promise while workers compute. A job is shared only when its result is float32 or float64 and it has 2^20 multiply-adds or more. An application bundled into one file names the library's file with `workerUrl`.
 3. A GPU calculates float32 in float32, where the CPU sums in float64, and rounds a 32-bit integer operand of a float calculation to float32 first; float32's subnormal numbers may be read as zero. Narrow dtypes are rounded as the host rounds them (on `"webgpu"`, but bfloat16's subnormals). The rules are in `tests/cases/conformance/agreement.js`.
 4. GLSL ES 1.00 sees no bits of a float: `"webgl"` promises neither NaN nor the infinities through arithmetic, nor -0, and runs `isNaN` and `isFinite` on the host.
-5. Tested on the bits in WGSL and GLSL ES 3.00, since both languages may assume that there are none: where the reference has NaN the GPU has NaN, where it has an infinity that infinity, and `maximum`, `minimum`, `relu` and `reduceMax` keep -0.
+5. Tested on the bits in WGSL and GLSL ES 3.00, since both languages may assume that there are none, and in SPIR-V, which keeps them where the device has `SignedZeroInfNanPreserve` (`"vulkan"` asks for it): where the reference has NaN the GPU has NaN, where it has an infinity that infinity, and `maximum`, `minimum`, `relu` and `reduceMax` keep -0.
 6. The table of dtypes below has each. On `"webgl"` the GPU takes int32 values where the result is exact from float32 numbers (`src/backend/webgl/indices.js`): the indices of `gather`, `indexSelect`, `scatterAdd` and `indexAdd`, `argMax`'s results, `greater` and `equal` against values known to be below 2^24, a cast to bool. No tensor of `"webgl"` holds more than 2^24 elements.
 7. One shader, run as a kernel runs, when the resource is added: float32 multiplication, addition and division, whole numbers up to 2^24, elements past 2048, and on `"webgl2"` and `"webgpu"` NaN, the infinities and -0. A device that falls short rejects with `DeviceRefusedError`, and `"auto"` goes on to the next backend. Refused so far: WebKit's WebGL 1 on Linux (it reports float32 and calculates at half precision; on Windows it passes). No WebGPU device has been seen to fail. `"auto"` also goes on where a device cannot be made (a context the browser no longer gives).
 8. A model on a `"remote"` resource is given tensors on the host; its variables are on the other instance.
 9. JavaScript is generated with `new Function`: under a Content Security Policy that forbids it, groups are not fused, and each op runs by its kernel. `"wasm"` generates WebAssembly for the ops of its own table (not `mod` and `quantize`, nor groups with integers or float64, such as a loss's labels and an optimizer's step count); `exp`, `tanh` and the other functions of `Math` are the engine's, called for each element.
-10. A group is split to what one kernel binds: the context's texture units on WebGL (and its outputs to the draw buffers, the rest drawn again), the storage buffers per shader stage on WebGPU; a `concat` of more inputs is drawn in passes on WebGL and copied an input at a time on WebGPU. A scalar constant of a group takes a binding too. Shaders are compiled by the device, so no Content Security Policy stands in the way.
+10. A group is split to what one kernel binds: the context's texture units on WebGL (and its outputs to the draw buffers, the rest drawn again), the storage buffers per shader stage on WebGPU, the push constants on Vulkan (30 buffers); a `concat` of more inputs is drawn in passes on WebGL and copied an input at a time on WebGPU. A scalar constant of a group takes a binding too. Shaders are compiled by the device, so no Content Security Policy stands in the way.
 11. `attention` and `attentionGrad` stay one op for float32 (on the CPUs also float64) heads of up to 32 numbers, or up to 64 where steps × positions is at least 2^20 (`fusesWell()` in `src/ops/definitions/composite/attention.js`); elsewhere every backend runs their parts.
-12. A step's first batch size keeps shaders made for it alone, which are faster. On WebGL, shapes are constants of every program's source: a new batch size compiles its programs (100 to 300 ms each on ANGLE over Direct3D 11 the first time, [webgl.md](webgl.md)); browsers keep compiled programs across contexts, and a small model's `predict()` at a size never seen took 18 to 96 ms once, a last short batch of `fit()` nothing measurable ([the WebGL review](../plans/done/2026-12-15-webgl-review.md), step 7).
+12. A step's first batch size keeps shaders made for it alone, which are faster. On `"vulkan"` every batch size compiles kernels of its own, as `"webgpu"` did before its shaders took sizes as parameters (WebGPU's general sources write float literals that f64 does not meet). On WebGL, shapes are constants of every program's source: a new batch size compiles its programs (100 to 300 ms each on ANGLE over Direct3D 11 the first time, [webgl.md](webgl.md)); browsers keep compiled programs across contexts, and a small model's `predict()` at a size never seen took 18 to 96 ms once, a last short batch of `fit()` nothing measurable ([the WebGL review](../plans/done/2026-12-15-webgl-review.md), step 7).
 13. `compile.fallback` names the resource that runs an op for which a GPU backend has no kernel at all (an op of a plugin with a `"js"` kernel only: every built-in op has a kernel, a decomposition or a place on the host); without it such a step does not compile (`kernel-missing`). A CPU device ignores it. A model on a `"remote"` resource sends only whether it has one, and the other instance then uses its own `"js"` kernels.
 
 <!-- generated by npm run features: begin -->
@@ -62,28 +62,28 @@ For a developer or a user who wants to know, per backend, what works and what do
 
 What a device holds a tensor of each dtype in: as it is, in a wider dtype (each result rounded back to the dtype's values), or not at all: `host` is work that placement leaves to the CPU. The last four rows are dtypes made by name, at the limits of what the GPU backends hold.
 
-| Dtype | `"js"` | `"wasm"` | `"webgl"` | `"webgl2"` | `"webgpu"` | `"webgpu"` with `shader-f16` |
-| --- | --- | --- | --- | --- | --- | --- |
-| `float16` | as it is | as it is | in float32 | in float32 | in float32 | as it is |
-| `float32` | as it is | as it is | as it is | as it is | as it is | as it is |
-| `float64` | as it is | as it is | host | host | host | host |
-| `int8` | as it is | as it is | in float32 | in int32 | in int32 | in int32 |
-| `int16` | as it is | as it is | in float32 | in int32 | in int32 | in int32 |
-| `int32` | as it is | as it is | host (the GPU gives it as the result of `argMax`) | as it is | as it is | as it is |
-| `uint8` | as it is | as it is | in float32 | in uint32 | in uint32 | in uint32 |
-| `uint16` | as it is | as it is | in float32 | in uint32 | in uint32 | in uint32 |
-| `uint32` | as it is | as it is | host | as it is | as it is | as it is |
-| `bool` | as it is | as it is | as it is | as it is | as it is | as it is |
-| `fp4_e2m1` | in float32 | in float32 | in float32 | in float32 | in float32 | in float16 |
-| `fp8_e4m3` | in float32 | in float32 | in float32 | in float32 | in float32 | in float16 |
-| `fp8_e5m2` | in float32 | in float32 | in float32 | in float32 | in float32 | in float16 |
-| `bfloat16` | in float32 | in float32 | in float32 | in float32 | in float32 | in float32 |
-| `int4` | in float64 | in float64 | in float32 | in int32 | in int32 | in int32 |
-| `uint4` | in float64 | in float64 | in float32 | in int32 | in int32 | in int32 |
-| `int24` | in float64 | in float64 | in float32 | in int32 | in int32 | in int32 |
-| `int30` | in float64 | in float64 | host | in int32 | in int32 | in int32 |
-| `int31` | in float64 | in float64 | host | host | host | host |
-| `float24_e8m15` | in float64 | in float64 | host | host | host | host |
+| Dtype | `"js"` | `"wasm"` | `"webgl"` | `"webgl2"` | `"webgpu"` | `"webgpu"` with `shader-f16` | `"vulkan"` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `float16` | as it is | as it is | in float32 | in float32 | in float32 | as it is | as it is |
+| `float32` | as it is | as it is | as it is | as it is | as it is | as it is | as it is |
+| `float64` | as it is | as it is | host | host | host | host | as it is |
+| `int8` | as it is | as it is | in float32 | in int32 | in int32 | in int32 | as it is |
+| `int16` | as it is | as it is | in float32 | in int32 | in int32 | in int32 | as it is |
+| `int32` | as it is | as it is | host (the GPU gives it as the result of `argMax`) | as it is | as it is | as it is | as it is |
+| `uint8` | as it is | as it is | in float32 | in uint32 | in uint32 | in uint32 | as it is |
+| `uint16` | as it is | as it is | in float32 | in uint32 | in uint32 | in uint32 | as it is |
+| `uint32` | as it is | as it is | host | as it is | as it is | as it is | as it is |
+| `bool` | as it is | as it is | as it is | as it is | as it is | as it is | as it is |
+| `fp4_e2m1` | in float32 | in float32 | in float32 | in float32 | in float32 | in float16 | in float16 |
+| `fp8_e4m3` | in float32 | in float32 | in float32 | in float32 | in float32 | in float16 | in float16 |
+| `fp8_e5m2` | in float32 | in float32 | in float32 | in float32 | in float32 | in float16 | in float16 |
+| `bfloat16` | in float32 | in float32 | in float32 | in float32 | in float32 | in float32 | in float32 |
+| `int4` | in float64 | in float64 | in float32 | in int32 | in int32 | in int32 | in int32 |
+| `uint4` | in float64 | in float64 | in float32 | in int32 | in int32 | in int32 | in int32 |
+| `int24` | in float64 | in float64 | in float32 | in int32 | in int32 | in int32 | in int32 |
+| `int30` | in float64 | in float64 | host | in int32 | in int32 | in int32 | in int32 |
+| `int31` | in float64 | in float64 | host | host | host | host | host |
+| `float24_e8m15` | in float64 | in float64 | host | host | host | host | in float64 |
 
 ### Ops by backend
 
@@ -99,40 +99,40 @@ The 118 ops of the registry, in its order; ops that every backend runs alike sha
 - `host`: no kernel of the GPU backend takes the op: it runs on the CPU with the `"js"` kernels, its values moved there and back.
 - `for …, else …` and `… for …`: the result dtypes the op's kernels take, where that is not every dtype the device stores (the table above), and how the op runs for the others. A dtype the device does not store runs on the host whatever the op.
 
-| Op | `"js"` | `"wasm"` | `"webgl"` | `"webgl2"` | `"webgpu"` |
-| --- | --- | --- | --- | --- | --- |
-| `input`, `constant`, `read`, `assign` | — | — | — | — | — |
-| `add`, `sub`, `div`, `greater`, `maximum`, `minimum`, `neg`, `abs`, `relu`, `sqrt`, `exp`, `log`, `tanh`, `cast`, `select`, `pow`, `sin`, `cos`, `floor`, `ceil`, `round`, `sign`, `erf`, `log1p`, `expm1`, `equal`, `logicalAnd`, `logicalOr`, `logicalNot` | fused | fused | fused | fused | fused |
-| `mul` | fused | fused | fused; host for int16, uint16 | fused; host for int24, int30 | fused; host for int24, int30 |
-| `stopGradient`, `reshape` | shares memory | shares memory | shares memory | shares memory | shares memory |
-| `mod`, `quantize` | fused | fused, as JavaScript | fused | fused | fused |
-| `isNaN`, `isFinite` | fused | fused | host | fused | fused |
-| `transpose`, `broadcastTo` | kernel | `"js"` kernel | kernel: direct | kernel: direct | kernel: generated |
-| `dim` | kernel | `"js"` kernel | from shapes | from shapes | from shapes |
-| `concat`, `slice` | kernel | `"js"` kernel | kernel: direct | kernel: direct | kernel: copy |
-| `matmul` | kernel: reference, rows | kernel: simd* | kernel: direct, packed*, blocked*; for the floats, else host | kernel: direct, packed*, blocked*; host for the packed integers | kernel: tiled, split, rows*; host for the packed integers |
-| `reduceSum` | kernel: reference, rows | kernel: simd* | kernel: direct, split; for the floats, else host | kernel: direct, split; host for the packed integers | kernel: generated, split; host for the packed integers |
-| `reduceMean`, `reduceMax` | kernel: reference, rows | kernel: simd* | kernel: direct, split | kernel: direct, split | kernel: generated, split |
-| `argMax`, `gather` | kernel | `"js"` kernel | kernel: direct | kernel: direct | kernel: rows |
-| `cumulativeSum` | kernel | `"js"` kernel | kernel: direct; for the floats, else host | kernel: direct; host for the packed integers | kernel: rows; host for the packed integers |
-| `conv2d`, `conv2dTranspose` | kernel: reference, rows | kernel: simd* | kernel: direct, packed*, blocked*; for the floats, else host | kernel: direct, packed*, blocked*; host for the packed integers | kernel: tiled*, split*, direct; host for the packed integers |
-| `conv2dKernelGradient` | kernel: reference, rows | kernel: simd* | kernel: direct, split, packed*, blocked*; for the floats, else host | kernel: direct, split, packed*, blocked*; host for the packed integers | kernel: tiled*, direct; host for the packed integers |
-| `scatterAdd`, `indexAdd` | kernel | `"js"` kernel | kernel: direct; for the floats, else host | kernel: direct; host for the packed integers | kernel: direct, listed; host for the packed integers |
-| `indexSelect` | kernel | `"js"` kernel | kernel: direct | kernel: direct | kernel: direct |
-| `resample` | kernel: reference, rows | `"js"` kernel | kernel: direct; for the floats, else host | kernel: direct; host for the packed integers | kernel: taps; host for the packed integers |
-| `randomUniform` | kernel | `"js"` kernel | host | kernel: philox | kernel: philox |
-| `softmax`°, `logSoftmax`° | kernel: rows; for float32, float64, else parts | `"js"` kernel; for float32, float64, else parts | kernel: rows; for float32, else parts | kernel: rows; for float32, else parts | kernel: rows, shared; for float32, else parts |
-| `sigmoid`° | fused; for the native dtypes, else parts | fused; for the native dtypes, else parts | fused | fused | fused |
-| `less`°, `lessEqual`°, `greaterEqual`°, `notEqual`°, `logicalXor`°, `trunc`°, `square`°, `reciprocal`°, `rsqrt`°, `clip`°, `softplus`°, `softsign`°, `elu`°, `selu`°, `hardSigmoid`°, `hardSilu`°, `mish`°, `logSigmoid`°, `flip`°, `roll`°, `tile`°, `repeat`°, `stack`°, `pad`°, `oneHot`°, `reduceMin`°, `argMin`°, `logSumExp`°, `reduceAny`°, `reduceAll`°, `randomNormal`°, `conv3d`°, `conv3dTranspose`°, `conv3dKernelGradient`°, `maxPool`°, `avgPool`°, `resize`°, `spaceToDepth`°, `depthToSpace`°, `fakeQuantize`°, `dequantize`° | parts | parts | parts | parts | parts |
-| `variance`°, `normalize`°, `normalizeGrad`° | kernel: groups; for float32, float64, else parts | kernel: simd*; for float32, float64, else parts | kernel: groups, split; for float32, else parts | kernel: groups, split; for float32, else parts | kernel: groups; for float32, else parts |
-| `dense`° | kernel: rows; for float32, float64, else parts | kernel: simd*; for float32, float64, else parts | kernel: direct, packed*, blocked*; for float32, else parts | kernel: direct, packed*, blocked*; for float32, else parts | kernel: tiled, split, rows*; for float32, else parts |
-| `conv2dBias`° | kernel: rows; for float32, float64, else parts | kernel: simd*; for float32, float64, else parts | kernel: packed*, blocked*, direct; for float32, else parts | kernel: packed*, blocked*, direct; for float32, else parts | kernel: tiled*, direct, split*; for float32, else parts |
-| `matmulTransposed`° | kernel: rows | kernel: simd* | kernel: direct, packed*, blocked*; for the floats, else parts | kernel: direct, packed*, blocked*; parts for the packed integers | kernel: rows*, tiled, split; parts for the packed integers |
-| `reduceMaxGrad`° | kernel: groups; for float32, float64, else parts | kernel: simd*; for float32, float64, else parts | kernel: groups; for float32, else parts | kernel: groups; for float32, else parts | kernel: groups; for float32, else parts |
-| `attention`°, `attentionGrad`° | kernel: heads; for float32, float64, else parts | kernel: heads*; for float32, float64, else parts | parts | kernel: rows; for float32, else parts | kernel: rows; for float32, else parts |
-| `attentionDropout`°, `attentionDropoutGrad`° | kernel: heads; for float32, float64, else parts | kernel: heads*; for float32, float64, else parts | parts | parts | kernel: rows; for float32, else parts |
-| `quantizedMatmul`° | kernel: rows; for float32, float64, else parts | `"js"` kernel; for float32, float64, else parts | parts | parts | kernel: tiled, split, rows*; for float32, else parts |
-| `dequantizedMatmul`°, `dequantizedDense`° | kernel: rows; for float32, float64, else parts | kernel: simd*; for float32, float64, else parts | parts | parts | kernel: tiled, split, rows*; for float32, else parts |
+| Op | `"js"` | `"wasm"` | `"webgl"` | `"webgl2"` | `"webgpu"` | `"vulkan"` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `input`, `constant`, `read`, `assign` | — | — | — | — | — | — |
+| `add`, `sub`, `div`, `greater`, `maximum`, `minimum`, `neg`, `abs`, `relu`, `sqrt`, `exp`, `log`, `tanh`, `cast`, `select`, `pow`, `sin`, `cos`, `floor`, `ceil`, `round`, `sign`, `erf`, `log1p`, `expm1`, `equal`, `logicalAnd`, `logicalOr`, `logicalNot` | fused | fused | fused | fused | fused | fused; host for float24_e8m15 |
+| `mul` | fused | fused | fused; host for int16, uint16 | fused; host for int24, int30 | fused; host for int24, int30 | fused; host for int24, int30, float24_e8m15 |
+| `stopGradient`, `reshape` | shares memory | shares memory | shares memory | shares memory | shares memory | shares memory |
+| `mod`, `quantize` | fused | fused, as JavaScript | fused | fused | fused | fused; host for float24_e8m15 |
+| `isNaN`, `isFinite` | fused | fused | host | fused | fused | fused; host for float24_e8m15 |
+| `transpose`, `broadcastTo` | kernel | `"js"` kernel | kernel: direct | kernel: direct | kernel: generated | kernel: generated; host for float24_e8m15 |
+| `dim` | kernel | `"js"` kernel | from shapes | from shapes | from shapes | from shapes |
+| `concat`, `slice` | kernel | `"js"` kernel | kernel: direct | kernel: direct | kernel: copy | kernel: copy; host for float24_e8m15 |
+| `matmul` | kernel: reference, rows | kernel: simd* | kernel: direct, packed*, blocked*; for the floats, else host | kernel: direct, packed*, blocked*; host for the packed integers | kernel: tiled, split, rows*; host for the packed integers | kernel: tiled, split, rows*; host for int4, uint4, int24, int30, float24_e8m15 |
+| `reduceSum` | kernel: reference, rows | kernel: simd* | kernel: direct, split; for the floats, else host | kernel: direct, split; host for the packed integers | kernel: generated, split; host for the packed integers | kernel: generated, split; host for int4, uint4, int24, int30, float24_e8m15 |
+| `reduceMean`, `reduceMax` | kernel: reference, rows | kernel: simd* | kernel: direct, split | kernel: direct, split | kernel: generated, split | kernel: generated, split; host for float24_e8m15 |
+| `argMax`, `gather` | kernel | `"js"` kernel | kernel: direct | kernel: direct | kernel: rows | kernel: rows; host for float24_e8m15 |
+| `cumulativeSum` | kernel | `"js"` kernel | kernel: direct; for the floats, else host | kernel: direct; host for the packed integers | kernel: rows; host for the packed integers | kernel: rows; host for int4, uint4, int24, int30, float24_e8m15 |
+| `conv2d`, `conv2dTranspose` | kernel: reference, rows | kernel: simd* | kernel: direct, packed*, blocked*; for the floats, else host | kernel: direct, packed*, blocked*; host for the packed integers | kernel: tiled*, split*, direct; host for the packed integers | kernel: tiled*, split*, direct; host for int4, uint4, int24, int30, float24_e8m15 |
+| `conv2dKernelGradient` | kernel: reference, rows | kernel: simd* | kernel: direct, split, packed*, blocked*; for the floats, else host | kernel: direct, split, packed*, blocked*; host for the packed integers | kernel: tiled*, direct; host for the packed integers | kernel: tiled*, direct; host for int4, uint4, int24, int30, float24_e8m15 |
+| `scatterAdd`, `indexAdd` | kernel | `"js"` kernel | kernel: direct; for the floats, else host | kernel: direct; host for the packed integers | kernel: direct, listed; host for the packed integers | kernel: direct, listed; host for int4, uint4, int24, int30, float24_e8m15 |
+| `indexSelect` | kernel | `"js"` kernel | kernel: direct | kernel: direct | kernel: direct | kernel: direct; host for float24_e8m15 |
+| `resample` | kernel: reference, rows | `"js"` kernel | kernel: direct; for the floats, else host | kernel: direct; host for the packed integers | kernel: taps; host for the packed integers | kernel: taps; host for int4, uint4, int24, int30, float24_e8m15 |
+| `randomUniform` | kernel | `"js"` kernel | host | kernel: philox | kernel: philox | kernel: philox; host for float24_e8m15 |
+| `softmax`°, `logSoftmax`° | kernel: rows; for float32, float64, else parts | `"js"` kernel; for float32, float64, else parts | kernel: rows; for float32, else parts | kernel: rows; for float32, else parts | kernel: rows, shared; for float32, else parts | kernel: rows, shared; for float32, else parts |
+| `sigmoid`° | fused; for the native dtypes, else parts | fused; for the native dtypes, else parts | fused | fused | fused | fused; parts for float24_e8m15 |
+| `less`°, `lessEqual`°, `greaterEqual`°, `notEqual`°, `logicalXor`°, `trunc`°, `square`°, `reciprocal`°, `rsqrt`°, `clip`°, `softplus`°, `softsign`°, `elu`°, `selu`°, `hardSigmoid`°, `hardSilu`°, `mish`°, `logSigmoid`°, `flip`°, `roll`°, `tile`°, `repeat`°, `stack`°, `pad`°, `oneHot`°, `reduceMin`°, `argMin`°, `logSumExp`°, `reduceAny`°, `reduceAll`°, `randomNormal`°, `conv3d`°, `conv3dTranspose`°, `conv3dKernelGradient`°, `maxPool`°, `avgPool`°, `resize`°, `spaceToDepth`°, `depthToSpace`°, `fakeQuantize`°, `dequantize`° | parts | parts | parts | parts | parts | parts |
+| `variance`°, `normalize`°, `normalizeGrad`° | kernel: groups; for float32, float64, else parts | kernel: simd*; for float32, float64, else parts | kernel: groups, split; for float32, else parts | kernel: groups, split; for float32, else parts | kernel: groups; for float32, else parts | kernel: groups; for float32, else parts |
+| `dense`° | kernel: rows; for float32, float64, else parts | kernel: simd*; for float32, float64, else parts | kernel: direct, packed*, blocked*; for float32, else parts | kernel: direct, packed*, blocked*; for float32, else parts | kernel: tiled, split, rows*; for float32, else parts | kernel: tiled, split, rows*; for float32, else parts |
+| `conv2dBias`° | kernel: rows; for float32, float64, else parts | kernel: simd*; for float32, float64, else parts | kernel: packed*, blocked*, direct; for float32, else parts | kernel: packed*, blocked*, direct; for float32, else parts | kernel: tiled*, direct, split*; for float32, else parts | kernel: tiled*, direct, split*; for float32, else parts |
+| `matmulTransposed`° | kernel: rows | kernel: simd* | kernel: direct, packed*, blocked*; for the floats, else parts | kernel: direct, packed*, blocked*; parts for the packed integers | kernel: rows*, tiled, split; parts for the packed integers | kernel: rows*, tiled, split; parts for int4, uint4, int24, int30, float24_e8m15 |
+| `reduceMaxGrad`° | kernel: groups; for float32, float64, else parts | kernel: simd*; for float32, float64, else parts | kernel: groups; for float32, else parts | kernel: groups; for float32, else parts | kernel: groups; for float32, else parts | kernel: groups; for float32, else parts |
+| `attention`°, `attentionGrad`° | kernel: heads; for float32, float64, else parts | kernel: heads*; for float32, float64, else parts | parts | kernel: rows; for float32, else parts | kernel: rows; for float32, else parts | kernel: rows; for float32, else parts |
+| `attentionDropout`°, `attentionDropoutGrad`° | kernel: heads; for float32, float64, else parts | kernel: heads*; for float32, float64, else parts | parts | parts | kernel: rows; for float32, else parts | kernel: rows; for float32, else parts |
+| `quantizedMatmul`° | kernel: rows; for float32, float64, else parts | `"js"` kernel; for float32, float64, else parts | parts | parts | kernel: tiled, split, rows*; for float32, else parts | kernel: tiled, split, rows*; for float32, else parts |
+| `dequantizedMatmul`°, `dequantizedDense`° | kernel: rows; for float32, float64, else parts | kernel: simd*; for float32, float64, else parts | parts | parts | kernel: tiled, split, rows*; for float32, else parts | kernel: tiled, split, rows*; for float32, else parts |
 
 ### What a backend runs another way
 
@@ -143,6 +143,7 @@ Composite ops that another backend has a kernel for and this one runs as their p
 - `"webgl"`: as its parts: `attention`, `attentionGrad`, `attentionDropout`, `attentionDropoutGrad`, `quantizedMatmul`, `dequantizedMatmul`, `dequantizedDense`; on the host: `isNaN`, `isFinite`, `randomUniform`
 - `"webgl2"`: as its parts: `attentionDropout`, `attentionDropoutGrad`, `quantizedMatmul`, `dequantizedMatmul`, `dequantizedDense`
 - `"webgpu"`: nothing
+- `"vulkan"`: nothing
 
 <!-- generated by npm run features: end -->
 
@@ -206,6 +207,17 @@ Everything of `"webgl2"`, and:
 - `softmax` of many long rows along an inner axis keeps the kernel of an invocation per row. A kernel of an invocation per row of neighbouring elements walks many long rows in bands of 16,384, each a shader of its own (up to 16 a kernel; [webgpu.md](webgpu.md), "Rows walked at once").
 - Tested in Node.js on Windows (Direct3D 12, NVIDIA and AMD GPUs) and on Linux on Mesa's lavapipe (Vulkan on the CPU), in Chromium (a GPU, SwiftShader) and in Firefox on Linux (behind `dom.webgpu.enabled`, on lavapipe). Not tested: a GPU through Vulkan on Linux, macOS and Metal, Safari (Playwright's WebKit on Linux has no WebGPU), Firefox on Windows (headless, it gives no adapter), Android, iOS, and Deno's WebGPU.
 
+### `"vulkan"`
+
+- Every op has a kernel, in every dtype it can hold, float64 included; nothing runs as its parts or on the host for want of one. A device opened without an optional feature (`options.features`) holds what needs it as `"webgpu"` does, and float64 on the host.
+- Only in Node.js 26.9 or later (`node:ffi`, for which Node prints an `ExperimentalWarning`), and so far only on Windows: Linux is the plan's step 6, Deno and Bun its step 7.
+- `"auto"` takes it only on NVIDIA's GPUs, the only ones it was measured on; AMD's and Intel's are not tested.
+- Each batch size compiles its kernels (note 12), and no pipeline cache is kept on disk: the first step of a large network compiles for seconds (2.7 s for ResNet-50, 6 s for GPT-2 small), as on `"webgpu"`.
+- No matrix units: cooperative matrices take inputs of 16 bits or fewer on NVIDIA's GPUs, and float32 models would lose precision; nor subgroup operations. Large networks take about twice PyTorch's time on CUDA (cuBLAS, cuDNN) on the same GPU.
+- No `fromPixels()` on the GPU (images are read on the host), no `fromBuffer()` or `toBuffer()`, no application's own device; a model on several of its resources is not tested.
+- Results are not bit for bit the CPU's (note 3); float32 and float64 subnormal numbers may become 0 on NVIDIA's GPUs, whose drivers keep them only for 16 bits.
+- Tested in Node.js 26.13 on Windows on an NVIDIA RTX 3090 (driver 621.01). Not tested: AMD and Intel GPUs, Linux (lavapipe, a GPU), a lost device.
+
 ### `"remote"`
 
 - It runs nothing here: no kernels of plugins, no tensors on it (note 8), no choice of GPU; `gw.precision.suggest()` cannot measure a plan's peak memory there.
@@ -216,7 +228,7 @@ Everything of `"webgl2"`, and:
 
 ### The planned backends
 
-`"cuda"` and `"vulkan"`: planned ([CUDA](../plans/2026-12-15-cuda-backend.md), [Vulkan](../plans/2026-12-15-vulkan-backend.md)), nothing implemented. `"rocm"`, `"oneapi"`, `"directx"` and `"metal"` are not planned ([decision 15](../plans/2026-11-27-desktop-gpu-acceleration.md#decisions)).
+`"cuda"`: planned ([its plan](../plans/2026-12-15-cuda-backend.md)), nothing implemented. `"rocm"`, `"oneapi"`, `"directx"` and `"metal"` are not planned ([decision 15](../plans/2026-11-27-desktop-gpu-acceleration.md#decisions)).
 
 ## How this document is kept
 
