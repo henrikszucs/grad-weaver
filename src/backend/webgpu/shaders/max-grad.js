@@ -3,11 +3,11 @@
 // element its share of the group's gradient. Neighbouring invocations take neighbouring groups,
 // which under pooling are neighbouring channels. x, y, the gradient and the result share a dtype.
 
-import { perElement, Shader } from "../wgsl/index.js";
+import { perElement, shaderFor } from "../wgsl/index.js";
 import { reductionGeometry } from "./reduce.js";
 
 export function reduceMaxGradShader(node, target) {
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const { dtype } = node.output;
     const { results, count, base, offset } = reductionGeometry(node.inputs[0].shape, node.attrs.axes);
     const main = perElement(results, shader.maxWorkgroups, "o");

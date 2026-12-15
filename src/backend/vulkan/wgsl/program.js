@@ -1,7 +1,7 @@
 // A WGSL module being compiled (index.js): what its functions see beyond their own names. Its
-// constants, folded; its private and workgroup variables; its storage buffers, each reached by
-// the address that a kernel's push constants hold at the buffer's binding (8 bytes each, in the
-// order of the bindings); the built-ins its entry point takes; and its functions, each compiled
+// constants, folded; its private and workgroup variables; its storage buffers (arrays, or one
+// value each), each reached by the address that a kernel's push constants hold at the buffer's
+// binding (8 bytes each, in the order of the bindings); the built-ins its entry point takes; and its functions, each compiled
 // once it is called (so a helper that nothing calls adds nothing, not even its capabilities).
 
 import { BuiltIn, Decoration, Op, StorageClass } from "../spirv/enums.js";
@@ -12,7 +12,7 @@ import { convertConstant } from "./constants.js";
 import { evaluate, typeIn } from "./evaluate.js";
 import { WgslError } from "./lexer.js";
 import { statements } from "./statements.js";
-import { array, concrete, scalar } from "./types.js";
+import { alignmentOf, array, concrete, scalar } from "./types.js";
 
 const BUILTINS = {
     "global_invocation_id": BuiltIn.GlobalInvocationId, "local_invocation_id": BuiltIn.LocalInvocationId,
@@ -81,6 +81,10 @@ export class Program {
             const member = context.f.early(Op.AccessChain, this.m.pointerType(StorageClass.PushConstant, u64), this.#pushConstantsVariable(), this.m.constant(typeOf(context, scalar("u32")), found.binding));
             const address = context.f.early(Op.Load, u64, member);
             context.bases.set(key, storageBase(context, found.element, address));
+        }
+        if (found.single) {
+            // One value, not an array: the address is its own.
+            return { "type": found.element, "reference": true, "storageClass": StorageClass.PhysicalStorageBuffer, "pointer": context.bases.get(key), "align": alignmentOf(found.element) };
         }
         return { "type": array(found.element, null), "reference": true, "storageClass": StorageClass.PhysicalStorageBuffer, "base": context.bases.get(key) };
     }
@@ -166,24 +170,27 @@ export class Program {
     // A variable of the module: a storage buffer (its element type and binding), or a private or
     // workgroup one (a reference).
     #variable(context, declaration) {
-        const type = typeIn(context, declaration.type ?? { "name": "unknown" });
+        // The declared type, or the initializer's (var<private> drawn = vec2u(0u)).
+        const initial = declaration.init === null ? null : valueOf(context, evaluate(context, declaration.init));
+        if (declaration.type === null && initial === null) {
+            throw new WgslError(`The variable ${declaration.name} needs a type or an initializer.`, declaration.line);
+        }
+        const type = declaration.type === null ? concrete(initial.type) : typeIn(context, declaration.type);
         if (declaration.space === "storage") {
-            if (type.kind !== "array" || type.count !== null) {
-                throw new WgslError(`The storage buffer ${declaration.name} must be an array of a length known at run time.`, declaration.line);
-            }
-            return { "binding": this.#bindingOf(declaration), "element": type.element };
+            // An array of a length known at run time, or one value (a vec4u of constants).
+            const runtime = type.kind === "array" && type.count === null;
+            return { "binding": this.#bindingOf(declaration), "element": runtime ? type.element : type, "single": !runtime };
         }
         const storageClass = { "private": StorageClass.Private, "workgroup": StorageClass.Workgroup }[declaration.space];
         if (storageClass === undefined) {
             throw new WgslError(`Variables of the ${declaration.space} address space are not compiled.`, declaration.line);
         }
         let initializer;
-        if (declaration.init !== null) {
-            const value = valueOf(context, evaluate(context, declaration.init));
-            if (value.constant === undefined) {
+        if (initial !== null) {
+            if (initial.constant === undefined) {
                 throw new WgslError(`The initializer of ${declaration.name} must be a constant.`, declaration.line);
             }
-            initializer = constantId(context, value.type === type ? value : convertConstant(value, concrete(type)));
+            initializer = constantId(context, initial.type === type ? initial : convertConstant(initial, type));
         } else if (storageClass === StorageClass.Private) {
             initializer = this.m.nullConstant(typeOf(context, type));
         }

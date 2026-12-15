@@ -1,13 +1,13 @@
 // Vulkan cases: tensors on a "vulkan" resource. Values move to the GPU and back in every dtype,
 // float64 too, in the dtype's own width where the GPU has the feature, and widened as WebGPU
 // widens them where the device is opened without it; the GPU cases of tensors on any GPU that need
-// no kernel (cases/webgpu/tensors.js, tensor-datasets.js); and a model on the resource, whose work
-// another resource runs (compile.fallback) until the backend has kernels, predicting as the CPU.
+// no kernel (cases/webgpu/tensors.js, tensor-datasets.js); and a model on the resource, which runs
+// every op there, predicting as the CPU.
 // Run in Node by tests/vulkan/vulkan-tensors.test.js.
 
 import gw from "../../../src/index.js";
 import { getResource } from "../../../src/backend/resources.js";
-import { caseList, check, rejects, same } from "../webgpu/checks.js";
+import { agree, caseList, check, rejects, same } from "../webgpu/checks.js";
 import { datasetCases } from "../webgpu/tensor-datasets.js";
 import { onResource, tensorCases } from "../webgpu/tensors.js";
 
@@ -73,29 +73,29 @@ add("a tensor moves to the resource and back with its values in every dtype, flo
     }
 });
 
-add("a model on the resource runs its work on another resource (compile.fallback) until the backend has kernels, and predicts as the CPU", async () => {
+add("a model on the resource runs its ops there, without a fallback, and predicts as the CPU; inputs on the resource give outputs there", async () => {
     const cpu = await gw.backend.addResource({ "backend": "js" });
     await onResource({ "backend": "vulkan", "options": {} }, async (resource) => {
         // Layers of their own for each model: a layer belongs to one model at a time.
-        const layers = () => {
+        const build = (resources) => {
             const input = new gw.layers.Input({ "shape": [3] });
-            return { input, "output": new gw.layers.Dense({ "name": "dense", "units": 2, "activation": "relu" }).connect(input) };
+            const output = new gw.layers.Dense({ "name": "dense", "units": 2, "activation": "relu" }).connect(input);
+            return gw.model.create({ "inputs": [input], "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.SGD({ "learningRate": 0.1 }), resources });
         };
-        const build = ({ input, output }, resources, compile) => gw.model.create({ "inputs": [input], "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.SGD({ "learningRate": 0.1 }), resources, compile });
-        // The layers of the model refused are free again, for the one with a fallback.
-        const gpuLayers = layers();
-        await rejects(build(gpuLayers, [resource], {}), (error) => error instanceof gw.errors.CompileError && /Backend "vulkan" has no kernel for: matmul/.test(error.message), "without a fallback");
-        const onGpu = await build(gpuLayers, [resource], { "fallback": `resource:${cpu}` });
-        const onCpu = await build(layers(), [cpu], {});
+        const onGpu = await build([resource]);
+        const onCpu = await build([cpu]);
         await onGpu.setWeights(await onCpu.getWeights());
         const x = new gw.data.Tensor([1, 2, 3, -1, 0.5, 2], [2, 3]);
-        const expected = Array.from(await (await onCpu.predict(x)).data());
         const fromHost = await onGpu.predict(x);
-        same(Array.from(await fromHost.data()), expected, "the CPU's predictions");
+        // The training step's work on the GPU (its small sums on the host), none on another resource.
+        const kernels = onGpu.plan().nodes.map((node) => node.kernel);
+        check(kernels.some((kernel) => kernel.startsWith("vulkan.dense.")) && kernels.every((kernel) => kernel.startsWith("vulkan.") || kernel.startsWith("js.") || kernel.startsWith("(")), kernels.join(", "));
+        const expected = Array.from(await (await onCpu.predict(x)).data());
+        agree(await fromHost.data(), expected, "float32", 1e-6, "the CPU's predictions");
         const moved = await x.to(resource);
         const fromGpu = await onGpu.predict(moved);
         check(fromGpu.resource === resource, "inputs on the resource give outputs there");
-        same(Array.from(await fromGpu.data()), expected, "and the same values");
+        agree(await fromGpu.data(), expected, "float32", 1e-6, "and the same values");
         [x, moved, fromHost, fromGpu].forEach((tensor) => tensor.dispose());
         [onGpu, onCpu].forEach((model) => model.dispose());
     });

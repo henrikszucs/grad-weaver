@@ -13,7 +13,7 @@
 
 import { gradientSizes } from "../../../ops/definitions/composite/attention.js";
 import { attentionGeometry, HIDDEN } from "../../gpu/geometry.js";
-import { Shader } from "../wgsl/index.js";
+import { shaderFor } from "../wgsl/index.js";
 import { accumulators, addLines, declarations, dotLines, indent, maskAllows, onlineSoftmax, positionsWalk, prologue, registers, rowAt, storeLines, tileLoad, tileRows, vec4s } from "./attention.js";
 import { bitAt, BITS, droppedBit, dropoutConstants, dropoutFunctions, drawLines, kept } from "./attention-dropout.js";
 
@@ -52,12 +52,12 @@ function statsPass(node, target) {
     const [OUT, GRAD] = [OUTPUT(dropout), GRADIENT(dropout)];
     const inputs = dropout ? [QUERY, KEY, MASK, STEP, OUT, GRAD] : [QUERY, KEY, MASK, OUT, GRAD];
     const buffer = (index) => `input${inputs.indexOf(index)}`;
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const rows = tileRows(vec4s(keyDim));
     const start = prologue(shader, geometry, steps);
     const pair = [...dotLines("score", "q", "keys", `t * ${vec4s(keyDim)}u`, keyDim), ...onlineSoftmax([])];
     const lines = [
-        ...declarations(node, inputs, "read_write", false),
+        ...declarations(shader, node, inputs, "read_write", false),
         ...(dropout ? ["", dropoutFunctions(buffer(STEP))] : []),
         "",
         `var<workgroup> keys: array<vec4f, ${rows * vec4s(keyDim)}>;`,
@@ -95,7 +95,7 @@ function queryPass(node, target) {
     const GRAD = GRADIENT(dropout);
     const inputs = [QUERY, KEY, VALUE, MASK, GRAD];
     const buffer = (index) => `input${inputs.indexOf(index)}`;
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const rows = tileRows(vec4s(keyDim) + vec4s(valueDim));
     const start = prologue(shader, geometry, steps);
     const pair = [
@@ -105,7 +105,7 @@ function queryPass(node, target) {
         ...addLines("acc", "grad", (c) => `keys[t * ${vec4s(keyDim)}u + ${c}u]`, keyDim)
     ];
     const lines = [
-        ...declarations(node, inputs, "read"),
+        ...declarations(shader, node, inputs, "read"),
         "",
         `var<workgroup> keys: array<vec4f, ${rows * vec4s(keyDim)}>;`,
         `var<workgroup> values: array<vec4f, ${rows * vec4s(valueDim)}>;`,
@@ -144,7 +144,7 @@ function positionPass(node, target, ofKey) {
     const GRAD = GRADIENT(dropout);
     const inputs = ofKey ? [QUERY, KEY, VALUE, MASK, GRAD] : [QUERY, KEY, MASK, GRAD];
     const buffer = (index) => `input${inputs.indexOf(index)}`;
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const rows = tileRows(vec4s(keyDim) + vec4s(valueDim) + (dropout ? 2 : 1));
     // With dropout, what it keeps of a weight, from the bits of the tile's step t.
     const share = (weight) => (dropout ? kept(weight, droppedBit("drops[t]", "row")) : weight);
@@ -174,7 +174,7 @@ function positionPass(node, target, ofKey) {
         ];
     const [size, offset] = ofKey ? [keyDim, steps * heads * keyDim] : [valueDim, (steps + positions) * heads * keyDim];
     const lines = [
-        ...declarations(node, inputs, "read"),
+        ...declarations(shader, node, inputs, "read"),
         "",
         `var<workgroup> queries: array<vec4f, ${rows * vec4s(keyDim)}>;`,
         `var<workgroup> gradients: array<vec4f, ${rows * vec4s(valueDim)}>;`,

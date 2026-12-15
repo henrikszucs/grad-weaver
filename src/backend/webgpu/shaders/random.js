@@ -3,7 +3,7 @@
 
 import { sizeOf } from "../../../core/graph/shape.js";
 import { hashString } from "../../../core/random.js";
-import { perElement, Shader } from "../wgsl/index.js";
+import { perElement, shaderFor } from "../wgsl/index.js";
 
 // Philox4x32-10, as philox() in core/random.js computes it. WGSL has no 64-bit integers, so the
 // high half of a product is put together from products of 16-bit halves, which are exact.
@@ -42,7 +42,7 @@ export const PHILOX = [
 // numbers are bit for bit the host's: the same integers, and a conversion that float32 holds
 // exactly.
 export function randomUniformShader(node, target) {
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const count = sizeOf(node.output.shape);
     const main = perElement(count, shader.maxWorkgroups);
     const { seed, stream } = node.attrs;

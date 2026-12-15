@@ -243,7 +243,7 @@ export function buildDevicePlan(program, batch, sides, overrides, { buffers, fal
     }
 
     const assignPhase = finishPhases(phases, deviceAssigns);
-    const endsTurn = keepResults ? null : turnEndOf(phases, units, phaseOf, origin, { values, hostAssigns, variablesOnDevice, "hostOnly": (index) => !device.canStore(values[index].dtype) });
+    const endsTurn = keepResults ? null : turnEndOf(phases, units, phaseOf, origin, { values, hostAssigns, variablesOnDevice, "canStore": (dtype) => device.canStore(dtype) });
     // The variables whose values a run takes when it starts (the others: after its submit).
     const readAtStart = [...new Set([...variablesOnDevice, ...variablesOnHost.filter((index) => !endsTurn?.later.has(index))].map((index) => values[index].name).concat(inPlace.map(({ variable }) => variable)))];
     return { host, "device": onDevice, phases, assignPhase, endsTurn, inPlace, variablesOnHost, variablesOnDevice, "packedReads": new Set(packed.keys()), readAtStart, deviceAssigns, hostAssigns, hostInputs, kept, aside, buffers, bytes, description };

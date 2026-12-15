@@ -146,7 +146,8 @@ src/
                            wgsl/ (shader.js, rounding.js, functions.js, math.js: exp, log,
                            division, erf, log1p, expm1, the remainder; pow.js; trig.js: sin and cos; indexing.js,
                            elementwise.js: the emitter); shaders/ (one file per family of ops; pixels.js);
-                           kernels/ (index.js registers every kernel, helpers.js: kernels of one shader or
+                           kernels/ (index.js registers every kernel, list.js: those of the ops that are not
+                           element-wise, which "vulkan" registers too, helpers.js: kernels of one shader or
                            several, batch-sizes.js: shaders that serve any batch size)
         webgl/             index.js (both backends), context.js (contexts, their limits, software renderers),
                            probe.js (the probe's shader in either dialect),
@@ -166,13 +167,13 @@ src/
                            groups.js with softmax.js, max-grad.js and normalize.js: composite ops, attention.js and
                            attention-grad.js; copies.js and pixels.js with sampling.js: the device's own shaders);
                            kernels/ (index.js registers every kernel, helpers.js: kernels of one draw or several)
-        vulkan/            index.js (the backend: its device and its element-wise kernels so far;
+        vulkan/            index.js (the backend: its device and its kernels, every op;
                            docs/plans/2026-12-15-vulkan-backend.md), dtypes.js (how the device holds each dtype:
                            its own width where it has the feature, and the type it is calculated in),
                            probe.js (the probe's shader, written with spirv/); driver/ (index.js: node:ffi and the
                            Vulkan loader, functions.js: the functions' signatures, structures.js: the structures'
                            members, layouts.js: their offsets and Structure, results.js: VkResult and VulkanError);
-                           device/ (VulkanDevice, with instance.js: the instance and the GPUs, properties.js: what
+                           device/ (VulkanDevice, with target.js: what its kernels are made for, instance.js: the instance and the GPUs, properties.js: what
                            a GPU has, open.js: the device and its features, memory.js: blocks of memory whose
                            ranges are the buffers, commands.js: recording, submits and the timeline semaphore,
                            transfers.js: through staging memory, pipelines.js); spirv/ (enums.js: SPIR-V's
@@ -182,8 +183,8 @@ src/
                            expressions.js, types.js, constants.js: folding, builder.js: FunctionBuilder and
                            values, evaluate.js, operators.js, conversions.js, builtins.js, access.js: indexing,
                            statements.js: control flow, program.js: the module's declarations, index.js:
-                           compileWgsl()); kernels/ (index.js registers them, helpers.js: a source's pipeline
-                           and dispatch, elementwise.js: the emitter's EXPRESSION table and fused groups,
+                           compileWgsl()); kernels/ (index.js registers them, WebGPU's list of kernels too,
+                           helpers.js: a source's pipeline and its kernels of one shader or several, elementwise.js: the emitter's EXPRESSION table and fused groups,
                            shader.js: the Shader, which shares WebGPU's helpers of f32, math64.js with
                            trig64.js and f64.js: the functions of float64)
         gpu/               what every GPU backend can share: probe.js (the probe a device passes when its

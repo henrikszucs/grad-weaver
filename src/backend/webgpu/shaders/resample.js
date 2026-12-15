@@ -9,10 +9,10 @@
 import { sizeOf } from "../../../core/graph/shape.js";
 import { gpuTable, methodOf, tapsOfNode } from "../../../ops/definitions/resample-taps.js";
 import { around } from "../../../ops/reference/util.js";
-import { perElement, Shader, ZERO } from "../wgsl/index.js";
+import { perElement, shaderFor, ZERO } from "../wgsl/index.js";
 
 export function resampleShader(node, target) {
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const [x] = node.inputs;
     const { dtype } = node.output;
     const table = tapsOfNode(x.shape, node.attrs, dtype);
@@ -40,7 +40,7 @@ export function resampleShader(node, target) {
             "        if (index < 0.0) {",
             "            break;",
             "        }",
-            nearest ? `        sum = sum + ${value};` : `        sum = sum + input1[slots + t + 1u] * ${value};`,
+            nearest ? `        sum = sum + ${value};` : `        sum = sum + ${shader.widen("input1[slots + t + 1u]", "float32", type)} * ${value};`,
             "    }",
             `    output0[i] = ${shader.store(shader.round("sum", dtype), dtype)};`
         );

@@ -5,12 +5,12 @@
 import { normalizeAxis, sizeOf } from "../../../core/graph/shape.js";
 import { transposeAxes } from "../../../ops/definitions/shape.js";
 import { stridesOf } from "../../../ops/reference/util.js";
-import { broadcastSteps, offsetExpression, perElement, Shader } from "../wgsl/index.js";
+import { broadcastSteps, offsetExpression, perElement, shaderFor } from "../wgsl/index.js";
 
 // out[i] = in[offset(i)]: one invocation per result element. Input and result have the same
 // dtype, so elements are copied as they are stored.
 function gatherShader(input, output, steps, target) {
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const count = sizeOf(output.shape);
     const main = perElement(count, shader.maxWorkgroups);
     const lines = [
@@ -38,7 +38,7 @@ export function broadcastShader(node, target) {
 
 // One invocation per result element; elements are copied as they are stored.
 export function sliceShader(node, target) {
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const [x] = node.inputs;
     const { axis, start, size } = node.attrs;
     const along = normalizeAxis(axis, x.shape.length);
@@ -61,7 +61,7 @@ export function sliceShader(node, target) {
 // input, so that it binds two buffers at a time however many inputs it has. `offset` is where
 // the input starts along the axis.
 function concatPartShader(input, output, along, offset, target) {
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const inner = sizeOf(output.shape.slice(along + 1));
     const part = input.shape[along] * inner;
     const total = output.shape[along] * inner;

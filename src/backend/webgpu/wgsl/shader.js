@@ -8,11 +8,21 @@ import { MAX_F32, MIN_F32, QUANTIZE_F32, RELU_F32, SIGMOID_F32, TANH_F32, WRAP_T
 import { MATH } from "./math.js";
 import { floatRounding, tableRounding } from "./rounding.js";
 
-// The zero of each type that values are calculated in.
-export const ZERO = { "f32": "0.0", "i32": "0i", "u32": "0u" };
+// The zero of each type that values are calculated in (f64: of the "vulkan" backend, whose
+// Shader the shaders of shaders/ are also built with, through shaderFor()).
+export const ZERO = { "f32": "0.0", "i32": "0i", "u32": "0u", "f64": "f64(0.0)" };
 
 // Invocations per workgroup, in every kernel but the tiled matmul.
 export const WORKGROUP = 256;
+
+/**
+ * The Shader a shader for a device of `target` is built with: the target's own class where it
+ * names one (the "vulkan" backend's, kernels/shader.js there, which builds the same shaders for
+ * its dtypes), else this one.
+ */
+export function shaderFor(target) {
+    return new (target.Shader ?? Shader)(target);
+}
 
 /**
  * Builds one compute shader for a device. It knows how the device holds each dtype (see

@@ -3,10 +3,10 @@
 // other. See ops/definitions/gather.js.
 
 import { sizeOf } from "../../../core/graph/shape.js";
-import { perElement, Shader, ZERO } from "../wgsl/index.js";
+import { perElement, shaderFor, ZERO } from "../wgsl/index.js";
 
-// The row an index names, and whether it names one, for an index held as i32 or u32 (narrower
-// integers are held in those). An index that names no row picks zeros and adds nothing (see
+// The row an index names, and whether it names one, for an index (read with shader.load())
+// calculated as i32 or u32 (narrower integers are calculated in those). An index that names no row picks zeros and adds nothing (see
 // ops/definitions/gather.js). indexSelect and indexAdd use it too (pick.js), for slices.
 export function rowOf(shader, indexDType, rows) {
     return shader.computeOf(indexDType) === "i32"
@@ -17,7 +17,7 @@ export function rowOf(shader, indexDType, rows) {
 // One invocation per result element. Rows are copied as they are stored. A bad index gives
 // zeros: the value of the dtype nearest to 0, as on the host (a codebook may lack 0).
 export function gatherRowsShader(node, target) {
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const [x, indices] = node.inputs;
     const { dtype } = node.output;
     const rows = x.shape[0];
@@ -30,7 +30,7 @@ export function gatherRowsShader(node, target) {
         ...shader.buffers([x.dtype, indices.dtype], [dtype]),
         "",
         ...main.lines,
-        `    let index = input1[i / ${width}u];`,
+        `    let index = ${shader.load(`input1[i / ${width}u]`, indices.dtype)};`,
         `    if (${index.valid("index")}) {`,
         `        output0[i] = input0[${index.row("index")} * ${width}u + i % ${width}u];`,
         "    } else {",
@@ -46,7 +46,7 @@ export function gatherRowsShader(node, target) {
 // elements times the indices: fine for small tables, slow for large vocabularies, which
 // scatterAddListedPasses() is for.
 export function scatterAddShader(node, target) {
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const [indices, values] = node.inputs;
     const { dtype } = node.output;
     const positions = sizeOf(indices.shape);
@@ -63,7 +63,7 @@ export function scatterAddShader(node, target) {
         `    let column = i % ${width}u;`,
         `    var sum = ${ZERO[type]};`,
         `    for (var p = 0u; p < ${positions}u; p++) {`,
-        `        if (${index.named("input0[p]", "row")}) {`,
+        `        if (${index.named(shader.load("input0[p]", indices.dtype), "row")}) {`,
         `            let v = ${shader.load(`input1[p * ${width}u + column]`, values.dtype)};`,
         `            sum += ${shader.widen("v", values.dtype, type)};`,
         "        }",
@@ -98,7 +98,7 @@ export function scatterAddListsPay(node) {
  * uses it too (pick.js).
  */
 export function indexListsPass(target, indices, rows, input) {
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const main = perElement(rows, shader.maxWorkgroups, "row");
     const index = rowOf(shader, indices.dtype, rows);
     const lines = [
@@ -108,7 +108,7 @@ export function indexListsPass(target, indices, rows, input) {
         ...main.lines,
         `    var last = ${NONE};`,
         `    for (var p = 0u; p < ${sizeOf(indices.shape)}u; p++) {`,
-        `        if (${index.named("input0[p]", "row")}) {`,
+        `        if (${index.named(shader.load("input0[p]", indices.dtype), "row")}) {`,
         `            if (last == ${NONE}) {`,
         "                scratch[row] = p;",
         "            } else {",
@@ -173,7 +173,7 @@ export function scatterAddListedPasses(node, target) {
     const positions = sizeOf(indices.shape);
     const width = sizeOf(values.shape.slice(indices.shape.length));
     const count = sizeOf(node.output.shape);
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const main = perElement(count, shader.maxWorkgroups);
     const summed = [
         ...listedBuffers(shader, values.dtype, dtype),

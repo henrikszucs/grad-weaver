@@ -12,7 +12,7 @@
 
 import { sizeOf } from "../../../core/graph/shape.js";
 import { convolutionGeometry } from "../../gpu/geometry.js";
-import { Shader, ZERO } from "../wgsl/index.js";
+import { shaderFor, ZERO } from "../wgsl/index.js";
 import { productShaders } from "./products.js";
 import { splitProduct, splitting } from "./split-product.js";
 import { stored } from "./stored.js";
@@ -143,7 +143,7 @@ export const convSplitPays = shaders.splitPays;
 
 // conv2dKernelGradient: the gradient of conv2d with respect to its kernel, a split product.
 export function conv2dKernelGradientTiledPasses(node, target) {
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const [x, gradient] = node.inputs;
     const { dtype } = node.output;
     const [batch, height, width, inChannels] = x.shape;

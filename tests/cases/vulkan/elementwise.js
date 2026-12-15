@@ -2,13 +2,16 @@
 // device holds, float64 and the 8- and 16-bit integers in their own widths among them, run as one
 // kernel each, as the interpreter; a group with more inputs than a kernel's push constants hold
 // addresses for is split; random graphs agree; and a device opened without its optional features
-// widens them as WebGPU does. The ops one at a time, in every dtype, are the conformance sweep's
+// widens them as WebGPU does; and a value of 2.5 GiB, past WebGPU's limit of a binding, is
+// calculated on. The ops one at a time, in every dtype, are the conformance sweep's
 // (conformance.js). Run in Node by tests/vulkan/vulkan-elementwise.test.js.
 
 import { getResource } from "../../../src/backend/resources.js";
 import { BATCH } from "../../../src/core/graph/batch.js";
 import { Random } from "../../../src/core/random.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";
+import { DeviceVariableStore } from "../../../src/core/runtime/variables/index.js";
+import { Tensor } from "../../../src/core/tensor/index.js";
 import { caseList, check, compare, newGraph, same } from "../webgpu/checks.js";
 import { onResource } from "../webgpu/tensors.js";
 
@@ -84,6 +87,32 @@ add("a group with more inputs than a kernel's push constants hold addresses for 
         check(fused.every((node) => node.kernel === "vulkan.generated"), "fused units on the GPU");
         const feeds = Object.fromEntries(inputs.map((_, index) => [`x${index}`, [[index, -index, 0.5], [1, 3]]]));
         same(await compare(device, graph, { "fetches": [total] }, feeds, options("vulkan")), [[(count * (count - 1)) / 2, -(count * (count - 1)) / 2, count / 2]], "sum");
+    });
+});
+
+add("a value of 2.5 GiB, past WebGPU's 2 GiB a binding, is made, calculated on and summed on the GPU", async () => {
+    await onResource({ "backend": "vulkan", "options": {} }, async (resource) => {
+        const { device } = getResource(resource);
+        // 671,088,640 floats: 2.5 GiB; every partial sum of whole numbers is exact in float32.
+        const count = 5 * 2 ** 27;
+        const { graph, ops } = newGraph();
+        const x = ops.input("x", [1]);
+        const large = ops.mul(ops.add(ops.broadcastTo(x, [count]), 1), 2);
+        const step = { "fetches": [ops.reduceSum(large), ops.slice(large, 0, count - 3, 3)] };
+        const executable = new Executable(graph, step, { "backend": "vulkan", device });
+        const variables = new DeviceVariableStore(graph, device);
+        try {
+            const plan = executable.plan(1);
+            check(plan.nodes.every((node) => node.kernel.startsWith("vulkan.") || node.kernel === "(shares memory)"), plan.nodes.map((node) => node.kernel).join(", "));
+            const input = new Tensor([0.5], [1]);
+            const [sum, tail] = await executable.run({ "feeds": { "x": input }, variables });
+            same(Array.from(await sum.data()), [count * 3], "the sum of 2.5 GiB of threes");
+            same(Array.from(await tail.data()), [3, 3, 3], "its last elements");
+            [input, sum, tail].forEach((tensor) => tensor.dispose());
+        } finally {
+            executable.dispose();
+            variables.dispose();
+        }
     });
 });
 

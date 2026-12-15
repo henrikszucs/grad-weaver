@@ -5,7 +5,7 @@
 // decomposition. Other dtypes are lowered to the decomposition by the compiler.
 
 import { normalizeAxis, sizeOf } from "../../../core/graph/shape.js";
-import { gridFor, perElement, rowBands, Shader, treeCombine, WORKGROUP } from "../wgsl/index.js";
+import { gridFor, perElement, rowBands, shaderFor, treeCombine, WORKGROUP } from "../wgsl/index.js";
 
 /**
  * softmax and logSoftmax: one invocation per row along the axis, which finds the largest value,
@@ -19,7 +19,7 @@ export function softmaxRowsPasses(node, target) {
 
 // The pass of softmaxRowsPasses() for `count` rows from `first` on.
 function softmaxShader(node, target, first, count) {
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const [x] = node.inputs;
     const { length, inner } = rowsOf(node);
     const main = perElement(count, shader.maxWorkgroups, "r", [], first);
@@ -77,7 +77,7 @@ export function softmaxSharedPays(node) {
  * result and divides it by the sum afterwards, so that it is calculated once.
  */
 export function softmaxSharedShader(node, target) {
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const [x] = node.inputs;
     const { length, inner, rows } = rowsOf(node);
     const grid = gridFor(rows, 1, shader.maxWorkgroups);

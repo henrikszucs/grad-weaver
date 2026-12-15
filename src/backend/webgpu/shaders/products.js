@@ -3,7 +3,7 @@
 // chunks that run side by side (split-product.js), with the rule for when splitting pays; and for
 // products of few rows, a pass of its own (rows-product.js).
 
-import { Shader } from "../wgsl/index.js";
+import { shaderFor } from "../wgsl/index.js";
 import { MOST_ROWS, rowsProduct } from "./rows-product.js";
 import { splitProduct, splitting } from "./split-product.js";
 import { tiledProduct } from "./tiled.js";
@@ -37,19 +37,19 @@ export function productShaders(productOf, sizesOf) {
     };
     return {
         "tiled": (node, target) => {
-            const shader = new Shader(target);
+            const shader = shaderFor(target);
             const { product, store } = productOf(shader, node);
             const { lines, workgroups } = tiledProduct({ ...product, store, "maxWorkgroups": shader.maxWorkgroups, "parallelWorkgroups": shader.parallelWorkgroups });
             const source = shader.source([...shader.buffers(node.inputs.map((input) => input.dtype), [node.output.dtype], node.packed), "", ...lines]);
             return { source, workgroups, "count": (product.products ?? 1) * product.M * product.N };
         },
         "split": (node, target) => {
-            const shader = new Shader(target);
+            const shader = shaderFor(target);
             const { product, store } = productOf(shader, node);
             return splitProduct(shader, node.inputs.map((input) => input.dtype), node.output.dtype, { ...product, ...splitOf(node, target) }, store, node.packed);
         },
         "rows": (node, target) => {
-            const shader = new Shader(target);
+            const shader = shaderFor(target);
             const { product, store } = productOf(shader, node);
             const { lines, workgroups } = rowsProduct({ ...product, store, "maxWorkgroups": shader.maxWorkgroups, "parallelWorkgroups": shader.parallelWorkgroups });
             const source = shader.source([...shader.buffers(node.inputs.map((input) => input.dtype), [node.output.dtype], node.packed), "", ...lines]);

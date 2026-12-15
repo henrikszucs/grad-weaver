@@ -381,6 +381,31 @@ test("placement: a GPU leaves float64, and small work on values the host has, to
     assert.equal(forced[program.instructions.findIndex((instruction) => instruction.op === "matmul")], HOST);
 });
 
+test("placement: a small accumulator that only its update reads (a metric's sum) is updated on the host, also on a GPU that holds float64", () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 4]);
+    const weights = graph.addVariable("weights", [4, 4]);
+    const total = graph.addVariable("total", [], { "dtype": "float64" });
+    const scale = graph.addVariable("scale", [], { "dtype": "float64" });
+    const product = ops.matmul(x, ops.read(weights));
+    const sum = ops.reduceSum(ops.cast(product, "float64"));
+    // An accumulator: only its own update reads it.
+    ops.assign(total, ops.add(ops.read(total), sum));
+    // Not one: the step reads it elsewhere too.
+    const scaled = ops.mul(ops.read(scale), sum);
+    ops.assign(scale, ops.add(ops.read(scale), sum));
+    const program = buildProgram(graph, { "fetches": [scaled], "assigns": graph.nodes.filter((node) => node.op === "assign") });
+    const location = place(program, { "canRun": () => true, "canStore": () => true });
+    const where = (op, dtype) => program.instructions
+        .map((instruction, position) => (instruction.op === op && program.values[instruction.output].dtype === dtype ? location[position] : null))
+        .filter((found) => found !== null);
+    assert.deepEqual(where("matmul", "float32"), [DEVICE]);
+    // The batch's sum on the GPU, read back with the step's results; the accumulator's update on the host.
+    assert.deepEqual(where("reduceSum", "float64"), [DEVICE]);
+    assert.deepEqual(where("add", "float64"), [HOST, DEVICE]);
+    assert.deepEqual(where("mul", "float64"), [DEVICE]);
+});
+
 test("generated kernels match the reference bit for bit, for every op and dtype", { "skip": !canGenerate() }, () => {
     const dtypes = ["float32", "float64", "float16", "int32", "int16", "int8", "uint32", "uint16", "uint8", "bool"];
     const samples = [0, -0, 1, -1, 0.5, -2.75, 3, 127, 128, -129, 255, 256, 65535, 70000, -70000, 2 ** 31, NaN, Infinity, -Infinity, 1e-30, 0.1];

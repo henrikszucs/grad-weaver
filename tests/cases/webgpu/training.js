@@ -15,7 +15,7 @@ import { BATCH } from "../../../src/core/graph/batch.js";
 import { Random } from "../../../src/core/random.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";
 import { Tensor } from "../../../src/core/tensor/index.js";
-import { caseList, check, same, rejects, agree, newGraph } from "./checks.js";
+import { caseList, check, same, rejects, agree, gpuBackend, newGraph } from "./checks.js";
 import { accumulatedTrainingAgrees } from "../../helpers/accumulated-models.js";
 import { generationAgrees, rotaryTrainingAgrees } from "../../helpers/generation-models.js";
 import { classMetricsAgree } from "../../helpers/metric-models.js";
@@ -63,7 +63,7 @@ add("a convolutional network with pooling trains on the GPU as on the CPU", asyn
         return { model, history };
     };
     const cpu = await gw.backend.addResource({ "backend": "js" });
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     const reference = await train(cpu);
     const trained = await train(gpu);
     trained.history.forEach((epoch, index) => {
@@ -71,7 +71,7 @@ add("a convolutional network with pooling trains on the GPU as on the CPU", asyn
     });
     // The second layer's image has 4 channels: its gradient is computed directly.
     const kernels = new Set(trained.model.plan().nodes.map((node) => node.kernel));
-    for (const name of ["webgpu.conv2dBias.tiled", "webgpu.conv2dTranspose.direct", "webgpu.conv2dKernelGradient.tiled", "webgpu.reduceMax.generated"]) {
+    for (const name of [`${gpuBackend.name}.conv2dBias.tiled`, `${gpuBackend.name}.conv2dTranspose.direct`, `${gpuBackend.name}.conv2dKernelGradient.tiled`, `${gpuBackend.name}.reduceMax.generated`]) {
         check(kernels.has(name), `${name} runs on the GPU`);
     }
     await reference.model.dispose();
@@ -111,7 +111,7 @@ add("softmax cross-entropy, binary cross-entropy and their metrics train on the 
         return { model, history, evaluation };
     };
     const cpu = await gw.backend.addResource({ "backend": "js" });
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     const reference = await train(cpu);
     const trained = await train(gpu);
     // The losses agree within float32 precision. An accuracy may differ by a sample whose two
@@ -122,7 +122,7 @@ add("softmax cross-entropy, binary cross-entropy and their metrics train on the 
         [0, 2].forEach((metric) => check(Math.abs(epoch.metrics.train[metric] - reference.history[index].metrics.train[metric]) <= 0.02, `accuracy ${metric} of epoch ${index}`));
     });
     agree(trained.evaluation.losses, reference.evaluation.losses, "float64", 1e-4, "evaluated losses");
-    check(trained.model.plan().nodes.some((node) => node.kernel === "webgpu.reduceMax.generated"), "softmax's largest value is taken on the GPU");
+    check(trained.model.plan().nodes.some((node) => node.kernel === `${gpuBackend.name}.reduceMax.generated`), "softmax's largest value is taken on the GPU");
     await reference.model.dispose();
     await trained.model.dispose();
     await gw.backend.removeResource(cpu);
@@ -160,7 +160,7 @@ add("class numbers as targets, with padding, train on the GPU as on the CPU", as
         return { model, history };
     };
     const cpu = await gw.backend.addResource({ "backend": "js" });
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     const reference = await train(cpu);
     const trained = await train(gpu);
     trained.history.forEach((epoch, index) => {
@@ -177,7 +177,7 @@ add("class numbers as targets, with padding, train on the GPU as on the CPU", as
 
 add("the metrics of classes count on the GPU what they count on the CPU", async () => {
     const cpu = await gw.backend.addResource({ "backend": "js" });
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     const measured = await classMetricsAgree(gpu, cpu, check);
     // On the host only the totals, in float64.
     const hosted = measured.flatMap(({ plan }) => plan).filter((node) => /^(js|wasm)\./.test(node.kernel) && node.dtype !== "float64");
@@ -188,7 +188,7 @@ add("the metrics of classes count on the GPU what they count on the CPU", async 
 
 add("losses with weights of classes and samples train on the GPU, and on it and the CPU, as on the CPU", async () => {
     const cpu = await gw.backend.addResource({ "backend": "js" });
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     const hosted = await weightedTrainingAgrees(gpu, cpu, check);
     check(hosted.length === 0, `on the host: ${hosted.join(", ")}`);
     await gw.backend.removeResource(gpu);
@@ -227,7 +227,7 @@ add("dropout, normalization, an embedding and a concatenation train on the GPU a
         return { model, history };
     };
     const cpu = await gw.backend.addResource({ "backend": "js" });
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     const reference = await train(cpu);
     const trained = await train(gpu);
     // The same values are dropped on both: otherwise the losses would differ far more.
@@ -235,7 +235,7 @@ add("dropout, normalization, an embedding and a concatenation train on the GPU a
         agree(epoch.losses.train, reference.history[index].losses.train, "float64", 1e-4, `loss of epoch ${index}`);
     });
     const kernels = new Set(trained.model.plan().nodes.map((node) => node.kernel));
-    for (const name of ["webgpu.randomUniform.philox", "webgpu.gather.rows", "webgpu.scatterAdd.direct", "webgpu.concat.copy", "webgpu.slice.copy"]) {
+    for (const name of [`${gpuBackend.name}.randomUniform.philox`, `${gpuBackend.name}.gather.rows`, `${gpuBackend.name}.scatterAdd.direct`, `${gpuBackend.name}.concat.copy`, `${gpuBackend.name}.slice.copy`]) {
         check(kernels.has(name), `${name} runs on the GPU`);
     }
     await reference.model.dispose();
@@ -284,7 +284,7 @@ add("the reshaping, merging, activation, normalization and noise layers train on
         return { model, history };
     };
     const cpu = await gw.backend.addResource({ "backend": "js" });
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     const reference = await train(cpu);
     const trained = await train(gpu);
     trained.history.forEach((epoch, index) => {
@@ -331,7 +331,7 @@ add("the recurrent layers train on the GPU as on the CPU", async () => {
         return { model, history };
     };
     const cpu = await gw.backend.addResource({ "backend": "js" });
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     const reference = await train(cpu);
     const trained = await train(gpu);
     trained.history.forEach((epoch, index) => {
@@ -386,7 +386,7 @@ add("the convolution layers of one, two and three axes train on the GPU as on th
         return { model, history };
     };
     const cpu = await gw.backend.addResource({ "backend": "js" });
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     const reference = await train(cpu);
     const trained = await train(gpu);
     trained.history.forEach((epoch, index) => {
@@ -442,7 +442,7 @@ add("the pooling layers of one, two and three axes train on the GPU as on the CP
         return { model, history };
     };
     const cpu = await gw.backend.addResource({ "backend": "js" });
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     const reference = await train(cpu);
     const trained = await train(gpu);
     trained.history.forEach((epoch, index) => {
@@ -491,7 +491,7 @@ add("Attention, AdditiveAttention and GroupQueryAttention train on the GPU as on
         return { model, history };
     };
     const cpu = await gw.backend.addResource({ "backend": "js" });
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     const reference = await train(cpu);
     const trained = await train(gpu);
     trained.history.forEach((epoch, index) => {
@@ -542,7 +542,7 @@ const smallTransformer = (mask, dropout = 0.2) => async () => {
         return { model, history };
     };
     const cpu = await gw.backend.addResource({ "backend": "js" });
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     const reference = await train(cpu);
     const trained = await train(gpu);
     trained.history.forEach((epoch, index) => {
@@ -553,15 +553,15 @@ const smallTransformer = (mask, dropout = 0.2) => async () => {
     const nodes = trained.model.plan().nodes;
     const kernels = nodes.map((node) => node.kernel);
     const expected = dropout > 0
-        ? ["webgpu.dense.", "webgpu.attentionDropout.", "webgpu.attentionDropoutGrad."]
-        : ["webgpu.dense.", "webgpu.attention.", "webgpu.attentionGrad."];
+        ? [`${gpuBackend.name}.dense.`, `${gpuBackend.name}.attentionDropout.`, `${gpuBackend.name}.attentionDropoutGrad.`]
+        : [`${gpuBackend.name}.dense.`, `${gpuBackend.name}.attention.`, `${gpuBackend.name}.attentionGrad.`];
     for (const prefix of expected) {
         check(kernels.some((kernel) => kernel.startsWith(prefix)), `${prefix}* runs on the GPU: ${[...new Set(kernels)].join(", ")}`);
     }
     // So does the padding mask's "or" (maximum); its "and" with the causal mask is the attention
     // op's own.
     if (mask) {
-        const generated = nodes.filter((node) => node.kernel === "webgpu.generated").map((node) => node.op);
+        const generated = nodes.filter((node) => node.kernel === `${gpuBackend.name}.generated`).map((node) => node.op);
         check(generated.some((group) => group.includes("maximum")), `maximum runs on the GPU: ${generated.join(", ")}`);
     }
     await reference.model.dispose();
@@ -611,7 +611,7 @@ async function trainReadme(resource, { epochs = 3, onBatchEnd, optimizer = new g
 
 add("the optimizers train the README model on the GPU as on the CPU, updating its weights there", async () => {
     const cpu = await gw.backend.addResource({ "backend": "js" });
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     try {
         for (const make of [
             () => new gw.optimizers.SGD({ "learningRate": 0.05, "momentum": 0.9, "nesterov": true, "weightDecay": 0.01 }),
@@ -647,7 +647,7 @@ add("the optimizers train the README model on the GPU as on the CPU, updating it
             const updates = trained.model.plan().nodes.filter((node) => node.layer === "optimizer");
             const scalar = (node) => node.dtype === "float64" || node.op.replace(/^fused\((.*)\)$/, "$1").split(", ").at(-1) === "cast";
             const hosted = updates.filter((node) => /^(js|wasm)\./.test(node.kernel) && !scalar(node));
-            check(updates.some((node) => node.kernel.startsWith("webgpu.")) && hosted.length === 0, `${name}, on the host: ${hosted.map((node) => `${node.op} (${node.dtype})`).join(", ")}`);
+            check(updates.some((node) => node.kernel.startsWith(`${gpuBackend.name}.`)) && hosted.length === 0, `${name}, on the host: ${hosted.map((node) => `${node.op} (${node.dtype})`).join(", ")}`);
             await reference.model.dispose();
             await trained.model.dispose();
         }
@@ -680,7 +680,7 @@ add("the regression losses train a model on the GPU as on the CPU, their work th
         return { model, history, prediction };
     };
     const cpu = await gw.backend.addResource({ "backend": "js" });
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     try {
         for (const make of [
             () => new gw.losses.MeanAbsoluteError(), () => new gw.losses.Huber({ "delta": 0.5 }), () => new gw.losses.LogCosh(),
@@ -724,7 +724,7 @@ add("the classification and segmentation losses train a model on the GPU as on t
         return { model, history, prediction };
     };
     const cpu = await gw.backend.addResource({ "backend": "js" });
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     try {
         for (const [make, numbers = false, activation] of CLASSIFICATION_LOSSES) {
             const random = new Random(4, "classification data");
@@ -750,7 +750,7 @@ add("the classification and segmentation losses train a model on the GPU as on t
 
 add("the README model trains on the GPU as on the CPU, waiting for the GPU once per step", async () => {
     const cpu = await gw.backend.addResource({ "backend": "js" });
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     const reference = await trainReadme(cpu);
 
     // Count how often a step sends work and waits for it.
@@ -777,7 +777,7 @@ add("the README model trains on the GPU as on the CPU, waiting for the GPU once 
     // The layers' products, and those of their gradients, which read transposes as they are (of
     // few rows, at this batch size, on the kernel of few rows).
     const products = trained.model.plan().nodes.map((node) => node.kernel);
-    const onGpu = (op) => products.some((name) => name.startsWith(`webgpu.${op}.`));
+    const onGpu = (op) => products.some((name) => name.startsWith(`${gpuBackend.name}.${op}.`));
     check(onGpu("dense") && onGpu("matmulTransposed"), `products on the GPU: ${products.join(", ")}`);
 
     await reference.model.dispose();
@@ -789,7 +789,7 @@ add("the README model trains on the GPU as on the CPU, waiting for the GPU once 
 });
 
 add("calls during training on the GPU change nothing: steps take turns on the device", async () => {
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     const plainRun = await trainReadme(gpu);
     // An evaluation that is not awaited goes on while training does, and a prediction runs
     // between two steps. Neither trains, so training must come out exactly the same.
@@ -835,7 +835,7 @@ async function trainNarrow(dtype) {
     const losses = [];
     const evaluations = [];
     let plan = null;
-    for (const backend of ["js", "webgpu"]) {
+    for (const backend of ["js", gpuBackend.name]) {
         const resource = await gw.backend.addResource({ backend });
         const input = new gw.layers.Input({ "shape": [6] });
         const hidden = new gw.layers.Dense({ "units": 8, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 6 }) }).connect(input);
@@ -859,7 +859,7 @@ async function trainNarrow(dtype) {
             "declared": (await model.evaluate(dataset)).losses[0],
             "master": (await model.evaluate(dataset, { "weights": "master" })).losses[0]
         });
-        if (backend === "webgpu") {
+        if (backend === gpuBackend.name) {
             plan = model.plan();
         }
         await model.dispose();
@@ -870,7 +870,7 @@ async function trainNarrow(dtype) {
 
 add("a float16 layer trains on the GPU, widened", async () => {
     const { cpu, gpu, plan } = await trainNarrow("float16");
-    check(plan.nodes.some((node) => node.op === "matmul" && node.dtype === "float16" && node.kernel === "webgpu.matmul.tiled"), "float16 matmul on the GPU");
+    check(plan.nodes.some((node) => node.op === "matmul" && node.dtype === "float16" && node.kernel === `${gpuBackend.name}.matmul.tiled`), "float16 matmul on the GPU");
     // A float32 difference on the GPU can move a float16 value by a step.
     agree(gpu, cpu, "float64", 1e-2, "losses");
 });
@@ -878,7 +878,7 @@ add("a float16 layer trains on the GPU, widened", async () => {
 add("an fp8 layer trains on the GPU with float32 master weights, which evaluate() can measure", async () => {
     const { cpu, gpu, evaluations, plan } = await trainNarrow("fp8_e4m3");
     // The optimizer updates the float32 master on the GPU; the forward pass rounds it to fp8.
-    check(plan.nodes.some((node) => node.op === "matmul" && node.dtype === "fp8_e4m3" && node.kernel === "webgpu.matmul.tiled"), "fp8 matmul on the GPU");
+    check(plan.nodes.some((node) => node.op === "matmul" && node.dtype === "fp8_e4m3" && node.kernel === `${gpuBackend.name}.matmul.tiled`), "fp8 matmul on the GPU");
     check(!plan.nodes.some((node) => node.layer === "optimizer" && node.dtype === "fp8_e4m3"), "the optimizer works in float32");
     // A float32 difference on the GPU can move a master across an fp8 tie, so the losses agree
     // within a few percent; the masters themselves are float32 and agree closely.
@@ -893,7 +893,7 @@ add("int8 and int4 scaled weights train on the GPU as on the CPU, and their file
     // from the same values.
     const runs = [];
     const cpu = await gw.backend.addResource({ "backend": "js" });
-    for (const backend of ["js", "webgpu"]) {
+    for (const backend of ["js", gpuBackend.name]) {
         const resource = backend === "js" ? cpu : await gw.backend.addResource({ backend });
         const input = new gw.layers.Input({ "shape": [8] });
         const hidden = new gw.layers.Dense({ "name": "hidden", "units": 8, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 6 }) }).connect(input);
@@ -921,7 +921,7 @@ add("int8 and int4 scaled weights train on the GPU as on the CPU, and their file
     }
     const [onCpu, onGpu] = runs;
     // The rounding, a reduction and element-wise ops, runs on the GPU.
-    const host = onGpu.plan.nodes.filter((node) => (node.layer === "hidden" || node.layer === "output") && !node.kernel.startsWith("webgpu."));
+    const host = onGpu.plan.nodes.filter((node) => (node.layer === "hidden" || node.layer === "output") && !node.kernel.startsWith(`${gpuBackend.name}.`));
     check(host.length === 0, `on the host: ${host.map((node) => `${node.op} ${node.kernel}`).join(", ")}`);
     // A float32 difference on the GPU can move a master across a halfway point between two
     // codes, so the losses agree within a few percent; the masters are float32.
@@ -938,14 +938,27 @@ add("int8 and int4 scaled weights train on the GPU as on the CPU, and their file
     await gw.backend.removeResource(cpu);
 });
 
-add("a float64 layer trains, with that part on the host", async () => {
+// True if the GPU that the cases run on holds float64 ("vulkan" on most GPUs; "webgpu" never).
+async function gpuHoldsFloat64() {
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
+    try {
+        return getResource(gpu).device.canStore("float64");
+    } finally {
+        await gw.backend.removeResource(gpu);
+    }
+}
+
+add("a float64 layer trains as on the CPU: on the host, or on a GPU that holds float64 on it", async () => {
+    const holds = await gpuHoldsFloat64();
     const { cpu, gpu, plan } = await trainNarrow("float64");
-    check(plan.nodes.some((node) => node.op === "matmul" && node.dtype === "float64" && node.kernel.startsWith("js.")), "float64 matmul on the host");
+    const runs = holds ? `${gpuBackend.name}.` : "js.";
+    check(plan.nodes.some((node) => node.op === "matmul" && node.dtype === "float64" && node.kernel.startsWith(runs)), `float64 matmul on ${holds ? "the GPU" : "the host"}`);
     agree(gpu, cpu, "float64", 1e-4, "losses");
 });
 
 add("diagnostics tell which dtypes run widened on the GPU, and what runs on the host", async ({ device }) => {
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const holds = await gpuHoldsFloat64();
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     const modelWith = async (dtype) => {
         const input = new gw.layers.Input({ "shape": [6] });
         let last = new gw.layers.Dense({ "units": 8, "name": "hidden" }).connect(input);
@@ -963,30 +976,35 @@ add("diagnostics tell which dtypes run widened on the GPU, and what runs on the 
     };
     const summary = (model) => model.diagnostics().map(({ level, code, dtype, computeDType, storageDType }) => [level, code, dtype, computeDType, storageDType].filter(Boolean).join(" "));
 
-    // The built-in loss, metric and optimizer keep small sums in float64, on the host: an info.
+    // The built-in loss, metric and optimizer keep small sums in float64, on the host: an info, on
+    // a GPU without float64.
     const plain = await modelWith(null);
-    same(summary(plain), ["info dtype-on-host float64"], "plain model");
-    same(plain.diagnostics()[0].layers, ["loss:mse", "metric:psnr", "optimizer"], "where the float64 comes from");
+    same(summary(plain), holds ? [] : ["info dtype-on-host float64"], "plain model");
+    if (!holds) {
+        same(plain.diagnostics()[0].layers, ["loss:mse", "metric:psnr", "optimizer"], "where the float64 comes from");
+    }
     await plain.dispose();
 
     // fp8 runs on the GPU, calculated in float32 and stored in 16 bits where it can be.
     const fp8 = await modelWith("fp8_e4m3");
-    const stored = device.target.f16 ? "float16" : "float32";
-    same(summary(fp8), [`warning dtype-widened fp8_e4m3 float32 ${stored}`, "info dtype-on-host float64", "info master-weights fp8_e4m3"], "fp8 model");
+    const stored = device.storageDType("fp8_e4m3");
+    same(summary(fp8), [`warning dtype-widened fp8_e4m3 float32 ${stored}`, ...(holds ? [] : ["info dtype-on-host float64"]), "info master-weights fp8_e4m3"], "fp8 model");
     check(fp8.diagnostics()[0].message.includes("The results are fp8_e4m3's; the speed is float32's."), fp8.diagnostics()[0].message);
     await fp8.dispose();
 
-    // A float64 layer of the user's own runs on the host: a warning.
+    // A float64 layer of the user's own runs on the host, on a GPU without float64: a warning.
     const wide = await modelWith("float64");
-    same(summary(wide), ["warning dtype-on-host float64"], "float64 model");
-    check(wide.diagnostics()[0].layers.includes("narrow"), "the layer is named");
+    same(summary(wide), holds ? [] : ["warning dtype-on-host float64"], "float64 model");
+    if (!holds) {
+        check(wide.diagnostics()[0].layers.includes("narrow"), "the layer is named");
+    }
     await wide.dispose();
     await gw.backend.removeResource(gpu);
 
     // A sum of saturating integers could wrap on the GPU, so it runs on the host.
     const { graph, ops } = newGraph();
     const x = ops.input("x", [BATCH, 8], "int4");
-    const executable = new Executable(graph, { "fetches": [ops.reduceSum(x, [1]), ops.add(x, x)] }, { "backend": "webgpu", device, "resource": "test-gpu" });
+    const executable = new Executable(graph, { "fetches": [ops.reduceSum(x, [1]), ops.add(x, x)] }, { "backend": gpuBackend.name, device, "resource": "test-gpu" });
     const notes = summarize(executable.notes, "test-gpu");
     executable.dispose();
     // The sum is calculated in float64 on the host, the doubling in int32 on the GPU. (Nodes of a
@@ -999,7 +1017,7 @@ add("diagnostics tell which dtypes run widened on the GPU, and what runs on the 
 });
 
 add("a model trained on the GPU saves, resumes exactly from a checkpoint, and loads on the CPU", async () => {
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     const cpu = await gw.backend.addResource({ "backend": "js" });
     const input = new gw.layers.Input({ "shape": [6] });
     const hidden = new gw.layers.Dense({ "units": 8, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 6 }) }).connect(input);
@@ -1057,7 +1075,7 @@ add("a model trained on the GPU saves, resumes exactly from a checkpoint, and lo
 
 add("on the GPU the next batch loads while a step runs, and a pass that ends early frees it", async () => {
     const before = gw.memory();
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     const cpu = await gw.backend.addResource({ "backend": "js" });
     const random = new Random(41, "ahead");
     const samples = Array.from({ "length": 40 }, () => Array.from({ "length": 8 }, () => random.uniform()));
@@ -1103,7 +1121,7 @@ add("on the GPU the next batch loads while a step runs, and a pass that ends ear
             await model.fit(dataset, { "epochs": 1, "callbacks": { "onBatchEnd": () => model.dispose() } });
         }
         {
-            const doomed = await gw.backend.addResource({ "backend": "webgpu" });
+            const doomed = await gw.backend.addResource({ "backend": gpuBackend.name });
             const { model, dataset } = await setup(doomed);
             await rejects(model.fit(dataset, { "epochs": 1, "callbacks": { "onBatchEnd": () => gw.backend.removeResource(doomed) } }),
                 (error) => error instanceof gw.errors.ResourceLostError, "fit on a removed resource");
@@ -1118,7 +1136,7 @@ add("on the GPU the next batch loads while a step runs, and a pass that ends ear
 });
 
 add("without a callback after every batch, steps follow each other on the GPU, with the same results", async () => {
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     // Counts the steps in flight: sent to the device, their results not read back yet.
     const device = getResource(gpu).device;
     const submit = device.submit.bind(device);
@@ -1175,10 +1193,11 @@ add("without a callback after every batch, steps follow each other on the GPU, w
         check(following.inFlight === 2 && waiting.inFlight === 1, `steps in flight: ${following.inFlight} and ${waiting.inFlight}`);
         same(following.history, waiting.history, "losses");
         same(following.predicted, waiting.predicted, "predictions");
-        // A step that sends work to the device twice (a float64 layer between two of the GPU)
-        // keeps its turn until its results are read back.
+        // A step that sends work to the device twice (a float64 layer between two of the GPU, on a
+        // GPU without float64) keeps its turn until its results are read back.
+        const holds = await gpuHoldsFloat64();
         const twice = await train({ "narrow": "float64" });
-        check(twice.inFlight === 1, `steps in flight with a float64 layer: ${twice.inFlight}`);
+        check(twice.inFlight === (holds ? 2 : 1), `steps in flight with a float64 layer: ${twice.inFlight}`);
         // A batch whose data does not fit stops fit() there, before a later batch trains: the
         // weights are those of the batches before it.
         const stopped = await train({ "bad": 3 });
@@ -1190,7 +1209,7 @@ add("without a callback after every batch, steps follow each other on the GPU, w
 });
 
 add("removing the GPU resource during fit() stops it with ResourceLostError", async () => {
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     let removed = false;
     await rejects(trainReadme(gpu, {
         "onBatchEnd": async () => {
@@ -1204,7 +1223,7 @@ add("removing the GPU resource during fit() stops it with ResourceLostError", as
 });
 
 add("a GPU that another instance offers trains, evaluates, predicts and saves as the GPU itself", async () => {
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     // The other instance is this one, over a MessageChannel, which Node and browsers both have.
     const { port1, port2 } = new MessageChannel();
     gw.backend.offerResources(gw.backend.createChannel(port2), { "resources": [gpu] });
@@ -1241,7 +1260,7 @@ add("a GPU that another instance offers trains, evaluates, predicts and saves as
 
 add("a precision plan applied on the GPU: narrow weights and layer outputs, as on the CPU", async () => {
     const cpu = await gw.backend.addResource({ "backend": "js" });
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     const samples = waveSamples(32);
     const input = new gw.layers.Input({ "shape": [8] });
     const hidden = new gw.layers.Dense({ "name": "hidden", "units": 16, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 1 }) }).connect(input);
@@ -1278,7 +1297,7 @@ add("a precision plan applied on the GPU: narrow weights and layer outputs, as o
 });
 
 add("weights read from the GPU and set back, from the host or from the GPU, change no result", async () => {
-    const resource = await gw.backend.addResource({ "backend": "webgpu" });
+    const resource = await gw.backend.addResource({ "backend": gpuBackend.name });
     try {
         for (const [plan, place] of [[false, null], [true, null], [false, resource]]) {
             const { equal, moved } = await weightsSetBack({ plan, "resources": [resource] }, place);
@@ -1291,7 +1310,7 @@ add("weights read from the GPU and set back, from the host or from the GPU, chan
 });
 
 add("early stopping on the GPU ends with the best epoch's weights, bit for bit", async () => {
-    const resource = await gw.backend.addResource({ "backend": "webgpu" });
+    const resource = await gw.backend.addResource({ "backend": gpuBackend.name });
     try {
         for (const plan of [false, true]) {
             const { epochs, equal, moved } = await bestWeightsRestored({ plan, "resources": [resource] });
@@ -1306,7 +1325,7 @@ add("early stopping on the GPU ends with the best epoch's weights, bit for bit",
 
 add("gradients accumulated over batches train on the GPU as on the CPU, and as one large batch", async () => {
     const cpu = await gw.backend.addResource({ "backend": "js" });
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     try {
         await accumulatedTrainingAgrees(cpu, gpu, check);
     } finally {
@@ -1316,7 +1335,7 @@ add("gradients accumulated over batches train on the GPU as on the CPU, and as o
 
 add("weights with regularizers train on the GPU as on the CPU, the terms there", async () => {
     const cpu = await gw.backend.addResource({ "backend": "js" });
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     try {
         await regularizedTrainingAgrees(cpu, gpu);
     } finally {
@@ -1327,7 +1346,7 @@ add("weights with regularizers train on the GPU as on the CPU, the terms there",
 
 add("a model generates on the GPU: its decoding pass gives predict()'s scores, and those the CPU's", async () => {
     const cpu = await gw.backend.addResource({ "backend": "js" });
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     try {
         await generationAgrees(cpu, gpu);
     } finally {
@@ -1337,7 +1356,7 @@ add("a model generates on the GPU: its decoding pass gives predict()'s scores, a
 
 add("a model with rotary positions and an output layer tied to its embedding trains on the GPU as on the CPU", async () => {
     const cpu = await gw.backend.addResource({ "backend": "js" });
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     try {
         await rotaryTrainingAgrees(cpu, gpu);
     } finally {
@@ -1353,7 +1372,7 @@ add("a model with rotary positions and an output layer tied to its embedding tra
 // weights.
 add("predictions made without waiting for each other overlap on one GPU, with the results of calls made one by one", async () => {
     const random = new Random(41, "overlap");
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     const input = new gw.layers.Input({ "shape": [6] });
     const hidden = new gw.layers.Dense({ "units": 16, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 4 }) }).connect(input);
     const scores = new gw.layers.Dense({ "units": 3, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 5 }) }).connect(hidden);
@@ -1394,7 +1413,7 @@ add("predictions made without waiting for each other overlap on one GPU, with th
 
 add("an imported ONNX model (a residual block as PyTorch exports one) predicts and trains on the GPU as on the CPU", async () => {
     const cpu = await gw.backend.addResource({ "backend": "js" });
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     try {
         await onnxTrainingAgrees(cpu, gpu);
     } finally {
@@ -1406,7 +1425,7 @@ add("an imported ONNX model (a residual block as PyTorch exports one) predicts a
 // What models do since 2026-12-08, as the WebGL cases (cases/webgl/models.js) check it too.
 const onBoth = (check) => async () => {
     const cpu = await gw.backend.addResource({ "backend": "js" });
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     try {
         await check(cpu, gpu);
     } finally {

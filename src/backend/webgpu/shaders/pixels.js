@@ -5,7 +5,7 @@
 // stored numbers: an 8-bit format's 0 to 255 (a loaded value times 255, rounded), a float
 // format's values as they are.
 
-import { gridFor, Shader, WORKGROUP } from "../wgsl/index.js";
+import { gridFor, shaderFor, WORKGROUP } from "../wgsl/index.js";
 
 // A value as an 8-bit pixel stores it: rounded, 0 to 255, NaN as 0, divided by 255.
 const PIXEL_BYTE = [
@@ -116,7 +116,7 @@ function sampleLines({ width, height }, resize) {
  * for an integer dtype, which takes the nearest integer.
  */
 export function fromPixelsShader(target, { width, height, channels, normalized, dtype, resize, round }) {
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const size = resize.width * resize.height * channels;
     const { workgroups, stride } = gridFor(size, WORKGROUP, shader.maxWorkgroups);
     const value = shader.store(shader.convert("value", "float32", dtype), dtype);
@@ -166,7 +166,7 @@ export function fromPixelsShader(target, { width, height, channels, normalized, 
  * 0 to 255 (NaN as 0), divided by 255; else as it is.
  */
 export function toPixelsShader(target, { width, channels, normalized, dtype }) {
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const reads = Array.from({ "length": channels }, (_, k) => [
         `    let read${k} = ${shader.load(`input0[p * ${channels}u + ${k}u]`, dtype)};`,
         `    let v${k} = ${normalized ? `pixelByte(${shader.widen(`read${k}`, dtype, "f32")})` : shader.widen(`read${k}`, dtype, "f32")};`

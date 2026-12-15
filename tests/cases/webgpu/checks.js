@@ -287,6 +287,10 @@ export function toHalf(value) {
 export const NARROW = ["float16", "bfloat16", "fp8_e4m3", "fp8_e5m2", "fp4_e2m1", "float6_e3m2", "float16_e6m9_ieee",
     "int8", "uint8", "int16", "uint16", "int4", "uint4", "int13", "uint30"];
 
+// The GPU backend that the cases run on: "webgpu", or another that runs those it shares with
+// "webgpu" ("vulkan": tests/vulkan/vulkan-node.js sets it before it runs them).
+export const gpuBackend = { "name": "webgpu" };
+
 // A list of cases, and add(name, run), which adds one: { name, run(devices) }.
 export function caseList() {
     const cases = [];

@@ -19,8 +19,6 @@ export const ZERO = { "f64": "f64(0.0)", "f32": "0.0", "i32": "0i", "u32": "0u" 
 // Invocations per workgroup of the generated kernels.
 export const WORKGROUP = 256;
 
-const MAX_WORKGROUPS = 65535;
-
 const isFloat = (type) => type === "f32" || type === "f64";
 
 export class Shader {
@@ -32,10 +30,14 @@ export class Shader {
         this.#target = target;
     }
 
-    // Workgroups per dimension of a grid: as WebGPU's limit, so that an invocation's index, x plus
-    // y times the grid's width in invocations, is a u32.
+    // Workgroups per dimension of a grid (at most WebGPU's limit: device/target.js).
     get maxWorkgroups() {
-        return Math.min(this.#target.maxWorkgroups, MAX_WORKGROUPS);
+        return this.#target.maxWorkgroups;
+    }
+
+    // The workgroups that keep the GPU busy: work is spread over at least this many where it can be.
+    get parallelWorkgroups() {
+        return this.#target.parallelWorkgroups;
     }
 
     layout(dtype) {

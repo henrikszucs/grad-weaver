@@ -203,12 +203,19 @@ test("a network learns the 8 x 8 digits on the CPU", { "skip": await skipUnless(
     assert.ok(accuracy >= 0.9, `accuracy ${accuracy}`);
 });
 
-// A GPU resource if this runtime has one; removed after the tests.
-const gpu = await gw.backend.isAvailable("webgpu") ? await gw.backend.addResource({ "id": "datasets-gpu", "backend": "webgpu" }) : null;
-after(async () => {
-    if (gpu) {
-        await gw.backend.removeResource(gpu);
+// The GPU backends that train here: "webgpu", and "vulkan" (Node 26.9 or later), where this
+// runtime has them.
+const GPU_BACKENDS = [];
+for (const backend of ["webgpu", "vulkan"]) {
+    if (await gw.backend.isAvailable(backend)) {
+        GPU_BACKENDS.push(backend);
     }
+}
+
+// A resource of each, removed after the tests.
+const gpus = await Promise.all(GPU_BACKENDS.map((backend) => gw.backend.addResource({ "id": `datasets-${backend}`, backend })));
+after(async () => {
+    await Promise.all(gpus.map((gpu) => gw.backend.removeResource(gpu)));
 });
 
 // MNIST on part of the data: 6,000 training images for one epoch, 2,000 test images. That
@@ -232,13 +239,13 @@ async function trainMnist(resources) {
     });
 }
 
-test("a network learns MNIST on the CPU and, where there is one, on the GPU, with the same accuracy", { "skip": await skipUnless("mnist") }, async () => {
+test("a network learns MNIST on the CPU and, where there is one, on each GPU backend, with the same accuracy", { "skip": await skipUnless("mnist") }, async () => {
     const cpu = await trainMnist(undefined);
     assert.ok(cpu >= 0.8, `accuracy on the CPU ${cpu}`);
-    if (gpu) {
+    for (const [k, gpu] of gpus.entries()) {
         // Float32 on the GPU rounds differently, so the two trainings drift apart a little.
         const onGpu = await trainMnist([gpu]);
-        assert.ok(Math.abs(onGpu - cpu) <= 0.02, `accuracy on the CPU ${cpu}, on the GPU ${onGpu}`);
+        assert.ok(Math.abs(onGpu - cpu) <= 0.02, `accuracy on the CPU ${cpu}, on "${GPU_BACKENDS[k]}" ${onGpu}`);
     }
 });
 
@@ -285,15 +292,15 @@ async function trainShakespeare(resources) {
     return losses[0];
 }
 
-test("a Transformer block learns Tiny Shakespeare on the CPU and, where there is one, on the GPU, alike", { "skip": await skipUnless("tiny-shakespeare") }, async () => {
+test("a Transformer block learns Tiny Shakespeare on the CPU and, where there is one, on each GPU backend, alike", { "skip": await skipUnless("tiny-shakespeare") }, async () => {
     const cpu = await trainShakespeare(undefined);
     assert.ok(cpu < 3.1, `loss on the CPU ${cpu}`);
-    // A resource of its own: this test can start after the one the other tests share is removed.
-    if (await gw.backend.isAvailable("webgpu")) {
-        const resource = await gw.backend.addResource({ "backend": "webgpu" });
+    // Resources of their own: this test can start after the ones the other tests share are removed.
+    for (const backend of GPU_BACKENDS) {
+        const resource = await gw.backend.addResource({ backend });
         try {
             const onGpu = await trainShakespeare([resource]);
-            assert.ok(Math.abs(onGpu - cpu) <= 0.05, `loss on the CPU ${cpu}, on the GPU ${onGpu}`);
+            assert.ok(Math.abs(onGpu - cpu) <= 0.05, `loss on the CPU ${cpu}, on "${backend}" ${onGpu}`);
         } finally {
             await gw.backend.removeResource(resource);
         }

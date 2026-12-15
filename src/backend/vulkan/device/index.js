@@ -12,14 +12,13 @@ import { layoutOf, nativeDTypes, storageDTypeOf } from "../dtypes.js";
 import { Commands } from "./commands.js";
 import { Blocks, DEVICE_LOCAL, HOST_VISIBLE } from "./memory.js";
 import { Pipelines } from "./pipelines.js";
+import { targetOf } from "./target.js";
 import { Transfers } from "./transfers.js";
 
 // Device memory in blocks of 64 MiB; a buffer of more than half of one has a block of its own.
 const BLOCK = 64 * 2 ** 20;
 
-// The push constants of a kernel: as many as the device has, up to 256 bytes (Vulkan promises
-// 128). Each buffer of a kernel takes 8 bytes of them (its address); 16 are kept for its sizes.
-const PUSH_BYTES = 256;
+// Bytes of a kernel's push constants kept for its sizes (target.js): the rest are addresses.
 const KEPT_BYTES = 16;
 
 // Buffer sizes are multiples of 4 bytes, and never 0, as on WebGPU.
@@ -31,9 +30,7 @@ export class VulkanDevice {
     dtypes;
     features;
     name;
-    // What kernels are made for: { float64, float16, int16, int8, pushBytes, subgroupSize,
-    // maxWorkgroups, and the float controls by width: signedZeroInfNanPreserve, denormPreserve,
-    // roundingModeRTE }.
+    // What kernels are made for (target.js).
     target;
     #resource;
     #context;
@@ -58,23 +55,14 @@ export class VulkanDevice {
         const { physical } = context;
         this.name = physical.name;
         this.features = new Set(features);
-        const pushBytes = Math.min(PUSH_BYTES, physical.limits.maxPushConstantsSize);
-        this.target = Object.freeze({
-            ...Object.fromEntries(["float64", "float16", "int16", "int8"].map((name) => [name, this.features.has(name)])),
-            pushBytes,
-            "subgroupSize": physical.subgroupSize,
-            "maxWorkgroups": physical.limits.maxComputeWorkGroupCount[0],
-            "signedZeroInfNanPreserve": physical.signedZeroInfNanPreserve,
-            "denormPreserve": physical.denormPreserve,
-            "roundingModeRTE": physical.roundingModeRTE
-        });
+        this.target = targetOf(physical, this.features);
         this.dtypes = nativeDTypes(this.target);
         this.#commands = new Commands(context, (reason) => {
             this.#lost ??= reason;
         });
         this.#memory = new Blocks(context, { "required": DEVICE_LOCAL, "avoided": HOST_VISIBLE }, BLOCK);
         this.#transfers = new Transfers(context, this.#commands, this.target);
-        this.#pipelines = new Pipelines(context, pushBytes);
+        this.#pipelines = new Pipelines(context, this.target.pushBytes);
     }
 
     // False once the resource was removed or the device was lost.

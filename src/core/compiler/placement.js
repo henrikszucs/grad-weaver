@@ -13,6 +13,11 @@
 //   few scalars, such as the step counter and the bias correction of Adam. A GPU kernel would
 //   cost more to start than the work itself, and running it on the device would mean reading
 //   its result back.
+// - The update of a small accumulator, a variable that nothing in the step reads but the update
+//   of its own value (a metric's sums), where it takes no more than small values from the device:
+//   the host reads a metric after every batch, which a variable kept on the device would make
+//   wait for it again. The small values are read back with the step's results. On a GPU without
+//   float64, which the built-in metrics sum in, that is where their work is anyway.
 // - `dim`: its value follows from shapes alone, so it never needs its input's data.
 //
 // Moving a value to the device costs little: it is written into the device's queue. Moving
@@ -59,6 +64,7 @@ export function place(program, { canRun, hostCanRun = () => true, canStore, forc
         }
     }
 
+    const updates = accumulatorUpdates(program, producer);
     const location = new Array(instructions.length);
     const onHost = (index) => {
         const value = values[index];
@@ -86,7 +92,10 @@ export function place(program, { canRun, hostCanRun = () => true, canStore, forc
             } else if (!canRun(instruction)) {
                 location[position] = HOST;
             } else {
-                const small = smallOnHost && isSmall(values[instruction.output]) && instruction.inputs.every(onHost) && hostCanRun(instruction);
+                const output = instruction.output;
+                // An accumulator's update takes small values from the device too.
+                const takes = updates.has(output) && home.get(updates.get(output)) === HOST ? (index) => onHost(index) || isSmall(values[index]) : onHost;
+                const small = smallOnHost && isSmall(values[output]) && instruction.inputs.every(takes) && hostCanRun(instruction);
                 location[position] = small ? HOST : DEVICE;
             }
         });
@@ -102,4 +111,25 @@ export function place(program, { canRun, hostCanRun = () => true, canStore, forc
             return location;
         }
     }
+}
+
+// The updates of the program's accumulators: assigned value -> variable, for each variable whose
+// value only the instruction that computes its assigned value reads, a value that nothing else
+// reads (a metric's `count = count + n`).
+function accumulatorUpdates(program, producer) {
+    const { values, instructions, assigns, fetches } = program;
+    const readers = new Map();
+    instructions.forEach((instruction, position) => instruction.inputs.forEach((input) => {
+        readers.set(input, [...(readers.get(input) ?? []), position]);
+    }));
+    const updates = new Map();
+    for (const { variable, value } of assigns) {
+        const read = values.findIndex((each) => each.kind === "variable" && each.name === variable);
+        const position = producer.get(value);
+        const own = read >= 0 && position !== undefined && (readers.get(read) ?? []).every((reader) => reader === position) && !readers.has(value) && !fetches.includes(read);
+        if (own) {
+            updates.set(value, variable);
+        }
+    }
+    return updates;
 }

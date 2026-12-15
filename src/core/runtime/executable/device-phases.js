@@ -124,17 +124,22 @@ export function finishPhases(phases, deviceAssigns) {
  * Where a run of the plan may end its turn on the device early (see inTurn() in ../turns.js):
  * at the submit of the plan's one phase that sends work, if the host work after it reads only
  * values read back at that submit, values that host work computes, constants, and variables
- * that only the host holds and only that host work reads (a metric's float64 sums), which the
- * run then reads after the submit. A variable that host work after the submit gives a new value
+ * that only the host holds and only that host work reads (a metric's sums: float64, which a GPU
+ * may not hold, or accumulators that placement updates on the host), which the run then reads
+ * after the submit. A variable that host work after the submit gives a new value
  * must be such a variable. The next step may then run up to its own submit, which changes
  * inputs, the other variables and the values computed before it, while this one waits for its
  * results; the host work after the submits of the two runs in their order.
  * - variablesOnDevice: the variables read on the device
- * - hostOnly(index):   true for a value that only the host can hold
+ * - canStore(dtype):   true for a dtype the device can hold
  * Returns null, or { phase, later, deferred }: the phase, the values whose host records the run
  * sets after the submit, and the variables among them, which it reads then.
  */
-export function turnEndOf(phases, units, phaseOf, origin, { values, hostAssigns, variablesOnDevice, hostOnly }) {
+export function turnEndOf(phases, units, phaseOf, origin, { values, hostAssigns, variablesOnDevice, canStore }) {
+    // A variable only the host holds: of a dtype the device cannot hold, or given its value on the
+    // host (an accumulator, which placement updates there: compiler/placement.js).
+    const assignedOnHost = new Set(hostAssigns.map(({ variable }) => variable));
+    const hostOnly = (index) => !canStore(values[index].dtype) || assignedOnHost.has(values[index].name);
     const sending = phases.flatMap((phase, number) => (phase.sends ? [number] : []));
     if (sending.length !== 1) {
         return null;

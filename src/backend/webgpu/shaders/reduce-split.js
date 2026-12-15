@@ -1,7 +1,7 @@
 // Reductions with few results, each a long sum: split into chunks that a workgroup each adds
 // up, then combined. Kernel selection prefers them by cost where that pays (splitPays).
 
-import { perElement, Shader, treeCombine, usesOf, WORKGROUP, ZERO } from "../wgsl/index.js";
+import { perElement, shaderFor, treeCombine, usesOf, WORKGROUP, ZERO } from "../wgsl/index.js";
 import { finishOf, reductionGeometry, smallestOf } from "./reduce.js";
 
 // A reduction with few results, each a long sum (the gradient of a bias per channel, or a sum of
@@ -23,14 +23,14 @@ export function splitPays(node) {
 // binds the input, the scratch memory (the partial results, in the type they are calculated in),
 // then the result.
 export function reduceSplitPasses(node, target) {
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const [x] = node.inputs;
     const { dtype } = node.output;
     const { results, count, base, offset } = reductionGeometry(x.shape, node.attrs.axes);
     const type = shader.computeOf(dtype);
     const max = node.op === "reduceMax";
     const combine = max ? (a, b) => shader.max(a, b, type) : (a, b) => `${a} + ${b}`;
-    const finish = finishOf(node.op, count);
+    const finish = finishOf(node.op, count, type);
     // What a result is with no elements: the largest of nothing is the smallest value, a sum of
     // nothing is 0 (and a mean of nothing NaN, see finishOf()).
     const empty = max ? smallestOf(dtype, type) : ZERO[type];

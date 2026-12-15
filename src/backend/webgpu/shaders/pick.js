@@ -5,13 +5,13 @@
 
 import { sizeOf } from "../../../core/graph/shape.js";
 import { around } from "../../../ops/reference/util.js";
-import { perElement, Shader, ZERO } from "../wgsl/index.js";
+import { perElement, shaderFor, ZERO } from "../wgsl/index.js";
 import { indexListsBytes, indexListsPass, listedBuffers, listsPay, rowOf, sumAlongList } from "./gather.js";
 
 // One invocation per result element, which copies its element of the slice its index names, as
 // stored. A bad index gives zeros: the value of the dtype nearest to 0, as on the host.
 export function indexSelectShader(node, target) {
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const [x, indices] = node.inputs;
     const { dtype } = node.output;
     const [, length, inner] = around(x.shape, node.attrs.axis);
@@ -24,7 +24,7 @@ export function indexSelectShader(node, target) {
         ...shader.buffers([x.dtype, indices.dtype], [dtype]),
         "",
         ...main.lines,
-        `    let index = input1[(i / ${inner}u) % ${count}u];`,
+        `    let index = ${shader.load(`input1[(i / ${inner}u) % ${count}u]`, indices.dtype)};`,
         `    if (${index.valid("index")}) {`,
         `        output0[i] = input0[((i / ${count * inner}u) * ${length}u + ${index.row("index")}) * ${inner}u + i % ${inner}u];`,
         "    } else {",
@@ -40,7 +40,7 @@ export function indexSelectShader(node, target) {
 // as scatterAdd's does (gather.js): fine for few indices, slow for many, which
 // indexAddListedPasses() is for.
 export function indexAddShader(node, target) {
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const [values, indices] = node.inputs;
     const { dtype } = node.output;
     const [, count, inner] = around(values.shape, node.attrs.axis);
@@ -57,7 +57,7 @@ export function indexAddShader(node, target) {
         `    let first = (i / ${size * inner}u) * ${count * inner}u + i % ${inner}u;`,
         `    var sum = ${ZERO[type]};`,
         `    for (var p = 0u; p < ${count}u; p++) {`,
-        `        if (${index.named("input1[p]", "slice")}) {`,
+        `        if (${index.named(shader.load("input1[p]", indices.dtype), "slice")}) {`,
         `            let v = ${shader.load(`input0[first + p * ${inner}u]`, values.dtype)};`,
         `            sum += ${shader.widen("v", values.dtype, type)};`,
         "        }",
@@ -86,7 +86,7 @@ export function indexAddListedPasses(node, target) {
     const [, count, inner] = around(values.shape, node.attrs.axis);
     const { size } = node.attrs;
     const total = sizeOf(node.output.shape);
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const main = perElement(total, shader.maxWorkgroups);
     const summed = [
         ...listedBuffers(shader, values.dtype, dtype),

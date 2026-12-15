@@ -4,15 +4,16 @@
 import { getDType } from "../../../core/dtype/index.js";
 import { sizeOf } from "../../../core/graph/shape.js";
 import { reductionAxes } from "../../gpu/geometry.js";
-import { offsetExpression, perElement, rowBands, Shader, treeCombine, WORKGROUP, ZERO } from "../wgsl/index.js";
+import { offsetExpression, perElement, rowBands, shaderFor, treeCombine, WORKGROUP, ZERO } from "../wgsl/index.js";
 
 // The smallest value of a dtype, as a WGSL expression of its compute type: where reduceMax
 // starts for an axis of size 0, as on the host. WGSL refuses an infinite constant, so
-// -Infinity is made from bits and a value the shader computes (o & 0u is 0).
+// -Infinity is made from bits and a value the shader computes (o & 0u is 0); f64's for the
+// "vulkan" backend, whose compiler takes the constant.
 export function smallestOf(dtype, type) {
     const { kind, bits, signed } = getDType(dtype);
     if (kind === "float") {
-        return "bitcast<f32>(0xff800000u | (o & 0u))";
+        return type === "f64" ? "bitcast<f64>(0xfff0000000000000)" : "bitcast<f32>(0xff800000u | (o & 0u))";
     }
     if (kind === "int" && signed) {
         return bits === 32 ? "bitcast<i32>(0x80000000u)" : `${-(2 ** (bits - 1))}i`;
@@ -34,14 +35,18 @@ export function reductionGeometry(shape, axes, [result, element] = ["o", "r"]) {
     };
 }
 
-// What a reduction of `count` elements stores for its sum: reduceMean divides it. A mean of
-// nothing is 0 / 0, which is NaN, as on the host. WGSL refuses a NaN constant, so its bits are
-// made from a value the shader computes (o & 0u is 0).
-export function finishOf(op, count) {
+// What a reduction of `count` elements stores for its sum (of compute type `type`): reduceMean
+// divides it. A mean of nothing is 0 / 0, which is NaN, as on the host. WGSL refuses a NaN
+// constant, so its bits are made from a value the shader computes (o & 0u is 0); f64's as
+// smallestOf()'s.
+export function finishOf(op, count, type = "f32") {
     if (op !== "reduceMean") {
         return (sum) => sum;
     }
-    return count === 0 ? () => "bitcast<f32>(0x7fc00000u | (o & 0u))" : (sum) => `${sum} / ${count}.0`;
+    if (count === 0) {
+        return () => (type === "f64" ? "bitcast<f64>(0x7ff8000000000000)" : "bitcast<f32>(0x7fc00000u | (o & 0u))");
+    }
+    return (sum) => `${sum} / ${count}.0`;
 }
 
 /**
@@ -64,7 +69,7 @@ export function reducePasses(node, target) {
  * 256th element and then combine their partial sums in workgroup memory.
  */
 function reduceShader(node, target, from, results) {
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const [x] = node.inputs;
     const { dtype } = node.output;
     const { count, base, offset } = reductionGeometry(x.shape, node.attrs.axes);
@@ -73,7 +78,7 @@ function reduceShader(node, target, from, results) {
     // (taking it twice changes nothing), so that it needs no smallest value to start from.
     const max = node.op === "reduceMax";
     const combine = max ? (a, b) => shader.max(a, b, type) : (a, b) => `${a} + ${b}`;
-    const finish = finishOf(node.op, count);
+    const finish = finishOf(node.op, count, type);
     const result = (sum) => shader.store(shader.round(finish(sum), dtype), dtype);
     const element = () => shader.widen("x", x.dtype, type);
     const first = () => [`let firstValue = ${shader.load("input0[base]", x.dtype)};`, `sum = ${shader.widen("firstValue", x.dtype, type)};`];

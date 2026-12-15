@@ -117,8 +117,17 @@ export function construct(context, type, args) {
     }
     if (type.kind === "vector") {
         const reads = args.map((arg) => valueOf(context, arg));
+        if (reads.length === 1 && reads[0].type.kind === "vector") {
+            return convertValue(context, reads[0], type);
+        }
         if (reads.length === 1) {
-            return convertValue(context, reads[0], reads[0].type.kind === "vector" ? type : type.element);
+            // A scalar, in every component.
+            const one = convertValue(context, reads[0], type.element);
+            if (one.constant !== undefined) {
+                return { type, "constant": Array(type.count).fill(one.constant) };
+            }
+            const id = materialize(context, one);
+            return { type, "id": context.f.result(Op.CompositeConstruct, typeOf(context, type), ...Array(type.count).fill(id)) };
         }
         // Components: scalars, and the components of vectors among them.
         const parts = reads.map((read) => convertValue(context, read, withScalar(read.type, type.element)));

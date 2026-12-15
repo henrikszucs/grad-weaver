@@ -9,7 +9,7 @@
 // too) and the parts all passes share. A kernel is a list of passes (passesKernel() in kernels/helpers.js).
 
 import { attentionGeometry } from "../../gpu/geometry.js";
-import { broadcastSteps, gridFor, Shader } from "../wgsl/index.js";
+import { broadcastSteps, gridFor, shaderFor } from "../wgsl/index.js";
 import { dropoutConstants, dropoutFunctions, kept, numbersLine } from "./attention-dropout.js";
 
 // Invocations per workgroup: as many rows of one head of one sample.
@@ -17,13 +17,15 @@ const ROWS = 64;
 // The vec4s of workgroup memory that a kernel's tiles take at most: 16 KB, WebGPU's least limit.
 const TILE_VEC4S = 1024;
 /**
- * The declarations of a pass's buffers: the op's inputs `inputs` (by index, bound in this order as
- * input0, ...; bools and the step as u32), with dropout its constant (attention-dropout.js), then
+ * The declarations of a pass's buffers, with `shader` (its Shader): the op's inputs `inputs` (by
+ * index, bound in this order as input0, ...; the step as u32, bools as the device holds them:
+ * u32 on WebGPU), with dropout its constant (attention-dropout.js), then
  * the statistics in scratch memory (`stats`: "read", "read_write" or null for none; as vec4u with
  * dropout, whose bits follow them), then the result (unless `result` is false).
  */
-export function declarations(node, inputs, stats = null, result = true) {
-    const lines = inputs.map((index, position) => `@group(0) @binding(${position}) var<storage, read> input${position}: array<${node.inputs[index].dtype === "float32" ? "f32" : "u32"}>;`);
+export function declarations(shader, node, inputs, stats = null, result = true) {
+    const typeOf = (dtype) => ({ "float32": "f32", "bool": shader.layout("bool").storage })[dtype] ?? "u32";
+    const lines = inputs.map((index, position) => `@group(0) @binding(${position}) var<storage, read> input${position}: array<${typeOf(node.inputs[index].dtype)}>;`);
     if (node.op.startsWith("attentionDropout")) {
         lines.push(`@group(0) @binding(${lines.length}) var<storage, read> dropout: vec4u;`);
     }
@@ -86,7 +88,7 @@ export function maskAllows(geometry, buffer, step, position) {
     const strides = broadcastSteps(maskShape, [batch, heads, steps, positions]);
     const terms = strides.map((stride, axis) => [stride, ["b", "h", step, position][axis]]).filter(([stride]) => stride !== 0)
         .map(([stride, name]) => (stride === 1 ? name : `${name} * ${stride}u`));
-    return `${buffer}[${terms.length === 0 ? "0u" : terms.join(" + ")}] != 0u`;
+    return `u32(${buffer}[${terms.length === 0 ? "0u" : terms.join(" + ")}]) != 0u`;
 }
 
 /**
@@ -176,7 +178,7 @@ export function attentionPasses(node, target) {
     const { batch, steps, heads, keyDim, positions, valueDim } = geometry;
     const dropout = node.op === "attentionDropout";
     const inputs = dropout ? [0, 1, 2, 3, 4] : [0, 1, 2, 3];
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const rows = tileRows(vec4s(keyDim) + vec4s(valueDim));
     const start = prologue(shader, geometry, steps);
     const pair = [
@@ -186,7 +188,7 @@ export function attentionPasses(node, target) {
         ...addLines("acc", dropout ? "share" : "weight", (c) => `values[t * ${vec4s(valueDim)}u + ${c}u]`, valueDim)
     ];
     const lines = [
-        ...declarations(node, inputs),
+        ...declarations(shader, node, inputs),
         ...(dropout ? ["", dropoutFunctions("input4")] : []),
         "",
         `var<workgroup> keys: array<vec4f, ${rows * vec4s(keyDim)}>;`,

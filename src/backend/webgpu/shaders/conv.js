@@ -5,13 +5,13 @@
 // end, as in matmul. Padding adds nothing.
 
 import { convolutionGeometry } from "../../gpu/geometry.js";
-import { perElement, Shader, treeCombine, WORKGROUP, ZERO } from "../wgsl/index.js";
+import { perElement, shaderFor, treeCombine, WORKGROUP, ZERO } from "../wgsl/index.js";
 import { stored } from "./stored.js";
 
 // One invocation per result element: its kernel row, kernel column, then input channel of its
 // group.
 export function conv2dShader(node, target) {
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const [x, kernel] = node.inputs;
     const { dtype } = node.output;
     const [batch, height, width, inChannels] = x.shape;
@@ -60,7 +60,7 @@ export function conv2dShader(node, target) {
 // One invocation per result element (the convolution's input side): kernel row, kernel column,
 // then output channel of its group.
 export function conv2dTransposeShader(node, target) {
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const [x, kernel] = node.inputs;
     const { dtype } = node.output;
     const [, inHeight, inWidth, outChannels] = x.shape;
@@ -111,7 +111,7 @@ export function conv2dTransposeShader(node, target) {
 // One workgroup per kernel element. Its sum runs over the batch and every result position,
 // which is long, so the workgroup's invocations share it and add their parts in a tree.
 export function conv2dKernelGradientShader(node, target) {
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const [x, gradient] = node.inputs;
     const { dtype } = node.output;
     const [batch, height, width, inChannels] = x.shape;

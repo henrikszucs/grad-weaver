@@ -4,10 +4,13 @@
 
 import { sizeOf } from "../../../core/graph/shape.js";
 import { around } from "../../../ops/reference/util.js";
-import { perElement, rowBands, Shader, ZERO } from "../wgsl/index.js";
+import { perElement, rowBands, shaderFor, ZERO } from "../wgsl/index.js";
 
-// Whether an f32 is NaN, from its bits: WGSL may assume that arithmetic sees no NaN.
-const isNaN = (value) => `((bitcast<u32>(${value}) & 0x7fffffffu) > 0x7f800000u)`;
+// Whether a float of a compute type is NaN, from its bits: WGSL may assume that arithmetic sees no
+// NaN. f64 is the "vulkan" backend's, which builds these shaders too.
+const isNaN = (value, type) => (type === "f64"
+    ? `((bitcast<u64>(${value}) & 0x7fffffffffffffff) > 0x7ff0000000000000)`
+    : `((bitcast<u32>(${value}) & 0x7fffffffu) > 0x7f800000u)`);
 
 // The head of a shader with one invocation for each of `count` rows or results from `first` on,
 // numbered `o`.
@@ -27,11 +30,12 @@ const inBands = (shader, rowsOf) => (node, target) => {
 // One invocation per result, which walks its row: a later element takes the place of the largest
 // so far only if it is larger, or NaN, and after a NaN nothing does, as on the host.
 function argMaxShader(node, target, first, count) {
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const [x] = node.inputs;
     const [, length, inner] = around(x.shape, node.attrs.axis);
     const { workgroups, lines } = head(shader, [x.dtype], [node.output.dtype], count, first);
-    const float = shader.computeOf(x.dtype) === "f32";
+    const type = shader.computeOf(x.dtype);
+    const float = type === "f32" || type === "f64";
     const read = (offset) => shader.load(`input0[first + ${offset}]`, x.dtype);
     if (length === 0) {
         lines.push("    output0[o] = 0i;");
@@ -41,9 +45,9 @@ function argMaxShader(node, target, first, count) {
             "    var index = 0i;",
             `    var largest = ${read("0u")};`,
             `    for (var j = 1u; j < ${length}u; j++) {`,
-            ...(float ? [`        if (${isNaN("largest")}) {`, "            break;", "        }"] : []),
+            ...(float ? [`        if (${isNaN("largest", type)}) {`, "            break;", "        }"] : []),
             `        let value = ${read(`j * ${inner}u`)};`,
-            `        if (${float ? `${isNaN("value")} || ` : ""}value > largest) {`,
+            `        if (${float ? `${isNaN("value", type)} || ` : ""}value > largest) {`,
             "            largest = value;",
             "            index = i32(j);",
             "        }",
@@ -61,7 +65,7 @@ export const argMaxPasses = inBands(argMaxShader, (node) => sizeOf(node.output.s
 // One invocation per row, which keeps the running sum in the type the result is calculated in
 // (float32 for floats; integers wrap, as on the host) and stores each element rounded.
 function cumulativeSumShader(node, target, first, count) {
-    const shader = new Shader(target);
+    const shader = shaderFor(target);
     const [x] = node.inputs;
     const { dtype } = node.output;
     const { exclusive, reverse } = node.attrs;
