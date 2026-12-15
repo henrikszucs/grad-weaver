@@ -76,14 +76,17 @@ add("a tensor moves to the resource and back with its values in every dtype, flo
 add("a model on the resource runs its work on another resource (compile.fallback) until the backend has kernels, and predicts as the CPU", async () => {
     const cpu = await gw.backend.addResource({ "backend": "js" });
     await onResource({ "backend": "vulkan", "options": {} }, async (resource) => {
-        const build = (resources, compile) => {
+        // Layers of their own for each model: a layer belongs to one model at a time.
+        const layers = () => {
             const input = new gw.layers.Input({ "shape": [3] });
-            const output = new gw.layers.Dense({ "name": "dense", "units": 2, "activation": "relu" }).connect(input);
-            return gw.model.create({ "inputs": [input], "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.SGD({ "learningRate": 0.1 }), resources, compile });
+            return { input, "output": new gw.layers.Dense({ "name": "dense", "units": 2, "activation": "relu" }).connect(input) };
         };
-        await rejects(build([resource], {}), (error) => error instanceof gw.errors.CompileError && /Backend "vulkan" has no kernel for: matmul/.test(error.message), "without a fallback");
-        const onGpu = await build([resource], { "fallback": `resource:${cpu}` });
-        const onCpu = await build([cpu], {});
+        const build = ({ input, output }, resources, compile) => gw.model.create({ "inputs": [input], "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.SGD({ "learningRate": 0.1 }), resources, compile });
+        // The layers of the model refused are free again, for the one with a fallback.
+        const gpuLayers = layers();
+        await rejects(build(gpuLayers, [resource], {}), (error) => error instanceof gw.errors.CompileError && /Backend "vulkan" has no kernel for: matmul/.test(error.message), "without a fallback");
+        const onGpu = await build(gpuLayers, [resource], { "fallback": `resource:${cpu}` });
+        const onCpu = await build(layers(), [cpu], {});
         await onGpu.setWeights(await onCpu.getWeights());
         const x = new gw.data.Tensor([1, 2, 3, -1, 0.5, 2], [2, 3]);
         const expected = Array.from(await (await onCpu.predict(x)).data());
