@@ -1,6 +1,6 @@
 # Plan: the `"cuda"` backend
 
-**Status:** proposed (2026-12-15); nothing is started. The owner settled the open questions the same day: CUDA 12 and 13 behind one interface, 13 first; the Node release the implementation needs; Windows on this machine first ([decisions](#decisions) 3, 9 and 10). The other decisions stand as proposed until the owner changes them.
+**Status:** proposed (2026-12-15); nothing is started. It starts after [the `"vulkan"` backend](2026-12-15-vulkan-backend.md): the owner's view (2026-12-15) is that Vulkan is the native backend of the desktop, and CUDA the extra one for NVIDIA. The owner settled the open questions the same day: CUDA 12 and 13 behind one interface, 13 first; the Node release the implementation needs; Windows on this machine first ([decisions](#decisions) 3, 9 and 10). The other decisions stand as proposed until the owner changes them.
 **Date:** 2026-12-15
 **Related:** [GPU backends and remote resources](2026-11-27-desktop-gpu-acceleration.md), whose Phase 3 decided the approach (our own kernels as PTX generated at run time, the driver alone, no vendor libraries) and which this plan carries out for NVIDIA, with one change ([decision 1](#decisions)); [the core architecture](2026-11-27-core-architecture.md) (the kernel registry, dtypes); [webgpu.md](../architecture/webgpu.md) (the GPU backend whose kernels this one follows); [backend-features.md](../architecture/backend-features.md) (what each backend runs).
 
@@ -169,4 +169,4 @@ Proposed; each is the owner's to change.
 Settled by the owner on 2026-12-15: the CUDA versions ([decision 3](#decisions)), Node ([decision 9](#decisions)), older GPUs and drivers (later, on the owner's GTX 1660 Ti: [step 7](#steps)), Linux (later: Windows first, [decision 10](#decisions)).
 
 1. **The GTX 1660 Ti** (the owner's, for later: step 7): with which driver? Its current one runs the CUDA 13 profile; an R575 or earlier driver for a while would test the CUDA 12 profile too, on the same card.
-2. **One kernel description with `"vulkan"`?** PTX and SPIR-V are both low-level; a shared description of kernels with an emitter for each would write each kernel once ([the Vulkan plan's open question 1](2026-12-15-vulkan-backend.md#open-questions)). Decided when step 2 has shown what the PTX builder needs.
+2. **One kernel description with `"vulkan"`?** PTX and SPIR-V are both low-level; a shared description of kernels with an emitter for each would write each kernel once ([the Vulkan plan's open question 1](2026-12-15-vulkan-backend.md#open-questions)). `"vulkan"` comes first, so its SPIR-V builder is made so that a PTX emitter can be added beside it; decided when this plan starts.

@@ -1,6 +1,6 @@
 # Plan: the `"vulkan"` backend
 
-**Status:** proposed (2026-12-15); nothing is started. The owner chose the native backends the same day: `"cuda"` and `"vulkan"` are planned, `"rocm"`, `"oneapi"`, `"directx"` and `"metal"` are not ([the GPU backends plan](2026-11-27-desktop-gpu-acceleration.md#decisions), decision 15). The [decisions](#decisions) below stand as proposed until the owner changes them.
+**Status:** proposed (2026-12-15); nothing is started. The owner chose the native backends the same day: `"cuda"` and `"vulkan"` are planned, `"rocm"`, `"oneapi"`, `"directx"` and `"metal"` are not ([the GPU backends plan](2026-11-27-desktop-gpu-acceleration.md#decisions), decision 15). It is the first of the two, `"cuda"` the second ([decision 11](#decisions)). The other [decisions](#decisions) stand as proposed until the owner changes them.
 **Date:** 2026-12-15
 **Related:** [GPU backends and remote resources](2026-11-27-desktop-gpu-acceleration.md) (the approach: our own kernels generated at run time, the driver alone); [the `"cuda"` backend](2026-12-15-cuda-backend.md) (the same way of reaching a driver: FFI, no addon; Windows on this machine first); [webgpu.md](../architecture/webgpu.md) (the WGSL kernels this backend's follow); [backend-features.md](../architecture/backend-features.md).
 
@@ -94,7 +94,7 @@ Checked on 2026-12-15:
 
 Each step ends with its findings written here, its tests, `npm run features`, a rebuild where `src/` changed, and a commit.
 
-1. **The device, on Windows.** The FFI module and the structure tables; instance, physical devices, device, memory, transfers, submits, timeline semaphores, a lost device, the probe. A test category `vulkan` (`tests/vulkan/`, cases in `tests/cases/vulkan/`), skipped without a Vulkan device; unit tests in Node of what needs no GPU (the structures' layouts against the headers' sizes). **Done when** tensors go to the device and back in every dtype, in Node on this machine.
+1. **The device, on Windows.** First, before anything else is built, a compute shader of SPIR-V written by hand (a few dozen words: a buffer address in push constants, each invocation writing its element) dispatched on this machine's GPU and read back: SPIR-V is this plan's largest risk, and the probe stopped short of it. Then the FFI module and the structure tables; instance, physical devices, device, memory, transfers, submits, timeline semaphores, a lost device, the probe. A test category `vulkan` (`tests/vulkan/`, cases in `tests/cases/vulkan/`), skipped without a Vulkan device; unit tests in Node of what needs no GPU (the structures' layouts against the headers' sizes). **Done when** tensors go to the device and back in every dtype, in Node on this machine.
 2. **SPIR-V and element-wise ops.** The builder, its math and rounding; the `EXPRESSION` table, fused groups; the conformance sweep's element-wise cases. **Done when** every element-wise op agrees in every dtype, float64 included.
 3. **Every op, correct.** The kernels ported from WGSL, float64 versions where WebGPU has none; the conformance sweep; the GPU cases that train models (`tests/cases/webgpu/training.js` and `tests/helpers/`). **Done when** the sweep passes and the benchmarks' models and the large networks train as on the CPU, with no float64 on the host and no 2 GiB limit.
 4. **Fast.** Products and convolutions on cooperative matrices, subgroups, tiles tuned per GPU; `bench:compare` and `large.mjs` get `"vulkan"`. **Done when** it is faster than `"webgpu"` on every benchmark on this machine, and how it stands against `"cuda"` on the same GPU is written here.
@@ -115,6 +115,7 @@ Proposed; each is the owner's to change.
 8. **No vendor libraries, no vendor extensions** but those that the KHR ones do not cover, each optional.
 9. **Windows on this machine first**, as `"cuda"`: the RTX 3090; Linux and other GPUs later ([step 6](#steps)).
 10. **It is the native backend for AMD and Intel**, in place of `"rocm"` and `"oneapi"`, which are not planned ([the GPU backends plan](2026-11-27-desktop-gpu-acceleration.md#decisions)).
+11. **First of the native backends** (the owner, 2026-12-15): Vulkan is the native backend of the desktop, for every vendor's GPU; `"cuda"` is the extra one, for what NVIDIA alone has, and starts after this one. Also: Vulkan runs on CI on lavapipe (once Linux comes), CUDA nowhere without an NVIDIA GPU.
 
 ## Testing
 
@@ -133,6 +134,6 @@ Proposed; each is the owner's to change.
 
 ## Open questions
 
-1. **One kernel description for `"cuda"` and `"vulkan"`?** Both are low-level targets in SSA-like form; a description of kernels (loops, tiles, loads, stores, math, matrix operations) with an emitter for PTX and one for SPIR-V would write each kernel once. Decided when `"cuda"`'s step 2 has shown what its builder needs.
+1. **One kernel description for `"cuda"` and `"vulkan"`?** Both are low-level targets in SSA-like form; a description of kernels (loops, tiles, loads, stores, math, matrix operations) with an emitter for PTX and one for SPIR-V would write each kernel once. This plan's SPIR-V builder comes first: built so that a PTX emitter can be added beside it, and decided when `"cuda"` starts.
 2. **AMD and Intel GPUs** for step 6: which are at hand, and when?
 3. **Where `"auto"` puts it:** after `"cuda"` (on NVIDIA) and before `"webgpu"` where step 4 shows it faster; or after `"webgpu"` until then?
