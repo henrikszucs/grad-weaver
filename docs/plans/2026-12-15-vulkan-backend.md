@@ -1,6 +1,6 @@
 # Plan: the `"vulkan"` backend
 
-**Status:** proposed (2026-12-15); nothing is started. The owner chose the native backends the same day: `"cuda"` and `"vulkan"` are planned, `"rocm"`, `"oneapi"`, `"directx"` and `"metal"` are not ([the GPU backends plan](2026-11-27-desktop-gpu-acceleration.md#decisions), decision 15). It is the first of the two, `"cuda"` the second ([decision 11](#decisions)). The other [decisions](#decisions) stand as proposed until the owner changes them.
+**Status:** proposed (2026-12-15); nothing is started. The owner chose the native backends the same day: `"cuda"` and `"vulkan"` are planned, `"rocm"`, `"oneapi"`, `"directx"` and `"metal"` are not ([the GPU backends plan](2026-11-27-desktop-gpu-acceleration.md#decisions), decision 15). It is the first of the two, `"cuda"` the second ([decision 11](#decisions)). Linux comes right after Windows ([the Linux plan](2026-12-15-linux-native-backends.md)). The other [decisions](#decisions) stand as proposed until the owner changes them.
 **Date:** 2026-12-15
 **Related:** [GPU backends and remote resources](2026-11-27-desktop-gpu-acceleration.md) (the approach: our own kernels generated at run time, the driver alone); [the `"cuda"` backend](2026-12-15-cuda-backend.md) (the same way of reaching a driver: FFI, no addon; Windows on this machine first); [webgpu.md](../architecture/webgpu.md) (the WGSL kernels this backend's follow); [backend-features.md](../architecture/backend-features.md).
 
@@ -52,6 +52,23 @@ Checked on 2026-12-15:
 | This machine, optional | the Vulkan SDK (LunarG): its validation layers, which check every call and report misuse, and `spirv-val` and `spirv-dis`, which check and show the SPIR-V we generate; RenderDoc or Nsight Graphics to capture a step | debugging; never a dependency of the library or its tests |
 | Not needed | glslang, DXC, Tint, shaderc or any compiler; Visual Studio | |
 
+## Platforms
+
+Where the backend runs: a JavaScript runtime with FFI (Node 26.9 or later, Deno, Bun), on a system whose GPU driver gives Vulkan 1.3 or later through the system's loader. Browsers and Electron's windows have no Vulkan (`"webgpu"` and WebGL are their GPU); Electron's main process has Node 24.23 in Electron 45, without `node:ffi`, until an Electron bundles Node 26.9 or later.
+
+| | System, runtime | GPUs | State |
+| --- | --- | --- | --- |
+| **First** | Windows 10 and 11, x64; Node 26.9 or later | this machine's NVIDIA RTX 3090 (Vulkan 1.4, cooperative matrices: checked) | steps 1 to 5 |
+| **Later** ([step 7](#steps)) | Windows, x64 | NVIDIA: Maxwell and later on current drivers (cooperative matrices on RTX 20 and later: the owner's GTX 1660 Ti has none); AMD: Polaris (RX 400) and later on Adrenalin (cooperative matrices on RDNA 3, RX 7000, since Adrenalin 23.7.1); Intel: Gen9 and later, Arc (whether Intel's Windows driver exposes cooperative matrices is not confirmed) | when such GPUs are at hand |
+| **Next** ([the Linux plan](2026-12-15-linux-native-backends.md), part A) | Linux, x64; Node | Mesa's drivers (RADV for AMD, ANV for Intel, NVK for NVIDIA) and NVIDIA's own; lavapipe (software, Mesa: Vulkan 1.4, float64, no cooperative matrices; checked in WSL), on which CI runs it without a GPU | right after Windows |
+| | Deno and Bun, on the systems above | the same | their FFI modules |
+| **Possible, not planned** | Windows on Arm (Snapdragon X: Adreno X1 with Vulkan 1.3); Node for Windows arm64 | Qualcomm | no device at hand |
+| | macOS on Apple silicon, through KosmicKrisp (Mesa's Vulkan on Metal, conformant to Vulkan 1.4 in 2026, macOS 26), installed by the user | Apple | adds little over `"webgpu"` on Metal: Apple GPUs have no float64; Metal is not planned ([the GPU backends plan](2026-11-27-desktop-gpu-acceleration.md#decisions), decision 15) |
+| | WSL2, through Mesa's Dozen (Vulkan on Direct3D 12) | the Windows GPU | not tested; `"cuda"` and `"webgpu"` reach the GPU there more directly |
+| **Not** | browsers, Electron's windows | — | no Vulkan: `"webgpu"`, WebGL |
+| | Android and iOS apps (React Native and the like) | — | no FFI in their JavaScript runtimes |
+| | Electron's main process | — | until it bundles Node 26.9 or later with `node:ffi` |
+
 ## Vulkan versions and extensions
 
 - **The floor: Vulkan 1.3** (January 2022), whose core has what the backend uses: timeline semaphores, buffer device addresses, 8- and 16-bit storage, float16 and int8 arithmetic (where the device has them), subgroup size control, synchronization 2. Every GPU of the last years has a driver for it (NVIDIA Maxwell and later on current drivers, AMD GCN 4 and later, Intel Gen9 and later, Qualcomm's Windows GPUs). A device below it is refused by name, with its version and `"webgpu"` as what runs instead.
@@ -98,8 +115,9 @@ Each step ends with its findings written here, its tests, `npm run features`, a 
 2. **SPIR-V and element-wise ops.** The builder, its math and rounding; the `EXPRESSION` table, fused groups; the conformance sweep's element-wise cases. **Done when** every element-wise op agrees in every dtype, float64 included.
 3. **Every op, correct.** The kernels ported from WGSL, float64 versions where WebGPU has none; the conformance sweep; the GPU cases that train models (`tests/cases/webgpu/training.js` and `tests/helpers/`). **Done when** the sweep passes and the benchmarks' models and the large networks train as on the CPU, with no float64 on the host and no 2 GiB limit.
 4. **Fast.** Products and convolutions on cooperative matrices, subgroups, tiles tuned per GPU; `bench:compare` and `large.mjs` get `"vulkan"`. **Done when** it is faster than `"webgpu"` on every benchmark on this machine, and how it stands against `"cuda"` on the same GPU is written here.
-5. **Users.** `"auto"` takes it after `"cuda"` and before `"webgpu"` where it is faster ([open question 3](#open-questions)); `addResource({ "backend": "vulkan" })` in the README and an example; the README's tables, the website's backends and Ops pages, `backend-features.md`, `docs/architecture/vulkan.md`. **Done when** the steps above are done; the plan moves to `done/` after step 6, or with it left to a plan of its own.
-6. **Later, each when its machine is there:** Linux (`libvulkan.so.1`; on CI on Mesa's lavapipe, which it installs already, without matrix units); the owner's GTX 1660 Ti (Turing without tensor cores: no cooperative matrices, the plain kernels); AMD and Intel GPUs; Deno and Bun (their FFI modules, which also query the matrix shapes).
+5. **Users.** `"auto"` takes it after `"cuda"` and before `"webgpu"` where it is faster ([open question 3](#open-questions)); `addResource({ "backend": "vulkan" })` in the README and an example; the README's tables, the website's backends and Ops pages, `backend-features.md`, `docs/architecture/vulkan.md`. **Done when** the steps above are done; the plan moves to `done/` after step 7, or with it left to a plan of its own.
+6. **Linux, right after Windows:** [the Linux plan](2026-12-15-linux-native-backends.md), part A (`libvulkan.so.1`; every case on lavapipe in WSL and on CI; a real GPU under a native Linux).
+7. **Later, each when its machine is there:** the owner's GTX 1660 Ti (Turing without tensor cores: no cooperative matrices, the plain kernels); AMD and Intel GPUs; Deno and Bun (their FFI modules, which also query the matrix shapes).
 
 ## Decisions
 
@@ -113,7 +131,7 @@ Proposed; each is the owner's to change.
 6. **Every dtype on the device**, float64 and int64 included where the device has them.
 7. **Results as on the other GPUs:** within float32 precision of the CPU (`agreement.js`).
 8. **No vendor libraries, no vendor extensions** but those that the KHR ones do not cover, each optional.
-9. **Windows on this machine first**, as `"cuda"`: the RTX 3090; Linux and other GPUs later ([step 6](#steps)).
+9. **Windows on this machine first**, as `"cuda"`: the RTX 3090; Linux right after it ([step 6](#steps), [the Linux plan](2026-12-15-linux-native-backends.md)), other GPUs later ([step 7](#steps)).
 10. **It is the native backend for AMD and Intel**, in place of `"rocm"` and `"oneapi"`, which are not planned ([the GPU backends plan](2026-11-27-desktop-gpu-acceleration.md#decisions)).
 11. **First of the native backends** (the owner, 2026-12-15): Vulkan is the native backend of the desktop, for every vendor's GPU; `"cuda"` is the extra one, for what NVIDIA alone has, and starts after this one. Also: Vulkan runs on CI on lavapipe (once Linux comes), CUDA nowhere without an NVIDIA GPU.
 
@@ -126,7 +144,7 @@ Proposed; each is the owner's to change.
 ## Risks
 
 - **SPIR-V by hand:** a wrong word fails the pipeline's creation, or worse, computes wrongly on one vendor's compiler. Mitigated by `spirv-val`, the validation layers in development, and the conformance sweep on every GPU at hand.
-- **Drivers differ:** Vulkan compute is the same API on every vendor, but compilers, subgroup sizes (32 on NVIDIA, 32 or 64 on AMD, 8 to 32 on Intel) and matrix shapes differ; kernels take them from the device, and step 6's GPUs test them.
+- **Drivers differ:** Vulkan compute is the same API on every vendor, but compilers, subgroup sizes (32 on NVIDIA, 32 or 64 on AMD, 8 to 32 on Intel) and matrix shapes differ; kernels take them from the device, and step 7's GPUs test them.
 - **`node:ffi` is experimental**, as for `"cuda"`; and the matrix shapes need function pointers on Node until it has `toFunction` (the table above until then).
 - **Matching `"cuda"` on NVIDIA:** cooperative matrices reach the same tensor cores, but CUDA's own instructions (`cp.async`, `mma.sync` shapes) may stay faster; `"auto"` prefers `"cuda"` on NVIDIA.
 - **WDDM's 2 s**, as on every GPU backend on Windows: long kernels are split.
@@ -135,5 +153,5 @@ Proposed; each is the owner's to change.
 ## Open questions
 
 1. **One kernel description for `"cuda"` and `"vulkan"`?** Both are low-level targets in SSA-like form; a description of kernels (loops, tiles, loads, stores, math, matrix operations) with an emitter for PTX and one for SPIR-V would write each kernel once. This plan's SPIR-V builder comes first: built so that a PTX emitter can be added beside it, and decided when `"cuda"` starts.
-2. **AMD and Intel GPUs** for step 6: which are at hand, and when?
+2. **AMD and Intel GPUs** for step 7: which are at hand, and when?
 3. **Where `"auto"` puts it:** after `"cuda"` (on NVIDIA) and before `"webgpu"` where step 4 shows it faster; or after `"webgpu"` until then?
