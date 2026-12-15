@@ -7,7 +7,7 @@ How GradWeaver is built, one document per part: Moved from AGENTS.md on 2026-12-
 - [cpu-backends.md](cpu-backends.md): the `"js"` and `"wasm"` backends, their kernels and threads
 - [webgpu.md](webgpu.md): the `"webgpu"` backend
 - [webgl.md](webgl.md): the `"webgl2"` and `"webgl"` backends
-- [vulkan.md](vulkan.md): the `"vulkan"` backend: Vulkan through `node:ffi`, its device, and its compiler of WGSL into SPIR-V
+- [vulkan.md](vulkan.md): the `"vulkan"` backend: Vulkan through the runtime's FFI (Node, Deno, Bun), its device, and its compiler of WGSL into SPIR-V
 - [backend-features.md](backend-features.md): what each backend does and what it lacks: its capabilities, and every dtype and op by backend (those tables generated from the registries, `src/features/`)
 - [model.md](model.md): the model's graph, several resources, remote peers, precision plans, saving and loading, export to PyTorch, layers and default names
 - [formats.md](formats.md): the codecs of other tools' files (zip, pickle), and the seam of a second bundle
@@ -171,8 +171,9 @@ src/
         vulkan/            index.js (the backend: its device and its kernels, every op;
                            docs/plans/2026-12-15-vulkan-backend.md), dtypes.js (how the device holds each dtype:
                            its own width where it has the feature, and the type it is calculated in),
-                           probe.js (the probe's shader, written with spirv/); driver/ (index.js: node:ffi and the
-                           Vulkan loader, functions.js: the functions' signatures, structures.js: the structures'
+                           probe.js (the probe's shader, written with spirv/); driver/ (index.js: the Vulkan
+                           loader, ffi.js: the runtime's FFI, Node's, Deno's or Bun's, functions.js: the
+                           functions' signatures, structures.js: the structures'
                            members, layouts.js: their offsets and Structure, results.js: VkResult and VulkanError);
                            device/ (VulkanDevice, with target.js: what its kernels are made for: tiles, blocks,
                            float controls, instance.js: the instance and the GPUs, properties.js: what a GPU
@@ -356,7 +357,8 @@ tests/
                            training/, model/, api/, tools/
     conformance/           the conformance sweep on the CPU
     gpu/                   the WebGPU cases in Node, a group of cases/webgpu/ a file (webgpu-node.js runs them)
-    vulkan/                the Vulkan cases in Node, a group of cases/vulkan/ a file (vulkan-node.js runs them)
+    vulkan/                the Vulkan cases in Node, a group of cases/vulkan/ a file (vulkan-node.js runs them),
+                           and in Deno and Bun (vulkan-runtime.mjs)
     browser/               what Playwright opens: browser-pages.js (the server, the engines), pages/ (the pages)
     reference/             comparisons with Keras and PyTorch
     datasets/, package/, website/   the downloaded datasets; the bundles in dist/; the website

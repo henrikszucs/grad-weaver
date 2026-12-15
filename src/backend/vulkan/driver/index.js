@@ -1,10 +1,10 @@
 // The "vulkan" backend's way to Vulkan, with no addon: the runtime's FFI opens the Vulkan loader
 // (the library LIBRARIES names for this system) and calls its functions (functions.js) with
-// structures written into memory of their own (layouts.js). The FFI is Node's node:ffi (Node 26.9
-// and later, where it needs no flag); Deno's and Bun's come later (docs/plans/
-// 2026-12-15-vulkan-backend.md). It is reached through process.getBuiltinModule(), which neither
-// a bundler nor a browser sees, so that the library loads where there is none.
+// structures written into memory of their own (layouts.js). The FFI is the runtime's (ffi.js):
+// Node's node:ffi (Node 26.9 and later), Deno's (with --allow-ffi) or Bun's, reached so that
+// neither a bundler nor a browser sees it, and the library loads where there is none.
 
+import { runtimeFfi } from "./ffi.js";
 import { FUNCTIONS } from "./functions.js";
 import { Structure } from "./layouts.js";
 
@@ -27,42 +27,38 @@ export function openDriver() {
     return opening;
 }
 
-/** True where this runtime has the FFI the backend reaches Vulkan with (node:ffi). */
+/** True where this runtime has an FFI the backend reaches Vulkan with (ffi.js). */
 export function hasFfi() {
-    return typeof nodeFfi()?.dlopen === "function";
-}
-
-function nodeFfi() {
-    try {
-        return globalThis.process?.getBuiltinModule?.("node:ffi") ?? null;
-    } catch {
-        return null;
-    }
+    const ffi = runtimeFfi();
+    return ffi !== null && ffi.missing === undefined;
 }
 
 function open() {
-    const ffi = nodeFfi();
-    if (typeof ffi?.dlopen !== "function") {
+    const ffi = runtimeFfi();
+    if (ffi === null) {
         const node = globalThis.process?.versions?.node;
-        return { "missing": node ? `it needs node:ffi, which Node.js has from 26.9 on (this is ${node})` : "it needs Node.js 26.9 or later, whose node:ffi reaches Vulkan" };
+        return { "missing": node ? `it needs node:ffi, which Node.js has from 26.9 on (this is ${node})` : "it needs Node.js 26.9 or later (node:ffi), Deno or Bun, whose FFI reaches Vulkan" };
     }
-    const library = LIBRARIES[globalThis.process.platform];
+    if (ffi.missing !== undefined) {
+        return { "missing": ffi.missing };
+    }
+    const library = LIBRARIES[globalThis.process?.platform ?? globalThis.Deno?.build.os];
     if (library === undefined) {
-        return { "missing": `it knows no Vulkan loader on ${globalThis.process.platform}` };
+        return { "missing": `it knows no Vulkan loader on ${globalThis.process?.platform}` };
     }
-    let vk;
+    let opened;
     try {
-        ({ "functions": vk } = ffi.dlopen(library, FUNCTIONS));
+        opened = ffi.open(library, FUNCTIONS);
     } catch (error) {
-        const loader = /dlsym/.test(error.message) ? `its Vulkan loader (${library}) is older than Vulkan 1.3` : `there is no Vulkan loader (${library}): a GPU driver installs it${library.endsWith(".so.1") ? ", or the package libvulkan1" : ""}`;
+        const loader = /dlsym|symbol/i.test(error.message) ? `its Vulkan loader (${library}) is older than Vulkan 1.3` : `there is no Vulkan loader (${library}): a GPU driver installs it${library.endsWith(".so.1") ? ", or the package libvulkan1" : ""}`;
         return { "missing": loader };
     }
-    const pointerOf = (view) => ffi.getRawPointer(view);
+    const { functions, pointerOf, memoryAt } = opened;
     return {
-        vk,
+        "vk": functions,
         library,
         pointerOf,
-        "memoryAt": (address, byteLength) => ffi.toArrayBuffer(address, byteLength, false),
+        memoryAt,
         "structure": (name, values, count) => new Structure(name, pointerOf, values, count)
     };
 }

@@ -8,7 +8,7 @@ export namespace backend {
     /**
      * Name of a backend. "js" is the CPU backend and always available; "wasm" is the CPU in
      * WebAssembly. "webgpu", "webgl2" (WebGL 2), "webgl" (WebGL 1), "vulkan" (in Node.js 26.9 or
-     * later, through node:ffi) and the planned "cuda" run on a GPU through the API of that name.
+     * later, Deno with --allow-ffi and Bun, through their FFIs) and the planned "cuda" run on a GPU through the API of that name.
      * "remote" is a resource of another GradWeaver instance (distributed computing).
      */
     export type BackendName = "js" | "wasm" | "webgpu" | "webgl2" | "webgl" | "cuda" | "vulkan" | "remote" | (string & {});
