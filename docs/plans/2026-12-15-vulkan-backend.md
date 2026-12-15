@@ -1,6 +1,6 @@
 # Plan: the `"vulkan"` backend
 
-**Status:** in progress: step 1 is done (2026-12-15, [its findings](#step-1-the-device-on-windows-what-was-found)); step 2 is next. The owner chose the native backends the same day: `"cuda"` and `"vulkan"` are planned, `"rocm"`, `"oneapi"`, `"directx"` and `"metal"` are not ([the GPU backends plan](2026-11-27-desktop-gpu-acceleration.md#decisions), decision 15). It is the first of the two, `"cuda"` the second ([decision 11](#decisions)). Linux comes right after Windows ([the Linux plan](2026-12-15-linux-native-backends.md)). The other [decisions](#decisions) stand as proposed until the owner changes them.
+**Status:** in progress: steps 1 and 2 are done (2026-12-15, the findings of [step 1](#step-1-the-device-on-windows-what-was-found) and [step 2](#step-2-spir-v-and-element-wise-ops-what-was-found)); step 3 is next. The owner chose the native backends the same day: `"cuda"` and `"vulkan"` are planned, `"rocm"`, `"oneapi"`, `"directx"` and `"metal"` are not ([the GPU backends plan](2026-11-27-desktop-gpu-acceleration.md#decisions), decision 15). It is the first of the two, `"cuda"` the second ([decision 11](#decisions)). Linux comes right after Windows ([the Linux plan](2026-12-15-linux-native-backends.md)). The other [decisions](#decisions) stand as proposed until the owner changes them.
 **Date:** 2026-12-15
 **Related:** [GPU backends and remote resources](2026-11-27-desktop-gpu-acceleration.md) (the approach: our own kernels generated at run time, the driver alone); [the `"cuda"` backend](2026-12-15-cuda-backend.md) (the same way of reaching a driver: FFI, no addon; Windows on this machine first); [webgpu.md](../architecture/webgpu.md) (the WGSL kernels this backend's follow); [backend-features.md](../architecture/backend-features.md).
 
@@ -97,15 +97,17 @@ Where the backend runs: a JavaScript runtime with FFI (Node 26.9 or later, Deno,
 - **The probe** (`gpu/probe.js`) runs as on the other GPUs.
 - **Pipelines** kept by the device by their SPIR-V; a `VkPipelineCache` saved to disk if first runs ask for it.
 
-### Kernels: SPIR-V generated at run time
+### Kernels: WGSL, compiled to SPIR-V at run time
+
+The kernels are written in WGSL, as the GPU backends already write theirs, and a compiler of the backend's own turns them into SPIR-V ([decision 12](#decisions), from step 2): `src/backend/vulkan/wgsl/` reads the WGSL that the backends write, with what Vulkan adds (the widths f64, i64, u64, i8, u8, i16 and u16; a storage buffer reached by the address its binding's slot of the push constants holds), and writes it with the builder of `src/backend/vulkan/spirv/`, so `"webgpu"`'s helpers and shaders serve as they are. The builder, as first planned:
 
 `src/backend/vulkan/spirv/`: a builder of SPIR-V in JavaScript. SPIR-V is a binary list of 32-bit words, documented in full, so it is written directly, without a compiler: types and constants declared once, functions of blocks of instructions in SSA form, structured control flow (loops and branches with their merge blocks), the capabilities and the memory model.
 
 - **The dialect:** loads and stores of every dtype through physical addresses, the math functions of `gpu/math.js` (as WGSL's, so that results agree as on WebGPU), the rounding to narrow dtypes of `gpu/formats.js`, subgroup operations (`OpGroupNonUniform...`), workgroup memory and barriers.
-- **The element-wise emitter:** an `EXPRESSION` table for SPIR-V beside the others (AGENTS.md: a new element-wise op needs an entry in each), and the generator of fused groups.
-- **The ops**, in the order WebGPU's came, with WebGPU's kernels as their model; then products and convolutions on cooperative matrices (`OpCooperativeMatrixMulAddKHR`) where the device has them.
+- **The element-wise emitter:** an `EXPRESSION` table beside the others (AGENTS.md: a new element-wise op needs an entry in each), its expressions WGSL as WebGPU's are, with float64's; and the generator of fused groups.
+- **The ops**, in the order WebGPU's came, WebGPU's shaders compiled as they are where they serve (float64 versions where WebGPU has none); then products and convolutions on cooperative matrices (`OpCooperativeMatrixMulAddKHR`) where the device has them.
 - **Checking:** `spirv-val` validates every kernel's SPIR-V in a test where the Vulkan SDK is installed, and skips where it is not; the driver's pipeline creation checks it everywhere.
-- **With `"cuda"`:** PTX and SPIR-V are both low-level and in SSA-like form, so the two builders may share a kernel description ([open question 1](#open-questions)).
+- **With `"cuda"`:** the compiler's front end (reading, types, folding) could write PTX as well as SPIR-V, so one WGSL kernel would serve both ([open question 1](#open-questions)).
 
 ## Steps
 
@@ -135,6 +137,19 @@ Done on 2026-12-15, on this machine (the RTX 3090, NVIDIA's driver 621.01, Vulka
 - **Not done in this step:** a lost device is handled (`VK_ERROR_DEVICE_LOST` from a submit or the semaphore makes the device lost, and every call a `ResourceLostError`) but untested, as nothing yet runs long enough to lose one; `spirv-val` is not installed here (the Vulkan SDK, or `spirv-tools` in WSL, needs an administrator), so its test skips; a pipeline cache on disk is left to step 4.
 - **`npm run dependency`** checks for a Vulkan device (the part `--gpu`) and the `vulkan` test category skips without one, strict runs too, until CI has a Node with `node:ffi` ([the Linux plan](2026-12-15-linux-native-backends.md), part A).
 
+### Step 2, SPIR-V and element-wise ops: what was found
+
+Done on 2026-12-15, on the same machine. **Every element-wise op agrees in every dtype, float64 included**: the conformance sweep of the 53 element-wise ops (the 35 that have kernels, and the composite ones, lowered to them or kept), 106 tests with the device as opened and opened without its optional features (widened as on WebGPU, float64 on the host), in 17 s.
+
+- **A compiler of WGSL, not a builder's calls** ([decision 12](#decisions)): porting WebGPU's helpers (exp, log and division at their limits, pow, sin and cos with the exact reduction, erf, the rounding to narrow floats and codebooks: some 650 lines of WGSL) into calls of a builder would have written each again, to drift apart; and step 3's 25 shaders the same. `src/backend/vulkan/wgsl/` (15 files, about 2,600 lines) reads the WGSL the backends write (functions, `let`, `var`, `const`, `if`, `for`, `while`, `loop` with `continuing` and `break if`, `switch`, vectors and swizzles, arrays in private memory, built-ins, `bitcast`), folds constants exactly (abstract integers as bigints), and writes SPIR-V in structured form (selections and loops with their merge and continue blocks). Every helper of WebGPU's compiles as it is, so results agree with `"webgpu"`'s by construction; the element-wise kernels are WGSL from a table of the backend's own, which shares WebGPU's helpers and adds float64's.
+- **Where SPIR-V leaves open what WGSL defines**, the compiler writes WGSL's meaning: an integer divided by 0 is the dividend (its remainder 0), and the most negative by -1; a shift counts modulo the width; a float converted to an integer saturates at the largest float the type holds (as Dawn's compiler does: `i32(3e9)` is 2147483520), NaN as 0; `&&` and `||` stay short (a branch and a phi) where the right side reads memory or calls a function, so a guard before an index holds.
+- **NVIDIA's driver (621.01) calculates `OpSRem` and `OpSMod` as unsigned remainders**: -1 rem 3 gave 0, which is (2^32 - 1) mod 3. `OpSDiv` is right, so a signed remainder is written as a - (a / b) b, exact for every pair (the safe divisor is 1 where WGSL's remainder is 0).
+- **Float controls on the RTX 3090:** NaN, the infinities and -0 kept (`SignedZeroInfNanPreserve`) and rounding to nearest even (`RoundingModeRTE`) for 16, 32 and 64 bits, which the compiler asks for; subnormal numbers kept (`DenormPreserve`) only for 16. So float32 and float64 subnormals are flushed: a float32 subnormal converted to float64 became 0, which a float64 op's float32 operand met (1e-40 / 1e-40 was Infinity), so the widening builds a subnormal from its bits; float64's own subnormals are read from their bits where a function needs them (log), and the agreement's flushed reference covers the rest, as for float32.
+- **float64's math:** GLSL.std.450 has exp, log, pow, sin, cos and tanh in 16 and 32 bits only, so `kernels/math64.js` calculates them in WGSL of f64 (exp and log with ln 2 in two parts, Taylor's series beyond float64's precision on their ranges, erf as the host's fdlibm, the floored remainder as WebGPU's exact loop, pow as WebGPU's powF32 decides its cases), within 1e-12 of JavaScript's `Math` across float64's range (`tests/cases/vulkan/compiler.js`). sin and cos of the largest numbers (1e300) reduce by Payne and Hanek's method on 32-bit limbs in 64-bit integers, with 1,216 bits of 2/pi computed from Machin's formula in bigints, which the unit tests hold to gpu/trig.js's first 264 bits.
+- **A float64 cast to a narrow float** that saturates (bfloat16, fp8_e5m2) is clamped to float32's range first: through float32 alone 1e300 became Infinity, where the host saturates.
+- **An invalid module can crash the process**, not fail: the first kernel's entry point declared its built-in as a parameter, and pipeline creation ended the process (a segmentation fault). The unit tests compile every helper and the emitter's kernel of every op in 14 dtypes (293 kernels) without a GPU, and `spirv-val` checks them where it is installed; it is not here yet, as in step 1.
+- **Speed:** the compiler takes 1 to 11 ms a kernel (WebGPU's sin and cos, 6,975 words, the most), the driver 9 to 25 ms a pipeline; a fused mul, add and tanh of 16M floats with the read back takes 18 ms, most of it the read of 64 MB. Kernels are compiled for each batch size, as WebGPU's were before its shaders took sizes as parameters (step 4).
+
 ## Decisions
 
 Proposed; each is the owner's to change.
@@ -150,16 +165,17 @@ Proposed; each is the owner's to change.
 9. **Windows on this machine first**, as `"cuda"`: the RTX 3090; Linux right after it ([step 6](#steps), [the Linux plan](2026-12-15-linux-native-backends.md)), other GPUs later ([step 7](#steps)).
 10. **It is the native backend for AMD and Intel**, in place of `"rocm"` and `"oneapi"`, which are not planned ([the GPU backends plan](2026-11-27-desktop-gpu-acceleration.md#decisions)).
 11. **First of the native backends** (the owner, 2026-12-15): Vulkan is the native backend of the desktop, for every vendor's GPU; `"cuda"` is the extra one, for what NVIDIA alone has, and starts after this one. Also: Vulkan runs on CI on lavapipe (once Linux comes), CUDA nowhere without an NVIDIA GPU.
+12. **Kernels written in WGSL, compiled by a compiler of our own** (step 2): the WGSL that the GPU backends write, with float64, the 64-bit integers and the narrow ones added, and buffers by address, is compiled into SPIR-V by `src/backend/vulkan/wgsl/`, so WebGPU's helpers and shaders serve as they are, and results agree with `"webgpu"`'s by construction. Still no shader compiler shipped (decision 2): the compiler is JavaScript of the library's.
 
 ## Testing
 
-- `tests/cases/vulkan/` (device, kernels, edge cases) and the shared groups that take a backend (the step, math and precision edge cases, the fallback, the conformance sweep through `tests/cases/conformance/gpu.js`), run by `tests/vulkan/*.test.js` in Node.
-- What needs no GPU in `tests/unit/backends/vulkan.test.js`: the structures' layouts, the SPIR-V builder's words (with `spirv-val` where installed).
+- `tests/cases/vulkan/` (device, tensors, compiler, element-wise kernels, the element-wise ops' conformance sweep; then the other kernels and edge cases) and the shared groups that take a backend (the step, math and precision edge cases, the fallback, the conformance sweep through `tests/cases/conformance/gpu.js`), run by `tests/vulkan/*.test.js` in Node.
+- What needs no GPU in `tests/unit/backends/vulkan-driver.test.js` (the structures' layouts, the SPIR-V builder's words) and `vulkan-wgsl.test.js` (the compiler: literals, trees, folding, every helper and element-wise kernel compiled), with `spirv-val` where installed (`spirv-val.js`).
 - `tests/categories.js`: the category `vulkan`, and `COVERS` for `src/backend/vulkan/`. CI has no GPU; once Linux comes it runs on lavapipe there.
 
 ## Risks
 
-- **SPIR-V by hand:** a wrong word fails the pipeline's creation, or worse, computes wrongly on one vendor's compiler. Mitigated by `spirv-val`, the validation layers in development, and the conformance sweep on every GPU at hand.
+- **SPIR-V by hand:** a wrong word fails the pipeline's creation, or ends the process (it did once, step 2), or computes wrongly on one vendor's compiler (NVIDIA's `OpSRem` does). Mitigated by `spirv-val`, the validation layers in development, and the conformance sweep on every GPU at hand.
 - **Drivers differ:** Vulkan compute is the same API on every vendor, but compilers, subgroup sizes (32 on NVIDIA, 32 or 64 on AMD, 8 to 32 on Intel) and matrix shapes differ; kernels take them from the device, and step 7's GPUs test them.
 - **`node:ffi` is experimental**, as for `"cuda"`; and the matrix shapes need function pointers on Node until it has `toFunction` (the table above until then).
 - **Matching `"cuda"` on NVIDIA:** cooperative matrices reach the same tensor cores, but CUDA's own instructions (`cp.async`, `mma.sync` shapes) may stay faster; `"auto"` prefers `"cuda"` on NVIDIA.
@@ -168,6 +184,6 @@ Proposed; each is the owner's to change.
 
 ## Open questions
 
-1. **One kernel description for `"cuda"` and `"vulkan"`?** Both are low-level targets in SSA-like form; a description of kernels (loops, tiles, loads, stores, math, matrix operations) with an emitter for PTX and one for SPIR-V would write each kernel once. This plan's SPIR-V builder comes first: built so that a PTX emitter can be added beside it, and decided when `"cuda"` starts.
+1. **One kernel description for `"cuda"` and `"vulkan"`?** Both are low-level targets in SSA-like form; a description of kernels (loops, tiles, loads, stores, math, matrix operations) with an emitter for PTX and one for SPIR-V would write each kernel once. Since step 2 that description can be WGSL itself ([decision 12](#decisions)): the compiler's reading, types and folding are the front end, and a writer of PTX would stand beside the writer of SPIR-V; decided when `"cuda"` starts.
 2. **AMD and Intel GPUs** for step 7: which are at hand, and when?
 3. **Where `"auto"` puts it:** after `"cuda"` (on NVIDIA) and before `"webgpu"` where step 4 shows it faster; or after `"webgpu"` until then?

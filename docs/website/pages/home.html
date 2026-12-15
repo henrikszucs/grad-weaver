@@ -403,7 +403,7 @@ const scores = await model.predict(new gw.data.Tensor(pixels, [1, 64]));</code><
             <tr><td><code>"webgl2"</code></td><td>GPU, WebGL 2</td><td>Browsers without WebGPU</td><td>★★★</td><td>Implemented</td></tr>
             <tr><td><code>"webgpu"</code></td><td>GPU, WebGPU</td><td>Browsers with WebGPU, Node.js, Deno</td><td>★★★★</td><td>Implemented</td></tr>
             <tr><td><code>"cuda"</code></td><td>NVIDIA GPUs</td><td>Node.js, Deno, Bun</td><td>★★★★★ (expected)</td><td>Planned</td></tr>
-            <tr><td><code>"vulkan"</code></td><td>GPUs of every vendor</td><td>Node.js, Deno, Bun</td><td>★★★★★ (expected)</td><td>Being built: its device, not yet its kernels</td></tr>
+            <tr><td><code>"vulkan"</code></td><td>GPUs of every vendor</td><td>Node.js, Deno, Bun</td><td>★★★★★ (expected)</td><td>Being built: its device and its element-wise kernels</td></tr>
         </tbody>
     </table>
 </div>

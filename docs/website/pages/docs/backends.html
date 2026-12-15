@@ -45,7 +45,7 @@ await gw.backend.removeResource(id);</code></pre>
             <tr><td><code>"webgl"</code></td><td>★★</td><td>Browsers with WebGL 1 only</td><td>The GPU, for older devices (WebGL 1 with float32 in shaders).</td></tr>
             <tr><td><code>"webgl2"</code></td><td>★★★</td><td>Browsers without WebGPU</td><td>The GPU, through WebGL 2.</td></tr>
             <tr><td><code>"webgpu"</code></td><td>★★★★</td><td>Browsers with WebGPU; Node.js with the <code>webgpu</code> package; Deno</td><td>The GPU, through WebGPU.</td></tr>
-            <tr><td><code>"vulkan"</code></td><td>★★★★★ (expected)</td><td>Node.js 26.9 or later (Deno and Bun later): GPUs of every vendor</td><td>Being built. On Windows its resource holds tensors in every dtype, float64 too; it has no kernels yet, so a model on it hands its work to another resource (<code>compile.fallback</code>), and <code>"auto"</code> passes over it.</td></tr>
+            <tr><td><code>"vulkan"</code></td><td>★★★★★ (expected)</td><td>Node.js 26.9 or later (Deno and Bun later): GPUs of every vendor</td><td>Being built. On Windows its resource holds tensors in every dtype, float64 too, and runs the element-wise ops and their fused groups, float64 too; the other ops come next, so until then a model on it hands that work to another resource (<code>compile.fallback</code>), and <code>"auto"</code> passes over it.</td></tr>
             <tr><td><code>"cuda"</code></td><td>★★★★★ (expected)</td><td>Node.js, Deno, Bun: NVIDIA GPUs</td><td>Planned, after <code>"vulkan"</code>. <code>isAvailable()</code> resolves to false, and <code>addResource()</code> rejects.</td></tr>
         </tbody>
     </table>

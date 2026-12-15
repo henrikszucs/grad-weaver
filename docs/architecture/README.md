@@ -166,8 +166,9 @@ src/
                            groups.js with softmax.js, max-grad.js and normalize.js: composite ops, attention.js and
                            attention-grad.js; copies.js and pixels.js with sampling.js: the device's own shaders);
                            kernels/ (index.js registers every kernel, helpers.js: kernels of one draw or several)
-        vulkan/            index.js (the backend: its device, no kernels yet; docs/plans/2026-12-15-vulkan-backend.md),
-                           dtypes.js (how the device holds each dtype: its own width where it has the feature),
+        vulkan/            index.js (the backend: its device and its element-wise kernels so far;
+                           docs/plans/2026-12-15-vulkan-backend.md), dtypes.js (how the device holds each dtype:
+                           its own width where it has the feature, and the type it is calculated in),
                            probe.js (the probe's shader, written with spirv/); driver/ (index.js: node:ffi and the
                            Vulkan loader, functions.js: the functions' signatures, structures.js: the structures'
                            members, layouts.js: their offsets and Structure, results.js: VkResult and VulkanError);
@@ -175,7 +176,16 @@ src/
                            a GPU has, open.js: the device and its features, memory.js: blocks of memory whose
                            ranges are the buffers, commands.js: recording, submits and the timeline semaphore,
                            transfers.js: through staging memory, pipelines.js); spirv/ (enums.js: SPIR-V's
-                           numbers, module.js: the builder of modules)
+                           numbers, module.js: the builder of modules); wgsl/ (the compiler of the WGSL the GPU
+                           backends write into SPIR-V, with f64, i64, u64 and the 8- and 16-bit integers, buffers
+                           by their addresses in push constants: lexer.js, parser.js with statement-parser.js and
+                           expressions.js, types.js, constants.js: folding, builder.js: FunctionBuilder and
+                           values, evaluate.js, operators.js, conversions.js, builtins.js, access.js: indexing,
+                           statements.js: control flow, program.js: the module's declarations, index.js:
+                           compileWgsl()); kernels/ (index.js registers them, helpers.js: a source's pipeline
+                           and dispatch, elementwise.js: the emitter's EXPRESSION table and fused groups,
+                           shader.js: the Shader, which shares WebGPU's helpers of f32, math64.js with
+                           trig64.js and f64.js: the functions of float64)
         gpu/               what every GPU backend can share: probe.js (the probe a device passes when its
                            resource is added: its checks and inputs, its run through the device, the verdict,
                            DeviceRefusedError's lines),

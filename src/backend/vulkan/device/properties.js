@@ -52,7 +52,8 @@ function propertiesOf({ vk, structure }, handle) {
         }),
         "subgroupSize": subgroup.get("subgroupSize"),
         "signedZeroInfNanPreserve": byWidth("shaderSignedZeroInfNanPreserve"),
-        "denormPreserve": byWidth("shaderDenormPreserve")
+        "denormPreserve": byWidth("shaderDenormPreserve"),
+        "roundingModeRTE": byWidth("shaderRoundingModeRTE")
     };
 }
 

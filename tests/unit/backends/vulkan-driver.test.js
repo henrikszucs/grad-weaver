@@ -5,10 +5,6 @@
 // tests/vulkan/.
 
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { test } from "node:test";
 import { cString, layoutOf, memberOf, owned, Structure } from "../../../src/backend/vulkan/driver/layouts.js";
 import { check, resultName, VulkanError } from "../../../src/backend/vulkan/driver/results.js";
@@ -18,6 +14,7 @@ import { layoutOf as dtypeLayout, nativeDTypes, storageDTypeOf } from "../../../
 import { probeShader } from "../../../src/backend/vulkan/probe.js";
 import { Capability, MAGIC, Op, VERSION_1_6 } from "../../../src/backend/vulkan/spirv/enums.js";
 import { SpirvModule, stringWords } from "../../../src/backend/vulkan/spirv/module.js";
+import { invalidModules, spirvValSkip } from "./spirv-val.js";
 
 // sizeof() of each structure in the headers.
 const SIZES = {
@@ -138,9 +135,15 @@ test("each dtype is held in its own width where the device has the feature, wide
     });
     assert.equal(dtypeLayout("bool", full).bytes, 1);
     assert.equal(dtypeLayout("bool", none).bytes, 4);
-    assert.equal(dtypeLayout("int8", full).rounding, null, "an int8 in 8 bits needs no rounding");
-    assert.equal(dtypeLayout("int8", none).rounding.kind, "wrap");
-    assert.equal(dtypeLayout("float24_e8m15", full).rounding.kind, "float");
+    // What each is calculated in, and rounded to after: narrow integers in 32 bits, float16 in f32.
+    const calculated = (dtype, target) => [dtypeLayout(dtype, target).storage, dtypeLayout(dtype, target).compute, dtypeLayout(dtype, target).rounding?.kind ?? null];
+    assert.deepEqual(calculated("int8", full), ["i8", "i32", "wrap"]);
+    assert.deepEqual(calculated("int8", none), ["i32", "i32", "wrap"]);
+    assert.deepEqual(calculated("uint16", full), ["u16", "u32", "wrap"]);
+    assert.deepEqual(calculated("float16", full), ["f16", "f32", "float"]);
+    assert.deepEqual(calculated("float64", full), ["f64", "f64", null]);
+    assert.deepEqual(calculated("bool", full), ["u8", "u32", null]);
+    assert.deepEqual(calculated("float24_e8m15", full), ["f64", "f64", "float"]);
     assert.deepEqual(nativeDTypes(full), ["float32", "int32", "uint32", "bool", "float64"]);
     assert.deepEqual(nativeDTypes(none), ["float32", "int32", "uint32", "bool"]);
 });
@@ -182,20 +185,6 @@ test("the SPIR-V builder declares each type and constant once, and writes the se
     assert.ok(!probeShader(false).includes(Capability.SignedZeroInfNanPreserve), "NaN kept only where asked");
 });
 
-// spirv-val, where the Vulkan SDK (or the spirv-tools package) has put it on the PATH.
-const spirvVal = spawnSync("spirv-val", ["--version"], { "encoding": "utf8" });
-
-test("spirv-val finds the probe's shader valid for Vulkan 1.3", { "skip": spirvVal.status === 0 ? false : "spirv-val is not on the PATH (the Vulkan SDK, or the package spirv-tools)" }, () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "gradweaver-spirv-"));
-    try {
-        for (const preserve of [true, false]) {
-            const file = path.join(folder, `probe-${preserve}.spv`);
-            const shader = probeShader(preserve);
-            writeFileSync(file, new Uint8Array(shader.buffer, shader.byteOffset, shader.byteLength));
-            const result = spawnSync("spirv-val", ["--target-env", "vulkan1.3", file], { "encoding": "utf8" });
-            assert.equal(result.status, 0, result.stderr || result.stdout);
-        }
-    } finally {
-        rmSync(folder, { "recursive": true, "force": true });
-    }
+test("spirv-val finds the probe's shader valid for Vulkan 1.3", { "skip": spirvValSkip }, () => {
+    assert.deepEqual(invalidModules({ "preserving": probeShader(true), "plain": probeShader(false) }), []);
 });

@@ -1,9 +1,10 @@
 // The "vulkan" backend: runs on a GPU through Vulkan, reached from JavaScript by the runtime's FFI
 // (driver/), with no addon. This is the backend module (backend/interface.js); the plan is
-// docs/plans/2026-12-15-vulkan-backend.md. Its first step is here: the device (device/), with its
-// memory, transfers and submits, and the probe, whose shader the SPIR-V builder writes (spirv/).
-// It has no kernels yet, so a step on it runs its work on the host, with compile.fallback; "auto"
-// passes over it until it is faster than "webgpu" (the plan's step 5).
+// docs/plans/2026-12-15-vulkan-backend.md. The device (device/), with its memory, transfers and
+// submits; the probe, whose shader the SPIR-V builder writes (spirv/); and the kernels (kernels/),
+// whose WGSL the backend's compiler turns into SPIR-V (wgsl/): so far those of the element-wise
+// ops and their fused groups, so a step with other work runs it on another resource
+// (compile.fallback). "auto" passes over it until it is faster than "webgpu" (the plan's step 5).
 
 // The ops must exist before kernels can be registered for them, and the host work of a step
 // on this device runs on the "js" backend's kernels.
@@ -12,6 +13,7 @@ import "../js/index.js";
 import { VulkanDevice } from "./device/index.js";
 import { listPhysicalDevices, openInstance, physicalDeviceFor } from "./device/instance.js";
 import { OPTIONAL_FEATURES, openDevice } from "./device/open.js";
+import "./kernels/index.js";
 import { requireCapable } from "./probe.js";
 
 export default {

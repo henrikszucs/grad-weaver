@@ -117,6 +117,8 @@ export const COVERS = [
     { "prefix": "src/backend/wasm/", "run": ["unit", "conformance", "browser/browser.test.js"] },
     { "prefix": "src/backend/gpu/", "run": ["gpu", "vulkan", "unit/backends", "unit/api", "browser/browser-webgpu.test.js", "browser/browser-webgl.test.js"] },
     { "prefix": "src/backend/webgpu/", "run": ["gpu", "unit/backends", "unit/api", "browser/browser-webgpu.test.js"] },
+    // WGSL's helpers, which the "vulkan" backend's kernels compile too.
+    { "prefix": "src/backend/webgpu/wgsl/", "run": ["gpu", "vulkan", "unit/backends", "unit/api", "browser/browser-webgpu.test.js"] },
     { "prefix": "src/backend/vulkan/", "run": ["vulkan", "unit/backends", "unit/api"] },
     { "prefix": "src/backend/webgl/", "run": ["unit/backends", "unit/api", "browser/browser-webgl.test.js"] },
     { "prefix": "src/backend/remote/", "run": ["unit/backends", "unit/model", "unit/api", "browser/browser.test.js"] },

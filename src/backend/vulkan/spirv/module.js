@@ -15,7 +15,8 @@ export function stringWords(text) {
     return Array.from(new Uint32Array(padded.buffer));
 }
 
-const instruction = (opcode, operands) => [((operands.length + 1) << 16) | opcode, ...operands];
+/** The words of one instruction: its word count and opcode, then its operands. */
+export const instruction = (opcode, operands) => [((operands.length + 1) << 16) | opcode, ...operands];
 
 export class SpirvModule {
     #bound = 1;
@@ -102,6 +103,17 @@ export class SpirvModule {
         });
     }
 
+    // An array of `length` elements (its length a constant of the module), decorated with its
+    // ArrayStride where `stride` is given (an explicit layout: not for private or function memory).
+    arrayType(element, length, stride) {
+        const count = this.constant(this.intType(32, false), length);
+        return this.#type(`array ${element} ${length} ${stride ?? ""}`, Op.TypeArray, [element, count], { "kind": "array", element, length }, (id) => {
+            if (stride !== undefined) {
+                this.decorate(id, Decoration.ArrayStride, stride);
+            }
+        });
+    }
+
     functionType(returns, ...parameters) {
         return this.#type(`function ${returns} ${parameters.join(" ")}`, Op.TypeFunction, [returns, ...parameters], { "kind": "function" });
     }
@@ -136,10 +148,20 @@ export class SpirvModule {
         return this.#once(`constant ${type} ${words.join(" ")}`, (id) => this.#globals.push(...instruction(Op.Constant, [type, id, ...words])));
     }
 
-    /** A global variable of a pointer type, in its storage class. */
-    variable(pointerType, storageClass) {
+    /** The zero of any type (OpConstantNull). */
+    nullConstant(type) {
+        return this.#once(`null ${type}`, (id) => this.#globals.push(...instruction(Op.ConstantNull, [type, id])));
+    }
+
+    /** A constant of a vector or array type from constants of its parts. */
+    compositeConstant(type, parts) {
+        return this.#once(`composite ${type} ${parts.join(" ")}`, (id) => this.#globals.push(...instruction(Op.ConstantComposite, [type, id, ...parts])));
+    }
+
+    /** A global variable of a pointer type, in its storage class; with `initializer`, a constant. */
+    variable(pointerType, storageClass, initializer) {
         const id = this.id();
-        this.#globals.push(...instruction(Op.Variable, [pointerType, id, storageClass]));
+        this.#globals.push(...instruction(Op.Variable, [pointerType, id, storageClass, ...(initializer === undefined ? [] : [initializer])]));
         return id;
     }
 
@@ -161,6 +183,11 @@ export class SpirvModule {
     label(id = this.id()) {
         this.emit(Op.Label, id);
         return id;
+    }
+
+    // Appends a whole function, its words built elsewhere (the WGSL compiler's, wgsl/functions.js).
+    appendFunction(words) {
+        this.#code.push(...words);
     }
 
     /** The module, as the words a shader module is made of. */

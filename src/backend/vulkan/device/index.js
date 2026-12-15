@@ -32,7 +32,8 @@ export class VulkanDevice {
     features;
     name;
     // What kernels are made for: { float64, float16, int16, int8, pushBytes, subgroupSize,
-    // maxWorkgroups, signedZeroInfNanPreserve, denormPreserve }.
+    // maxWorkgroups, and the float controls by width: signedZeroInfNanPreserve, denormPreserve,
+    // roundingModeRTE }.
     target;
     #resource;
     #context;
@@ -64,7 +65,8 @@ export class VulkanDevice {
             "subgroupSize": physical.subgroupSize,
             "maxWorkgroups": physical.limits.maxComputeWorkGroupCount[0],
             "signedZeroInfNanPreserve": physical.signedZeroInfNanPreserve,
-            "denormPreserve": physical.denormPreserve
+            "denormPreserve": physical.denormPreserve,
+            "roundingModeRTE": physical.roundingModeRTE
         });
         this.dtypes = nativeDTypes(this.target);
         this.#commands = new Commands(context, (reason) => {

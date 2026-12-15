@@ -46,6 +46,7 @@ export const SUMS = new Set([
 // What a backend promises beyond float32 precision: NaN and infinities (`specials`), and -0.
 export const PROMISES = {
     "webgpu": { "specials": true, "signedZeros": true },
+    "vulkan": { "specials": true, "signedZeros": true },
     "webgl2": { "specials": true, "signedZeros": true },
     "webgl": { "specials": false, "signedZeros": false }
 };
