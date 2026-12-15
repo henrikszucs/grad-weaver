@@ -146,7 +146,9 @@ test("each phase's step agrees with the interpreter bit for bit, and each optimi
     const feeds = {
         [built.inputNames[0]]: [rows.flatMap(xOf), [6, 3]],
         [built.inputNames[1]]: [rows.flatMap(wantedOf), [6, 2]],
-        "optimizer:learningRate": [[0.1], [], "float64"]
+        "optimizer:learningRate": [[0.1], [], "float64"],
+        "objective:weight:0": [[1], [], "float64"],
+        "objective:weight:1": [[1], [], "float64"]
     };
     for (const phase of built.phases) {
         compareWithInterpreter(built.graph, phase.train, feeds, { "backend": CPU.name, device });
@@ -214,7 +216,7 @@ test("what does not fit a model with phases is refused by name", async () => {
         options.phases[0].optimizer = new gw.optimizers.SGD({ "accumulationSteps": 2 });
     }, /The optimizers of a model's phases need the same "accumulationSteps", but have 2, 1/);
     await refused((options) => {
-        options.phases[0].every = 2;
+        options.phases[0].often = 2;
     }, /Phase 0 of model\.create\(\)/);
     await refused((options) => {
         options.phases[0].objectives = [new L.Activation({ "activation": (x, ops) => ops.greater(x, 0) }).connect(options.outputs[0])];

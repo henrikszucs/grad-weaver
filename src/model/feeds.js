@@ -4,6 +4,7 @@
 // runner (runner.js).
 
 import { Tensor, VALUES } from "../core/tensor/index.js";
+import { objectiveWeightInput } from "./build/index.js";
 
 /**
  * A batch of a dataset with the samples' weights that the model takes (`sampleWeight`, its graph
@@ -28,8 +29,18 @@ export function targetFeeds(batch, { targetNames, sampleWeight }) {
 }
 
 /**
+ * What a training step of a model with phases is fed its objectives' weights with (build/
+ * phases.js), as they are now (`built.parts.lossWeights`): new tensors by graph input, which the
+ * step's batch holds as `fed` and is freed with (steps.js). Nothing for another model.
+ */
+export function objectiveWeightFeeds(built) {
+    return Object.fromEntries((built.phases ? built.parts.lossWeights : []).map((weight, position) => [objectiveWeightInput(position), new Tensor([weight], [], { "dtype": "float64" })]));
+}
+
+/**
  * The feeds of a batch for a model (`built`, what model/build makes): its "x" tensors for the model
- * inputs, its "y" tensors for the targets, and its weights.
+ * inputs, its "y" tensors for the targets, its weights, and what else it is `fed` (a share of a
+ * batch as the batch: batch-shares.js).
  */
 export function batchFeeds(batch, built) {
     const { inputNames, targetNames } = built;
@@ -38,7 +49,7 @@ export function batchFeeds(batch, built) {
         const takes = built.parts?.phases ? `takes ${targetNames.length} target(s), one for each output that a metric measures` : `${targetNames.length} output(s)`;
         throw new RangeError(`The model has ${inputNames.length} input(s) and ${takes}, but a sample has ${batch.x.length} "x" and ${batch.y.length} "y" tensor(s).`);
     }
-    return { ...Object.fromEntries(inputNames.map((name, position) => [name, batch.x[position]])), ...targetFeeds(batch, built) };
+    return { ...Object.fromEntries(inputNames.map((name, position) => [name, batch.x[position]])), ...targetFeeds(batch, built), ...batch.fed };
 }
 
 /**

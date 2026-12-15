@@ -9,6 +9,7 @@ import { Tensor, VALUES } from "../../../core/tensor/index.js";
 import { OutOfMemoryError } from "../../../errors.js";
 import { LEARNING_RATE } from "../../build/index.js";
 import { batchFeeds, valuesOf } from "../../feeds.js";
+import { trainPhases } from "../../phase-steps.js";
 import { withRandomStep } from "../../replica.js";
 import { runTogether } from "../../together.js";
 import { evaluateInParts, predictInParts, trainInParts } from "./microbatches.js";
@@ -92,31 +93,24 @@ export class Sections {
 
     // The plan of a section's stages of the training step (or the prediction), as one.
     plan(index, batch) {
-        const { levels } = this.#steps.train ?? this.#steps["train:0"] ?? this.#steps.gradients ?? this.#steps.predict;
+        const { levels } = this.#steps.train ?? this.#steps["train:0"] ?? this.#steps.gradients ?? this.#steps["gradients:0"] ?? this.#steps.predict;
         const plans = levels.flat().filter(({ section }) => section === index).map(({ name }) => this.#replicas[index].plan(name, batch));
         return { "nodes": plans.flatMap((plan) => plan.nodes), "peakMemory": plans.reduce((sum, plan) => sum + plan.peakMemory, 0) };
     }
 
     // As Single's step(); with microbatches, a training step in parts (microbatches.js).
-    async step(name, batch, stores, { step, learningRate }) {
+    async step(name, batch, stores, { step, learningRate, runs = null }) {
         const feeds = batchFeeds(batch, this.#built);
         const rate = learningRate === null || this.#built.split || this.#built.phases ? null : new Tensor([learningRate], [], { "dtype": "float64" });
         try {
             const run = (stepName, given, at, size, randomStep) => this.#run(stepName, given, at, size, randomStep);
-            if (learningRate !== null && this.#built.split) {
-                return await trainInParts(run, this.#built, batch, stores, { "parts": this.#microbatches, step, learningRate });
+            // In parts: the split step's stages, of a model with phases each phase's in turn.
+            if (learningRate !== null && (this.#built.split || this.#built.phases?.[0].split)) {
+                return await trainInParts(run, this.#built, batch, stores, { "parts": this.#microbatches, step, learningRate, runs });
             }
             // Of a model with phases (build/phases.js): each phase's step in turn, a rate each.
             if (learningRate !== null && this.#built.phases) {
-                const sums = [];
-                for (const [index, phase] of this.#built.phases.entries()) {
-                    const own = new Tensor([learningRate[index]], [], { "dtype": "float64" });
-                    const values = valuesOf(await this.#run(`train:${index}`, { ...feeds, [LEARNING_RATE]: own }, stores, batch.size, step).finally(() => own.dispose()));
-                    phase.losses.forEach((position, at) => {
-                        sums[position] = values[at];
-                    });
-                }
-                return sums;
+                return await trainPhases(this.#built, learningRate, feeds, (phase, fed) => this.#run(phase, fed, stores, batch.size, step), { "inTurn": true, runs });
             }
             if (learningRate === null && this.#microbatches > 1 && batch.size > 1) {
                 return await evaluateInParts(run, name, this.#built, batch, stores, this.#microbatches);
@@ -136,15 +130,17 @@ export class Sections {
         return this.#run("metrics", {}, stores);
     }
 
-    // A prediction of the step `name` on tensors on the host, one per model input.
-    // With microbatches, in parts (microbatches.js).
-    async predict(name, tensors, step, stores = this.#replicas.map((replica) => replica.variables)) {
-        const feedsOf = (given) => Object.fromEntries(this.#built.inputNames.map((input, index) => [input, given[index]]));
-        checkFeeds(this.#built.graph, feedsOf(tensors));
+    // A prediction of the step `name` on `feeds`: tensors on the host by model input, of those
+    // given (predict-inputs.js). With microbatches, in parts (microbatches.js).
+    async predict(name, feeds, step, stores = this.#replicas.map((replica) => replica.variables)) {
+        const names = Object.keys(feeds);
+        const tensors = Object.values(feeds);
+        const feedsOf = (given) => Object.fromEntries(names.map((input, index) => [input, given[index]]));
+        checkFeeds(this.#built.graph, feeds);
         if (this.#microbatches > 1 && tensors[0].shape[0] > 1) {
-            return predictInParts((stepName, feeds, size, randomStep) => this.#run(stepName, feeds, stores, size, randomStep), name, tensors, feedsOf, this.#microbatches, step);
+            return predictInParts((stepName, fed, size, randomStep) => this.#run(stepName, fed, stores, size, randomStep), name, tensors, feedsOf, this.#microbatches, step);
         }
-        return this.#run(name, feedsOf(tensors), stores, tensors[0].shape[0], step);
+        return this.#run(name, feeds, stores, tensors[0].shape[0], step);
     }
 
     /**

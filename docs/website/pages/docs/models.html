@@ -152,6 +152,14 @@ const scores = await output.data();</code></pre>
     With several inputs or outputs, <code>predict()</code> takes and returns arrays. The outputs
     stay on the model's GPU when every input is on it, so models can pass them on without a copy.
 </p>
+<p>
+    An input that the outputs do not depend on may be <code>null</code>: a GAN's pictures need
+    its random numbers, not the real images that only its objectives read. Where the outputs
+    depend on one input alone, that tensor can be given without an array.
+    <code>fit()</code> and <code>evaluate()</code> take every input.
+</p>
+<pre><code class="language-js">const [drawn] = await gan.predict([numbers, null]);   // inputs: [noise, real]
+using same = await gan.predict(numbers);              // the first output</code></pre>
 
 <h2 class="h6" id="averages">Averaged weights</h2>
 <p>
@@ -259,7 +267,13 @@ const model = await gw.model.create({
 });</code></pre>
 <p>
     <code>fit()</code> and <code>evaluate()</code> report one loss per objective, in the order of
-    the phases. A phase may have several objectives, with <code>objectiveWeights</code>. The model
+    the phases. A phase may have several objectives, with <code>objectiveWeights</code>, which
+    <code>await model.setObjectiveWeights({ "generator": [0.01, 0.005] })</code> changes for the
+    training steps that follow, between calls of <code>fit()</code> or from a callback: to train
+    on one objective first and on all of them later. An objective that weighs 0 is still
+    computed and reported. A phase with <code>"every": 5</code> runs on five batches for each
+    one that a phase without it runs on (a critic updated five times, then its generator once,
+    on the fifth batch). The model
     saves, loads and resumes from a checkpoint like any other, each phase's optimizer with its own
     state. It runs on <a class="link" href="#/docs/backends/several">several resources</a> as any
     model does: each phase's gradients are taken on the parts of a batch, and its update made on
@@ -282,10 +296,13 @@ const model = await gw.model.create({
 const logs = await model.fit(dataset, { "epochs": 10 });
 console.log(logs.at(-1).metrics.train);              // [how often a real image was seen as real]</code></pre>
 <p>
-    Not for a model with phases: <code>sampleWeights</code> (an objective can weigh its samples
-    itself, with the weights as one more input), <code>generation</code>, and in
-    <a class="link" href="#/docs/backends/sections">sections</a> the parts of a batch
-    (<code>microbatches</code>).
+    With <code>sampleWeights: true</code>, every objective's value of a sample is multiplied by
+    the sample's <code>weight</code>, and the objective's mean is the sum of those over the sum of
+    the weights. With <code>generation: true</code> the model
+    <a class="link" href="#/docs/generation">generates</a>: the decoding pass goes through the
+    layers its outputs depend on, which must read one input, and not through the objectives'
+    layers. In <a class="link" href="#/docs/backends/sections">sections</a> the phases also train
+    on the parts of a batch (<code>microbatches</code>).
 </p>
 
 <h2 class="h6" id="memory">Memory</h2>

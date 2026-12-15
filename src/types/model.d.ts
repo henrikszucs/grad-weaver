@@ -95,7 +95,10 @@ export namespace model {
          * (`addLoss`, regularizers).
          */
         objectives: layers.Source[];
-        /** One weight per objective. Default: 1 for each. */
+        /**
+         * One weight per objective. Default: 1 for each. They can change while the model lives:
+         * `Model.setObjectiveWeights`.
+         */
         objectiveWeights?: number[];
         /**
          * Whether the phase trains a variable, by its name ("<layer name>/<variable name>"): the
@@ -111,6 +114,24 @@ export namespace model {
          * batches and updates at the end of the group, the phases in their order.
          */
         optimizer: optimizers.Optimizer;
+        /**
+         * On how many batches of a cycle the phase runs, a whole number above 0. Default: 1.
+         * The phases' cycle spans as many batches as the largest `every` of the model, and a
+         * phase runs on the last `every` batches of it: with `every: 5` on a critic and 1 on its
+         * generator, the critic is updated on each of five batches (fresh data each time) and
+         * the generator on the fifth, after the critic's fifth update, as WGAN's training does.
+         * On a batch, the phases that run keep their order. Without it every phase runs on
+         * every batch. The cycle follows the count of training steps: it goes on over epochs and
+         * calls of `fit`, and a checkpoint resumes in its place. A phase's learning-rate
+         * schedule and its `accumulationSteps` count the phase's own runs. `fit`'s losses of an
+         * epoch are, for each objective, the mean over the batches its phase ran on (0 where it
+         * ran on none, as in `onBatchEnd`'s logs of a batch it did not run on); `evaluate` and
+         * `validationData` measure every objective on every batch. `metrics` count every batch
+         * once, in the step of the first phase that runs on all of them. On several resources
+         * as on one; in rounds (`syncEvery`) each resource keeps a place of its own in the
+         * cycle, by the batches it is given. A file of a model with it is of format 4.
+         */
+        every?: number;
     }
 
     /**
@@ -125,9 +146,8 @@ export namespace model {
      * metrics or optimizer. It runs on several resources as any model does: on each batch, every
      * phase's gradients are taken on the batch's shares and its update made on the primary, in
      * turn, so the results relate to one resource's as any model's do; in sections
-     * (`distribution: "sections"`) it trains whole batches (no `microbatches`). It takes no
-     * `sampleWeights` (an objective can weigh its samples itself: the weights are a model input
-     * then) and no `generation`.
+     * (`distribution: "sections"`) each phase's step runs through the sections in turn, and with
+     * `microbatches` each on the parts of the batch.
      */
     export interface PhasedModelOptions {
         inputs: layers.Layer[];
@@ -140,11 +160,32 @@ export namespace model {
          * target, as in any model. The dataset's loader then returns `y` beside `x`: one target
          * for each output that a metric measures, in the outputs' order, in the format the
          * metric takes (by default the output's shape and dtype); outputs without a metric have
-         * no target. While training, a batch is measured before any phase's update of it. To
+         * no target. While training, a batch is measured before any phase's update of it (with
+         * `Phase.every`, in the step of the first phase that runs on every batch). To
          * measure a value inside the model (a discriminator's score), make it an output.
          * Default: none, and no targets.
          */
         metrics?: metrics.Metric[];
+        /**
+         * true: every objective's value of a sample is multiplied by the `weight` that the
+         * dataset's loader returns beside `x` (1 where it returns none), and the objective's mean
+         * over a batch, in the phase's step and in the logs, is the weighted mean: the sum of
+         * those products over the sum of the batch's weights (0 where every weight is 0), as a
+         * loss with `divideBy: "weights"` has it. One rule for every objective: an objective has
+         * no `divideBy`. An objective of several values per sample is first their mean; one that
+         * itself takes a mean over the batch (a relativistic loss) has each sample's value of it
+         * weighted, not what went into that mean. With accumulated gradients a batch weighs
+         * the sum of its weights. Default: false.
+         */
+        sampleWeights?: boolean;
+        /**
+         * true: as `ModelOptions.generation`, for `generate` and `decoder`. The decoding pass
+         * goes through the layers that the model's `outputs` depend on, and not through those
+         * that only objectives read (a discriminator, a loss's layer), which need not work a
+         * step at a time. The outputs must depend on one model input, sequences
+         * [batch, steps, ...]; the other inputs are the objectives' alone. Default: false.
+         */
+        generation?: boolean;
         /** Resource ids; the first is the primary. Default: a "js" resource, added if needed. */
         resources?: string[];
         compile?: CompileOptions;
@@ -577,7 +618,7 @@ export namespace model {
         /**
          * `fit` waits for a callback that returns a Promise. Calls on the model are queued,
          * except while `fit` waits for a callback: then they run at once, so a callback can
-         * `evaluate`, `predict`, `getWeights`, `setWeights` or `dispose` (which stops the training like the signal).
+         * `evaluate`, `predict`, `getWeights`, `setWeights`, `setObjectiveWeights` or `dispose` (which stops the training like the signal).
          *
          * `onBatchEnd` gets the losses of that batch, and the metrics of the epoch so far,
          * and sees the model as that batch left it. On a GPU it therefore makes every step wait
@@ -767,7 +808,12 @@ export namespace model {
         evaluate(dataset: data.Dataset, options?: WeightsOptions): Promise<EvaluationLogs>;
         /**
          * Inputs include the batch dimension. Pass and receive arrays for several inputs or
-         * outputs. `options` as for `evaluate`. The outputs are where the inputs are: on the
+         * outputs. An input that the outputs do not depend on (a GAN's real images, which only
+         * its objectives read) may be `null` in the array, and where the outputs depend on one
+         * input alone, that tensor may be given without an array, which resolves to the first
+         * output; `null` in the place of an input the outputs depend on is a `TypeError` that
+         * names it. (`fit` and `evaluate` take every input: their losses, objectives and metrics
+         * may read them all.) `options` as for `evaluate`. The outputs are where the inputs are: on the
          * primary resource when it is a GPU and every input is on it (`data.Tensor.to()`), with
          * no copy through the host either way; else on the host, and an input on another
          * resource is read back first. Calls made without waiting for each other overlap on a
@@ -775,7 +821,7 @@ export namespace model {
          * results as calls made one by one.
          */
         predict(input: data.Tensor, options?: WeightsOptions): Promise<data.Tensor>;
-        predict(inputs: data.Tensor[], options?: WeightsOptions): Promise<data.Tensor[]>;
+        predict(inputs: (data.Tensor | null)[], options?: WeightsOptions): Promise<data.Tensor[]>;
         /**
          * Writes tokens after a prompt, one at a time, with a model created with `generation:
          * true` whose input is tokens [batch, steps] and whose first output is their scores
@@ -835,6 +881,20 @@ export namespace model {
          * requires every weight to be given. Optimizer state is not touched.
          */
         setWeights(values: Record<string, data.Tensor>, options?: { strict?: boolean }): Promise<void>;
+        /**
+         * Of a model with `phases`: sets the weights of the objectives of the phases named, one
+         * number per objective of each (`{ generator: [0.01, 0.005, 1] }`); the other phases keep
+         * theirs. Every training step after it uses them: between calls of `fit`, or from one of
+         * its callbacks (ESRGAN trains on the pixels alone first, then on all its objectives).
+         * Nothing is built or compiled again, since a step is fed the weights; the optimizers
+         * keep their state; a saved model and a checkpoint hold the weights as they are, and
+         * `earlyStopping` watching "loss" sums with them. A weight of 0 costs what any weight
+         * costs: the objective is still computed, differentiated and reported, its gradient
+         * times 0 (so a value that is not finite there still reaches the weights). A phase or a
+         * count that does not fit is an error, and then nothing is set. A model with `losses`
+         * has none to set: its `lossWeights` are constants of its training step.
+         */
+        setObjectiveWeights(weights: Record<string, number[]>): Promise<void>;
         /** The layers, their output shapes and weights, and the number of parameters. */
         summary(): Summary;
         /**

@@ -23,11 +23,6 @@ export function shareAmong(built, resources, compile, distribution) {
         if (built.accumulation > 1) {
             throw new TypeError("A model in sections (distribution \"sections\") cannot accumulate gradients yet: give its optimizer no \"accumulationSteps\".");
         }
-        // A phase's step runs through the sections as one; in parts, each phase would need the
-        // split step's stages of its own (sections/microbatches.js).
-        if (built.parts?.phases && distribution.microbatches !== 1) {
-            throw new TypeError("A model with \"phases\" in sections (distribution \"sections\") trains whole batches for now: give \"distribution\" no \"microbatches\".");
-        }
         const replicas = [];
         return { replicas, "sharing": new Sections(built, replicas, resources, compile, distribution) };
     }

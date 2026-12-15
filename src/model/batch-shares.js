@@ -76,15 +76,15 @@ export function sharesOfBatch(batch, sizes, replicas, built) {
         if (rows.length === 0) {
             return [];
         }
-        const share = { index, "size": rows.length, ...Object.fromEntries(["x", "y", "weights"].map((key) => [key, batch[key].map((tensor) => gatherRows(tensor, rows))])) };
+        const share = { index, "size": rows.length, "fed": batch.fed, ...Object.fromEntries(["x", "y", "weights"].map((key) => [key, batch[key].map((tensor) => gatherRows(tensor, rows))])) };
         return [replicas[index].rows ? { ...share, "samples": namedSamples(batch, built, rows) } : share];
     });
 }
 
 /**
  * Splits a batch ({ size, x, y, weights }) into shares of `sizes` samples along the batch dimension:
- * [{ index, size, x, y, weights }]; a share of no samples is left out. The tensors are new, for the caller
- * to free.
+ * [{ index, size, x, y, weights, fed }]; a share of no samples is left out. The tensors are new, for the caller
+ * to free, but `fed`, the batch's own (feeds.js).
  */
 export function splitBatch(batch, sizes) {
     const shares = [];
@@ -92,7 +92,7 @@ export function splitBatch(batch, sizes) {
     sizes.forEach((size, index) => {
         if (size > 0) {
             const [x, y, weights] = [batch.x, batch.y, batch.weights].map((tensors) => tensors.map((tensor) => rows(tensor, start, size)));
-            shares.push({ index, size, x, y, weights });
+            shares.push({ index, size, x, y, weights, "fed": batch.fed });
         }
         start += size;
     });

@@ -8,7 +8,7 @@ import { requireOptions } from "../core/options.js";
 import { withPrecision } from "../precision/uniform.js";
 import { checkCompile, keptCompile, resourcesOf } from "./compile.js";
 import { chooseDistribution } from "./distribution/auto.js";
-import { checkDistribution, dividedWhereAccumulating, isParallel, wholeBatchesForPhases } from "./distribution/options.js";
+import { checkDistribution, dividedWhereAccumulating, isParallel } from "./distribution/options.js";
 import { readImported } from "./import-model.js";
 import { Model, READY } from "./model.js";
 
@@ -60,7 +60,6 @@ export async function create(options) {
             built.release();
             throw error;
         }
-        distribution = wholeBatchesForPhases(distribution, built);
         if (isParallel(resources, distribution)) {
             built.release();
             built = null;
@@ -139,7 +138,6 @@ export async function importModel(source, options = {}) {
             built.release();
             throw error;
         }
-        distribution = wholeBatchesForPhases(distribution, built);
         const parallel = isParallel(resources, distribution);
         if (parallel) {
             built = rebuiltAs(built, parallel);

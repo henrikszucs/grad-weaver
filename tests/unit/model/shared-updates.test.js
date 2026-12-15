@@ -56,7 +56,8 @@ function adversaries({ critic = "both", scores = false } = {}) {
 const phaseFeeds = (built) => ({
     [built.inputNames[0]]: [NOISE, [4, 3]],
     [built.inputNames[1]]: [LEFT, [4, 2]],
-    "optimizer:learningRate": [[0.1], [], "float64"]
+    "optimizer:learningRate": [[0.1], [], "float64"],
+    ...Object.fromEntries(built.parts.lossWeights.map((weight, position) => [`objective:weight:${position}`, [[weight], [], "float64"]]))
 });
 
 function phaseDataset() {

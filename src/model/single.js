@@ -37,7 +37,7 @@ export class Single {
      * "train" is every phase's step in turn and `learningRate` one rate per phase. Resolves to the step's
      * loss sums. Both steps are started, and the learning rate's tensor made, before this returns.
      */
-    step(name, batch, stores, { step, learningRate, apply = false }) {
+    step(name, batch, stores, { step, learningRate, apply = false, runs = null }) {
         const [replica] = this.#replicas;
         const variables = stores[0];
         const feeds = batchFeeds(batch, this.#built);
@@ -50,7 +50,7 @@ export class Single {
         // Of a model with phases (build/phases.js): each phase's step in turn (phase-steps.js).
         if (name === "train" && this.#built.phases) {
             const run = (phase, fed, onBatch) => replica.run(phase, { "feeds": fed, variables, "samples": onBatch ? samples : undefined }, step);
-            return trainPhases(this.#built, learningRate, feeds, run, apply).finally(() => made.forEach((tensor) => tensor.dispose()));
+            return trainPhases(this.#built, learningRate, feeds, run, { apply, runs }).finally(() => made.forEach((tensor) => tensor.dispose()));
         }
         if (learningRate !== null) {
             feed(LEARNING_RATE, learningRate);

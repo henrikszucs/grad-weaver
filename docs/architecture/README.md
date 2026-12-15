@@ -182,6 +182,8 @@ src/
                            replicas, dropping removed ones), replica.js (a resource's steps and variables),
                            single.js (one resource), parallel.js (several resources), share-runs.js (a step on the
                            shares of a batch), phase-steps.js (the phases' steps in turn on one replica),
+                           phase-cycle.js (which phases run on a batch: `every`), objective-weights.js
+                           (setObjectiveWeights()), predict-inputs.js (the inputs a prediction needs),
                            averages.js (reading the weights' averages in the weights' place), together.js (steps that
                            run at the same time), batch-shares.js (splitting a batch, averaging), model-pass.js (a pass
                            of a model over a dataset), pass.js (its steps one after another), batches.js (a pass's batches), pause.js (giving the thread back), values.js

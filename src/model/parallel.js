@@ -98,10 +98,10 @@ export class Parallel {
      * its metrics' accumulators). `step` is the training step count and `learningRate` that of a
      * training step, null for an evaluation: a training step then runs the update on the primary
      * and gives the others the variables that changed. Of a model with phases (build/phases.js),
-     * each phase's gradient step and update in turn, `learningRate` a rate per phase. Resolves to
+     * each phase's that `runs` says, in turn, `learningRate` and `apply` one per phase. Resolves to
      * the step's loss sums.
      */
-    async step(name, batch, stores, { step, learningRate, apply = false }) {
+    async step(name, batch, stores, { step, learningRate, apply = false, runs = null }) {
         const begun = performance.now();
         if (this.#goesOn) {
             this.#only(this.#live.filter((index) => index === 0 || this.#replicas[index].device.alive !== false));
@@ -113,14 +113,14 @@ export class Parallel {
         const { phases } = this.#built;
         // The parts of a step: one, or a training step's phases.
         const parts = training && phases
-            ? phases.map((phase, index) => ({ "name": `gradients:${index}`, "split": phase.split, "rate": learningRate[index], "suffix": `:${index}`, "positions": phase.losses }))
-            : [{ name, "split": training ? this.#built.split : null, "rate": learningRate, "suffix": "", "positions": null }];
+            ? phases.flatMap((phase, index) => (runs[index] ? [{ "name": `gradients:${index}`, "split": phase.split, "rate": learningRate[index], "suffix": `:${index}`, "positions": phase.positions, "weightAt": phase.weightAt, "apply": apply[index] }] : []))
+            : [{ name, "split": training ? this.#built.split : null, "rate": learningRate, "suffix": "", "positions": null, "weightAt": this.#weightAt(), apply }];
         const seconds = shares.map(() => 0);
         const all = [];
         try {
             await this.refresh(shares.map((share) => this.#replicas[share.index]));
             for (const part of parts) {
-                const sums = await this.#part(part, batch, shares, stores, { step, apply, alone, seconds });
+                const sums = await this.#part(part, batch, shares, stores, { step, "apply": part.apply, alone, seconds });
                 (part.positions ?? sums.map((_, position) => position)).forEach((position, at) => {
                     all[position] = sums[at];
                 });
@@ -137,7 +137,7 @@ export class Parallel {
 
     // A part of a step on the shares of a batch: the step on every share, then for a training step
     // the update. Resolves to its loss sums; adds the seconds each share took to `seconds`.
-    async #part({ name, split, rate, suffix }, batch, shares, stores, { step, apply, alone, seconds }) {
+    async #part({ name, split, rate, suffix, weightAt }, batch, shares, stores, { step, apply, alone, seconds }) {
         const results = new Array(shares.length).fill(null);
         // With the primary alone, its gradients stay where the update takes them.
         const only = split !== null && shares.length === 1 && shares[0].index === 0 ? split : null;
@@ -155,7 +155,7 @@ export class Parallel {
             });
             const sums = new Array(split?.losses ?? results[0].length).fill(0).map((_, position) => results.reduce((sum, fetched) => sum + fetched[position].host[VALUES][0], 0));
             if (split !== null) {
-                await this.#update(split, shares, results, { step, "learningRate": rate, apply, suffix, "weight": this.#weightOf(batch, sums) });
+                await this.#update(split, shares, results, { step, "learningRate": rate, apply, suffix, "weight": weightAt === null ? batch.size : sums[weightAt] });
             }
             return sums;
         } finally {
@@ -194,10 +194,11 @@ export class Parallel {
         }
     }
 
-    // What a batch weighs in a group of gradient accumulation (build/accumulate.js), from its sums.
-    #weightOf(batch, sums) {
+    // Where among a step's sums is what a batch weighs in a group of gradient accumulation
+    // (build/accumulate.js): its one loss's sum of weights; or null, for its number of samples.
+    #weightAt() {
         const { lossDivisors } = this.#built;
-        return lossDivisors.length === 1 && lossDivisors[0] !== null ? sums[lossDivisors[0]] : batch.size;
+        return lossDivisors.length === 1 ? lossDivisors[0] : null;
     }
 
     // The update on the primary (the split step's, or a phase's with its `suffix`), with the shares'

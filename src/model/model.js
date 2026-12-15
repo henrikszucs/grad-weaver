@@ -10,6 +10,8 @@ import { fit } from "./fit.js";
 import { Decoder, generateOn } from "./generation/index.js";
 import { importWeights } from "./import-model.js";
 import { diagnosticsOf } from "./notes.js";
+import { setObjectiveWeights } from "./objective-weights.js";
+import { predictInputs } from "./predict-inputs.js";
 import { CallQueue } from "./queue.js";
 import { Runner } from "./runner.js";
 import { exportTo } from "./save.js";
@@ -18,8 +20,7 @@ import { getWeights, setWeights } from "./weights.js";
 
 const ASYNC_DISPOSE = Symbol.asyncDispose ?? Symbol.for("Symbol.asyncDispose");
 
-// Not public: resolves once the model can run (its steps on other instances compiled), which
-// create() and import() wait for.
+// Not public: resolves once the model can run (its steps compiled); create() and import() wait for it.
 export const READY = Symbol("ready");
 
 // Not public: what gw.precision (src/precision/) reads of a model, see [INTERNALS]().
@@ -84,19 +85,16 @@ export class Model {
 
     /**
      * Runs the model on inputs that include the batch dimension.
-     * Takes a tensor and resolves to a tensor, or takes an array (one tensor per model input)
-     * and resolves to an array (one per model output). The caller owns the results.
+     * Takes a tensor and resolves to a tensor, or takes an array (one tensor per model input,
+     * or null for one the outputs do not depend on: predict-inputs.js) and resolves to an array
+     * (one per model output). The caller owns the results.
      * - options.weights: "declared" (default) or "master"; see evaluate().
      */
     predict(input, options = {}) {
         return this.#queue.enqueue(async () => {
             const weights = weightsOf(options, "predict()");
             const step = this.#runner.stepFor("predict", weights);
-            const { inputNames } = this.#built;
-            const inputs = Array.isArray(input) ? input : [input];
-            if (inputs.length !== inputNames.length) {
-                throw new RangeError(`predict() needs ${inputNames.length} input tensor(s), but got ${inputs.length}.`);
-            }
+            const inputs = predictInputs(this.#built, step, input);
             const outputs = await this.#runner.predict(step, inputs, await this.#runner.averagedFor(weights, "predict()"));
             return Array.isArray(input) ? outputs : outputs[0];
         }, { "beside": this.#runner.beside });
@@ -162,6 +160,11 @@ export class Model {
         });
     }
 
+    // Sets phases' objective weights, by phase name, from the next training step on (objective-weights.js).
+    setObjectiveWeights(weights) {
+        return this.#queue.enqueue(async () => setObjectiveWeights(this.#built, weights));
+    }
+
     /** The model's layers, their output shapes and weights; String(summary) is a table. */
     summary() {
         this.#requireLive();
@@ -218,7 +221,7 @@ export class Model {
         return this.#runner.ready();
     }
 
-    // For gw.precision: the model's parts, and its call queue, to read them while no step runs.
+    // For gw.precision: the model's parts, and its queue, to read them while no step runs.
     [INTERNALS]() {
         return { "built": this.#built, "runner": this.#runner, "compile": this.#compile, "distribution": this.#distribution, "queue": this.#queue };
     }

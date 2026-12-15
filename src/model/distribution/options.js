@@ -100,14 +100,6 @@ export function dividedWhereAccumulating(distribution, accumulation) {
     return divided;
 }
 
-/**
- * The option that distribution "auto" chose (auto.js), for a model with phases (`built.parts.phases`):
- * its sections train whole batches (sharing.js), so the parts of a batch are not left to be chosen.
- */
-export function wholeBatchesForPhases(distribution, built) {
-    return built.parts.phases && distribution?.mode === "sections" ? { ...distribution, "microbatches": 1 } : distribution;
-}
-
 /** True where training on several resources trains each batch on all of them in rounds. */
 export const inRounds = (resources, distribution) => resources.length > 1 && distribution?.mode === "replicas" && distribution.syncEvery !== 1;
 

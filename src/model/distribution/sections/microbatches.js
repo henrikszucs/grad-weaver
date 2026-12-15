@@ -6,7 +6,8 @@
 // never out of date. As with replicas, the results then differ from one resource's by the order of
 // additions, and BatchNormalization and Dropout work per part. Evaluations and predictions are cut
 // into parts too: an evaluation adds up the parts' loss sums (each part counts its metrics in the
-// pass's accumulators), a prediction joins the parts' outputs along the batch.
+// pass's accumulators), a prediction joins the parts' outputs along the batch. A model with phases
+// (build/phases.js) runs each phase so, in turn.
 
 import { Tensor, VALUES } from "../../../core/tensor/index.js";
 import { splitBatch, weightedMean } from "../../batch-shares.js";
@@ -17,12 +18,33 @@ import { sharesOf } from "../shares.js";
 /**
  * A training step of a model in sections (`built`, with its split training step) on `batch` in
  * `parts`, through `run(name, feeds, stores, batch, randomStep)` (Sections' run of a step, stage by
- * stage). `stores` are the pass's, `step` the training step and `learningRate` its rate. Resolves
- * to the step's loss sums.
+ * stage). `stores` are the pass's, `step` the training step and `learningRate` its rate. Of a
+ * model with phases (build/phases.js), the split step of each phase that `runs` says, in turn on the same parts, with
+ * its rate of `learningRate`, the next phase's gradients taken after the update of the one
+ * before. Resolves to the step's loss sums.
  */
-export async function trainInParts(run, built, batch, stores, { parts, step, learningRate }) {
-    const { split } = built;
+export async function trainInParts(run, built, batch, stores, { parts, step, learningRate, runs = null }) {
     const shares = splitBatch(batch, partsOf(batch.size, parts));
+    const steps = built.phases
+        ? built.phases.flatMap((phase, index) => (runs[index] ? [{ "split": phase.split, "suffix": `:${index}`, "rate": learningRate[index], "positions": phase.positions }] : []))
+        : [{ "split": built.split, "suffix": "", "rate": learningRate, "positions": null }];
+    const sums = [];
+    try {
+        for (const { split, suffix, rate, positions } of steps) {
+            const own = await splitInParts(run, built, batch, shares, stores, { split, suffix, step, "learningRate": rate });
+            (positions ?? own.map((_, position) => position)).forEach((position, at) => {
+                sums[position] = own[at];
+            });
+        }
+        return sums;
+    } finally {
+        shares.forEach((share) => [...share.x, ...share.y, ...share.weights].forEach((tensor) => tensor.dispose()));
+    }
+}
+
+// One split step (build/split.js: the model's, or a phase's, its steps named with `suffix`) on the
+// parts `shares` of `batch`: resolves to its loss sums.
+async function splitInParts(run, built, batch, shares, stores, { split, suffix, step, learningRate }) {
     const made = [];
     try {
         let divisors = {};
@@ -32,7 +54,7 @@ export async function trainInParts(run, built, batch, stores, { parts, step, lea
             divisors = Object.fromEntries(split.divisorInputs.map((input, index) => [input, values[index]]));
         }
         // Every part at once, each drawing random numbers of its own (Dropout).
-        const results = await Promise.all(shares.map((share, index) => run("gradients", { ...batchFeeds(share, built), ...divisors }, stores, share.size, step * shares.length + index)));
+        const results = await Promise.all(shares.map((share, index) => run(`gradients${suffix}`, { ...batchFeeds(share, built), ...divisors }, stores, share.size, step * shares.length + index)));
         results.forEach((fetched) => made.push(...fetched));
         const count = split.losses;
         const sums = new Array(count).fill(0).map((_, position) => results.reduce((sum, fetched) => sum + fetched[position][VALUES][0], 0));
@@ -42,11 +64,10 @@ export async function trainInParts(run, built, batch, stores, { parts, step, lea
         made.push(...means);
         const rate = new Tensor([learningRate], [], { "dtype": "float64" });
         made.push(rate);
-        made.push(...await run("update", { ...Object.fromEntries(changed.map(({ input }, position) => [input, means[position]])), [LEARNING_RATE]: rate }, stores, undefined, step));
+        made.push(...await run(`update${suffix}`, { ...Object.fromEntries(changed.map(({ input }, position) => [input, means[position]])), [LEARNING_RATE]: rate }, stores, undefined, step));
         return sums;
     } finally {
         made.forEach((tensor) => tensor.dispose());
-        shares.forEach((share) => [...share.x, ...share.y, ...share.weights].forEach((tensor) => tensor.dispose()));
     }
 }
 

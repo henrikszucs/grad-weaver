@@ -120,7 +120,7 @@ export function checkDescription(data, model) {
     // for the outputs that its metrics measure.
     const { phases } = model;
     const isPhase = (phase) => typeof phase?.name === "string" && Array.isArray(phase.losses) && phase.losses.every((position) => isIndex(position) && position < savedLosses.length)
-        && Array.isArray(phase.variables) && phase.variables.every((name) => typeof name === "string");
+        && Array.isArray(phase.variables) && phase.variables.every((name) => typeof name === "string") && (phase.every === undefined || (Number.isInteger(phase.every) && phase.every > 1));
     const phased = phases !== undefined && Array.isArray(phases) && phases.length > 0 && phases.every(isPhase) && targetNames.length <= outputCount && savedLosses.length > 0
         && model.lossWeights.length === savedLosses.length && (targetNames.length === 0) === (savedMetrics.names.length === 0);
     if (phases !== undefined && !phased) {

@@ -79,19 +79,29 @@ export function adversaries(more = () => ({})) {
     };
 }
 
+/**
+ * What a step of a built model with phases is fed its objectives' weights with, as
+ * compareWithInterpreter() takes feeds: the weights it was built with.
+ */
+export const weightFeeds = (built) => Object.fromEntries(built.parts.lossWeights.map((weight, position) => [`objective:weight:${position}`, [[weight], [], "float64"]]));
+
 export const xOf = (index) => [index / 4, 1, -index / 2];
 export const wantedOf = (index) => [Math.sin(index), -1 + index / 5];
 
 /**
  * `count` samples in batches of `batch`: for a model with phases two inputs and no targets (with
- * `targets(index)`, those as "y"), or with `phased` false an input and a target, for a network alone.
+ * `targets(index)`, those as "y"), or with `phased` false an input and a target, for a network
+ * alone; with `weight(index)`, each sample's weight; with `batches`, only those batches of them
+ * (numbers from 0), in that order.
  */
-export function samples({ count = 12, batch = 4, phased = true, targets = null } = {}) {
+export function samples({ count = 12, batch = 4, phased = true, targets = null, weight = null, batches = null } = {}) {
     const tensor = (values) => new gw.data.Tensor(values, [values.length]);
+    const weighed = (index) => (weight ? { "weight": weight(index) } : {});
     const dataset = new gw.data.Dataset(async (index) => (phased
-        ? { "x": [tensor(xOf(index)), tensor(wantedOf(index))], ...(targets ? { "y": targets(index).map(tensor) } : {}) }
-        : { "x": tensor(xOf(index)), "y": tensor(wantedOf(index)) }), { batch });
-    dataset.add(...Array.from({ "length": count }, (_, index) => index));
+        ? { "x": [tensor(xOf(index)), tensor(wantedOf(index))], ...(targets ? { "y": targets(index).map(tensor) } : {}), ...weighed(index) }
+        : { "x": tensor(xOf(index)), "y": tensor(wantedOf(index)), ...weighed(index) }), { batch });
+    const all = Array.from({ "length": count }, (_, index) => index);
+    dataset.add(...(batches === null ? all : batches.flatMap((number) => all.slice(number * batch, (number + 1) * batch))));
     return dataset;
 }
 

@@ -157,7 +157,7 @@ const gan = await gw.model.create({
 });
 ```
 
-Such a model runs on several resources like any other, and takes `metrics`: each measures one of its outputs against a target, which the samples then give as `y` for the measured outputs.
+Such a model runs on several resources like any other, and takes `metrics`: each measures one of its outputs against a target, which the samples then give as `y` for the measured outputs. `predict()` takes the inputs its outputs depend on, and `null` for the others: `gan.predict([numbers, null])`. A phase with `"every": 5` runs on five batches for each one of a phase without it (a critic's five updates, then the generator's); `await gan.setObjectiveWeights({ "generator": [0.5] })` changes a phase's `objectiveWeights` for the training that follows; and such a model takes `sampleWeights` and `generation` as any other.
 
 ## Backends and platforms
 
