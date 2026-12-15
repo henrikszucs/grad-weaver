@@ -56,9 +56,10 @@ test("two other instances behind fast links share the work as replicas", async (
 });
 
 test("resources that each lack room for the model take a section each; none with room at all is refused", async () => {
-    // Four layers of 256 x 256 weights, a quarter of a MB each, which training takes about four times
-    // over with its plans: more than a resource has, while a section of them fits.
-    const ids = [await gw.backend.addResource({ "backend": CPU.name, "memory": "4MB" }), await gw.backend.addResource({ "backend": CPU.name, "memory": "4MB" })];
+    // Four layers of 256 x 256 weights, a quarter of a MB each, which training takes about three times
+    // over with Adam's moments and its plans (2.3 MB of variables; the updates are made in place
+    // where the device holds them): more than a resource has, while a section of them fits.
+    const ids = [await gw.backend.addResource({ "backend": CPU.name, "memory": "3MB" }), await gw.backend.addResource({ "backend": CPU.name, "memory": "3MB" })];
     const trained = await model(ids, 256, 4);
     const { mode, resources, estimates } = trained.distribution();
     assert.equal(mode, "sections", JSON.stringify(estimates));

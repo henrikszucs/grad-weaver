@@ -7,6 +7,7 @@
 
 import { getDType } from "../../dtype/index.js";
 import { sizeOf } from "../../graph/shape.js";
+import { inPlaceNow } from "./host-in-place.js";
 
 /** True if values must be in the device's memory for its kernels (the device has contains()). */
 export const needsOperandsInMemory = (device) => typeof device.contains === "function";
@@ -57,7 +58,9 @@ function staged(plan, index, value, device) {
  * arrays again if the memory has grown. A variable store that allocates a variable when it is
  * first read, or a first copy, may grow the memory, which makes the arrays taken before stale:
  * then they are all taken again. `reserve()`, if given, runs first: it has the store give the
- * variables that the run assigns their memory now, for the same reason. Before all that, a device
+ * variables that the run assigns their memory now, for the same reason; with it, the run's store
+ * copies what it is given, and the values assigned in place are the variables' own arrays
+ * (host-in-place.js). Before all that, a device
  * that put something off until no step runs does it (`settle()`: "wasm" grows its memories).
  */
 export function takeExternal(plan, outside, device, reserve = null) {
@@ -71,6 +74,7 @@ export function takeExternal(plan, outside, device, reserve = null) {
             const value = outside.get(index)();
             plan.data[index].data = copies && !device.contains(value) ? staged(plan, index, value, device) : value;
         }
+        inPlaceNow(plan, device, reserve !== null);
     } while (generation !== device.generation);
     refreshArrays(plan, device);
 }

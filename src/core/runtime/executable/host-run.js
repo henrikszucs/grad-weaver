@@ -83,7 +83,8 @@ function finishHostPlan(plan, program, variables, direct) {
         // another variable's current data, and is copied. One in the plan's own memory (`owned`)
         // is no variable's, and no assignment changes it: a store that copies takes it as it is,
         // where the copy of every weight at every step took a tenth to a third of a step.
-        updates = program.assigns.map(({ variable, value }) => {
+        // One assigned in place is in the variable's memory already (host-in-place.js).
+        updates = program.assigns.filter(({ value }) => !plan.data[value].inPlace).map(({ variable, value }) => {
             const { data, owned } = plan.data[value];
             return [variable, direct && owned ? data : data.slice()];
         });
