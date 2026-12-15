@@ -1,10 +1,10 @@
 // The shader of reduceSum, reduceMean and reduceMax over any axes, with one invocation or one
-// workgroup per result. Reductions with few, long results are split instead (reduce-split.js).
+// workgroup per result, many results of an invocation each in bands. Reductions with few, long results are split instead (reduce-split.js).
 
 import { getDType } from "../../../core/dtype/index.js";
 import { sizeOf } from "../../../core/graph/shape.js";
 import { reductionAxes } from "../../gpu/geometry.js";
-import { offsetExpression, perElement, Shader, treeCombine, WORKGROUP, ZERO } from "../wgsl/index.js";
+import { offsetExpression, perElement, rowBands, Shader, treeCombine, WORKGROUP, ZERO } from "../wgsl/index.js";
 
 // The smallest value of a dtype, as a WGSL expression of its compute type: where reduceMax
 // starts for an axis of size 0, as on the host. WGSL refuses an infinite constant, so
@@ -45,15 +45,29 @@ export function finishOf(op, count) {
 }
 
 /**
- * reduceSum, reduceMean and reduceMax over any axes. Short sums take one invocation per result;
- * long ones take a workgroup per result, whose invocations add every 256th element and then
- * combine their partial sums in workgroup memory.
+ * reduceSum, reduceMean and reduceMax over any axes: reduceShader(), where many results are sums
+ * over the last axes (an invocation each along a row of neighbours) in bands (rowBands()).
+ * Returns { passes, scratch }.
  */
-export function reduceShader(node, target) {
+export function reducePasses(node, target) {
+    const [x] = node.inputs;
+    const { keptShape, keptStrides, reducedShape } = reductionAxes(x.shape, node.attrs.axes);
+    const count = sizeOf(reducedShape);
+    // Over the last axes: a result's elements are neighbours, a step along a kept axis passes them all.
+    const rows = count <= WORKGROUP && keptStrides.every((stride) => stride >= count);
+    return { "passes": rowBands(sizeOf(keptShape), rows ? count : 0).map(([from, results]) => reduceShader(node, target, from, results)), "scratch": 0 };
+}
+
+/**
+ * The pass of reducePasses() for `results` results from `from` on. Short sums take one
+ * invocation per result; long ones take a workgroup per result, whose invocations add every
+ * 256th element and then combine their partial sums in workgroup memory.
+ */
+function reduceShader(node, target, from, results) {
     const shader = new Shader(target);
     const [x] = node.inputs;
     const { dtype } = node.output;
-    const { results, count, base, offset } = reductionGeometry(x.shape, node.attrs.axes);
+    const { count, base, offset } = reductionGeometry(x.shape, node.attrs.axes);
     const type = shader.computeOf(dtype);
     // reduceMax keeps the largest value so far, starting from the first element of the row
     // (taking it twice changes nothing), so that it needs no smallest value to start from.
@@ -65,7 +79,7 @@ export function reduceShader(node, target) {
     const first = () => [`let firstValue = ${shader.load("input0[base]", x.dtype)};`, `sum = ${shader.widen("firstValue", x.dtype, type)};`];
     const lines = shader.buffers([x.dtype], [dtype]);
     if (count <= WORKGROUP) {
-        const main = perElement(results, shader.maxWorkgroups, "o");
+        const main = perElement(results, shader.maxWorkgroups, "o", [], from);
         let start = [`var sum = ${ZERO[type]};`];
         if (max) {
             start = count === 0 ? [`var sum = ${smallestOf(dtype, type)};`] : [`var sum = ${ZERO[type]};`, ...first()];

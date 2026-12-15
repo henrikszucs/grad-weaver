@@ -14,11 +14,11 @@ export { gatherRowsShader, scatterAddListedPasses, scatterAddListsPay, scatterAd
 export { matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays } from "./matmul.js";
 export { reduceMaxGradShader } from "./max-grad.js";
 export { normalizeGradPasses, normalizePasses, variancePasses } from "./normalize.js";
-export { indexAddShader, indexSelectShader } from "./pick.js";
+export { indexAddListedPasses, indexAddListsPay, indexAddShader, indexSelectShader } from "./pick.js";
 export { randomUniformShader } from "./random.js";
 export { reduceSplitPasses, splitPays } from "./reduce-split.js";
-export { reduceShader } from "./reduce.js";
+export { reducePasses } from "./reduce.js";
 export { resampleShader } from "./resample.js";
-export { argMaxShader, cumulativeSumShader } from "./scan.js";
+export { argMaxPasses, cumulativeSumPasses } from "./scan.js";
 export { broadcastShader, concatPasses, sliceShader, transposeShader } from "./shape.js";
-export { softmaxShader, softmaxSharedPays, softmaxSharedShader } from "./softmax.js";
+export { softmaxRowsPasses, softmaxSharedPays, softmaxSharedShader } from "./softmax.js";

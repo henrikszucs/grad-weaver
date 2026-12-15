@@ -9,7 +9,8 @@ How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and Tenso
 | `inference.mjs` | the same models predicting in GradWeaver, PyTorch, ONNX Runtime, TensorFlow and TensorFlow.js (`inference_reference.py`, `inference-tfjs.mjs`), at batch sizes of 1 and the benchmark's |
 | `webgpu-profile.mjs` | where a prediction's (or training step's) time goes on WebGPU in Node: the GPU time of each dispatch, by `timestamp-query`, per step of the plan and per kernel; with `--backend wasm` or `js`, each step's time on the CPU |
 | `kernels.mjs` | the GPU time of single kernels, at the shapes of `cifar10-cnn` |
-| `large-kernels.mjs` | the GPU time of single WebGPU kernels at the shapes of the large networks: `scatterAdd` into GPT-2 small's table of tokens, `softmax` over the scores of Stable Diffusion's largest attention for one sample and more, `logSoftmax` over GPT-2's scores |
+| `large-kernels.mjs` | the GPU time of single WebGPU kernels at the shapes of the large networks: `scatterAdd` into GPT-2 small's table of tokens, `softmax` over the scores of Stable Diffusion's largest attention for one sample and more, `logSoftmax` over GPT-2's scores, `indexAdd` as the gradient of a pad and of a roll |
+| `long-rows.mjs` | the GPU time of the WebGPU kernels that take an invocation per row (softmax, argMax, cumulativeSum, the reductions, variance, normalize) at many long rows, whole and as parts of 16,384 rows in dispatches of their own |
 | `cpu-attention.mjs` | the CPU time of attention and of attention with its gradient on `"js"` and `"wasm"`, at the shapes of `shakespeare` and others |
 | `attention-dropout.mjs` | the time of attention with dropout and its gradient on `"js"` and `"wasm"` (and with `--backends webgpu`, the GPU's): as its parts, as the fused op, and without dropout, with the draws alone, at the shapes of `shakespeare` and others |
 | `depthwise.mjs` | the time of depthwise convolutions, their input and kernel gradients, and the pointwise convolution after each, at the sizes of MobileNet's layers, on `"js"`, `"wasm"` and WebGPU |
@@ -482,3 +483,56 @@ The copies of `cost` took 38 ms a step, timed inside them (about 12 GB a second)
 | WebKit 27.2 | 39.7, 30.8 | 36.2, 31.3 | 18.0, 14.9 | 16.6, 15.9 |
 
 (Shared memories gave the same within the noise; the first round in Firefox and WebKit warms up.) All four have memory64, also shared, growing past 4 GiB, and multi-memory. So 64 bits cost nothing that shows on products (between 1% less and 5% more) and 4 to 9% on loads and stores, less than expected; but one such memory ends at 16 GiB, every kernel's text would exist twice, and a runtime without it would keep the limit, where several 32-bit memories need nothing new.
+
+#### Kernels at size and Stable Diffusion's U-Net on "webgpu", 2026-12-15
+
+An RTX 3090 (Node, Direct3D 12), an i7-12700KF. Other work ran on the machine; where the GPU was shared, a line says so.
+
+**`indexAdd` along lists** (`webgpu.indexAdd.listed`, as `scatterAdd`'s; `large-kernels.mjs`, 10 runs, a step that reads a small sum taken off; "before" is the direct kernel forced, `--kernels indexAdd=webgpu.indexAdd.direct`):
+
+| `indexAdd`, in ms | Direct | Listed |
+| --- | ---: | ---: |
+| [4, 514, 512, 64] into 512 rows (the gradient of a pad by 1 of 4 pictures) | 37.1 | 0.9 |
+| [4, 4096, 768] into 4,096 steps (the gradient of a roll) | 53.5 | 0.4 |
+| [4096, 768] into 768, along the last axis | 2.8 | 0.2 |
+| [64, 34, 32, 64] into 32 rows (142 · 10^6 looks: listed from 2^20 on) | 0.07 | 0.02 |
+
+**Rows walked at once** (`long-rows.mjs`; [webgpu.md](../../docs/architecture/webgpu.md)). The kernel of an invocation per row, softmax over the last axis, by the rows of 4,096 floats in one dispatch: 16,384 rows 8.2 ms, 32,768 rows 18 ms, 49,152 rows 51 ms, 65,536 rows 103 ms; 65,536 rows of 2,048 take 50 ms and 32,768 rows of 8,192 take 35 ms (the rows count, not the bytes); 131,072 rows of 2,048 and 262,144 rows of 1,024 both 148 ms. The 65,536 rows as 2 dispatches of 32,768: 33 ms; as 4 of 16,384: 24 ms; as 8 of 8,192: 39 ms. Rows along an inner axis ([4096, 65536] along axis 0): 7.5 ms in one dispatch, 20 ms in bands, so those are not banded. Before and after the bands (the commit before, and this one; the least of 10 runs, since the means moved with the machine's other work):
+
+| Kernel, in ms | [1, 8, 4096, 4096] | [2, 8, 4096, 4096] | [65536, 512] | [262144, 256] | [262144, 128] |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `softmax.rows` (forced) | 18.0 to 11.2 | 102 to 22.3 | 11.0 to 2.2 | 34.9 to 7.0 | 11.4 to 2.0 |
+| `logSoftmax.rows` (forced) | 14.4 to 10.9 | 58.6 to 22.7 | 6.9 to 1.5 | 19.4 to 4.2 | 6.2 to 1.2 |
+| `argMax.rows` | 2.7 to 2.9 | 14.0 to 5.3 | 1.0 to 0.4 | 8.9 to 0.9 | 1.9 to 0.4 |
+| `cumulativeSum.rows` | 9.3 to 4.9 | 39.1 to 14.8 | 3.7 to 0.7 | 6.9 to 1.2 | 1.6 to 0.5 |
+| `reduceMax.generated` | 0.6 (a workgroup per result) | 1.4 | 0.4 | 8.9 to 1.0 | 2.0 to 0.4 |
+| `reduceMean.generated` | 0.6 | 1.4 | 0.4 | 3.5 to 0.9 | 0.2 to 0.3 |
+| `variance.groups`, `normalize.groups` (no growth, not changed) | 1.2, 2.6 | 2.5, 8.8 | 0.3, 0.5 | 0.6, 0.8 | 0.5, 0.6 |
+
+**Attention written out, read as the `attention` op by the ONNX import** ([formats.md](../../docs/architecture/formats.md)). The pattern and the op alone, at the U-Net's largest attention (query, key and value [batch, 4096, 8, 40]; scratch scripts on the harness of `large-kernels.mjs` and of `cpu-attention.mjs`):
+
+| | `MatMul`, `Softmax`, `MatMul` | `attention` |
+| --- | ---: | ---: |
+| `"webgpu"`, one sample | 9.4 ms | 4.1 ms |
+| `"webgpu"`, two samples | 13.9 ms | 7.3 ms |
+| `"wasm"`, 8 threads, one sample | 1,808 ms | 525 ms |
+| `"wasm"`, 1 thread, one sample | 3,982 ms | 3,227 ms |
+
+At heads of 80 and 160 numbers (the U-Net's other self-attentions) and over the text's 77 positions the op is no faster (0.5 to 0.6 ms either way at 1,024 positions): `fusesWell()` keeps those as the nodes.
+
+**The U-Net's prediction** (the ONNX file of step 10, imported from the sources; the median of 7 predictions after the first two, the result read back; the GPU idle but for it):
+
+| | Step 10 (2026-12-14) | The commit before | Now |
+| --- | ---: | ---: | ---: |
+| A batch of 1 | 0.19 s | 123 ms | 107 ms |
+| A batch of 2 | 0.71 s | 230 ms | 194 ms |
+| A sampling step: two overlapping calls of a batch of 1 | 0.37 s | 230 ms | 200 ms |
+| A sampling step: one call of a batch of 2 | | 227 ms | 195 ms |
+| Planned peak (`plan()`) | 2.2 GB | 2.29 GB | 1.22 GB |
+| Held on the device after a batch of 1, of 2 | 5.7, 6.9 GB | 5.5, 8.8 GB | 4.4, 5.7 GB |
+| The example, 25 steps | 24 s, 0.37 s a step | 21.8 s, 0.26 s a step | 19.8 s, 0.20 s a step |
+| `"wasm"`, 8 threads, a batch of 1 (one run each, the machine shared) | | 32 s | 26 s |
+
+By kernel, the GPU's time of a prediction now (timestamp queries, each dispatch a pass of its own; 96 ms at a batch of 1 over 1,260 dispatches, 184 ms at 2 over 1,201): `conv2dBias.split` 27% and 16%, `attention.rows` (the 5 attentions over 4,096 positions) 20% and 19%, `conv2dBias.tiled` 18% and 29%, `dense.tiled` 11% and 13%, `dense.split` 5% and 3%, `matmul.split` 4% and 3%, `matmul.tiled` 3% and 5%, the fused element-wise groups 3%, `normalize.groups` 2% and 3%, `softmax.rows` (17 of the other 27 attentions) 1% and 3%. The commit before: `matmulTransposed.tiled` 15% and `softmax.shared` 11% (the tables' products and softmax), which the op replaced. The convolutions are 45% of a prediction. ONNX Runtime on DirectML takes 0.17 s for a batch of 2 on this GPU (step 10's number, not measured again): 1.1 times as fast, where it was 2.2 times. With another job on the GPU (80% busy before the run), the same sources took 171 and 313 ms and the commit before 201 and 379: the same ratio.
+
+The picture of the example (the default sentence, seed 7, 25 steps) against ONNX Runtime's CPU provider with the same arithmetic: 0.37% of the pixels differ by 1 of 255 (77.2 dB; 0.45% and 76.3 dB before); made with one call of a batch of 2 a step, 0.72% (74.3 dB), which is why the example keeps its two calls. Three runs give the same file. On `"wasm"` the U-Net's result is the same number to every printed digit before and after (the op's CPU kernels do the nodes' arithmetic).

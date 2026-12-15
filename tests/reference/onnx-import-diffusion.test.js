@@ -139,11 +139,15 @@ test("a denoiser and a text encoder of PyTorch's exporters, as a latent diffusio
             close([...await noise.data()], expected[name], name);
             noise.dispose();
             // Eight GroupNorms and three LayerNorms, each one normalize whichever way the exporter
-            // wrote it, and none of them a transpose: those left are the image's in and out, the
-            // attention's heads and the resize's axes.
+            // wrote it, and none of them a transpose: those left are the image's in and out and
+            // the resize's axes. Both attentions are our op (their MatMul, Softmax and MatMul are
+            // not there), which takes the heads as they are projected: none of their transposes,
+            // but two for each key of the newer exporter, which turns it with its heads merged.
             const ops = opsOf(model);
             assert.equal(count(ops, "normalize"), 8 + 3, `${name}: ${ops.join(" ")}`);
-            assert.equal(count(ops, "transpose"), name === "denoiser-script.onnx" ? 13 : 15, `${name}: the transposes`);
+            assert.equal(count(ops, "attention"), 2, `${name}: ${ops.join(" ")}`);
+            assert.equal(count(ops, "softmax"), 0, `${name}: ${ops.join(" ")}`);
+            assert.equal(count(ops, "transpose"), name === "denoiser-script.onnx" ? 5 : 11, `${name}: the transposes`);
             await model.dispose();
         }
         // The text encoder: its pooled output is not read; its states are, on a batch of 3.

@@ -166,8 +166,11 @@ export async function importOnnx(bytes, { shapes, trainable = true, files, chann
         return size;
     };
     const outputs = {};
+    // How many nodes and outputs read each value: a pattern is read as one op only where nothing else reads its middle.
+    const uses = new Map();
+    [...nodes.flatMap((node) => node.inputs), ...graphOutputs.map(({ name }) => name)].forEach((name) => uses.set(name, (uses.get(name) ?? 0) + 1));
     for (const pass of ["training", "inference"]) {
-        const translation = new PassTranslation({ graph, ops, weights, records, "training": pass === "training", opset, batchSize, "fixedBatch": inputs[0].fixed, "table": ONNX_OPS });
+        const translation = new PassTranslation({ graph, ops, weights, records, "training": pass === "training", opset, batchSize, "fixedBatch": inputs[0].fixed, "table": ONNX_OPS, uses });
         for (const node of nodes) {
             translation.translate(node);
         }

@@ -11,6 +11,6 @@
 // with tolerances.
 
 export { canEmit, elementwiseOps, elementwiseShader } from "./elementwise.js";
-export { broadcastSteps, gridFor, offsetExpression, perElement, treeCombine, usesOf } from "./indexing.js";
+export { broadcastSteps, gridFor, offsetExpression, perElement, rowBands, treeCombine, usesOf } from "./indexing.js";
 export { exactF32 } from "./rounding.js";
 export { Shader, WORKGROUP, ZERO } from "./shader.js";

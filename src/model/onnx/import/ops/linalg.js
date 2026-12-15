@@ -1,10 +1,11 @@
 // The ONNX ops of products, reductions and normalization: MatMul (a vector operand made a matrix
-// and back), Gemm (its transposed operand an initializer laid out as our matrix once), the
+// and back; attention written out read as ours, attention.js), Gemm (its transposed operand an initializer laid out as our matrix once), the
 // reductions (axes an attribute before opset 18, ReduceSum's before 13), Softmax and LogSoftmax
 // (before opset 13 over the input flattened to two dimensions at `axis`), ArgMax and ArgMin,
 // CumSum, DequantizeLinear (its codes a variable of their own). The normalizations: normalize.js.
 
 import { dropAxes } from "../layout.js";
+import { attentionOfProduct } from "./attention.js";
 
 const positive = (axis, rank) => (axis < 0 ? axis + rank : axis);
 
@@ -27,10 +28,11 @@ function matmul(ctx) {
     const [vectorA, vectorB] = [a.shape.length === 1, b.shape.length === 1];
     a = vectorA ? ops.reshape(a, [1, a.shape[0]]) : a;
     b = vectorB ? ops.reshape(b, [b.shape[0], 1]) : b;
-    const product = ops.matmul(a, b);
     if (!vectorA && !vectorB) {
-        return product;
+        // The weights of a softmax times values: attention, where our op is the faster (attention.js).
+        return attentionOfProduct(ctx, a, b, ctx.uses(ctx.node.inputs[0]) > 1) ?? ops.matmul(a, b);
     }
+    const product = ops.matmul(a, b);
     const shape = product.shape.filter((_, axis, all) => !(vectorA && axis === all.length - 2) && !(vectorB && axis === all.length - 1));
     return ops.reshape(product, shape);
 }
