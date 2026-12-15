@@ -5,8 +5,9 @@
 // the pool of worker threads (backend/cpu/threads/pool.js) computes on too: the device shares its
 // memories and its kernels' modules with the pool's workers (instanceKey(), keyFor()), whose jobs
 // then call the modules' functions on their own instances (threads.js). A kernel in WebAssembly
-// whose operands are in several memories gets them in one for its call (together.js). What CPU
-// devices share is in backend/cpu/device.js.
+// whose operands are in several memories gets them in one for its call (together.js); a value
+// larger than a memory is outside them all (outside.js), and JavaScript computes with it. What
+// CPU devices share is in backend/cpu/device.js.
 
 import { requireRoom } from "../../core/memory-limit.js";
 import { trackBytes, untrackBytes } from "../../core/memory.js";
@@ -52,6 +53,12 @@ export class WasmDevice extends CpuDevice {
         return this.#requireMemory().count;
     }
 
+    // True while every value is in the first memory: a kernel's operands are together as they are.
+    get inOneMemory() {
+        const memories = this.#requireMemory();
+        return memories.count === 1 && !memories.scattered;
+    }
+
     // True if the memory is shared with worker threads: modules must import it as shared.
     get shared() {
         return this.pool !== null;
@@ -60,7 +67,8 @@ export class WasmDevice extends CpuDevice {
     // True if a typed array is over a memory of the device, as its kernels need their operands
     // (see core/runtime/executable/host-memory.js).
     contains(array) {
-        return this.#requireMemory().of(array.buffer) !== null;
+        const memories = this.#requireMemory();
+        return memories.of(array.buffer) !== null || memories.outside(array.buffer);
     }
 
     /**
@@ -118,17 +126,23 @@ export class WasmDevice extends CpuDevice {
 
     /**
      * A kernel's operands in one of its memories: see together() in together.js, which this
-     * gives the device's memories and resource.
+     * gives the device's memories.
      */
     together(reads, writes, scratch = null) {
-        return together(this.#requireMemory(), this.resource, reads, writes, scratch);
+        return together(this.#requireMemory(), reads, writes, scratch);
     }
 
     // Called before a step runs (core/runtime/executable/host-memory.js): the memories make the
     // room that the last steps' kernels wanted for their operands and that could not be made
-    // while a step ran (memories.js).
+    // while a step ran, and let go of the memory apart that no call used (memories.js), whose
+    // instances are forgotten with it.
     settle() {
-        this.#requireMemory().settle();
+        const dropped = this.#requireMemory().settle();
+        if (dropped >= 0) {
+            const gone = [...this.#placed].filter((key) => key.endsWith(`@${dropped}`));
+            removeInstances(gone);
+            gone.forEach((key) => this.#placed.delete(key));
+        }
     }
 
     // Raised whenever the memory grows, which makes every typed array over it stale: whoever holds
@@ -158,9 +172,18 @@ export class WasmDevice extends CpuDevice {
         }
     }
 
-    // A typed array over an allocated region, valid until the generation changes.
+    // A typed array over an allocated region, valid until the generation changes. (A value
+    // outside the memories may be more than the engine, or the kernels, take as one array.)
     arrayOf(region, ArrayType, length) {
-        return this.#requireMemory().arrayOf(region, ArrayType, length);
+        const memories = this.#requireMemory();
+        if (region.memory.id >= 0) {
+            return memories.arrayOf(region, ArrayType, length);
+        }
+        try {
+            return memories.arrayOf(region, ArrayType, length);
+        } catch (error) {
+            throw new OutOfMemoryError(this.resource, region.byteLength, { "cause": error });
+        }
     }
 
     // The memory goes with the device: the regions and the typed arrays over them are not used

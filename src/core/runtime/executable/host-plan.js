@@ -8,6 +8,7 @@
 
 import { getDType } from "../../dtype/index.js";
 import { resolveShape, sizeOf } from "../../graph/shape.js";
+import { hostInPlace } from "./host-in-place.js";
 import { needsOperandsInMemory, stageOperands } from "./host-memory.js";
 import { BufferPool, lastUses } from "./memory.js";
 import { describe, generatedStep, hostArrayKey, hostConstants, hostStep, passthroughStep, unitKernel, valueRecords } from "./units.js";
@@ -21,11 +22,12 @@ import { describe, generatedStep, hostArrayKey, hostConstants, hostStep, passthr
  * run(inputs, output, scratch) is given, as a Uint8Array. It is memory for the length of a run:
  * the steps run one after another, so the plan allocates one region, as large as the largest
  * request, which every kernel is given.
- * Returns { data, scratch, steps, external, buffers, arrays, generation, staging, bytes,
- * description }: a record per value, and one of the scratch memory if any, the steps that run the
- * units, the values that come from outside the step, the plan's memory, the typed arrays over it,
- * the device generation they were made in, the regions that values from outside are copied into
- * (null where nothing is), the plan's memory size, and a line per unit for plan().
+ * Returns { data, scratch, steps, external, buffers, arrays, generation, staging, inPlace, spare,
+ * bytes, description }: a record per value, and one of the scratch memory if any, the steps that
+ * run the units, the values that come from outside the step, the plan's memory, the typed arrays
+ * over it, the device generation they were made in, the regions that values from outside are
+ * copied into (null where nothing is), the values that a run may assign in place and the buffers
+ * of those it does not (host-in-place.js), the plan's memory size, and a line per unit for plan().
  */
 export function buildHostPlan(program, batch, { backend, device, generator }, overrides, buffers) {
     const { values, instructions, fetches, assigns } = program;
@@ -69,6 +71,7 @@ export function buildHostPlan(program, batch, { backend, device, generator }, ov
         "allocate": (index) => newArray(getDType(values[index].dtype).array, sizeOf(shapeOf(index))).array
     });
 
+    const inPlace = hostInPlace(program);
     const steps = [];
     const description = [];
     // The kernels' scratch memory, { data, owned }: one region, its data allocated once every
@@ -83,7 +86,8 @@ export function buildHostPlan(program, batch, { backend, device, generator }, ov
             steps.push(passthroughStep(unit, data));
             description.push(describe(unit, layer, "(shares memory)", values[unit.output].dtype));
         } else if (unit.fused) {
-            unit.outputs.forEach((output) => pool.take(output));
+            // A value assigned in place has the variable's memory, which a run gives it.
+            unit.outputs.filter((output) => !inPlace.has(output)).forEach((output) => pool.take(output));
             unit.members.forEach((member) => shapeOf(member.output));
             const kernel = generator.emit(unit, values, shapes, device);
             steps.push(generatedStep(kernel, unit.inputs.map((input) => data[input]), unit.outputs.map((output) => data[output])));
@@ -113,7 +117,7 @@ export function buildHostPlan(program, batch, { backend, device, generator }, ov
     const scratch = most > 0 ? [shared] : [];
     // The arrays are made again at the first run: the plan's own allocations may have grown the
     // device's memory after some of them were made.
-    return { data, scratch, steps, external, buffers, arrays, "generation": null, staging, bytes, description };
+    return { data, scratch, steps, external, buffers, arrays, "generation": null, staging, inPlace, "spare": new Map(), bytes, description };
 }
 
 // A step that tells `timing` how long it took ({ record(label, ms) }), until its Promise settles

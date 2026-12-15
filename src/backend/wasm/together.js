@@ -6,19 +6,29 @@
 // no room, the next one is tried, and at last a memory apart from all, which takes every operand.
 // Copies change no value, so the results are those of one memory, bit for bit. On a device of one
 // memory, every model that fits 4 GiB, none of this runs: the kernels are called as they are.
-
-import { OutOfMemoryError } from "../../errors.js";
+//
+// Operands that cannot be in one memory (one of them is a value outside the memories, larger than
+// a memory: outside.js; or they are more than a memory holds together; or the engine has no
+// memory left for the copies) are no error: the call is computed by the kernel's `apart`, which
+// is JavaScript (the "js" kernel of the op, the "js" generator's code), reads each operand where
+// it is, and gives the same results bit for bit, more slowly.
 
 /**
  * What kernels' operands were moved for, since the process started: `calls` of kernels whose
  * operands were in several memories, and the `bytes` copied for them, in and back. Not public:
  * tests and tests/bench/wasm-memory.mjs read it.
  */
-export const MOVED = { "calls": 0, "bytes": 0 };
+export const MOVED = { "calls": 0, "bytes": 0, "apart": 0 };
+
+/** What together() returns for operands that cannot be in one memory. */
+export const APART = Symbol("apart");
 
 // The memory, of those the arrays are in (`homes`), to bring them together in, with regions for
 // those that are elsewhere: the memories by the bytes they hold of the arrays, then the memory apart.
-function place(memories, arrays, homes, resource) {
+function place(memories, arrays, homes) {
+    if (arrays.some((array) => memories.outside(array.buffer)) || arrays.reduce((sum, array) => sum + array.byteLength, 0) > memories.capacity) {
+        return null;
+    }
     const held = new Map();
     arrays.forEach((array, index) => {
         if (homes[index] !== null) {
@@ -35,7 +45,11 @@ function place(memories, arrays, homes, resource) {
     try {
         return { "moving": arrays, "regions": memories.borrowApart(arrays.map((array) => array.byteLength)) };
     } catch (error) {
-        throw new OutOfMemoryError(resource, arrays.reduce((sum, array) => sum + array.byteLength, 0), { "cause": error });
+        // No memory holds them together, or the engine has none left.
+        if (!(error instanceof RangeError)) {
+            throw error;
+        }
+        return null;
     }
 }
 
@@ -44,9 +58,10 @@ function place(memories, arrays, homes, resource) {
  * reads, those it writes, and its scratch memory or null. Returns null where they are in one
  * already; otherwise { of(array), finish(failed) }: of() gives the array to use in an operand's
  * place, and finish() copies what was written back (unless the kernel failed) and gives the
- * borrowed regions back. Throws an OutOfMemoryError of `resource` where no memory holds them all.
+ * borrowed regions back. Returns APART where no memory holds them all: the caller computes the
+ * call with code that reads them where they are (MOVED.apart counts those).
  */
-export function together(memories, resource, reads, writes, scratch = null) {
+export function together(memories, reads, writes, scratch = null) {
     const arrays = [...new Set([...reads, ...writes, ...(scratch === null ? [] : [scratch])])];
     // By their memories, not their buffers: a shared memory's arrays may be over several buffer
     // objects (memory.js).
@@ -54,7 +69,12 @@ export function together(memories, resource, reads, writes, scratch = null) {
     if (homes[0] !== null && homes.every((home) => home === homes[0])) {
         return null;
     }
-    const { moving, regions } = place(memories, arrays, homes, resource);
+    const placed = place(memories, arrays, homes);
+    if (placed === null) {
+        MOVED.apart += 1;
+        return APART;
+    }
+    const { moving, regions } = placed;
     // Made once every region is there: borrowing may have grown the memory apart.
     const copies = new Map(moving.map((array, index) => [array, memories.arrayOf(regions[index], array.constructor, array.length)]));
     MOVED.calls += 1;
@@ -111,17 +131,21 @@ function call(moved, run, result) {
 
 /**
  * A kernel's run(inputs, output, scratch, constants) on `device` (records with `data`, and the
- * scratch memory, a Uint8Array or undefined) with its operands in one memory. Returns what it
- * returns, with the result in `output.data`.
+ * scratch memory, a Uint8Array or undefined) with its operands in one memory; where they cannot
+ * be, `apart(inputs, output)` computes the call instead. Returns what the one that ran returns,
+ * with the result in `output.data`.
  */
-export function kernelTogether(device, run) {
+export function kernelTogether(device, run, apart) {
     return (inputs, output, scratch, constants) => {
-        if (device.memoryCount === 1) {
+        if (device.inOneMemory) {
             return run(inputs, output, scratch, constants);
         }
         const moved = device.together(inputs.map((input) => input.data), [output.data], scratch ?? null);
         if (moved === null) {
             return run(inputs, output, scratch, constants);
+        }
+        if (moved === APART) {
+            return apart(inputs, output);
         }
         const record = (value) => ({ ...value, "data": moved.of(value.data) });
         // A kernel returns the array it wrote: the caller's, not the copy's.
@@ -131,16 +155,20 @@ export function kernelTogether(device, run) {
 
 /**
  * A generated kernel's run(inputs, outputs) on `device` (typed arrays) with its operands in one
- * memory. Returns what it returns: nothing, or a Promise.
+ * memory; where they cannot be, `apart(inputs, outputs)` computes the call instead. Returns what
+ * the one that ran returns: nothing, or a Promise.
  */
-export function generatedTogether(device, run) {
+export function generatedTogether(device, run, apart) {
     return (inputs, outputs) => {
-        if (device.memoryCount === 1) {
+        if (device.inOneMemory) {
             return run(inputs, outputs);
         }
         const moved = device.together(inputs, outputs);
         if (moved === null) {
             return run(inputs, outputs);
+        }
+        if (moved === APART) {
+            return apart(inputs, outputs);
         }
         return call(moved, (of) => run(inputs.map(of), outputs.map(of)), undefined);
     };

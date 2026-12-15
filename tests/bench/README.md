@@ -26,6 +26,9 @@ How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and Tenso
 | `distributed.mjs` | training on two GradWeaver instances, over a test link of a set bandwidth and latency to a worker thread (`tests/helpers/links.js`) or between two computers over TCP: the other instance's resource alone, both with equal shares and with `distribution: "replicas"`, each beside the distribution plan's cost formula |
 | `rounds-accuracy.mjs` | the accuracy of each benchmark trained in rounds (`syncEvery`) on two resources beside one resource's, from the same starting weights |
 | `gradient-accuracy.mjs` | the accuracy of each benchmark trained on two replicas whose gradients are rounded to a smaller dtype (`gradientDType`) beside one resource's, from the same starting weights (`accuracy.mjs` holds what the two share) |
+| `wasm-memory.mjs` | `"wasm"` beyond one WebAssembly memory (4 GiB): a made-up network of 5 GiB of weights predicts, its values in several memories, and what the copies between a device's memories cost a training step |
+| `wasm-value.mjs` | `"wasm"` with one value larger than a WebAssembly memory: a made-up network with a Dense kernel of 4.4 GiB predicts and trains a step, the kernels that touch the weight computed in JavaScript; beside `"js"`, whose results must be the same |
+| `browser-wasm-memory.mjs` | those two in Chromium (or Edge), Firefox and WebKit through Playwright, from the sources, with memories of their real size: what each engine gives as one buffer, 5 GiB of weights in two memories, one weight of 4.4 GiB |
 | `quantized.mjs` | the accuracy of models trained in float32 and of their files with int8 and int4 weights (`export({ quantize })`), and with `--finetune` of the same models fine-tuned through int8 and int4 plans, on the CPU |
 
 In a browser, against TensorFlow.js and ONNX Runtime Web: the website's demo "Speed against other libraries" (`#/demos/speed`, `docs/website/js/demos/speed.js`) times `mnist`, `cifar10`, `mnist-cnn` and `cifar10-cnn` training and predicting in the reader's browser, on each backend it has, with the same starting weights in each library (ONNX Runtime's as an ONNX file written in the page); it loads the other two from the jsDelivr CDN.
@@ -536,3 +539,66 @@ At heads of 80 and 160 numbers (the U-Net's other self-attentions) and over the 
 By kernel, the GPU's time of a prediction now (timestamp queries, each dispatch a pass of its own; 96 ms at a batch of 1 over 1,260 dispatches, 184 ms at 2 over 1,201): `conv2dBias.split` 27% and 16%, `attention.rows` (the 5 attentions over 4,096 positions) 20% and 19%, `conv2dBias.tiled` 18% and 29%, `dense.tiled` 11% and 13%, `dense.split` 5% and 3%, `matmul.split` 4% and 3%, `matmul.tiled` 3% and 5%, the fused element-wise groups 3%, `normalize.groups` 2% and 3%, `softmax.rows` (17 of the other 27 attentions) 1% and 3%. The commit before: `matmulTransposed.tiled` 15% and `softmax.shared` 11% (the tables' products and softmax), which the op replaced. The convolutions are 45% of a prediction. ONNX Runtime on DirectML takes 0.17 s for a batch of 2 on this GPU (step 10's number, not measured again): 1.1 times as fast, where it was 2.2 times. With another job on the GPU (80% busy before the run), the same sources took 171 and 313 ms and the commit before 201 and 379: the same ratio.
 
 The picture of the example (the default sentence, seed 7, 25 steps) against ONNX Runtime's CPU provider with the same arithmetic: 0.37% of the pixels differ by 1 of 255 (77.2 dB; 0.45% and 76.3 dB before); made with one call of a batch of 2 a step, 0.72% (74.3 dB), which is why the example keeps its two calls. Three runs give the same file. On `"wasm"` the U-Net's result is the same number to every printed digit before and after (the op's CPU kernels do the nodes' arithmetic).
+
+### `"wasm"` beyond one memory: what was left, 2026-12-15
+
+What the several memories had left open ([cpu-backends.md](../../docs/architecture/cpu-backends.md), "Beyond 4 GiB"). The machine above, Node 26.13, in turns with the commit before (the main checkout, whose backends were the same); other work shared the machine on the first of the two days, not during the tables below, but for the browsers' cases, which ran beside the test suites.
+
+**A value larger than a memory** (`wasm-value.mjs`: a Dense kernel of 70,000 × 16,384 float32 weights, 4,375 MB, then relu and a Dense layer of 4; a batch of 2; medians of 3). Before, `"wasm"` refused it (`One value of 4587520000 bytes does not fit a WebAssembly memory`), and `"js"` with more than one thread computed NaN without an error (a typed array of 4 GiB posted to a worker arrives cut to 32 bits of its length: `src/backend/cpu/threads/wide.js`); `"js"` on one thread was right. Now, the same losses and scores to the last bit in all four:
+
+| | Prediction | Training step (SGD) | Held | Kernels a run computed in JavaScript for want of one memory |
+| --- | ---: | ---: | ---: | ---: |
+| `"wasm"`, 8 threads | 2.04 s | 3.47 s | 8,752 MB | 14 (of 5 predictions and 3 steps) |
+| `"js"`, 8 threads | 2.17 s | 11.57 s | 8,751 MB | |
+| `"wasm"`, 1 thread | 10.14 s | 14.40 s | 8,752 MB | 14 |
+| `"js"`, 1 thread | 11.07 s | 15.88 s | 8,751 MB | |
+| `"wasm"`, 8 threads, 60,000 inputs (3,750 MB: it fits a memory) | 0.93 s | 2.50 s | 7,502 MB | 3 (the update: the weight and its gradient are 7.3 GiB together) |
+
+The kernel of 4.4 GiB is computed by `js.dense.rows`; at 3.7 GiB `wasm.dense.simd` takes 0.93 s for six sevenths of the work, so the `"js"` kernel costs about 1.9 times. 140,000 inputs (2,293,760,000 elements) are refused: `Resource "wasm_1" could not allocate 9175040000 bytes.`, cause `One value of 2293760000 elements is more than a "wasm" resource computes outside its WebAssembly memories: at most 2147483647 elements.`
+
+**In the browsers** (`browser-wasm-memory.mjs`, from the sources; Playwright 1.66: Microsoft Edge 159 as Chromium, Firefox 162, WebKit 27.2; memories of their real 4 GiB). What each gives as one buffer, tried at 2, 4, 6, 8, 12, 16 and 32 GiB: an ArrayBuffer, a SharedArrayBuffer and a Float32Array over one of 12 GiB in Edge (16: `RangeError: Array buffer allocation failed`) and of 16 GiB in Firefox (32: `invalid array length`) and WebKit (32: `Out of memory`); every one grows a WebAssembly memory to 4 GiB, shared and not. `large` is `wasm-memory.mjs`'s network of 5 GiB of weights (two memories; the second prediction copies 1 MB between them), `value` the network above predicting (one kernel a prediction in JavaScript); seconds of the second prediction:
+
+| | `large`, 1 thread | `large`, 4 threads | `value`, 1 thread | `value`, 4 threads | 140,000 inputs |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Edge 159 | 5.29 | 3.71 | 33.11 | 3.41 | `RangeError: Variable "dense_1/kernel" (float32, shape [140000, 16384]: 2293760000 elements) is more than this engine makes the starting values of: Array buffer allocation failed` |
+| Firefox 162 | 5.53 | 2.72 | 8.14 | 2.46 | the same, `: invalid array length` |
+| WebKit 27.2 | 4.78 | 2.68 | 7.59 | 2.19 | the same, `: Out of memory` |
+
+Every case gives Node's results to the last bit (`large`: the sum 3.0734110418707132; `value`: 0.006310336757451296 and 0.00703717116266489), on a page's main thread, which waits for its workers asynchronously; no page crashed. The first run of these gave zeros in Edge alone, on `"js"` as on `"wasm"`: `Float64Array.prototype.fill` does nothing for 2^28 elements or more there (V8 15.9), so the `Constant` initializer's weights of 2 GiB and more were zeros; `Ones` and `Constant` fill a part at a time now. (Edge's 33 s for `value` on one thread, four times the others', was not looked into: the kernel is `js.dense.rows` on an array of 4.4 GiB, and the test suites ran beside that run; with the weights still zeros it had taken 16.6 s.)
+
+**Updates in place, and placement** (`large.mjs --networks gpt2 --backends wasm --threads 8 --runs 3`, GPT-2 small at a context of 1,024, a batch of 1; two rounds in turns):
+
+| | Training step | Planned peak | Held after | Memories | Copied a step |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| before | 15,656, 16,084 ms | 3,667 MB | 5,393 MB | 2 | 2,949 MB, 287 kernels |
+| variables given their memory before the plan (tried, not kept) | | | 5,091 MB (while training) | 2 | 1,948 MB, 154 kernels |
+| the optimizer's updates in place | 16,251, 16,023 ms | 2,574 MB | 4,300 MB | 1 | 0 |
+| in place, a batch of 2 | 38 to 51 s (the machine was shared) | | 5,824 MB | 2 | 2,934 MB, 375 kernels (2,873 MB, 176 kernels with the variables first) |
+
+The step's time did not change: the copies were about a quarter of a second of 16. What changed is the memory, 1.1 GB less, which is one memory instead of two. Below 4 GiB the updates in place are a copy of every weight and moment less at every step (`large.mjs --networks resnet50`, a batch of 2, medians of 5 to 7; `wasm-memory.mjs --only cost`, the language model of 4 blocks at a batch of 4, medians of 5; milliseconds, each number a run, in turns):
+
+| | before | after |
+| --- | ---: | ---: |
+| ResNet-50, training step, 8 threads | 819, 807, 802, 824 | 788, 781, 777, 790 |
+| ResNet-50, planned peak; held after | 552 MB; 835 MB | 418 MB; 702 MB |
+| ResNet-50, prediction alone (`--predict`), 8 threads | 230, 229, 250 | 229, 227, 229 |
+| ResNet-50, prediction after the training steps, 8 threads | 223, 236, 223, 223, 222, 225, 222 | 262, 261, 223, 266, 249, 223, 224 |
+| ResNet-50, prediction after the training steps, 1 thread | 1,368, 1,379 | 1,391, 1,342 |
+| language model, training step in one memory, 8 threads | 805, 807, 820, 815, 811, 794 | 681, 678, 679, 692, 681, 684 |
+| language model, training step in 3 memories of 128 MB, 8 threads | 944, 967, 953, 843, 839, 842 | 723, 719, 726, 720, 735, 772 |
+| language model, copied a step in 3 memories | 406 MB, 189 kernels | 362 MB, 174 kernels |
+| language model, training step in one memory, 1 thread | 3,927, 3,951, 3,900 | 3,491, 3,507, 4,838 |
+| language model, training step in 3 memories, 1 thread | 3,973, 3,968, 3,979 | 3,624, 3,643, 3,616 |
+
+A prediction on 8 threads after training steps in the same process took 250 to 266 ms in four of seven runs after the change and in none of seven before; alone it takes what it took, and on one thread too. Nothing a prediction runs was changed (it assigns nothing), and one run's median falls on either side: it was not explained, and is noted here as seen. (On this processor, of fast and slow cores, a training step on one thread is itself 4.3 or 5.1 to 5.7 s from run to run, in both trees.)
+
+**A token of GPT-2 small's decoding pass** on `"wasm"` (the example's network with random weights, the decoding pass of `generation: true`; the median of 30 tokens after a prompt of 8; the same scores to the last bit before and after), since the products of attention's decomposition read their transposes in place (`wasm.matmulTransposed.simd` for a batch of products, where `js.matmulTransposed.rows` made both transposes first):
+
+| Context | Threads | before | after |
+| ---: | ---: | ---: | ---: |
+| 1,024 | 8 | 174.2 ms | 80.0 ms |
+| 1,024 | 1 | 233.5 ms | 126.9 ms |
+| 256 | 8 | 75.5 ms | 45.2 ms |
+| 256 | 1 | 123.6 ms | 90.1 ms |
+
+`generation.mjs` (shakespeare's network, whose heads of 16 numbers run the attention kernel, not the decomposition) did not change: at a context of 1,024 on one thread a step of the decoding pass took 0.99 and 0.93 ms before and 0.94 and 0.94 ms after, `predict()` 134 and 136 ms before and 152 and 134 after.

@@ -64,7 +64,8 @@ src/
                            device) and host-run.js (its run), with host-memory.js (operands in a "wasm" memory, arrays after
                            growth), device-plan.js, device-phases.js, device-run.js with tails.js (what a
                            step does after its turn), in-place.js (an assignment made in the variable's
-                           buffer), fallback.js (units on the fallback resource, each a step of its own)
+                           buffer) and host-in-place.js (the same in host memory that holds the
+                           variables), fallback.js (units on the fallback resource, each a step of its own)
             variables/     store.js (VariableStore), memory-store.js (MemoryVariableStore: in a "wasm" device's
                            memory), device-store.js (DeviceVariableStore), local.js (withOwn), values.js
                            (starting values)
@@ -105,8 +106,9 @@ src/
                            threads/: pool.js (the worker threads of a device), options.js (a pool
                            from a resource's options), start.js (starting them, workerUrl; how the
                            calling thread waits), worker.js (what a worker runs: it loads every kernel
-                           of both), scratch.js (shared copies of a job's arrays), jobs.js (the work
-                           they share), run.js (when to use them)
+                           of both), scratch.js (shared copies of a job's arrays), wide.js (a job's
+                           arrays of 4 GiB, posted as their parts), jobs.js (the work they share),
+                           run.js (when to use them)
         js/                index.js (the backend), device.js, emit.js (the generated loops) with
                            expressions.js (each element-wise op's JavaScript: EXPRESSION); kernels/:
                            reference.js, reduce.js, matmul.js with blocks.js (the products' register
@@ -119,7 +121,9 @@ src/
                            their dtypes; "wasm"'s too)
         wasm/              index.js (the backend), device.js (WasmDevice), memory.js (WasmMemory: the arena),
                            memories.js (WasmMemories: a device's memories, beyond the 4 GiB of one),
-                           together.js (a kernel's operands in one memory, for its call),
+                           outside.js (the values larger than a memory, in buffers of their own),
+                           together.js (a kernel's operands in one memory, for its call, or its
+                           call in JavaScript),
                            threads.js (each thread's instances of the modules);
                            emit.js (the generator: fused element-wise groups as WebAssembly), its text in
                            elementwise-text.js (the ops, the function) and elementwise-operands.js (loads
@@ -129,7 +133,8 @@ src/
                            kernels/ (register.js: what they share; text.js: what every module's text is
                            written with: counted loops, the memory, float32 lanes as doubles and back;
                            block-text.js: the blocks' shared text;
-                           product-text.js, products.js: the products; conv-text.js, kernel-gradient-text.js,
+                           product-text.js, products.js, transposed-products.js (a batch of
+                           products of transposes, read in place): the products; conv-text.js, kernel-gradient-text.js,
                            conv.js: the convolutions;
                            attention.js with attention-heads.js: attention; normalize.js with
                            normalize-text.js and lanes-text.js: normalization; reduce.js with

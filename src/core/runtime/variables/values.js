@@ -6,7 +6,20 @@ import { formatShape, sizeOf } from "../../graph/shape.js";
 import { Random } from "../../random.js";
 
 // The starting values of a variable: from its initializer, from fixed initial values, or zeros.
+// Where the engine has no array of that size (its RangeError: "Array buffer allocation failed",
+// "invalid array length"), the error names the variable.
 export function initialValues(variable) {
+    try {
+        return made(variable);
+    } catch (error) {
+        if (!(error instanceof RangeError) || error.message.startsWith("Variable ")) {
+            throw error;
+        }
+        throw new RangeError(`Variable "${variable.name}" (${variable.masterDType}, shape ${formatShape(variable.shape)}: ${sizeOf(variable.shape)} elements) is more than this engine makes the starting values of: ${error.message}`, { "cause": error });
+    }
+}
+
+function made(variable) {
     const size = sizeOf(variable.shape);
     let values;
     if (variable.initializer) {
