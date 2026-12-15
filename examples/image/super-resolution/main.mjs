@@ -157,10 +157,14 @@ class Distance extends gw.layers.Layer {
 }
 
 const objectives = [new Distance().connect(made, large), new Fooling().connect(scoreOfReal, scoreOfMade)];
-// How much each counts. ESRGAN first trains its generator on the pixels alone, and then with the
-// pixels at 0.01, the discriminator at 0.005 and the perceptual loss at 1. This generator starts
-// from nothing, so the pixels lead, and the other two only shape what the pixels leave open.
-const objectiveWeights = [1, 0.005];
+// How much each counts, in two stages, as ESRGAN trains: first the generator on the pixels alone
+// (the other objectives weigh 0: they are still computed, and reported), then on all of them.
+// ESRGAN's second stage has the pixels at 0.01, the discriminator at 0.005 and the perceptual
+// loss at 1, after a long first one. After this short one those weights still let the
+// discriminator lead, and the photos get worse (the README has the numbers), so here the pixels
+// keep the largest weight, and the other two shape what the pixels leave open.
+const pixelsAlone = [1, 0];
+const together = [1, 0.005];
 
 // --- The perceptual loss ----------------------------------------------------------------------
 
@@ -187,7 +191,8 @@ if (vggFile) {
     const seenInReal = layers.reduce((x, layer) => layer.connect(x), large);
     const seenInMade = layers.reduce((x, layer) => layer.share().connect(x), made);
     objectives.push(new Distance().connect(seenInMade, seenInReal));
-    objectiveWeights.push(0.05);
+    pixelsAlone.push(0);
+    together.push(0.05);
 }
 
 // --- The model --------------------------------------------------------------------------------
@@ -201,7 +206,7 @@ const model = await gw.model.create({
     "metrics": [new gw.metrics.PSNR()],
     "phases": [
         { "name": "discriminator", "objectives": [new TellingApart().connect(scoreOfReal, scoreOfMade)], "trains": (name) => name.startsWith("d"), "optimizer": adam() },
-        { "name": "generator", objectives, objectiveWeights, "trains": (name) => name.startsWith("g"), "optimizer": adam({ "ema": { "decay": 0.999 } }) }
+        { "name": "generator", objectives, "objectiveWeights": pixelsAlone, "trains": (name) => name.startsWith("g"), "optimizer": adam({ "ema": { "decay": 0.999 } }) }
     ],
     "resources": [resource]
 });
@@ -217,16 +222,28 @@ if (vggFile) {
 
 // --- Train ------------------------------------------------------------------------------------
 
+// The weights of a phase's objectives can change while the model lives: setObjectiveWeights()
+// names the phase, and the steps after it train with the new weights. Nothing is built again,
+// and the optimizers keep their state. The discriminator learns from the start, so that it
+// knows the generator's photos when its verdict begins to count.
 const start = performance.now();
-await model.fit(makeDataset(cifar.train, trainCount, { "batch": batchSize, "shuffle": true }), {
-    epochs,
+const data = makeDataset(cifar.train, trainCount, { "batch": batchSize, "shuffle": true });
+const firstEpochs = Math.floor(epochs / 2);
+const train = (count, before) => model.fit(data, {
+    "epochs": count,
     "callbacks": {
         "onEpochEnd": (epoch, logs) => {
             const [discriminator, pixels, fooling, seen] = logs.losses.train;
-            console.log(`epoch ${epoch + 1}: discriminator ${discriminator.toFixed(3)}; generator: pixels ${pixels.toFixed(4)}, fooling ${fooling.toFixed(3)}${seen === undefined ? "" : `, perceptual ${seen.toFixed(3)}`}; PSNR ${logs.metrics.train[0].toFixed(2)} dB (${((performance.now() - start) / 1000).toFixed(1)} s)`);
+            console.log(`epoch ${before + epoch + 1}: discriminator ${discriminator.toFixed(3)}; generator: pixels ${pixels.toFixed(4)}, fooling ${fooling.toFixed(3)}${seen === undefined ? "" : `, perceptual ${seen.toFixed(3)}`}; PSNR ${logs.metrics.train[0].toFixed(2)} dB (${((performance.now() - start) / 1000).toFixed(1)} s)`);
         }
     }
 });
+if (firstEpochs > 0) {
+    await train(firstEpochs, 0);
+}
+await model.setObjectiveWeights({ "generator": together });
+console.log("From here on with every objective of the generator.");
+await train(epochs - firstEpochs, firstEpochs);
 
 // --- Measure ----------------------------------------------------------------------------------
 
