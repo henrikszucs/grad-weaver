@@ -16,6 +16,7 @@ import { cases as indices } from "./indices.js";
 import { cases as kernels } from "./kernels.js";
 import { cases as math } from "./math.js";
 import { cases as mathEdgeCases } from "../webgpu/math-edge-cases.js";
+import { cases as models } from "./models.js";
 import { cases as packed } from "./packed.js";
 import { cases as pixels } from "./pixels.js";
 import { cases as precision } from "../webgpu/precision.js";
@@ -26,9 +27,10 @@ import { cases as stepEdgeCases } from "../webgpu/step-edge-cases.js";
 import { cases as tensors } from "./tensors.js";
 import { cases as training } from "./training.js";
 
-// The step cases, the math edge cases, the fallback and the precision cases (shared with the WebGPU cases) come before the groups that open contexts of their own (shared.js and after):
-// a browser keeps only a few contexts and loses the oldest, the one of these cases' devices.
-export const cases = [...kernels, ...composite, ...attention, ...packed, ...dtypes, ...indices, ...math, ...training, ...stepEdgeCases, ...mathEdgeCases, ...fallback, ...precision, ...shared, ...tensors, ...pixels, ...probe, ...edgeCases];
+// The step cases, the math edge cases, the fallback and the precision cases (shared with the WebGPU cases) come before the groups that open contexts of their own (models.js and after):
+// a browser keeps only a few contexts and loses the oldest, the one of these cases' devices (WebKit
+// counts those of removed resources too).
+export const cases = [...kernels, ...composite, ...attention, ...packed, ...dtypes, ...indices, ...math, ...training, ...stepEdgeCases, ...mathEdgeCases, ...fallback, ...precision, ...models, ...shared, ...tensors, ...pixels, ...probe, ...edgeCases];
 
 // The backends the cases run on, by name.
 export const BACKENDS = { "webgl2": webgl2, "webgl": webgl };

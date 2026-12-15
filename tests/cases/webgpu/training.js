@@ -4,8 +4,9 @@
 // attention variants, the README model, also with each optimizer, a model with each regression
 // loss, layers of narrow dtypes and the diagnostics of what of them runs widened or on the host),
 // saving and loading them; the metrics of classes; losses with weights; regularizers; weights read
-// and set back; and how training uses the GPU: loading the next batch while a step runs, steps that
-// follow each other, and removing the resource during fit().
+// and set back; phases, averages, a shared BatchNormalization and weights in PyTorch's layout;
+// and how training uses the GPU: loading the next batch while a step runs, steps that follow each
+// other, and removing the resource during fit().
 
 import gw from "../../../src/index.js";
 import { getResource } from "../../../src/backend/registry.js";
@@ -18,8 +19,10 @@ import { caseList, check, same, rejects, agree, newGraph } from "./checks.js";
 import { accumulatedTrainingAgrees } from "../../helpers/accumulated-models.js";
 import { generationAgrees, rotaryTrainingAgrees } from "../../helpers/generation-models.js";
 import { classMetricsAgree } from "../../helpers/metric-models.js";
+import { pytorchImportAgrees } from "../../helpers/file-models.js";
 import { arrayDataset, classSamples, classTarget, CLASSIFICATION_LOSSES, exportBytes, waveSamples } from "../../helpers/models.js";
 import { onnxTrainingAgrees } from "../../helpers/onnx-models.js";
+import { averagesAgree, phasesAgree, sharedNormAgrees } from "../../helpers/phased-models.js";
 import { regularizedTrainingAgrees } from "../../helpers/regularized-models.js";
 import { bestWeightsRestored } from "../../helpers/watched-models.js";
 import { weightsSetBack } from "../../helpers/weight-models.js";
@@ -1399,3 +1402,20 @@ add("an imported ONNX model (a residual block as PyTorch exports one) predicts a
         await gw.backend.removeResource(cpu);
     }
 });
+
+// What models do since 2026-12-08, as the WebGL cases (cases/webgl/models.js) check it too.
+const onBoth = (check) => async () => {
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    try {
+        await check(cpu, gpu);
+    } finally {
+        await gw.backend.removeResource(gpu);
+        await gw.backend.removeResource(cpu);
+    }
+};
+
+add("a generator and a critic in phases (the generator on every second batch, samples weighed, with metrics) train on the GPU as on the CPU", onBoth(phasesAgree));
+add("the running averages of a model's weights are kept on the GPU as on the CPU, and predict() and evaluate() read them", onBoth(averagesAgree));
+add("a BatchNormalization on two paths trains on the GPU as on the CPU, its averages updated once per path", onBoth(sharedNormAgrees));
+add("weights in PyTorch's layout load into a model on the GPU as on the CPU, which then predicts and trains as there", onBoth(pytorchImportAgrees));

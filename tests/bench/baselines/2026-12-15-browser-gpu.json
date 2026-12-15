@@ -1,0 +1,453 @@
+{
+    "environment": {
+        "library": "0.1.0",
+        "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+        "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3090 (0x00002204) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "date": "2026-12-15T12:46:19.373Z"
+    },
+    "steps": 100,
+    "runs": 1,
+    "warmup": 10,
+    "results": [
+        {
+            "benchmark": "mnist",
+            "backend": "webgl2",
+            "steps": 100,
+            "msPerStep": 1.2137777777595653,
+            "samplesPerSecond": 105455.87696972588,
+            "peakMemory": 3982028,
+            "result": {
+                "accuracy": 0.91796875
+            }
+        },
+        {
+            "benchmark": "mnist",
+            "backend": "webgl",
+            "steps": 100,
+            "msPerStep": 2.084555555548933,
+            "samplesPerSecond": 61403.9763340792,
+            "peakMemory": 12017456,
+            "result": {
+                "accuracy": 0.91796875
+            }
+        },
+        {
+            "benchmark": "mnist",
+            "backend": "webgl:bytes",
+            "steps": 100,
+            "msPerStep": 3.1082222222454017,
+            "samplesPerSecond": 41181.09673237324,
+            "peakMemory": 2233036,
+            "result": {
+                "accuracy": 0.91796875
+            }
+        },
+        {
+            "benchmark": "mnist",
+            "backend": "webgpu",
+            "steps": 100,
+            "msPerStep": 0.7015555555621783,
+            "samplesPerSecond": 182451.69464509425,
+            "peakMemory": 1676884,
+            "result": {
+                "accuracy": 0.91796875
+            }
+        },
+        {
+            "benchmark": "mnist",
+            "backend": "wasm",
+            "steps": 100,
+            "msPerStep": 4.979500000013245,
+            "samplesPerSecond": 25705.392107572956,
+            "peakMemory": 1022080,
+            "result": {
+                "accuracy": 0.91796875
+            }
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "backend": "webgl2",
+            "steps": 100,
+            "msPerStep": 3.0603333333300218,
+            "samplesPerSecond": 41825.509203835696,
+            "peakMemory": 112901196,
+            "result": {
+                "accuracy": 0.9921875
+            }
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "backend": "webgl",
+            "steps": 100,
+            "msPerStep": 5.33522222224209,
+            "samplesPerSecond": 23991.50300926151,
+            "peakMemory": 348824368,
+            "result": {
+                "accuracy": 0.9921875
+            }
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "backend": "webgl:bytes",
+            "steps": 100,
+            "msPerStep": 36.733055555572115,
+            "samplesPerSecond": 3484.5998532943554,
+            "peakMemory": 76493644,
+            "result": {
+                "accuracy": 0.9921875
+            }
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "backend": "webgpu",
+            "steps": 100,
+            "msPerStep": 1.1669444444692798,
+            "samplesPerSecond": 109688.16948112189,
+            "peakMemory": 74288340,
+            "result": {
+                "accuracy": 0.9921875
+            }
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "backend": "wasm",
+            "steps": 100,
+            "msPerStep": 275.5251666666733,
+            "samplesPerSecond": 464.56736257001427,
+            "peakMemory": 68913536,
+            "result": {
+                "accuracy": 0.9921875
+            }
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "backend": "webgl2",
+            "steps": 100,
+            "msPerStep": 1.6611111111111112,
+            "samplesPerSecond": 77056.85618729096,
+            "peakMemory": 3982028,
+            "result": {
+                "accuracy": 0.80859375
+            }
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "backend": "webgl",
+            "steps": 100,
+            "msPerStep": 3.6041111110813087,
+            "samplesPerSecond": 35514.99830469913,
+            "peakMemory": 12017456,
+            "result": {
+                "accuracy": 0.80859375
+            }
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "backend": "webgl:bytes",
+            "steps": 100,
+            "msPerStep": 3.6917222222520247,
+            "samplesPerSecond": 34672.164451722325,
+            "peakMemory": 2233036,
+            "result": {
+                "accuracy": 0.80859375
+            }
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "backend": "webgpu",
+            "steps": 100,
+            "msPerStep": 0.5793888889253139,
+            "samplesPerSecond": 220922.42783154204,
+            "peakMemory": 1676884,
+            "result": {
+                "accuracy": 0.80859375
+            }
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "backend": "wasm",
+            "steps": 100,
+            "msPerStep": 4.901833333323399,
+            "samplesPerSecond": 26112.678929705093,
+            "peakMemory": 1022080,
+            "result": {
+                "accuracy": 0.80859375
+            }
+        },
+        {
+            "benchmark": "cifar10",
+            "backend": "webgl2",
+            "steps": 100,
+            "msPerStep": 1.528277777797646,
+            "samplesPerSecond": 83754.40764731714,
+            "peakMemory": 51514060,
+            "result": {
+                "accuracy": 0.28515625
+            }
+        },
+        {
+            "benchmark": "cifar10",
+            "backend": "webgl",
+            "steps": 100,
+            "msPerStep": 5.046055555550589,
+            "samplesPerSecond": 25366.347752394806,
+            "peakMemory": 141791024,
+            "result": {
+                "accuracy": 0.28515625
+            }
+        },
+        {
+            "benchmark": "cifar10",
+            "backend": "webgl:bytes",
+            "steps": 100,
+            "msPerStep": 9.006388888880611,
+            "samplesPerSecond": 14212.133362132547,
+            "peakMemory": 30091980,
+            "result": {
+                "accuracy": 0.27734375
+            }
+        },
+        {
+            "benchmark": "cifar10",
+            "backend": "webgpu",
+            "steps": 100,
+            "msPerStep": 1.130666666643487,
+            "samplesPerSecond": 113207.54717213217,
+            "peakMemory": 14846548,
+            "result": {
+                "accuracy": 0.28125
+            }
+        },
+        {
+            "benchmark": "cifar10",
+            "backend": "wasm",
+            "steps": 100,
+            "msPerStep": 74.04838888889385,
+            "samplesPerSecond": 1728.5993918390043,
+            "peakMemory": 9604224,
+            "result": {
+                "accuracy": 0.28125
+            }
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "backend": "webgl2",
+            "steps": 100,
+            "msPerStep": 4.00488888890379,
+            "samplesPerSecond": 31960.93663288519,
+            "peakMemory": 140106188,
+            "result": {
+                "accuracy": 0.375
+            }
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "backend": "webgl",
+            "steps": 100,
+            "msPerStep": 8.80027777776122,
+            "samplesPerSecond": 14544.995423151637,
+            "peakMemory": 468783536,
+            "result": {
+                "accuracy": 0.375
+            }
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "backend": "webgl:bytes",
+            "steps": 100,
+            "msPerStep": 58.92227777776619,
+            "samplesPerSecond": 2172.353222371517,
+            "peakMemory": 104305868,
+            "result": {
+                "accuracy": 0.37890625
+            }
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "backend": "webgpu",
+            "steps": 100,
+            "msPerStep": 1.946777777787712,
+            "samplesPerSecond": 65749.67182204906,
+            "peakMemory": 112388948,
+            "result": {
+                "accuracy": 0.38671875
+            }
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "backend": "wasm",
+            "steps": 100,
+            "msPerStep": 483.43238888887896,
+            "samplesPerSecond": 264.7733228925667,
+            "peakMemory": 95654784,
+            "result": {
+                "accuracy": 0.37109375
+            }
+        },
+        {
+            "benchmark": "cifar100",
+            "backend": "webgl2",
+            "steps": 100,
+            "msPerStep": 2.5887222222155994,
+            "samplesPerSecond": 49445.2432561301,
+            "peakMemory": 52142188,
+            "result": {
+                "accuracy": 0.046875
+            }
+        },
+        {
+            "benchmark": "cifar100",
+            "backend": "webgl",
+            "steps": 100,
+            "msPerStep": 4.6491111111309795,
+            "samplesPerSecond": 27532.144734837646,
+            "peakMemory": 144593328,
+            "result": {
+                "accuracy": 0.046875
+            }
+        },
+        {
+            "benchmark": "cifar100",
+            "backend": "webgl:bytes",
+            "steps": 100,
+            "msPerStep": 9.034166666658388,
+            "samplesPerSecond": 14168.434646263331,
+            "peakMemory": 30646380,
+            "result": {
+                "accuracy": 0.046875
+            }
+        },
+        {
+            "benchmark": "cifar100",
+            "backend": "webgpu",
+            "steps": 100,
+            "msPerStep": 1.1681111110995213,
+            "samplesPerSecond": 109578.61695152953,
+            "peakMemory": 15123388,
+            "result": {
+                "accuracy": 0.046875
+            }
+        },
+        {
+            "benchmark": "cifar100",
+            "backend": "wasm",
+            "steps": 100,
+            "msPerStep": 74.7971111110929,
+            "samplesPerSecond": 1711.2960393602254,
+            "peakMemory": 9881064,
+            "result": {
+                "accuracy": 0.046875
+            }
+        },
+        {
+            "benchmark": "california-housing",
+            "backend": "webgl2",
+            "steps": 100,
+            "msPerStep": 0.9348333333515458,
+            "samplesPerSecond": 68461.40131797448,
+            "peakMemory": 134204,
+            "result": {
+                "meanAbsoluteError": 58699.19890537858
+            }
+        },
+        {
+            "benchmark": "california-housing",
+            "backend": "webgl",
+            "steps": 100,
+            "msPerStep": 1.7443888889004786,
+            "samplesPerSecond": 36689.06653053747,
+            "peakMemory": 406000,
+            "result": {
+                "meanAbsoluteError": 58699.19890537858
+            }
+        },
+        {
+            "benchmark": "california-housing",
+            "backend": "webgl:bytes",
+            "steps": 100,
+            "msPerStep": 2.8926111111210453,
+            "samplesPerSecond": 22125.338506079544,
+            "peakMemory": 78908,
+            "result": {
+                "meanAbsoluteError": 58699.19831166044
+            }
+        },
+        {
+            "benchmark": "california-housing",
+            "backend": "webgpu",
+            "steps": 100,
+            "msPerStep": 0.6536111111028327,
+            "samplesPerSecond": 97917.55206243867,
+            "peakMemory": 70960,
+            "result": {
+                "meanAbsoluteError": 58699.201710987836
+            }
+        },
+        {
+            "benchmark": "california-housing",
+            "backend": "wasm",
+            "steps": 100,
+            "msPerStep": 0.277722222233812,
+            "samplesPerSecond": 230446.0892082267,
+            "peakMemory": 71516,
+            "result": {
+                "meanAbsoluteError": 58699.199522379786
+            }
+        },
+        {
+            "benchmark": "shakespeare",
+            "backend": "webgl2",
+            "steps": 100,
+            "msPerStep": 5.342111111101177,
+            "samplesPerSecond": 11980.28245182036,
+            "peakMemory": 98084448,
+            "result": {
+                "accuracy": 0.2721875
+            }
+        },
+        {
+            "benchmark": "shakespeare",
+            "backend": "webgl",
+            "steps": 100,
+            "msPerStep": 8.458777777767844,
+            "samplesPerSecond": 7566.104900900792,
+            "peakMemory": 393912960,
+            "result": {
+                "accuracy": 0.2721875
+            }
+        },
+        {
+            "benchmark": "shakespeare",
+            "backend": "webgl:bytes",
+            "steps": 100,
+            "msPerStep": 49.23805555556383,
+            "samplesPerSecond": 1299.807623958215,
+            "peakMemory": 92039008,
+            "result": {
+                "accuracy": 0.2721875
+            }
+        },
+        {
+            "benchmark": "shakespeare",
+            "backend": "webgpu",
+            "steps": 100,
+            "msPerStep": 2.5355000000033114,
+            "samplesPerSecond": 25241.569710083382,
+            "peakMemory": 109273984,
+            "result": {
+                "accuracy": 0.2721875
+            }
+        },
+        {
+            "benchmark": "shakespeare",
+            "backend": "wasm",
+            "steps": 100,
+            "msPerStep": 403.0265555555622,
+            "samplesPerSecond": 158.79846902836854,
+            "peakMemory": 82678917,
+            "result": {
+                "accuracy": 0.2721875
+            }
+        }
+    ]
+}

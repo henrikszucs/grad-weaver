@@ -1,0 +1,1579 @@
+{
+    "date": "2026-12-15T12:58:24.388Z",
+    "settle": {
+        "tolerance": 0.05,
+        "most": 10
+    },
+    "calls": 50,
+    "runs": 3,
+    "results": [
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "mnist",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.32689999997615815
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "mnist",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 0.3898999999463558
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "mnist",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.29399999998509885
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "mnist",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 1.0888999999314546
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "mnist",
+            "backend": "webgpu",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.23230000004172324
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "mnist",
+            "backend": "webgpu",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 0.4184000000357628
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "mnist",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.029799999967217446
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "mnist",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 1.7729999999701977
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "mnist-cnn",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.35719999998807905
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "mnist-cnn",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 1.1014999999850987
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "mnist-cnn",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.39280000001192095
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "mnist-cnn",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 2.0153999999910592
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "mnist-cnn",
+            "backend": "webgpu",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.26029999993741515
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "mnist-cnn",
+            "backend": "webgpu",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 0.5764999999850988
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "mnist-cnn",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.6675
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "mnist-cnn",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 80.04429999999702
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "fashion-mnist",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.5009000000357627
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "fashion-mnist",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 0.7306000000238418
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "fashion-mnist",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.4215999999642372
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "fashion-mnist",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 1.8103999999910594
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "fashion-mnist",
+            "backend": "webgpu",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.3196999999880791
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "fashion-mnist",
+            "backend": "webgpu",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 0.5432000000029802
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "fashion-mnist",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.027100000008940698
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "fashion-mnist",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 1.797200000062585
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "cifar10",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.7473000000417233
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "cifar10",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 1.5537000000476837
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "cifar10",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.5080000000447035
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "cifar10",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 3.5837000000476835
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "cifar10",
+            "backend": "webgpu",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.3381000000238419
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "cifar10",
+            "backend": "webgpu",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 1.0596000000089407
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "cifar10",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.6150999999791383
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "cifar10",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 31.979099999964237
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "cifar10-cnn",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.48219999998807905
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "cifar10-cnn",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 1.548399999961257
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "cifar10-cnn",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.5406000000238419
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "cifar10-cnn",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 4.19679999999702
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "cifar10-cnn",
+            "backend": "webgpu",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.3246999999880791
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "cifar10-cnn",
+            "backend": "webgpu",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 1.3053999999910593
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "cifar10-cnn",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 1.1956000000238418
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "cifar10-cnn",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 149.54460000000893
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "cifar100",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.33280000001192095
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "cifar100",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 0.7856999999284744
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "cifar100",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.42580000005662444
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "cifar100",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 3.3320000000298022
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "cifar100",
+            "backend": "webgpu",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.3364000000059605
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "cifar100",
+            "backend": "webgpu",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 1.0417999999970198
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "cifar100",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.592199999988079
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "cifar100",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 32.50359999999404
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "california-housing",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.4752999999374151
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "california-housing",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 64,
+            "msPerCall": 0.39359999999403955
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "california-housing",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.353399999961257
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "california-housing",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 64,
+            "msPerCall": 0.4521000000089407
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "california-housing",
+            "backend": "webgpu",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.25030000001192093
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "california-housing",
+            "backend": "webgpu",
+            "threads": 1,
+            "batch": 64,
+            "msPerCall": 0.32689999997615815
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "california-housing",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.005599999949336052
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "california-housing",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 64,
+            "msPerCall": 0.04769999995827675
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "shakespeare",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 1.3120000000298022
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "shakespeare",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 64,
+            "msPerCall": 2.9680000000447033
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "shakespeare",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 1.1273000000417233
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "shakespeare",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 64,
+            "msPerCall": 4.0625
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "shakespeare",
+            "backend": "webgpu",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.46689999997615816
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "shakespeare",
+            "backend": "webgpu",
+            "threads": 1,
+            "batch": 64,
+            "msPerCall": 1.4684999999403954
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "shakespeare",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 1.9524000000208617
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.55",
+            "benchmark": "shakespeare",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 64,
+            "msPerCall": 120.14840000003576
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "mnist",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.6140000000000009
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "mnist",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 0.8819999999999982
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "mnist",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.5196000000000004
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "mnist",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 2.1047999999999956
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "mnist",
+            "backend": "webgpu",
+            "threads": 1,
+            "skipped": "not available in this browser"
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "mnist",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.06479999999999564
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "mnist",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 1.8503999999999996
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "mnist-cnn",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.5919999999999982
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "mnist-cnn",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 1.422400000000016
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "mnist-cnn",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.6323999999999979
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "mnist-cnn",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 3.0139999999999962
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "mnist-cnn",
+            "backend": "webgpu",
+            "threads": 1,
+            "skipped": "not available in this browser"
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "mnist-cnn",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.7019999999999891
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "mnist-cnn",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 79.48320000000004
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "fashion-mnist",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.5036000000000058
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "fashion-mnist",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 0.8219999999999709
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "fashion-mnist",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.48959999999999126
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "fashion-mnist",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 2.1172000000000115
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "fashion-mnist",
+            "backend": "webgpu",
+            "threads": 1,
+            "skipped": "not available in this browser"
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "fashion-mnist",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.049199999999982535
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "fashion-mnist",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 1.8263999999999943
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "cifar10",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.5223999999999797
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "cifar10",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 1.8276000000000203
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "cifar10",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.6495999999999913
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "cifar10",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 6.705199999999895
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "cifar10",
+            "backend": "webgpu",
+            "threads": 1,
+            "skipped": "not available in this browser"
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "cifar10",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.6291999999999826
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "cifar10",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 32.46760000000009
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "cifar10-cnn",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.5991999999999825
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "cifar10-cnn",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 2.669200000000128
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "cifar10-cnn",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.7872000000000117
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "cifar10-cnn",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 8.507200000000012
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "cifar10-cnn",
+            "backend": "webgpu",
+            "threads": 1,
+            "skipped": "not available in this browser"
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "cifar10-cnn",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 1.238399999999965
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "cifar10-cnn",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 148.96320000000006
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "cifar100",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.5123999999999068
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "cifar100",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 1.9395999999999185
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "cifar100",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.6548000000001047
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "cifar100",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 6.886000000000058
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "cifar100",
+            "backend": "webgpu",
+            "threads": 1,
+            "skipped": "not available in this browser"
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "cifar100",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.6387999999997556
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "cifar100",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 32.93799999999988
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "california-housing",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.5016000000000349
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "california-housing",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 64,
+            "msPerCall": 0.5088000000000465
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "california-housing",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.4479999999998836
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "california-housing",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 64,
+            "msPerCall": 0.49279999999998836
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "california-housing",
+            "backend": "webgpu",
+            "threads": 1,
+            "skipped": "not available in this browser"
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "california-housing",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.03440000000002328
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "california-housing",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 64,
+            "msPerCall": 0.06919999999983702
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "shakespeare",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 1.0012000000002446
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "shakespeare",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 64,
+            "msPerCall": 3.786000000000058
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "shakespeare",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 1.1995999999999185
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "shakespeare",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 64,
+            "msPerCall": 8.17679999999993
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "shakespeare",
+            "backend": "webgpu",
+            "threads": 1,
+            "skipped": "not available in this browser"
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "shakespeare",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 2.045199999999895
+        },
+        {
+            "engine": "firefox",
+            "version": "162.0",
+            "benchmark": "shakespeare",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 64,
+            "msPerCall": 125.63880000000005
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "mnist",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 30.8108
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "mnist",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 30.693199999999997
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "mnist",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.7152000000000407
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "mnist",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 1.3840000000000146
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "mnist",
+            "backend": "webgpu",
+            "threads": 1,
+            "skipped": "not available in this browser"
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "mnist",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.037999999999956346
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "mnist",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 1.843199999999997
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "mnist-cnn",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 30.75239999999998
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "mnist-cnn",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 30.696399999999993
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "mnist-cnn",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.7139999999999418
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "mnist-cnn",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 1.6855999999999767
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "mnist-cnn",
+            "backend": "webgpu",
+            "threads": 1,
+            "skipped": "not available in this browser"
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "mnist-cnn",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.690399999999936
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "mnist-cnn",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 80.77720000000001
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "fashion-mnist",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 30.564400000000024
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "fashion-mnist",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 30.602399999999907
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "fashion-mnist",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.37639999999984863
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "fashion-mnist",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 0.960799999999872
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "fashion-mnist",
+            "backend": "webgpu",
+            "threads": 1,
+            "skipped": "not available in this browser"
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "fashion-mnist",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.03160000000003493
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "fashion-mnist",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 1.8248000000001048
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "cifar10",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 30.484400000000022
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "cifar10",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 30.736399999999847
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "cifar10",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.3315999999997439
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "cifar10",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 3.788399999999965
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "cifar10",
+            "backend": "webgpu",
+            "threads": 1,
+            "skipped": "not available in this browser"
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "cifar10",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.600799999999872
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "cifar10",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 32.2475999999998
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "cifar10-cnn",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 30.781600000000036
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "cifar10-cnn",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 30.77040000000008
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "cifar10-cnn",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.4539999999999418
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "cifar10-cnn",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 4.865599999999977
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "cifar10-cnn",
+            "backend": "webgpu",
+            "threads": 1,
+            "skipped": "not available in this browser"
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "cifar10-cnn",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 1.2135999999998603
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "cifar10-cnn",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 151.64080000000016
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "cifar100",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 30.7
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "cifar100",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 30.811600000000325
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "cifar100",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.31559999999997673
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "cifar100",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 4.13719999999972
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "cifar100",
+            "backend": "webgpu",
+            "threads": 1,
+            "skipped": "not available in this browser"
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "cifar100",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.6179999999998835
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "cifar100",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 128,
+            "msPerCall": 32.571199999999955
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "california-housing",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 30.51359999999986
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "california-housing",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 64,
+            "msPerCall": 30.724800000000396
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "california-housing",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.26880000000004656
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "california-housing",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 64,
+            "msPerCall": 0.35119999999995344
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "california-housing",
+            "backend": "webgpu",
+            "threads": 1,
+            "skipped": "not available in this browser"
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "california-housing",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.009199999999837019
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "california-housing",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 64,
+            "msPerCall": 0.0535999999998603
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "shakespeare",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 30.73320000000007
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "shakespeare",
+            "backend": "webgl2",
+            "threads": 1,
+            "batch": 64,
+            "msPerCall": 30.752399999999906
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "shakespeare",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 0.8988000000000466
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "shakespeare",
+            "backend": "webgl",
+            "threads": 1,
+            "batch": 64,
+            "msPerCall": 6.088399999999674
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "shakespeare",
+            "backend": "webgpu",
+            "threads": 1,
+            "skipped": "not available in this browser"
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "shakespeare",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 1,
+            "msPerCall": 2.1427999999996974
+        },
+        {
+            "engine": "webkit",
+            "version": "27.2",
+            "benchmark": "shakespeare",
+            "backend": "wasm",
+            "threads": 1,
+            "batch": 64,
+            "msPerCall": 132.24919999999983
+        }
+    ]
+}

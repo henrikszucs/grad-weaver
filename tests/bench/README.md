@@ -21,6 +21,8 @@ How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and Tenso
 | `browser-inference.mjs` | GradWeaver's prediction speed in browsers, as `inference.mjs` times it: `"webgpu"`, `"webgl2"`, `"webgl"` and `"wasm"` in Chromium (or Edge), Firefox and WebKit through Playwright |
 | `browser-profile.mjs` | where a training step's time goes on WebGL: the GPU time of each program a step draws, by timer queries |
 | `browser-kernels.mjs` | the GPU time of single kernels on WebGL, at the shapes of `mnist-cnn` and of `shakespeare`'s products |
+| `browser-large.mjs` | the networks of `large.mjs` (ResNet-50, GPT-2 small) in a browser, on `"webgl2"`, `"webgl"` and `"webgpu"`: build, first and later training step and prediction, planned peak, what the resource holds; a network that fails is reported with the stage and the error |
+| `browser-large-kernels.mjs` | single WebGL kernels at those networks' shapes, by the clock: GPT-2's embedding and its gradient (`gather`, `scatterAdd`), `indexAdd`, softmax and logSoftmax of long rows, `cumulativeSum` of long rows, the reductions and `argMax` of GPT-2's scores, a layer normalization |
 | `optimizers.mjs` | the time of a training step of each benchmark with SGD (with momentum), RMSprop and Adagrad beside its own optimizer (Adam), on `"js"`, `"wasm"` and WebGPU |
 | `generation.mjs` | the time of writing a token with shakespeare's network at contexts of 64 and 256: by `predict()` on the whole context, and by a step of the decoding pass (`generation: true`); and a prompt of the whole context fed at once and token by token; on `"js"`, `"wasm"` and WebGPU |
 | `distributed.mjs` | training on two GradWeaver instances, over a test link of a set bandwidth and latency to a worker thread (`tests/helpers/links.js`) or between two computers over TCP: the other instance's resource alone, both with equal shares and with `distribution: "replicas"`, each beside the distribution plan's cost formula |
@@ -166,6 +168,16 @@ node tests/bench/browser-kernels.mjs                        # every case: convol
 node tests/bench/browser-kernels.mjs Gradient --runs 50 --kernels conv2dKernelGradient=webgl2.conv2dKernelGradient.split
 ```
 
+The large networks in a browser, and single WebGL kernels at their shapes (from the sources; each network on each backend, and each kernel case, in a page of its own with a time limit, so that a lost context or a crashed page ends only that one; [the WebGL review](../../docs/plans/done/2026-12-15-webgl-review.md) has the numbers):
+
+```sh
+node tests/bench/browser-large.mjs                          # ResNet-50 and GPT-2 small on webgl2, webgl, webgpu
+node tests/bench/browser-large.mjs --networks gpt2 --backends webgl2 --batch 1 --predict
+node tests/bench/browser-large.mjs --limit 30 --json results.json   # minutes a page may take
+node tests/bench/browser-large-kernels.mjs                  # every case on "webgl2"
+node tests/bench/browser-large-kernels.mjs scatterAdd --backend webgl --runs 3
+```
+
 Two things make these numbers mislead if forgotten. A GPU runs draws that do not depend on each other side by side, and a timer query then counts part of one draw's time towards another: in a step of `mnist-cnn`, a convolution's input gradient seemed to take 30 to 40 ms and its kernel gradient 9 to 13, where alone they took 11 and 35 (the sum stays right); `--serial` waits for each draw before the next (`gl.finish()`), which gives each its own time. And a GPU may compress memory: on the AMD GPU, a kernel that read textures of zeros took 9 ms where on random values it took 23, so `browser-kernels.mjs` fills its operands with random values.
 
 The CPU's attention kernels alone (from the sources, `src/`; operands kept as variables, the time of a step that only sums one taken off; the median of the runs):
@@ -267,7 +279,7 @@ node tests/bench/gradient-accuracy.mjs mnist --epochs 5 --dtypes float16,fp8_e5m
 
 ## Baselines
 
-`baselines/` holds results of `compare.mjs` on the machine GradWeaver is developed on (and of `inference.mjs` there: `2026-12-13-inference-gpu.json`, `-cpu.json`, before the inference-speed plan's kernels, at commit 25ea956; the CPU's with `--calls 30`, the machine otherwise idle), under Windows and in WSL, of `browser.mjs` on a laptop, and of `quantized.mjs` in WSL. They are the reference that later work is measured against. To see how much a change gained, measure GradWeaver alone against the baseline of the system you are on:
+`baselines/` holds results of `compare.mjs` on the machine GradWeaver is developed on (and of `inference.mjs` there: `2026-12-13-inference-gpu.json`, `-cpu.json`, before the inference-speed plan's kernels, at commit 25ea956; the CPU's with `--calls 30`, the machine otherwise idle), under Windows and in WSL, of `browser.mjs` on a laptop and on that machine (`2026-12-15-browser-gpu.json`, with `browser-inference.mjs`'s `2026-12-15-browser-inference-gpu.json`), and of `quantized.mjs` in WSL. They are the reference that later work is measured against. To see how much a change gained, measure GradWeaver alone against the baseline of the system you are on:
 
 ```sh
 npm run bench:compare -- --devices gpu --runs 5 --frameworks gradweaver --baseline tests/bench/baselines/2026-11-30-gpu.json
@@ -379,6 +391,25 @@ It was made before the split kernels of reductions and kernel gradients (`"webgl
 | `shakespeare` | 64.9 | 192 | 513 | 27.8 | 838 |
 
 `"webgl2"` is 1.2 to 2.3 times slower than `"webgpu"` on the same GPU, and 3 to 18 times faster than `"wasm"` on one thread but on `california-housing`, whose steps are a few draws of almost nothing. Bytes hold one value a texel, so the packed and blocked kernels do not run there, and the convolutions of `mnist-cnn` and the products of `shakespeare` stay direct. Peak memory of a training step on `"webgl2"` grew with the kernels' own textures: 109 MB on `mnist-cnn` (74 before; `"webgpu"`: 71), 99 MB on `shakespeare` (92; 105).
+
+### In a browser, 2026-12-15
+
+`2026-12-15-browser-gpu.json`, from `browser.mjs` on the development machine (an RTX 3090, an i7-12700KF; Windows 11, headless Microsoft Edge 159, WebGL through ANGLE on Direct3D 11), at commit `0726aa6` (its committed `dist/`), for step 1 of [the WebGL review](../../docs/plans/done/2026-12-15-webgl-review.md). 100 steps, one timed pass; milliseconds per training step; `"wasm"` on one thread. Another GPU than 2026-12-02's laptop, so the numbers do not compare with those; the ratios do.
+
+| Benchmark | `"webgl2"` | `"webgl"` | `"webgl"`, bytes | `"webgpu"` | `"wasm"` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `mnist` | 1.21 | 2.08 | 3.11 | 0.70 | 4.98 |
+| `mnist-cnn` | 3.06 | 5.34 | 36.7 | 1.17 | 276 |
+| `fashion-mnist` | 1.66 | 3.60 | 3.69 | 0.58 | 4.90 |
+| `cifar10` | 1.53 | 5.05 | 9.01 | 1.13 | 74.1 |
+| `cifar10-cnn` | 4.00 | 8.80 | 58.9 | 1.95 | 483 |
+| `cifar100` | 2.59 | 4.65 | 9.03 | 1.17 | 74.8 |
+| `california-housing` | 0.93 | 1.74 | 2.89 | 0.65 | 0.28 |
+| `shakespeare` | 5.34 | 8.46 | 49.2 | 2.54 | 403 |
+
+`"webgl2"` is 1.4 to 2.9 times slower than `"webgpu"` on this GPU (1.2 to 2.3 on the laptop's), `"webgl"` 1.6 to 3.3 times slower than `"webgl2"`, and bytes up to 12 times slower than `"webgl"`'s floats on the convolutions and products, which run directly there. Peak memory: `"webgl"`'s float texels take four times `"webgl2"`'s words (`mnist-cnn`: 333 MB against 108). Every model reaches the same accuracy on every backend.
+
+Predictions (`2026-12-15-browser-inference-gpu.json`, `browser-inference.mjs`, milliseconds per call of a batch of 1 and of the benchmark's): in Edge `"webgl2"` 0.33 to 1.3 ms for one sample (`"webgpu"`: 0.23 to 0.47) and 0.39 to 3.0 for a batch (0.33 to 1.5). Firefox 162 (its WebGL through ANGLE too, naming the GPU otherwise) 0.50 to 1.0 and 0.51 to 3.8. Playwright's WebKit 27.2 on Windows: `"webgl"` 0.27 to 0.90 and 0.35 to 6.1, but `"webgl2"` 30.5 to 30.8 for any model and batch, the turn of the event loop (15 to 30 ms in that port, above) that a read of WebGL 2 waits to see whether more work follows; WebGL 1 reads at once.
 
 ### Quantized files, 2026-12-06
 
