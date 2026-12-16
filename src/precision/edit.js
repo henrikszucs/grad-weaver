@@ -6,19 +6,18 @@
 // of the inference pass whose reads are not cast; and each output of a planned layer gets a cast
 // in the layer's scope, which every use of it from another scope, and the model outputs, read
 // instead. A plan rounds values; it does not change how an op calculates, but for the matrix
-// products and attention of a layer whose outputs it makes float16 or bfloat16, which calculate in
-// that dtype, as PyTorch's autocast has them (decision 6 of
+// products, convolutions and attention of a layer whose outputs it makes float16 or bfloat16,
+// which calculate in that dtype, as PyTorch's autocast has them (decision 6 of
 // docs/plans/2026-12-16-faster-than-pytorch.md): their float operands are cast to it (rounded,
 // where they are wider) and their results are of it (the GPUs sum in float32, the CPU in float64,
-// and round once), forward and so backward, where the matrix units take them. Convolutions join
-// them with their kernels on matrix units (the plan's step 6): without, ResNet-50's training step
-// of bfloat16 took 52.4 ms of GPU on "vulkan" where it takes 48.7 in float32 arithmetic. So the
-// graph is built again node by node, and every other node keeps the dtype it gave: an input of a
-// new dtype is passed as it is where the op gives the same dtype with it (a product of a float16
-// input and float32 weights reads the 16-bit values), and cast back to the dtype it had, after the
-// rounding, where the op would calculate in another dtype or does not take it (the layer chose its
-// dtypes when it was built: normalize takes one for all). Positions in the model description
-// follow the nodes.
+// and round once), forward and so backward, where the matrix units take them (the convolutions
+// since they have kernels on them: without, ResNet-50's training step of bfloat16 took 52.4 ms of
+// GPU on "vulkan" where it took 48.7 in float32 arithmetic). So the graph is built again node by
+// node, and every other node keeps the dtype it gave: an input of a new dtype is passed as it is
+// where the op gives the same dtype with it (a product of a float16 input and float32 weights reads
+// the 16-bit values), and cast back to the dtype it had, after the rounding, where the op would
+// calculate in another dtype or does not take it (the layer chose its dtypes when it was built:
+// normalize takes one for all). Positions in the model description follow the nodes.
 
 import { getDType, isScaledWeight } from "../core/dtype/index.js";
 import { Graph } from "../core/graph/graph.js";
@@ -30,7 +29,7 @@ import { ancestorsOf, rootsOf, tensorsOf } from "./tensors.js";
 
 // The ops that calculate in a layer's 16-bit float outputs' dtype (see the file's comment), with
 // the positions of the operands they take in it (attention's mask stays bools); and those dtypes.
-const PRODUCTS = new Map([["matmul", [0, 1]], ["attention", [0, 1, 2]]]);
+const PRODUCTS = new Map([["matmul", [0, 1]], ["conv2d", [0, 1]], ["conv2dTranspose", [0, 1]], ["attention", [0, 1, 2]]]);
 const HALVES = new Set(["float16", "bfloat16"]);
 
 // The saved form with a master pass added: the nodes of the inference pass copied (but the graph

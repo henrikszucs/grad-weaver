@@ -1,0 +1,165 @@
+// The template of the products on the GPU's matrix units (the subgroup matrices of the WGSL
+// compiler: ../wgsl/matrices.js), of 16-bit floats summed in f32: what matmul's kernel
+// (matrix-product.js) and the convolutions' (conv-matrices.js) share, each operand's loads their
+// own. Products of 16-bit floats are exact in f32: only the order of the sums differs from other
+// kernels'.
+//
+// A workgroup of 4 subgroups takes a tile of 64 x 128 results, a subgroup 32 x 64 of them (2 x 4
+// matrices of 16 x 16 sums). Along the sum, tiles of 32 are copied into workgroup memory, two
+// stages of it: each invocation loads its share of the next tiles (16 bytes a load, 8 values)
+// while the subgroups multiply the current ones, and stores it into the other stage after, one
+// barrier a tile. A tile is copied as its operand lies in memory (`kLines`: the sum runs along its
+// lines), its lines padded by 16 bytes, which keeps the matrix units' reads of 8 lines from sharing
+// banks (unpadded, 4096³ took 2.15 ms, not 1.94); a tile whose lines are the sum's is read
+// row-major as A, column-major as B. Measured on the RTX 3090 (2026-12-16), 4,096³ bfloat16 values
+// took 1.90 ms, 72 TFLOPS (torch.matmul: 63 to 70); tiles of 128 x 128 with subgroups of 64 x 64:
+// 71; 8 subgroups of 64 x 32: 67; tiles of 64 along the sum: 64. The sums are stored a matrix at a
+// time into workgroup memory, from which each invocation rounds 8 of them to the result's dtype and
+// writes those inside the result, [M, N] row-major.
+
+import { shaderFor } from "../../webgpu/wgsl/index.js";
+
+export const T = 16;
+export const [BM, BN, BK] = [64, 128, 32];
+const [WM, WN] = [32, 64];
+export const SUBGROUP = 32;
+const WARPS = (BM / WM) * (BN / WN);
+export const LANES = WARPS * SUBGROUP;
+export const MAX_WORKGROUPS = 65535;
+
+/**
+ * An operand's tile as it lies in workgroup memory: of A ("a") or B ("b"), the sum along its lines
+ * or not (`kLines`): `lines` x `values`, a line's vec4s (`stride`, one of padding), and the loads
+ * of 8 values an invocation makes of a stage (`loads`).
+ */
+export function tileOf(name, kLines) {
+    const [lines, values] = kLines ? [BK, name === "a" ? BM : BN] : [name === "a" ? BM : BN, BK];
+    return { name, kLines, lines, values, "stride": values / 8 + 1, "loads": (lines * values) / 8 / LANES };
+}
+
+// Lines that load an invocation's share of an operand's tile at `k` along the sum into registers
+// (`prefix`): zeros where its fetch() is outside the matrix; declared, or set where `declared`.
+function loadLines(operand, k, prefix, declared = false) {
+    const register = `${prefix}${operand.name.toUpperCase()}`;
+    return Array.from({ "length": operand.loads }, (_, l) => {
+        const { inside, value } = operand.fetch(l, k);
+        return [`    ${declared ? "" : "var "}${register}${l} = vec4<u32>(0u);`, `    if (${inside}) { ${register}${l} = ${value}; }`];
+    }).flat();
+}
+
+// Lines that store the registers (`prefix`) into the stage at `offset` of an operand's tile.
+const storeLines = (operand, prefix, offset) => Array.from({ "length": operand.loads }, (_, l) => `    tile${operand.name.toUpperCase()}[${offset}${operand.name}To${l}] = ${prefix}${operand.name.toUpperCase()}${l};`);
+
+// Lines that multiply the stage's tiles into the sums: a subgroup's 2 x 4 matrices, for each 16 of
+// the tile's 32 along the sum. A matrix starts at its first line and vec4 in the tile.
+function multiplyLines(type, a, b) {
+    const at = (operand, kk, across) => (operand.kLines ? `${kk * T * operand.stride}u + (${across}) / 8u` : `(${across}) * ${operand.stride}u + ${(kk * T) / 8}u`);
+    const lines = [];
+    for (let kk = 0; kk < BK / T; kk++) {
+        for (let i = 0; i < WM / T; i++) {
+            lines.push(`    let a${kk}_${i} = subgroupMatrixLoad<subgroup_matrix_left<${type}, ${T}, ${T}> >(&tileA, fromA + ${at(a, kk, `warpRow + ${i * T}u`)}, ${a.kLines}, ${a.stride}u);`);
+        }
+        for (let j = 0; j < WN / T; j++) {
+            lines.push(`    let b${kk}_${j} = subgroupMatrixLoad<subgroup_matrix_right<${type}, ${T}, ${T}> >(&tileB, fromB + ${at(b, kk, `warpCol + ${j * T}u`)}, ${!b.kLines}, ${b.stride}u);`);
+        }
+        for (let i = 0; i < WM / T; i++) {
+            for (let j = 0; j < WN / T; j++) {
+                lines.push(`    sum${i}_${j} = subgroupMatrixMultiplyAccumulate(a${kk}_${i}, b${kk}_${j}, sum${i}_${j});`);
+            }
+        }
+    }
+    return lines;
+}
+
+/**
+ * A product kernel on the matrix units: { source, workgroups, count } of a node's pass.
+ * - dtype: the result's (bfloat16 or float16, the operands' too); M, N, K, and `count` products
+ *   (the workgroups' z, its result at `group.z * M * N`)
+ * - operands: [a, b], tileOf()'s with `binding` (its buffer's elements: "vec4<u32>" or "u16"),
+ *   `helpers` (lines before main()), `places(l)` (lines run once for an invocation's load l, which
+ *   know its line and vec4 in the tile, `${name}Line${l}` and `${name}Vector${l}`), and `fetch(l,
+ *   k)`, the { inside, value } of that load at `k` along the sum (a WGSL condition and vec4<u32>)
+ * - prelude: lines at the start of main() (after row0, col0: the tile's first row and column)
+ * - byRows: whether workgroups go along M first (along N where not)
+ * - pipelined: whether the next tile is loaded at the end of the iteration before (else at the top)
+ */
+export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], prelude = [], byRows, pipelined }) {
+    const shader = shaderFor(target);
+    const indent = (lines) => lines.map((line) => `    ${line}`);
+    const sums = [];
+    for (let i = 0; i < WM / T; i++) {
+        for (let j = 0; j < WN / T; j++) {
+            sums.push([i, j]);
+        }
+    }
+    // A matrix of sums through workgroup memory, rounded to the result's dtype.
+    const written = ([i, j]) => [
+        `    subgroupMatrixStore(&sums, mine, sum${i}_${j}, false, ${T}u);`,
+        "    workgroupBarrier();",
+        `    for (var e = lane % ${SUBGROUP}u; e < ${T * T}u; e += ${SUBGROUP}u) {`,
+        `        let row = row0 + warpRow + ${i * T}u + e / ${T}u;`,
+        `        let column = col0 + warpCol + ${j * T}u + e % ${T}u;`,
+        `        if (row < ${M}u && column < ${N}u) {`,
+        `            output0[group.z * ${M * N}u + row * ${N}u + column] = ${shader.store(shader.round("sums[mine + e]", dtype), dtype)};`,
+        "        }",
+        "    }",
+        "    workgroupBarrier();"
+    ];
+    // The places of an invocation's loads in the tiles, then the operand's own.
+    const places = (operand) => Array.from({ "length": operand.loads }, (_, l) => [
+        `    let ${operand.name}Line${l} = (lane + ${l * LANES}u) / ${operand.values / 8}u;`,
+        `    let ${operand.name}Vector${l} = (lane + ${l * LANES}u) % ${operand.values / 8}u;`,
+        `    let ${operand.name}To${l} = ${operand.name}Line${l} * ${operand.stride}u + ${operand.name}Vector${l};`,
+        ...operand.places(l)
+    ]).flat();
+    const lines = [
+        `@group(0) @binding(0) var<storage, read> input0: array<${a.binding}>;`,
+        `@group(0) @binding(1) var<storage, read> input1: array<${b.binding}>;`,
+        `@group(0) @binding(2) var<storage, read_write> output0: array<${shader.layout(dtype).storage}>;`,
+        "",
+        `var<workgroup> tileA: array<vec4<u32>, ${2 * a.lines * a.stride}>;`,
+        `var<workgroup> tileB: array<vec4<u32>, ${2 * b.lines * b.stride}>;`,
+        `var<workgroup> sums: array<f32, ${WARPS * T * T}>;`,
+        ...a.helpers,
+        ...b.helpers,
+        "",
+        `@compute @workgroup_size(${LANES})`,
+        "fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lane: u32) {",
+        `    let row0 = group.${byRows ? "x" : "y"} * ${BM}u;`,
+        `    let col0 = group.${byRows ? "y" : "x"} * ${BN}u;`,
+        ...prelude,
+        `    let warp = lane / ${SUBGROUP}u;`,
+        `    let warpRow = (warp / ${BN / WN}u) * ${WM}u;`,
+        `    let warpCol = (warp % ${BN / WN}u) * ${WN}u;`,
+        `    let mine = warp * ${T * T}u;`,
+        ...places(a),
+        ...places(b),
+        ...sums.map(([i, j]) => `    var sum${i}_${j} = subgroup_matrix_result<f32, ${T}, ${T}>(0.0);`),
+        // The first stage, then a tile along the sum an iteration, the next loaded as it goes; with
+        // `pipelined` ("cuda"'s) at the end of the one before, since ptxas moved loads at the top down
+        // to their stores after the products and waited for them there (GPT-2's qkv dX: 0.35 ms to
+        // 0.26; on "vulkan", whose compiler keeps them apart, that order took 0.21 ms to 0.51).
+        ...loadLines(a, "0u", "first"),
+        ...loadLines(b, "0u", "first"),
+        ...storeLines(a, "first", ""),
+        ...storeLines(b, "first", ""),
+        ...(pipelined ? [...loadLines(a, `${BK}u`, "next"), ...loadLines(b, `${BK}u`, "next")] : []),
+        "    workgroupBarrier();",
+        `    for (var k = 0u; k < ${K}u; k += ${BK}u) {`,
+        `        let stage = (k / ${BK}u) % 2u;`,
+        ...(pipelined ? [] : indent([...loadLines(a, `k + ${BK}u`, "next"), ...loadLines(b, `k + ${BK}u`, "next")])),
+        `        let fromA = stage * ${a.lines * a.stride}u;`,
+        `        let fromB = stage * ${b.lines * b.stride}u;`,
+        ...indent(multiplyLines(dtype === "bfloat16" ? "bf16" : "f16", a, b)),
+        `        let toA = (1u - stage) * ${a.lines * a.stride}u;`,
+        `        let toB = (1u - stage) * ${b.lines * b.stride}u;`,
+        ...indent([...storeLines(a, "next", "toA + "), ...storeLines(b, "next", "toB + ")]),
+        "        workgroupBarrier();",
+        ...(pipelined ? indent([...loadLines(a, `k + ${2 * BK}u`, "next", true), ...loadLines(b, `k + ${2 * BK}u`, "next", true)]) : []),
+        "    }",
+        ...sums.flatMap(written),
+        "}"
+    ];
+    const [rows, columns] = [Math.ceil(M / BM), Math.ceil(N / BN)];
+    return { "source": shader.source(lines), "workgroups": byRows ? [rows, columns, count] : [columns, rows, count], "count": count * M * N };
+}

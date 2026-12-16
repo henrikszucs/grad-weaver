@@ -1,0 +1,78 @@
+// Vulkan cases: conv2d and conv2dTranspose of bfloat16 and float16 images on the matrix units
+// (src/backend/vulkan/kernels/conv-matrices.js, on matrix-template.js), against float32's in the
+// interpreter of the same values: strides, both paddings, dilations, a 7 x 7 kernel and a 1 x 1 of
+// more out channels than a tile, of sizes that are not of the kernel's tiles. Each result within a
+// rounding of the dtype of the largest. Skipped where the device has no such matrices. Run in Node
+// by tests/vulkan/vulkan-convolutions.test.js, and on "cuda" by tests/cuda/cuda-convolutions.test.js.
+
+import { getResource } from "../../../src/backend/resources.js";
+import { run } from "../../../src/core/runtime/interpreter.js";
+import { Executable } from "../../../src/core/runtime/executable/index.js";
+import { Tensor, VALUES } from "../../../src/core/tensor/index.js";
+import { caseList, check, gpuBackend, newGraph, skipCase } from "../webgpu/checks.js";
+import { onResource } from "../webgpu/tensors.js";
+
+export const { cases, add } = caseList();
+
+// [the image's shape, the kernel's, strides, padding, dilations].
+const SHAPES = [
+    [[2, 9, 11, 16], [3, 3, 16, 24], [1, 1], "same", [1, 1]],
+    [[2, 14, 13, 32], [3, 3, 32, 64], [2, 2], "same", [1, 1]],
+    [[1, 8, 8, 64], [1, 1, 64, 136], [1, 1], "valid", [1, 1]],
+    [[2, 10, 10, 8], [3, 3, 8, 16], [1, 1], "valid", [2, 2]],
+    [[2, 15, 15, 16], [7, 7, 16, 8], [2, 2], "same", [1, 1]]
+];
+
+const size = (shape) => shape.reduce((a, b) => a * b, 1);
+
+// conv2d (or conv2dTranspose of its result's shape) of a case on the device in `dtype`, against
+// float32's of the same values: within `tolerance` of the largest result.
+async function compareOp(device, op, [image, kernel, strides, padding, dilations], dtype, tolerance) {
+    const build = (as) => {
+        const { graph, ops } = newGraph();
+        const input = (name, shape) => (as === dtype ? ops.input(name, shape, dtype) : ops.cast(ops.input(name, shape, dtype), as));
+        const k = input("k", kernel);
+        // The convolution, which only gives its result's shape to the transpose.
+        const forward = ops.conv2d(input("x", image), k, strides, padding, dilations);
+        if (op === "conv2d") {
+            return { graph, "fetch": forward, "shapes": { "x": image, "k": kernel } };
+        }
+        const transposed = ops.conv2dTranspose(input("g", forward.shape), k, [image[1], image[2]], strides, padding, dilations);
+        return { graph, "fetch": transposed, "shapes": { "g": forward.shape, "k": kernel } };
+    };
+    const wide = build("float32");
+    const feeds = Object.fromEntries(Object.entries(wide.shapes).map(([name, shape], n) => [name, new Tensor(Array.from({ "length": size(shape) }, (_, k) => Math.sin(k * 0.37 + n) / 2), shape, { dtype })]));
+    const [expected] = run(wide.graph, { feeds, "fetches": [wide.fetch] });
+    const narrow = build(dtype);
+    const executable = new Executable(narrow.graph, { "fetches": [narrow.fetch] }, { "backend": gpuBackend.name, device, "kernels": { [op]: `${gpuBackend.name}.${op}.${dtype}Matrices` } });
+    try {
+        const [actual] = await executable.run({ feeds });
+        const [e, got] = [expected[VALUES], actual[VALUES]];
+        const largest = e.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
+        const worst = e.reduce((most, value, k) => Math.max(most, Math.abs(got[k] - value)), 0);
+        check(worst <= tolerance * largest, `${op} of ${dtype} ${image} * ${kernel}: ${worst} from float32's, more than ${tolerance} of ${largest}`);
+        actual.dispose();
+    } finally {
+        executable.dispose();
+        expected.dispose();
+        Object.values(feeds).forEach((tensor) => tensor.dispose());
+    }
+}
+
+const withMatrices = (dtype, test) => onResource({ "backend": gpuBackend.name, "options": {} }, (resource) => {
+    const { device } = getResource(resource);
+    if (!device.target[dtype === "float16" ? "cooperativeMatrix" : "bfloat16Matrix"]) {
+        skipCase(`${device.name} has no cooperative matrices of ${dtype}`);
+    }
+    return test(device);
+});
+
+for (const [dtype, tolerance] of [["bfloat16", 2 ** -7], ["float16", 2 ** -10]]) {
+    for (const op of ["conv2d", "conv2dTranspose"]) {
+        add(`${op} of ${dtype} on the matrix units: strides, paddings, dilations, kernels of 1 x 1 to 7 x 7, as float32's`, () => withMatrices(dtype, async (device) => {
+            for (const shape of SHAPES) {
+                await compareOp(device, op, shape, dtype, tolerance);
+            }
+        }));
+    }
+}
