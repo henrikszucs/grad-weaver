@@ -131,3 +131,20 @@ test("cooperative matrices are the tensor cores' fragments: ldmatrix from shared
     assert.equal(written.split("\n").filter((line) => /st\.global\.f32/.test(line)).length, 8, "8 sums a lane");
     assert.match(written, /mma\.sync\.aligned\.m16n8k16\.row\.col\.f32\.f16\.f16\.f32/);
 });
+
+test("a subgroup's barrier is a warp's, and its shuffle shfl.sync.bfly", () => {
+    const source = [
+        "@group(0) @binding(0) var<storage, read_write> c: array<f32>;",
+        "var<workgroup> shared: array<f32, 64>;",
+        "@compute @workgroup_size(64)",
+        "fn main(@builtin(local_invocation_index) lane: u32) {",
+        "    shared[lane] = f32(lane);",
+        "    subgroupBarrier();",
+        "    workgroupBarrier();",
+        "    c[lane] = subgroupShuffleXor(shared[lane ^ 1u], 1u);",
+        "}"
+    ].join("\n");
+    const { ptx } = writePtx(compileWgsl(source, TARGET).words, RTX_3090);
+    assert.match(ptx, /bar\.warp\.sync -1;[\s\S]*bar\.sync 0;/);
+    assert.match(ptx, /shfl\.sync\.bfly\.b32 %f\d+, %f\d+, 1, 31, -1;/);
+});

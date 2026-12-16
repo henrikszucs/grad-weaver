@@ -5,7 +5,7 @@
 // variables are shared memory (globals.js). Layouts are the module's where it decorates them
 // (buffers, push constants), else the writer's own (types.js layoutOf()).
 
-import { Decoration, Op, StorageClass } from "../../vulkan/spirv/enums.js";
+import { Decoration, Op, Scope, StorageClass } from "../../vulkan/spirv/enums.js";
 import { strideOf } from "./reader.js";
 import { bitType, layoutOf, memoryType, opType } from "./types.js";
 import { scalarsOf } from "./writer.js";
@@ -179,7 +179,8 @@ export function memoryInstruction(w, scope, { opcode, type, result, operands }) 
             return true;
         }
         case Op.ControlBarrier:
-            w.emit("bar.sync 0;");
+            // The workgroup's barrier, or a subgroup's (the compiler's subgroupBarrier), a warp's.
+            w.emit(Number(w.module.constants.get(operands[0]).value) === Scope.Subgroup ? "bar.warp.sync -1;" : "bar.sync 0;");
             return true;
         case Op.MemoryBarrier:
             w.emit("membar.cta;");

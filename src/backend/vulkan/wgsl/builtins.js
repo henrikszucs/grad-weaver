@@ -142,6 +142,21 @@ const BUILTINS = {
         return { type, "id": context.f.result(Op.BitFieldInsert, typeOf(context, type), a, b, ...bits) };
     },
     "workgroupBarrier": (context) => barrier(context, MemorySemantics.WorkgroupMemory),
+    // The compiler's own, for kernels of the matrix units (the subgroups of the devices with them can
+    // shuffle: device/properties.js): a barrier of the subgroup's invocations for workgroup memory,
+    // which orders what they exchange there; and the value of the invocation whose index differs
+    // from this one's by `mask` (a bitwise exclusive or), WGSL's subgroupShuffleXor.
+    "subgroupBarrier": (context) => barrier(context, MemorySemantics.WorkgroupMemory, Scope.Subgroup),
+    "subgroupShuffleXor": (context, [value, mask]) => {
+        const read = valueOf(context, value);
+        if (read.type?.kind !== "scalar" || read.type.scalar === "bool" || read.type.width !== 32) {
+            throw new WgslError("subgroupShuffleXor takes a number of 32 bits and a u32.");
+        }
+        context.module.used.add("shuffle");
+        const { m } = context.module;
+        const id = context.f.result(Op.GroupNonUniformShuffleXor, typeOf(context, read.type), m.constant(typeOf(context, U32), Scope.Subgroup), materialize(context, read), materialize(context, coerce(context, mask, U32)));
+        return { "type": read.type, id };
+    },
     "storageBarrier": (context) => barrier(context, MemorySemantics.UniformMemory)
 };
 
@@ -158,11 +173,11 @@ function integerOp(context, args, opcode) {
     return { type, "id": context.f.result(opcode, typeOf(context, type), id) };
 }
 
-// A barrier of the workgroup's invocations, for memory of the semantics given.
-function barrier(context, memory) {
+// A barrier of the workgroup's invocations (or the subgroup's), for memory of the semantics given.
+function barrier(context, memory, scope = Scope.Workgroup) {
     const { m } = context.module;
     const uint = typeOf(context, U32);
-    context.f.emit(Op.ControlBarrier, m.constant(uint, Scope.Workgroup), m.constant(uint, Scope.Workgroup), m.constant(uint, MemorySemantics.AcquireRelease | memory));
+    context.f.emit(Op.ControlBarrier, m.constant(uint, scope), m.constant(uint, scope), m.constant(uint, MemorySemantics.AcquireRelease | memory));
     return { "type": null };
 }
 

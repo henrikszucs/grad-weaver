@@ -7,7 +7,8 @@
 // (the values are multiples of 1/8, their sums exact in float32); and the kernel of matmul and
 // matmulTransposed on them (src/backend/vulkan/kernels/matrix-product.js), of sizes that are not
 // multiples of its tiles or of 8, batched, either operand transposed, as the interpreter within a
-// rounding of the dtype. Skipped where the device has no such matrices. Run in Node by
+// rounding of the dtype; and the compiler's subgroupShuffleXor and subgroupBarrier, which the kernels
+// on them use. Skipped where the device has no such matrices. Run in Node by
 // tests/vulkan/vulkan-matrices.test.js, and on "cuda", whose writer of PTX makes them mma.sync, by
 // tests/cuda/cuda-matrices.test.js.
 
@@ -216,3 +217,27 @@ for (const dtype of ["bfloat16", "float16"]) {
         await compare(device, graph, { fetches }, feeds, { "backend": gpuBackend.name, "tolerance": dtype === "bfloat16" ? 2 ** -8 : 2 ** -11, "kernels": { "matmulTransposed": `${gpuBackend.name}.matmulTransposed.${dtype}Matrices` } });
     }));
 }
+
+add("subgroupShuffleXor takes the other invocation's value, and subgroupBarrier orders the subgroup's workgroup memory", () => withMatrices("f16", async (device) => {
+    const source = [
+        "@group(0) @binding(0) var<storage, read_write> c: array<f32>;",
+        "var<workgroup> shared: array<f32, 128>;",
+        "@compute @workgroup_size(128)",
+        "fn main(@builtin(local_invocation_index) lane: u32) {",
+        "    c[lane] = subgroupShuffleXor(f32(lane), 1u) + subgroupShuffleXor(f32(lane) * 100.0, 6u);",
+        "    shared[lane] = f32(lane) * 2.0;",
+        "    subgroupBarrier();",
+        "    c[128u + lane] = shared[lane ^ 1u];",
+        "}"
+    ].join("\n");
+    const pipeline = device.pipeline(compileWgsl(source, device.target).words);
+    const buffer = device.allocate(256 * 4);
+    device.dispatch(pipeline, new Uint8Array(BigUint64Array.from([buffer.address]).buffer), [1, 1, 1]);
+    const read = device.read(buffer, "float32", 256);
+    await device.submit();
+    const c = Array.from(await read);
+    device.free(buffer);
+    const lanes = Array.from({ "length": 128 }, (_, lane) => lane);
+    same(c.slice(0, 128), lanes.map((lane) => (lane ^ 1) + 100 * (lane ^ 6)), "shuffles");
+    same(c.slice(128), lanes.map((lane) => 2 * (lane ^ 1)), "through workgroup memory");
+}));

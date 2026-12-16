@@ -116,3 +116,24 @@ test("a source that misuses subgroup matrices, or a device without them, gets Wg
 test("spirv-val finds the float16 matrix kernels valid for Vulkan 1.3", { "skip": spirvValSkip }, () => {
     assert.deepEqual(invalidModules({ "f16": compileWgsl(everything("f16"), TARGET).words }), []);
 });
+
+test("subgroupBarrier and subgroupShuffleXor: a control barrier of the subgroup, and the non-uniform shuffle with its capabilities", () => {
+    const source = [
+        "@group(0) @binding(0) var<storage, read_write> c: array<f32>;",
+        "var<workgroup> shared: array<f32, 64>;",
+        "@compute @workgroup_size(64)",
+        "fn main(@builtin(local_invocation_index) lane: u32) {",
+        "    shared[lane] = f32(lane);",
+        "    subgroupBarrier();",
+        "    c[lane] = subgroupShuffleXor(shared[lane ^ 1u], 1u);",
+        "}"
+    ].join("\n");
+    const found = instructions(compileWgsl(source, TARGET).words);
+    const values = constants(found);
+    const barriers = found.filter(([opcode]) => opcode === Op.ControlBarrier).map(([, [execution, memory]]) => [values.get(execution), values.get(memory)]);
+    assert.deepEqual(barriers, [[3, 3]], "Subgroup scope (3)");
+    assert.equal(found.filter(([opcode]) => opcode === Op.GroupNonUniformShuffleXor).length, 1);
+    const capabilities = found.filter(([opcode]) => opcode === Op.Capability).map(([, [capability]]) => capability);
+    assert.ok(capabilities.includes(Capability.GroupNonUniform) && capabilities.includes(Capability.GroupNonUniformShuffle));
+    assert.throws(() => compileWgsl(source.replace("shared[lane ^ 1u], 1u", "true, 1u"), TARGET), /subgroupShuffleXor takes a number of 32 bits/);
+});

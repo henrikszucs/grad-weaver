@@ -12,6 +12,8 @@ const VENDORS = new Map([[0x10de, "nvidia"], [0x1002, "amd"], [0x8086, "intel"],
 export const REQUIRED = ["int64", "bufferDeviceAddress", "timelineSemaphore"];
 
 const QUEUE_COMPUTE = 0x2;
+const STAGE_COMPUTE = 0x20;
+const SUBGROUP_SHUFFLE = 0x10;
 
 /** The device extensions each optional feature needs beside Vulkan 1.3 (open.js enables them). */
 export const EXTENSIONS = { "cooperativeMatrix": ["VK_KHR_cooperative_matrix"], "bfloat16": ["VK_KHR_shader_bfloat16"], "bfloat16Matrix": ["VK_KHR_cooperative_matrix", "VK_KHR_shader_bfloat16"] };
@@ -29,7 +31,7 @@ export function describe(driver, handle) {
         return found;
     }
     const properties = propertiesOf(driver, handle);
-    return { ...found, ...properties, "features": featuresOf(driver, handle, properties.subgroupSize), ...queuesAndMemoryOf(driver, handle) };
+    return { ...found, ...properties, "features": featuresOf(driver, handle, properties.subgroupSize === 32 && properties.shuffles), ...queuesAndMemoryOf(driver, handle) };
 }
 
 function propertiesOf({ vk, structure }, handle) {
@@ -56,18 +58,20 @@ function propertiesOf({ vk, structure }, handle) {
             "maxBufferSize": maintenance4.get("maxBufferSize")
         }),
         "subgroupSize": subgroup.get("subgroupSize"),
+        // Whether compute shaders' subgroups can shuffle (VK_SUBGROUP_FEATURE_SHUFFLE_BIT).
+        "shuffles": (subgroup.get("supportedStages") & STAGE_COMPUTE) !== 0 && (subgroup.get("supportedOperations") & SUBGROUP_SHUFFLE) !== 0,
         "signedZeroInfNanPreserve": byWidth("shaderSignedZeroInfNanPreserve"),
         "denormPreserve": byWidth("shaderDenormPreserve")
     };
 }
 
 // The features of a device, by the backend's names; `missing`, the REQUIRED ones it lacks. The
-// matrix units' only with subgroups of 32 invocations, which the kernels on them are written for
-// (NVIDIA's warps; kernels/matrix-product.js, attention-matrices.js).
-function featuresOf({ vk, structure }, handle, subgroupSize) {
+// matrix units' only with subgroups of 32 invocations that shuffle (`subgroups`), which the kernels
+// on them are written for (NVIDIA's warps; kernels/matrix-product.js, attention-matrices.js).
+function featuresOf({ vk, structure }, handle, subgroups) {
     const extensions = extensionsOf({ vk, structure }, handle);
     // The extensions' structures are chained only where the device has them.
-    const matrix = extensions.has("VK_KHR_cooperative_matrix") && subgroupSize === 32 ? structure("VkPhysicalDeviceCooperativeMatrixFeaturesKHR") : null;
+    const matrix = extensions.has("VK_KHR_cooperative_matrix") && subgroups ? structure("VkPhysicalDeviceCooperativeMatrixFeaturesKHR") : null;
     const bfloat16 = extensions.has("VK_KHR_shader_bfloat16") ? structure("VkPhysicalDeviceShaderBfloat16FeaturesKHR", { "pNext": matrix }) : null;
     const v13 = structure("VkPhysicalDeviceVulkan13Features", { "pNext": bfloat16 ?? matrix });
     const v12 = structure("VkPhysicalDeviceVulkan12Features", { "pNext": v13 });

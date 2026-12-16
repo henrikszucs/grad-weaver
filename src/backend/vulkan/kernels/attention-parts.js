@@ -71,7 +71,7 @@ export const scoreLines = (name, type, rows, tile, stride, size, store) => Array
 ]).flat().map((line) => `        ${line}`);
 
 // The type of the matrices of a dtype, and the functions that pack two f32s into a word of two
-// 16-bit values (rounded to the dtype) and unpack two words into a vec4f.
+// 16-bit values (rounded to the dtype, as the Shader rounds) and unpack two words into a vec4f.
 export const matrixType = (dtype) => (dtype === "bfloat16" ? "bf16" : "f16");
 export function wordFunctions(shader, dtype) {
     if (dtype === "bfloat16") {

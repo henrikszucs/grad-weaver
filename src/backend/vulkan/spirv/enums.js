@@ -31,13 +31,15 @@ export const Op = Object.freeze({
     "AtomicSMin": 236, "AtomicUMin": 237, "AtomicSMax": 238, "AtomicUMax": 239, "AtomicAnd": 240, "AtomicOr": 241,
     "AtomicXor": 242, "Phi": 245, "LoopMerge": 246, "SelectionMerge": 247, "Label": 248, "Branch": 249,
     "BranchConditional": 250, "Switch": 251, "Return": 253, "ReturnValue": 254, "Unreachable": 255,
+    "GroupNonUniformShuffleXor": 346,
     // SPV_KHR_cooperative_matrix.
     "TypeCooperativeMatrixKHR": 4456, "CooperativeMatrixLoadKHR": 4457, "CooperativeMatrixStoreKHR": 4458,
     "CooperativeMatrixMulAddKHR": 4459, "CooperativeMatrixLengthKHR": 4460
 });
 
 export const Capability = Object.freeze({
-    "Shader": 1, "Float16": 9, "Float64": 10, "Int64": 11, "Int16": 22, "Int8": 39, "StorageBuffer16BitAccess": 4433,
+    "Shader": 1, "Float16": 9, "Float64": 10, "Int64": 11, "Int16": 22, "Int8": 39, "GroupNonUniform": 61,
+    "GroupNonUniformShuffle": 65, "StorageBuffer16BitAccess": 4433,
     "StorageBuffer8BitAccess": 4448, "DenormPreserve": 4464, "SignedZeroInfNanPreserve": 4466, "RoundingModeRTE": 4467,
     "PhysicalStorageBufferAddresses": 5347, "BFloat16TypeKHR": 5116, "BFloat16CooperativeMatrixKHR": 5118,
     "CooperativeMatrixKHR": 6022

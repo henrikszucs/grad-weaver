@@ -42,6 +42,19 @@ export function floatRounding(name, format) {
         // Beyond the largest value: saturate. The bits of non-negative floats are in order.
         lines.push(`    magnitude = min(magnitude, 0x${bitsOf(max).toString(16)}u);`);
     }
+    if (smallestPower === -126 && mantissaBits < 23) {
+        // float32's exponents (bfloat16): the nearest value, ties to even, on the bits, which have
+        // the format's steps in their low bits, subnormal numbers too (a carry goes into the
+        // exponent). As exact as the scaled round() below and some 40 instructions fewer: that
+        // rounding took most of the time of the kernels that store bfloat16.
+        const drop = 23 - mantissaBits;
+        lines.push(
+            `    let rounded = (magnitude + ${2 ** (drop - 1) - 1}u + ((magnitude >> ${drop}u) & 1u)) & 0x${(0xffffffff << drop >>> 0).toString(16)}u;`,
+            "    return bitcast<f32>(sign | rounded);",
+            "}"
+        );
+        return lines.join("\n");
+    }
     lines.push(
         `    let power = max(i32(magnitude >> 23u) - 127, ${smallestPower});`,
         "    let magnitudeValue = bitcast<f32>(magnitude);",

@@ -16,7 +16,7 @@
 import { attentionGeometry } from "../../gpu/geometry.js";
 import { maskAllows } from "../../webgpu/shaders/attention.js";
 import { shaderFor } from "../../webgpu/wgsl/index.js";
-import { BLOCK, LANES, load, matrixType, prologue, strideOf, sumLines, T, tileLines, WARPS, wordFunctions } from "./attention-parts.js";
+import { BLOCK, load, matrixType, prologue, strideOf, sumLines, T, tileLines, WARPS, wordFunctions } from "./attention-parts.js";
 
 const HALF = BLOCK / 2;
 
@@ -41,8 +41,10 @@ export function attentionMatricesPasses(node, target) {
         ...sumLines(`mixed${dd}`, Array.from({ "length": BLOCK / T }, (_, kk) => [load("left", type, "queriesAndWeights", `warp * ${T * SP}u + ${kk * 2}`, SP), load("right", type, "values", kk * T * SV + dd * 2, SV)])),
         `subgroupMatrixStore(&scores, subgroupRows + ${dd * T}u, mixed${dd}, false, ${SS}u);`
     ]).flat();
-    // Whether this side's position `p` is one the step may look at.
-    const allowed = (p) => `${p} < end && ${causal ? `${p} <= r && ` : ""}${maskAllows(geometry, "input3", "r", p)}`;
+    // Whether this side's position `p` is one the step may look at: a mask of one value is read once.
+    const single = geometry.maskShape.every((size) => size === 1);
+    const allowed = (p) => `${p} < end && ${causal ? `${p} <= r && ` : ""}${single ? "visible" : maskAllows(geometry, "input3", "r", p)}`;
+    const columns = Array.from({ "length": HALF }, (_, c) => c);
     const lines = [
         "@group(0) @binding(0) var<storage, read> input0: array<vec4<u32>>;",
         "@group(0) @binding(1) var<storage, read> input1: array<vec4<u32>>;",
@@ -54,7 +56,6 @@ export function attentionMatricesPasses(node, target) {
         `var<workgroup> keys: array<vec4<u32>, ${BLOCK * SK}>;`,
         `var<workgroup> values: array<vec4<u32>, ${BLOCK * SV}>;`,
         `var<workgroup> scores: array<f32, ${WARPS * T * SS}>;`,
-        `var<workgroup> partial: array<f32, ${LANES}>;`,
         "",
         ...wordFunctions(shader, dtype),
         "",
@@ -71,49 +72,35 @@ export function attentionMatricesPasses(node, target) {
         "    var total = 0.0;",
         "    var seen = false;",
         `    let end = ${causal ? `min(${positions}u, first + ${BLOCK}u)` : `${positions}u`};`,
+        ...(single ? ["    let visible = u32(input3[0]) != 0u;"] : []),
         `    for (var start = 0u; start < end; start += ${BLOCK}u) {`,
-        // The queries are in registers before the first weights take their place.
+        // The queries are in registers before the first weights take their place, and every
+        // subgroup is done with the tiles before the next ones.
         "        workgroupBarrier();",
         ...[...tileLines("keys", "input1", "start", positions, heads, keyDim), ...tileLines("values", "input2", "start", positions, heads, valueDim)].map((line) => `    ${line}`),
         "        workgroupBarrier();",
+        // The rest is the subgroup's own: its scores, weights and products in its rows of
+        // workgroup memory, its two invocations of a step exchanging by shuffles.
         ...scores.map((line) => `        ${line}`),
-        "        workgroupBarrier();",
-        // Softmax over this side's 32 positions: their largest allowed score, and the other side's.
-        "        var blockLargest = 0.0;",
-        "        var blockSeen = false;",
-        `        for (var c = 0u; c < ${HALF}u; c++) {`,
-        `            let p = start + side * ${HALF}u + c;`,
-        `            if (${allowed("p")}) {`,
-        `                let score = scores[at + side * ${HALF}u + c];`,
-        "                blockLargest = select(score, max(blockLargest, score), blockSeen);",
-        "                blockSeen = true;",
-        "            }",
-        "        }",
-        "        partial[lane] = select(-3.0e38, blockLargest, blockSeen);",
-        "        workgroupBarrier();",
-        "        let other = partial[lane ^ 1u];",
-        "        if (blockSeen || other > -3.0e38) {",
-        "            let newLargest = max(select(other, max(blockLargest, other), blockSeen), select(-3.0e38, largest, seen));",
+        "        subgroupBarrier();",
+        // This side's 32 scores, -3.0e38 where a position is hidden; their largest and the other side's.
+        ...columns.map((c) => `        let s${c} = select(-3.0e38, scores[at + side * ${HALF}u + ${c}u], ${allowed(`start + side * ${HALF}u + ${c}u`)});`),
+        `        var blockLargest = max(${columns.map((c) => `s${c}`).reduce((a, b) => `max(${a}, ${b})`)}, -3.0e38);`,
+        "        blockLargest = max(blockLargest, subgroupShuffleXor(blockLargest, 1u));",
+        "        if (blockLargest > -3.0e38) {",
+        "            let newLargest = select(blockLargest, max(largest, blockLargest), seen);",
         "            let scale = select(1.0, exp(largest - newLargest), seen);",
         "            total *= scale;",
         ...mine.map((v) => `            sum${v} *= scale;`),
         "            largest = newLargest;",
         "            seen = true;",
         "        }",
-        `        for (var c = 0u; c < ${HALF}u; c += 8u) {`,
-        ...Array.from({ "length": 8 }, (_, k) => [
-            `            let p${k} = start + side * ${HALF}u + c + ${k}u;`,
-            `            var weight${k} = 0.0;`,
-            `            if (seen && ${allowed(`p${k}`)}) {`,
-            `                weight${k} = exp(scores[at + side * ${HALF}u + c + ${k}u] - largest);`,
-            "            }",
-            `            total += weight${k};`
-        ]).flat(),
-        `            queriesAndWeights[warp * ${T * SP}u + local * ${SP}u + (side * ${HALF}u + c) / 8u] = vec4<u32>(${[0, 2, 4, 6].map((k) => `pack(weight${k}, weight${k + 1})`).join(", ")});`,
-        "        }",
-        "        workgroupBarrier();",
+        ...columns.map((c) => `        let w${c} = select(0.0, exp(s${c} - largest), s${c} > -3.0e38);`),
+        `        total += ${columns.map((c) => `w${c}`).join(" + ")};`,
+        ...Array.from({ "length": HALF / 8 }, (_, g) => `        queriesAndWeights[warp * ${T * SP}u + local * ${SP}u + side * ${HALF / 8}u + ${g}u] = vec4<u32>(${[0, 2, 4, 6].map((k) => `pack(w${8 * g + k}, w${8 * g + k + 1})`).join(", ")});`),
+        "        subgroupBarrier();",
         ...mixed.map((line) => `        ${line}`),
-        "        workgroupBarrier();",
+        "        subgroupBarrier();",
         ...mine.map((v) => `        sum${v} += vec4f(${[0, 1, 2, 3].map((k) => `scores[at + side * ${half}u + ${4 * v + k}u]`).join(", ")});`),
         "    }",
         // A step whose every position is hidden weighs every value alike.
@@ -125,10 +112,9 @@ export function attentionMatricesPasses(node, target) {
         "        }",
         `        total = f32(${positions}) / 2.0;`,
         "    }",
-        "    workgroupBarrier();",
-        "    partial[lane] = total;",
-        "    workgroupBarrier();",
-        "    total += partial[lane ^ 1u];",
+        // The subgroup's invocations together again after the branch, as a shuffle needs them.
+        "    subgroupBarrier();",
+        "    total += subgroupShuffleXor(total, 1u);",
         `    if (row < ${steps}u) {`,
         `        let to = ((b * ${steps}u + row) * ${heads}u + h) * ${valueDim / 8}u + side * ${half / 8}u;`,
         ...mine.filter((v) => v % 2 === 0).map((v) => `        output0[to + ${v / 2}u] = vec4<u32>(${[0, 2, 4, 6].map((k) => `pack(${[k, k + 1].map((e) => `sum${v + Math.floor(e / 4)}.${"xyzw"[e % 4]} / total`).join(", ")})`).join(", ")});`),

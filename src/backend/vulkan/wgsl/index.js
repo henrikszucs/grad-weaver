@@ -25,7 +25,8 @@ const CAPABILITIES = {
     "i16": [Capability.Int16, Capability.StorageBuffer16BitAccess], "u16": [Capability.Int16, Capability.StorageBuffer16BitAccess],
     "i8": [Capability.Int8, Capability.StorageBuffer8BitAccess], "u8": [Capability.Int8, Capability.StorageBuffer8BitAccess],
     "bf16": [Capability.BFloat16TypeKHR], "matrix": [Capability.CooperativeMatrixKHR],
-    "bf16-matrix": [Capability.CooperativeMatrixKHR, Capability.BFloat16CooperativeMatrixKHR]
+    "bf16-matrix": [Capability.CooperativeMatrixKHR, Capability.BFloat16CooperativeMatrixKHR],
+    "shuffle": [Capability.GroupNonUniform, Capability.GroupNonUniformShuffle]
 };
 
 // The extensions of SPIR-V that each needs.
