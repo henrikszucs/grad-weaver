@@ -187,6 +187,17 @@ function inputGradientsOf(graph, ops, node, outputGradients, relevant) {
     if (!op.decompose) {
         throw new Error(`Op "${op.name}" has no gradient, but a gradient was requested through it.`);
     }
+    return decompositionGradients(graph, ops, node, outputGradients, relevant);
+}
+
+/**
+ * The gradients of a composite op's inputs through its decomposition, emitted again and
+ * differentiated, whatever its gradient rule says: what autodiff takes for a composite op without
+ * one, and the decomposition of an op of a composite's gradient that keeps that arithmetic
+ * (maxPoolGrad). `node`: { op, version, inputs, attrs }; `relevant`: the inputs that need theirs.
+ */
+export function decompositionGradients(graph, ops, node, outputGradients, relevant) {
+    const op = getOp(node.op, node.version);
     const start = graph.nodes.length;
     const produced = op.decompose(ops, node.inputs, node.attrs);
     const results = Array.isArray(produced) ? produced : [produced];

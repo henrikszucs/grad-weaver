@@ -18,6 +18,7 @@ export { matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmu
 export { reduceMaxGradShader } from "./max-grad.js";
 export { normalizeGradPasses, normalizePasses, variancePasses } from "./normalize.js";
 export { indexAddListedPasses, indexAddListsPay, indexAddShader, indexSelectShader } from "./pick.js";
+export { maxPoolGradPasses, maxPoolShader } from "./pool.js";
 export { randomUniformShader } from "./random.js";
 export { reduceSplitPasses, splitPays } from "./reduce-split.js";
 export { reducePasses } from "./reduce.js";

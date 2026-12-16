@@ -23,5 +23,6 @@ import "./reduce.js";
 import "./random.js";
 import "./conv3d.js";
 import "./pool.js";
+import "./pool-grad.js";
 import "./resize.js";
 import "./space-depth.js";

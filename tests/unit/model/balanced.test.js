@@ -99,15 +99,22 @@ test("two equal machines evaluate and predict nearly twice as fast as one", asyn
     for (const resources of [[ids[0]], ids]) {
         const model = await modelOn(resources, BALANCED);
         using probe = new gw.data.Tensor(samples.slice(0, 4).flatMap(({ x }) => x), [4, 8]);
-        const start = performance.now();
-        await model.evaluate(datasetOf(20));
-        const outputs = await Promise.all(Array.from({ "length": 20 }, () => model.predict(probe)));
-        seconds.push(performance.now() - start);
-        const [first] = await Promise.all(outputs.map((output) => output.data()));
-        for (const output of outputs) {
-            assert.deepEqual(await output.data(), first);
-            output.dispose();
+        // The fastest of three: the other test files running beside this one load the CPU
+        // unevenly, and a run they slow down says nothing of the balance (under `npm run test:all`
+        // one run of two machines took 1.2 times one's, where alone it takes half).
+        let fastest = Infinity;
+        for (let run = 0; run < 3; run++) {
+            const start = performance.now();
+            await model.evaluate(datasetOf(20));
+            const outputs = await Promise.all(Array.from({ "length": 20 }, () => model.predict(probe)));
+            fastest = Math.min(fastest, performance.now() - start);
+            const [first] = await Promise.all(outputs.map((output) => output.data()));
+            for (const output of outputs) {
+                assert.deepEqual(await output.data(), first);
+                output.dispose();
+            }
         }
+        seconds.push(fastest);
         await model.dispose();
     }
     assert.ok(seconds[0] / seconds[1] > 1.6, `${seconds[0]} ms on one, ${seconds[1]} ms on two`);

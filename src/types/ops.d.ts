@@ -107,7 +107,7 @@ export namespace ops {
      * activations softplus, softsign, elu, selu, hardSigmoid, hardSilu, mish and logSigmoid; flip,
      * roll, pad, tile, repeat, stack and oneHot;
      * reduceMin, argMin, logSumExp, reduceAny and reduceAll; randomNormal; conv3d,
-     * conv3dTranspose and conv3dKernelGradient; maxPool and avgPool; and resize, spaceToDepth
+     * conv3dTranspose and conv3dKernelGradient; maxPool, maxPoolGrad and avgPool; and resize, spaceToDepth
      * and depthToSpace.
      */
     export interface OpBuilder {
@@ -412,6 +412,16 @@ export namespace ops {
          * result's dtype.
          */
         avgPool(x: SymbolicTensor, window: number[], strides?: number[] | null, padding?: "valid" | "same"): SymbolicTensor;
+        /**
+         * The gradient of maxPool with respect to x, as one op: `y` is maxPool(x, window,
+         * strides, padding) and `g` its gradient, both of the pooled shape; the result has the
+         * shape of x. The elements of a window that nothing in it is above share the window's
+         * gradient (ties and NaN share, and so does the padding where nothing inside is above it);
+         * an element in several windows gets the sum of its shares. x must be a float; the dtype
+         * is g's if that is a native float, the float it widens to if packed, "float32" for
+         * integers and bools. Composite: maxPool's decomposition, differentiated.
+         */
+        maxPoolGrad(x: SymbolicTensor, y: SymbolicTensor, g: SymbolicTensor, window: number[], strides?: number[] | null, padding?: "valid" | "same"): SymbolicTensor;
         /**
          * x scaled along one axis to `size` positions, up or down, as TensorFlow 2's resize scales
          * an axis: result position i maps to (i + 0.5) · length / size − 0.5 (half-pixel centres),

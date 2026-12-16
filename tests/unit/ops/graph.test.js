@@ -949,6 +949,24 @@ test("reduceMaxGrad: the gradient of reduceMax has x's shape and the gradient's 
     assert.throws(() => ops.reduceMaxGrad(x, y, kept, [2]), /g must have the shape of x reduced, \[batch, 4\], but has \[batch, 1, 1\]/);
 });
 
+test("maxPoolGrad: the gradient of maxPool has x's shape and the gradient's dtype, widened if packed", () => {
+    const { ops } = newGraph();
+    const x = ops.input("x", [BATCH, 7, 8, 3]);
+    const y = ops.maxPool(x, [3, 3], [2, 2], "same");
+    assert.deepEqual(ops.maxPoolGrad(x, y, y, [3, 3], [2, 2], "same").shape, [BATCH, 7, 8, 3]);
+    assert.equal(ops.maxPoolGrad(x, y, ops.cast(y, "float64"), [3, 3], [2, 2], "same").dtype, "float64");
+    assert.equal(ops.maxPoolGrad(x, y, ops.cast(y, "bfloat16"), [3, 3], [2, 2], "same").dtype, "float32");
+    assert.equal(ops.maxPoolGrad(x, y, ops.cast(y, "int32"), [3, 3], [2, 2], "same").dtype, "float32");
+    const sequence = ops.input("sequence", [BATCH, 9, 2]);
+    const pooled = ops.maxPool(sequence, [3], [2]);
+    assert.deepEqual(ops.maxPoolGrad(sequence, pooled, pooled, [3], [2]).shape, [BATCH, 9, 2]);
+    assert.throws(() => ops.maxPoolGrad(x, y, y, [3, 3]), /y must have the shape of x pooled, \[batch, 2, 2, 3\], but has \[batch, 4, 4, 3\]/);
+    assert.throws(() => ops.maxPoolGrad(sequence, pooled, ops.reshape(pooled, [BATCH, 2, 4]), [3], [2]), /g must have the shape of x pooled/);
+    const ints = ops.input("ints", [1, 4, 2], "int32");
+    const largest = ops.maxPool(ints, [2]);
+    assert.throws(() => ops.maxPoolGrad(ints, largest, ops.cast(largest, "float32"), [2]), /x must be of a float dtype/);
+});
+
 test("dense and conv2dBias: the shapes and dtypes of the layers they stand for", () => {
     const { ops } = newGraph();
     const x = ops.input("x", [BATCH, 6]);

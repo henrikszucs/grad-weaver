@@ -14,6 +14,7 @@ import { BATCH, batchTimes } from "../../../src/core/graph/batch.js";
 import { planPhases } from "../../../src/core/runtime/executable/device-phases.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";
 import { PreparedPlans } from "../../../src/core/runtime/executable/prepared-plans.js";
+import { Sides } from "../../../src/core/runtime/executable/sides.js";
 import { run } from "../../../src/core/runtime/interpreter.js";
 import { Tensor, VALUES } from "../../../src/core/tensor/index.js";
 import { CPU, GENERATED, newGraph } from "../../helpers/helpers.js";
@@ -498,4 +499,26 @@ test("an integer product of cast codes times an integer scale is no dequantized 
     const fetches = [ops.matmul(ops.input("x", [2, 2], "int32"), weight)];
     const values = runEveryWay(graph, fetches, { "x": [[1, 2, 3, 4], [2, 2], "int32"], "codes": [[1, -2, 3, 4], [2, 2], "int8"], "scale": [[3, 5], [2], "int32"] });
     assert.deepEqual(values, [[21, 30, 45, 50]]);
+});
+
+test("a composite op that only the device has a kernel for is kept on a device with memory of its own", () => {
+    // maxPool's only kernels are the GPUs': the host's "js" has none. Keeping a composite op asked
+    // for a kernel on the host too, as placement might put the op there, so a GPU ran max pooling
+    // as its windows' copies; placement puts work the device runs on the host only where the host
+    // has a kernel of its own.
+    registerKernel({ "op": "maxPool", "backend": "test-device-only", "name": "test.maxPool.windows", "dtypes": ["float32"], "create": () => ({ "run": () => null }) });
+    const device = { "features": new Set(), "hostMemory": false, "canStore": () => true };
+    const sides = new Sides({ "backend": "test-device-only", device, "overrides": {}, "fusion": false });
+    const description = (dtype) => ({ "op": "maxPool", "attrs": { "window": [2, 2], "strides": null, "padding": "valid" }, "inputs": [{ "shape": [2, 4, 4, 3], dtype }], "output": { "shape": [2, 2, 2, 3], dtype } });
+    assert.equal(sides.keepsComposite(description("float32")), true);
+    // A dtype its kernel does not take is the decomposition's.
+    assert.equal(sides.keepsComposite(description("float16")), false);
+    // So is one the device does not store, which placement puts on the host: the host must run
+    // it there too ("vulkan" without float64 lost a step of sigmoid in float64 without fusion).
+    registerKernel({ "op": "maxPool", "backend": "test-device-only", "name": "test.maxPool.wide", "dtypes": ["float64"], "create": () => ({ "run": () => null }) });
+    const narrow = new Sides({ "backend": "test-device-only", "device": { ...device, "canStore": (dtype) => dtype !== "float64" }, "overrides": {}, "fusion": false });
+    assert.equal(narrow.keepsComposite(description("float64")), false);
+    assert.equal(narrow.keepsComposite(description("float32")), true);
+    // On the host it is lowered: "js" has no kernel of its own for it.
+    assert.equal(new Sides({ "backend": "js", "device": { "features": new Set() }, "overrides": {}, "fusion": false }).keepsComposite(description("float32")), false);
 });

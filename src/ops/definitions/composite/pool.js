@@ -68,7 +68,9 @@ defineOp({
         const { window, strides, axes } = settingsOf("maxPool", x.shape, attrs);
         const { windows, reduced } = windowsOf(ops, x, window, strides, axes, lowestOf(x.dtype));
         return ops.reduceMax(windows, reduced);
-    }
+    },
+    // One op (pool-grad.js), whose decomposition is what autodiff made of this one's.
+    "grad": (ops, [x], [y], [g], attrs) => [ops.maxPoolGrad(x, y, g, attrs.window, attrs.strides, attrs.padding)]
 });
 
 /**

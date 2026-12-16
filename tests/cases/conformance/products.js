@@ -15,6 +15,8 @@ const IMAGE = [2, 5, 6, 3];
 
 // attention's output, made from its inputs as the layer makes it, for its gradient.
 const attended = (causal) => (ops, [query, key, value, mask, gradient]) => [query, key, value, mask, ops.attention(query, key, value, mask, causal), gradient];
+// maxPool's output, for its gradient.
+const pooled = (window, strides = null, padding = "valid") => (ops, [input, gradient]) => [input, ops.maxPool(input, window, strides, padding), gradient];
 // The same of attentionDropout, whose dropout is DROPOUT.
 const DROPOUT = { "rate": 0.4, "seed": 3, "stream": "conformance" };
 const dropped = (causal) => (ops, [query, key, value, mask, step, gradient]) => [
@@ -80,6 +82,11 @@ export const PRODUCT_CASES = [
         { "name": "2-D", "inputs": [x(IMAGE)], "attrs": { "window": [2, 2] } },
         { "name": "same, edges", "inputs": [edges([1, 3, 9, 3])], "attrs": { "window": [2, 3], "strides": [1, 2], "padding": "same" } },
         { "name": "1-D", "inputs": [x([2, 7, 3])], "attrs": { "window": [3], "strides": [2] } }
+    ]],
+    ["maxPoolGrad", [
+        { "name": "2-D, ties", "inputs": [x(IMAGE, { "values": [1, 2, 2, 0, -1, 2] }), x([2, 2, 3, 3])], "prepare": pooled([2, 2]), "attrs": { "window": [2, 2] } },
+        { "name": "same, overlapping, edges", "inputs": [edges(IMAGE), x([2, 3, 3, 3])], "prepare": pooled([3, 3], [2, 2], "same"), "attrs": { "window": [3, 3], "strides": [2, 2], "padding": "same" } },
+        { "name": "1-D", "inputs": [x([2, 7, 3]), x([2, 3, 3])], "prepare": pooled([3], [2]), "attrs": { "window": [3], "strides": [2] } }
     ]],
     ["avgPool", [
         { "name": "2-D", "inputs": [x(IMAGE)], "attrs": { "window": [2, 2] } },

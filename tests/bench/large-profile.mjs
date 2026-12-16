@@ -172,9 +172,17 @@ async function profile(name, options) {
         ["a prediction of a batch, its outputs left on the device", async () => (await model.predict(input)).dispose(), built.predict]
     ];
     try {
-        for (const [title, run, step] of kinds) {
+        // Each kind once, so that every step is compiled, then eight seconds of the first: some
+        // seconds after a process has compiled its steps on "vulkan", NVIDIA's driver on Windows
+        // stalls the GPU once (half a second of work up to 9 times as slow, then less; nvidia-smi
+        // hangs meanwhile; "cuda" has no such stall), and a kind measured then would carry it.
+        for (const [, run] of kinds) {
+            await run();
+            await settle();
+        }
+        for (const [index, [title, run, step]] of kinds.entries()) {
             // Two seconds first: an idle GPU takes a second or so to reach its clocks.
-            for (const start = performance.now(); performance.now() - start < 2000;) {
+            for (const start = performance.now(); performance.now() - start < (index === 0 ? 8000 : 2000);) {
                 await run();
                 await settle();
             }

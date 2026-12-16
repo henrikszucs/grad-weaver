@@ -1,15 +1,16 @@
 // Pooling (src/ops/definitions/composite/pool.js), which is its decomposition into windows of
 // slices and reshapes and a reduction: its values against direct loops over the windows in one
 // to three dimensions, with NaN and infinities where the padding, a dropped rest and the
-// positions between windows must not take them; windows that tile against the reshape the
-// pooling layers used before; the dtypes. Its rules are in graph.test.js, its gradients in
-// autodiff.test.js, and its compiled steps in compiler-kernels.test.js.
+// positions between windows must not take them, and so max pooling's gradient (maxPoolGrad,
+// pool-grad.js); windows that tile against the reshape the pooling layers used before; the
+// dtypes. Its rules are in graph.test.js, its gradients in autodiff.test.js, and its compiled
+// steps in compiler-kernels.test.js.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { castValues } from "../../../src/core/dtype/index.js";
 import { Random } from "../../../src/core/random.js";
-import { assertSameValues, evaluate, newGraph } from "../../helpers/helpers.js";
+import { assertClose, assertSameValues, evaluate, newGraph } from "../../helpers/helpers.js";
 
 async function compute(values, shape, dtype, build) {
     const { graph, ops } = newGraph();
@@ -98,6 +99,65 @@ test("maxPool and avgPool: the windows' largest values and means, NaN and infini
             const average = await compute(x, shape, dtype, (ops, v) => ops.avgPool(v, window, strides, padding));
             const expectedAverage = pooled(shape, x, window, steps, padding, mean).values;
             assertSameValues(average.values, dtype === "float32" ? expectedAverage.map(Math.fround) : expectedAverage, `avgPool, ${name}`);
+        }
+    }
+});
+
+/**
+ * maxPoolGrad as a direct loop in float64: each window's gradient g shared by its positions that
+ * its largest value is not above (ties and NaN share, a padded position, -Infinity, too), and
+ * each element of x given the sum of its shares.
+ */
+function poolGradient(shape, x, g, window, strides, padding) {
+    const sizes = shape.slice(1, -1);
+    const { "shape": pooledShape, "values": largestOf } = pooled(shape, x, window, strides, padding, largest);
+    const before = sizes.map((n, axis) => (padding === "valid" ? 0 : Math.floor(Math.max((pooledShape[axis + 1] - 1) * strides[axis] + window[axis] - n, 0) / 2)));
+    const gradient = new Array(size(shape)).fill(0);
+    positionsOf(pooledShape).forEach(([b, ...rest], o) => {
+        const channel = rest.pop();
+        const y = largestOf[o];
+        const sharing = [];
+        let ties = 0;
+        for (const taps of positionsOf(window)) {
+            const at = rest.map((position, axis) => position * strides[axis] + taps[axis] - before[axis]);
+            const inside = at.every((position, axis) => position >= 0 && position < sizes[axis]);
+            const offset = inside ? offsetOf(shape, [b, ...at, channel]) : -1;
+            if (!(y > (inside ? x[offset] : -Infinity))) {
+                ties++;
+                if (inside) {
+                    sharing.push(offset);
+                }
+            }
+        }
+        sharing.forEach((offset) => {
+            gradient[offset] += g[o] / ties;
+        });
+    });
+    return gradient;
+}
+
+test("maxPoolGrad: a window's gradient shared by what nothing in it is above, the padding too, summed where windows overlap", async () => {
+    const random = new Random(31, "pooling gradients");
+    // Ties among small whole numbers, and NaN and infinities among them.
+    const numbers = (count) => Array.from({ "length": count }, () => {
+        const pick = random.below(30);
+        return pick === 0 ? NaN : pick === 1 ? Infinity : pick === 2 ? -Infinity : random.below(5) - 2;
+    });
+    for (const [shape, window, strides, padding] of CASES) {
+        const x = numbers(size(shape));
+        const steps = strides ?? window;
+        const pooledShape = pooled(shape, x, window, steps, padding, largest).shape;
+        const g = Array.from({ "length": size(pooledShape) }, () => random.below(9) - 4);
+        const expected = poolGradient(shape, x, g, window, steps, padding);
+        for (const dtype of ["float32", "float64"]) {
+            const name = `${shape}, window ${window}, strides ${strides}, "${padding}", ${dtype}`;
+            const { graph, ops } = newGraph();
+            const [input, given] = [ops.input("x", shape, dtype), ops.input("g", pooledShape, dtype)];
+            const result = ops.maxPoolGrad(input, ops.maxPool(input, window, strides, padding), given, window, strides, padding);
+            const [shares] = await evaluate(graph, [result], { "feeds": { "x": [x, shape, dtype], "g": [g, pooledShape, dtype] } });
+            assert.deepEqual(shares.shape, shape, name);
+            assert.equal(shares.dtype, dtype, name);
+            assertClose(shares.values, expected, dtype === "float32" ? 1e-6 : 1e-12);
         }
     }
 });

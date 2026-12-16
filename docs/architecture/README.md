@@ -87,6 +87,7 @@ src/
                            reduceMin, argMin, logSumExp, reduceAny, reduceAll; random.js: randomNormal;
                            conv3d.js: conv3d, its transpose and kernel gradient, with conv3d-taps.js;
                            pool.js: maxPool, avgPool, with pool-windows.js: windows of slices and reshapes;
+                           pool-grad.js: maxPoolGrad, max pooling's gradient as one op;
                            resize.js; space-depth.js: spaceToDepth, depthToSpace)
         reference/         the reference kernels, one file per family, named as its definitions file;
                            registry.js, util.js (unary, binary, broadcasting, around(): a value around an

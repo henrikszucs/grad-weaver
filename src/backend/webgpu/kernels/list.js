@@ -4,7 +4,7 @@
 // passesKernel(op, build, options) and shaderKernel(op, shader, options), as helpers.js's are,
 // and its name before theirs ("webgpu.matmul.tiled"). Their order is the order of registration.
 
-import { argMaxPasses, attentionGradPasses, attentionPasses, broadcastShader, concatPasses, conv2dKernelGradientShader, conv2dKernelGradientTiledPasses, conv2dShader, conv2dTransposeShader, convSplitPasses, convSplitPays, convTiledShader, cumulativeSumPasses, gatherRowsShader, indexAddListedPasses, indexAddListsPay, indexAddShader, indexSelectShader, matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays, normalizeGradPasses, normalizePasses, randomUniformShader, reduceMaxGradShader, reducePasses, reduceSplitPasses, resampleShader, scatterAddListedPasses, scatterAddListsPay, scatterAddShader, sliceShader, softmaxRowsPasses, softmaxSharedPays, softmaxSharedShader, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
+import { argMaxPasses, attentionGradPasses, attentionPasses, broadcastShader, concatPasses, conv2dKernelGradientShader, conv2dKernelGradientTiledPasses, conv2dShader, conv2dTransposeShader, convSplitPasses, convSplitPays, convTiledShader, cumulativeSumPasses, gatherRowsShader, indexAddListedPasses, indexAddListsPay, indexAddShader, indexSelectShader, matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays, maxPoolGradPasses, maxPoolShader, normalizeGradPasses, normalizePasses, randomUniformShader, reduceMaxGradShader, reducePasses, reduceSplitPasses, resampleShader, scatterAddListedPasses, scatterAddListsPay, scatterAddShader, sliceShader, softmaxRowsPasses, softmaxSharedPays, softmaxSharedShader, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
 
 /** The kernels of the shaders of ../shaders/ for `backend`, made with its kernel helpers. */
 export function shaderKernels({ backend, passesKernel, shaderKernel }) {
@@ -74,6 +74,9 @@ export function shaderKernels({ backend, passesKernel, shaderKernel }) {
     add({ "name": `${backend}.normalize.groups`, ...passesKernel("normalize", normalizePasses), "dtypes": ["float32"] });
     add({ "name": `${backend}.normalizeGrad.groups`, ...passesKernel("normalizeGrad", normalizeGradPasses), "dtypes": ["float32"] });
     add({ "name": `${backend}.reduceMaxGrad.groups`, ...shaderKernel("reduceMaxGrad", reduceMaxGradShader), "dtypes": ["float32"] });
+    // Max pooling and its gradient, in place of their windows' copies (shaders/pool.js).
+    add({ "name": `${backend}.maxPool.windows`, ...shaderKernel("maxPool", maxPoolShader), "dtypes": ["float32"] });
+    add({ "name": `${backend}.maxPoolGrad.windows`, ...passesKernel("maxPoolGrad", maxPoolGradPasses), "dtypes": ["float32"] });
 
     // Reductions with few results of long sums: split into chunks (see shaders/reduce-split.js).
     // Chosen over the generated reductions by cost where that pays.

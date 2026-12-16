@@ -83,8 +83,11 @@ export class Sides {
      * works in one dtype, so every input must have the result's,
      * unless the op says which inputs its kernels take (`kernelInputs`: quantizedMatmul's codes,
      * the head sizes of attention).
-     * On a device with memory of its own the host must be able to run it too, because placement
-     * may put it there. An op with a kernel forced by name is kept.
+     * On a device with memory of its own, the device must run it, and the host only where the
+     * device does not store its values: placement (placement.js) puts work on the host where the
+     * device cannot do it, or where it is small and the host has a kernel of its own, so an op of
+     * values the device holds needs no kernel on the host (max pooling's are the GPUs' alone). An
+     * op with a kernel forced by name is kept.
      * - description: { op, attrs, inputs: [{ shape, dtype }], output: { shape, dtype } }
      */
     keepsComposite(description) {
@@ -97,14 +100,15 @@ export class Sides {
         if (!takes) {
             return false;
         }
-        const sides = this.hostMemory ? [this.onDevice] : [this.onDevice, this.onHost];
         // The op as a program of one instruction, for an emitter to look at.
         const values = [...inputs, output];
         const instruction = { op, "attrs": description.attrs, "inputs": inputs.map((_, index) => index), "output": inputs.length };
-        return sides.every(({ backend, device, generator }) => {
-            return generalKernels(backend, op, output.dtype, device).length > 0
-                || (getOp(op).elementwise && generator !== null && generator.canEmit(instruction, { values }));
-        });
+        const runs = ({ backend, device, generator }) => generalKernels(backend, op, output.dtype, device).length > 0
+            || (getOp(op).elementwise && generator !== null && generator.canEmit(instruction, { values }));
+        // Where the device does not store a value of it (float64 on a GPU without it), placement
+        // puts the op on the host, which must then run it too.
+        const held = () => values.every((value) => this.onDevice.device.canStore(value.dtype));
+        return runs(this.onDevice) && (this.hostMemory || held() || runs(this.onHost));
     }
 
     // True if the device holds every value of an instruction of a program for it: of dtypes it

@@ -87,7 +87,7 @@ What a device holds a tensor of each dtype in: as it is, in a wider dtype (each 
 
 ### Ops by backend
 
-The 118 ops of the registry, in its order; ops that every backend runs alike share a row. ° marks a composite op (58 of them). A cell says:
+The 119 ops of the registry, in its order; ops that every backend runs alike share a row. ° marks a composite op (59 of them). A cell says:
 
 - `—`: a value of the graph (an input, a constant, a variable read or assigned): no work of its own.
 - `shares memory`: the result is its input's memory; nothing runs.
@@ -123,7 +123,7 @@ The 118 ops of the registry, in its order; ops that every backend runs alike sha
 | `randomUniform` | kernel | `"js"` kernel | host | kernel: philox | kernel: philox | kernel: philox; host for float24_e8m15 | kernel: philox; host for float24_e8m15 |
 | `softmax`°, `logSoftmax`° | kernel: rows; for float32, float64, else parts | `"js"` kernel; for float32, float64, else parts | kernel: rows; for float32, else parts | kernel: rows; for float32, else parts | kernel: rows, shared; for float32, else parts | kernel: rows, shared; for float32, else parts | kernel: rows, shared; for float32, else parts |
 | `sigmoid`° | fused; for the native dtypes, else parts | fused; for the native dtypes, else parts | fused | fused | fused | fused; parts for float24_e8m15 | fused; parts for float24_e8m15 |
-| `less`°, `lessEqual`°, `greaterEqual`°, `notEqual`°, `logicalXor`°, `trunc`°, `square`°, `reciprocal`°, `rsqrt`°, `clip`°, `softplus`°, `softsign`°, `elu`°, `selu`°, `hardSigmoid`°, `hardSilu`°, `mish`°, `logSigmoid`°, `flip`°, `roll`°, `tile`°, `repeat`°, `stack`°, `pad`°, `oneHot`°, `reduceMin`°, `argMin`°, `logSumExp`°, `reduceAny`°, `reduceAll`°, `randomNormal`°, `conv3d`°, `conv3dTranspose`°, `conv3dKernelGradient`°, `maxPool`°, `avgPool`°, `resize`°, `spaceToDepth`°, `depthToSpace`°, `fakeQuantize`°, `dequantize`° | parts | parts | parts | parts | parts | parts | parts |
+| `less`°, `lessEqual`°, `greaterEqual`°, `notEqual`°, `logicalXor`°, `trunc`°, `square`°, `reciprocal`°, `rsqrt`°, `clip`°, `softplus`°, `softsign`°, `elu`°, `selu`°, `hardSigmoid`°, `hardSilu`°, `mish`°, `logSigmoid`°, `flip`°, `roll`°, `tile`°, `repeat`°, `stack`°, `pad`°, `oneHot`°, `reduceMin`°, `argMin`°, `logSumExp`°, `reduceAny`°, `reduceAll`°, `randomNormal`°, `conv3d`°, `conv3dTranspose`°, `conv3dKernelGradient`°, `avgPool`°, `resize`°, `spaceToDepth`°, `depthToSpace`°, `fakeQuantize`°, `dequantize`° | parts | parts | parts | parts | parts | parts | parts |
 | `variance`°, `normalize`°, `normalizeGrad`° | kernel: groups; for float32, float64, else parts | kernel: simd*; for float32, float64, else parts | kernel: groups, split; for float32, else parts | kernel: groups, split; for float32, else parts | kernel: groups; for float32, else parts | kernel: groups; for float32, else parts | kernel: groups; for float32, else parts |
 | `dense`° | kernel: rows; for float32, float64, else parts | kernel: simd*; for float32, float64, else parts | kernel: direct, packed*, blocked*; for float32, else parts | kernel: direct, packed*, blocked*; for float32, else parts | kernel: tiled, split, rows*; for float32, else parts | kernel: tiled, split, rows*; for float32, else parts | kernel: tiled, split, rows*; for float32, else parts |
 | `conv2dBias`° | kernel: rows; for float32, float64, else parts | kernel: simd*; for float32, float64, else parts | kernel: packed*, blocked*, direct; for float32, else parts | kernel: packed*, blocked*, direct; for float32, else parts | kernel: tiled*, direct, split*; for float32, else parts | kernel: tiled*, direct, split*; for float32, else parts | kernel: tiled*, direct, split*; for float32, else parts |
@@ -131,6 +131,7 @@ The 118 ops of the registry, in its order; ops that every backend runs alike sha
 | `reduceMaxGrad`° | kernel: groups; for float32, float64, else parts | kernel: simd*; for float32, float64, else parts | kernel: groups; for float32, else parts | kernel: groups; for float32, else parts | kernel: groups; for float32, else parts | kernel: groups; for float32, else parts | kernel: groups; for float32, else parts |
 | `attention`°, `attentionGrad`° | kernel: heads; for float32, float64, else parts | kernel: heads*; for float32, float64, else parts | parts | kernel: rows; for float32, else parts | kernel: rows; for float32, else parts | kernel: rows; for float32, else parts | kernel: rows; for float32, else parts |
 | `attentionDropout`°, `attentionDropoutGrad`° | kernel: heads; for float32, float64, else parts | kernel: heads*; for float32, float64, else parts | parts | parts | kernel: rows; for float32, else parts | kernel: rows; for float32, else parts | kernel: rows; for float32, else parts |
+| `maxPool`°, `maxPoolGrad`° | parts | parts | parts | parts | kernel: windows; for float32, else parts | kernel: windows; for float32, else parts | kernel: windows; for float32, else parts |
 | `quantizedMatmul`° | kernel: rows; for float32, float64, else parts | `"js"` kernel; for float32, float64, else parts | parts | parts | kernel: tiled, split, rows*; for float32, else parts | kernel: tiled, split, rows*; for float32, else parts | kernel: tiled, split, rows*; for float32, else parts |
 | `dequantizedMatmul`°, `dequantizedDense`° | kernel: rows; for float32, float64, else parts | kernel: simd*; for float32, float64, else parts | parts | parts | kernel: tiled, split, rows*; for float32, else parts | kernel: tiled, split, rows*; for float32, else parts | kernel: tiled, split, rows*; for float32, else parts |
 
@@ -138,10 +139,10 @@ The 118 ops of the registry, in its order; ops that every backend runs alike sha
 
 Composite ops that another backend has a kernel for and this one runs as their parts, and ops that none of its kernels takes, which run on the host (the labels of the website's Ops pages):
 
-- `"js"`: nothing
-- `"wasm"`: on the `"js"` kernel where `"js"` has a faster one than its reference: `resample`, `softmax`, `logSoftmax`, `quantizedMatmul`
-- `"webgl"`: as its parts: `attention`, `attentionGrad`, `attentionDropout`, `attentionDropoutGrad`, `quantizedMatmul`, `dequantizedMatmul`, `dequantizedDense`; on the host: `isNaN`, `isFinite`, `randomUniform`
-- `"webgl2"`: as its parts: `attentionDropout`, `attentionDropoutGrad`, `quantizedMatmul`, `dequantizedMatmul`, `dequantizedDense`
+- `"js"`: as its parts: `maxPool`, `maxPoolGrad`
+- `"wasm"`: as its parts: `maxPool`, `maxPoolGrad`; on the `"js"` kernel where `"js"` has a faster one than its reference: `resample`, `softmax`, `logSoftmax`, `quantizedMatmul`
+- `"webgl"`: as its parts: `attention`, `attentionGrad`, `attentionDropout`, `attentionDropoutGrad`, `maxPool`, `maxPoolGrad`, `quantizedMatmul`, `dequantizedMatmul`, `dequantizedDense`; on the host: `isNaN`, `isFinite`, `randomUniform`
+- `"webgl2"`: as its parts: `attentionDropout`, `attentionDropoutGrad`, `maxPool`, `maxPoolGrad`, `quantizedMatmul`, `dequantizedMatmul`, `dequantizedDense`
 - `"webgpu"`: nothing
 - `"vulkan"`: nothing
 - `"cuda"`: nothing

@@ -343,8 +343,9 @@ function everyOp() {
     const deep = ops.conv3d(volume, deepKernel, [1, 1, 1], "valid", [1, 1, 1], 1, [1, 0, 1, 0, 0, 0]);
     const deepBack = ops.conv3dTranspose(deep, deepKernel, [2, 3, 1], [1, 1, 1], "valid", [1, 1, 1], 1, [1, 0, 1, 0, 0, 0]);
     const deepGradient = ops.conv3dKernelGradient(volume, deep, [2, 2, 1], [1, 1, 1], "valid", [1, 1, 1], 1, [1, 0, 1, 0, 0, 0]);
-    // Pooling, of the image and the volume.
-    const pooled = [ops.maxPool(image, [2, 2], [1, 2], "same"), ops.avgPool(volume, [2, 2, 1], null, "same")];
+    // Pooling, of the image and the volume, and max pooling's gradient.
+    const largest = ops.maxPool(image, [2, 2], [1, 2], "same");
+    const pooled = [largest, ops.avgPool(volume, [2, 2, 1], null, "same"), ops.maxPoolGrad(image, largest, largest, [2, 2], [1, 2], "same")];
     // Resampling: the image scaled, blocks of its pixels as channels and back, and a transpose.
     const scaled = ops.resize(image, [4, 4], "lanczos3", false);
     const resampled = [ops.depthToSpace(ops.spaceToDepth(scaled, 2), 2), ops.resample(x, 2, 5, "nearest", true, true)];

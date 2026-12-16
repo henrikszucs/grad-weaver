@@ -687,13 +687,20 @@ test("a composite op differentiated through its decomposition counts a repeated 
 });
 
 // The ops that gradient rules emit, differentiated again (through their decompositions).
-test("reduceMaxGrad, attentionGrad and attentionDropoutGrad, the gradients of gradients", async () => {
+test("reduceMaxGrad, maxPoolGrad, attentionGrad and attentionDropoutGrad, the gradients of gradients", async () => {
     // reduceMaxGrad is linear in g; x only chooses, so nothing flows to it.
     const x = [0.5, 2, 2, 0.7, -0.3, 1.5];
     await checkGradients([[[1.5, -0.5], [2]]], (ops, g) => {
         const values = ops.constant(x, [2, 3], "float64");
         const shares = ops.reduceMaxGrad(values, ops.reduceMax(values, [1]), g, [1]);
         return ops.reduceSum(ops.mul(ops.mul(shares, shares), ops.constant(spread(6, 21), [2, 3], "float64")));
+    });
+    // So is maxPoolGrad, through maxPool's decomposition: windows that overlap, ties, padding.
+    const image = [0.5, 2, 2, 0.7, -0.3, 1.5, 2, -1, 0.25, 0.5, 2, 1.25];
+    await checkGradients([[[1.5, -0.5, 0.75, 2], [1, 2, 2, 1]]], (ops, g) => {
+        const values = ops.constant(image, [1, 3, 4, 1], "float64");
+        const shares = ops.maxPoolGrad(values, ops.maxPool(values, [2, 3], [2, 2], "same"), g, [2, 3], [2, 2], "same");
+        return ops.reduceSum(ops.mul(ops.mul(shares, shares), ops.constant(spread(12, 28), [1, 3, 4, 1], "float64")));
     });
     const query = [spread(8, 22), [2, 2, 1, 2], [BATCH, 2, 1, 2]];
     const key = [spread(12, 23), [2, 3, 1, 2], [BATCH, 3, 1, 2]];
