@@ -117,8 +117,8 @@ function placesOf(operand) {
 }
 
 // The lines that load an invocation's share of an operand's tile at `k` along the sum into
-// registers (`prefix`): zeros outside the matrix.
-function loadLines(operand, k, prefix) {
+// registers (`prefix`): zeros outside the matrix; declared, or set where `declared` already.
+function loadLines(operand, k, prefix, declared = false) {
     const { name, kLines, start, linesTotal, valuesTotal, unit } = operand;
     const register = `${prefix}${name.toUpperCase()}`;
     const input = name === "a" ? 0 : 1;
@@ -127,7 +127,7 @@ function loadLines(operand, k, prefix) {
         const value = kLines ? `${start} + ${name}Vector${l} * 8u` : `${k} + ${name}Vector${l} * 8u`;
         const at = kLines ? `${name}At${l} + (${k}) * ${valuesTotal / unit}u` : `${name}At${l} + (${k}) / ${unit}u`;
         const loaded = unit === 8 ? `input${input}[${at}]` : `vectorOf${input}(${at}, min(${valuesTotal}u - (${value}), 8u))`;
-        return [`    var ${register}${l} = vec4<u32>(0u);`, `    if (${line} < ${linesTotal}u && ${value} < ${valuesTotal}u) { ${register}${l} = ${loaded}; }`];
+        return [`    ${declared ? "" : "var "}${register}${l} = vec4<u32>(0u);`, `    if (${line} < ${linesTotal}u && ${value} < ${valuesTotal}u) { ${register}${l} = ${loaded}; }`];
     }).flat();
 }
 
@@ -166,6 +166,7 @@ export function matrixProductShader(node, target) {
     // along the smaller one, which the L2 cache keeps: GPT-2's scores, 4,096 x 768 x 50,257, read
     // their table of 77 MB once, not once for each 64 of the rows (8.0 ms to 5.2).
     const byRows = M * K < K * N;
+    const pipelined = target.capability !== undefined && a.unit === 8 && b.unit === 8;
     const indent = (lines) => lines.map((line) => `    ${line}`);
     const sums = [];
     for (let i = 0; i < WM / T; i++) {
@@ -212,15 +213,20 @@ export function matrixProductShader(node, target) {
         ...placesOf(a),
         ...placesOf(b),
         ...sums.map(([i, j]) => `    var sum${i}_${j} = subgroup_matrix_result<f32, ${T}, ${T}>(0.0);`),
-        // The first stage, then a tile along the sum an iteration.
+        // The first stage, then a tile along the sum an iteration, the next loaded as it goes; on
+        // "cuda" (a target with a compute capability) at the end of the one before, since ptxas moved
+        // loads at the top down to their stores after the products and waited for them there (GPT-2's
+        // qkv dX: 0.35 ms to 0.26; on "vulkan" that order took 0.21 ms to 0.51; loaded 16 bits at a
+        // time, its scores' gradient 13.8 ms to 16.2).
         ...loadLines(a, "0u", "first"),
         ...loadLines(b, "0u", "first"),
         ...storeLines(a, "first", ""),
         ...storeLines(b, "first", ""),
+        ...(pipelined ? [...loadLines(a, `${BK}u`, "next"), ...loadLines(b, `${BK}u`, "next")] : []),
         "    workgroupBarrier();",
         `    for (var k = 0u; k < ${K}u; k += ${BK}u) {`,
         `        let stage = (k / ${BK}u) % 2u;`,
-        ...indent([...loadLines(a, `k + ${BK}u`, "next"), ...loadLines(b, `k + ${BK}u`, "next")]),
+        ...(pipelined ? [] : indent([...loadLines(a, `k + ${BK}u`, "next"), ...loadLines(b, `k + ${BK}u`, "next")])),
         `        let fromA = stage * ${a.lines * a.stride}u;`,
         `        let fromB = stage * ${b.lines * b.stride}u;`,
         ...indent(multiplyLines(dtype === "bfloat16" ? "bf16" : "f16", a, b)),
@@ -228,6 +234,7 @@ export function matrixProductShader(node, target) {
         `        let toB = (1u - stage) * ${b.lines * b.stride}u;`,
         ...indent([...storeLines(a, "next", "toA + "), ...storeLines(b, "next", "toB + ")]),
         "        workgroupBarrier();",
+        ...(pipelined ? indent([...loadLines(a, `k + ${2 * BK}u`, "next", true), ...loadLines(b, `k + ${2 * BK}u`, "next", true)]) : []),
         "    }",
         ...sums.flatMap(written),
         "}"
