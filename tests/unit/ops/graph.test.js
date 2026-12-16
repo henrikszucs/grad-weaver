@@ -697,8 +697,11 @@ test("composite ops: their shapes and dtypes are those of their decompositions",
     assert.equal(ops.normalize(x, scale, scale, [-1], 0).node.attrs.epsilon, 0);
     const statistics = ops.input("statistics", [1, 1, 3]);
     assert.deepEqual(ops.normalizeGrad(x, scale, x, statistics, statistics, [0, 1], 1e-5).shape, [BATCH, 4, 3]);
+    const given = ops.normalizeWith(x, scale, scale, ops.input("mean", [3]), statistics, [0, 1]);
+    assert.deepEqual([given.shape, given.dtype, given.node.attrs], [[BATCH, 4, 3], "float32", { "axes": [0, 1] }]);
+    assert.equal(getOp("normalizeWith").elementwise, true);
     // The decompositions are what these ops compute.
-    for (const name of ["softmax", "logSoftmax", "sigmoid", "variance", "normalize", "normalizeGrad"]) {
+    for (const name of ["softmax", "logSoftmax", "sigmoid", "variance", "normalize", "normalizeWith", "normalizeGrad"]) {
         assert.equal(typeof getOp(name).decompose, "function", name);
         assert.equal(hasReferenceKernel(name), false, name);
     }
@@ -718,6 +721,9 @@ test("normalize and normalizeGrad refuse what they cannot use", () => {
     assert.throws(() => ops.normalize(x, scale, scale, [3]), /out of range/);
     assert.throws(() => ops.normalize(x, scale, scale, [0], NaN), /attribute "epsilon" must be of type number/);
     assert.throws(() => ops.normalizeGrad(x, scale, ops.input("short", [BATCH, 4, 2]), scale, scale, [0]), /the gradient, \[batch, 4, 2\], must have the shape of x/);
+    assert.throws(() => ops.normalizeWith(x, scale, scale, ops.input("wideMean", [4]), scale, [0, 1]), /normalizeWith: the mean, \[4\], does not broadcast to the shape of x/);
+    assert.throws(() => ops.normalizeWith(x, scale, scale, scale, ops.cast(scale, "float64"), [0, 1]), /one dtype, but got float32, float32, float32, float32, float64/);
+    assert.throws(() => ops.normalizeWith(x, scale, scale, scale, scale, [3]), /out of range/);
 });
 
 test("attention and its gradient: their shapes and dtypes, and what they refuse", () => {

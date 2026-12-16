@@ -30,6 +30,7 @@ const softmax = [
 
 // Normalization's statistics, made from x as a layer makes them.
 const statistics = (axes) => (ops, [input, scale, gradient]) => [input, scale, gradient, ops.reduceMean(input, axes, true), ops.variance(input, axes, true)];
+const given = (axes, keepDims) => (ops, [input, scale, offset]) => [input, scale, offset, ops.reduceMean(input, axes, keepDims), ops.add(ops.variance(input, axes, keepDims), 1e-3)];
 
 export const REDUCTION_CASES = [
     ["reduceSum", reduction],
@@ -65,6 +66,12 @@ export const REDUCTION_CASES = [
     ["normalize", [
         { "name": "per channel", "inputs": [x([2, 3, 4, 5]), x([5]), x([5])], "attrs": { "axes": [0, 1, 2] } },
         { "name": "per sample", "inputs": [x([3, 4, 6]), x([6]), x([6])], "attrs": { "axes": [2], "epsilon": 1e-5 } }
+    ]],
+    // With x's own statistics, as batch normalization gives them: the mean, and the variance plus
+    // epsilon, which the gradient's differences go through too.
+    ["normalizeWith", [
+        { "name": "per channel", "inputs": [x([2, 3, 4, 5]), x([5]), x([5])], "prepare": given([0, 1, 2], false), "attrs": { "axes": [0, 1, 2] } },
+        { "name": "kept axes", "inputs": [x([3, 5, 2]), x([1, 5, 1]), x([5, 1])], "prepare": given([0, 2], true), "attrs": { "axes": [0, 2] } }
     ]],
     ["normalizeGrad", [
         { "name": "per channel", "inputs": [x([2, 3, 4, 5]), x([5]), x([2, 3, 4, 5])], "prepare": statistics([0, 1, 2]), "attrs": { "axes": [0, 1, 2] } },

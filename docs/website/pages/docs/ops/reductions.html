@@ -39,6 +39,7 @@
         <tbody>
             <tr><td><code>variance(x, axes, keepDims)</code> <span class="op-kind">composite</span></td><td>The mean squared distance from the mean, computed accurately</td></tr>
             <tr><td><code>normalize(x, scale, offset, axes, epsilon)</code> <span class="op-kind">composite</span></td><td>(x − mean) / sqrt(variance + epsilon) × scale + offset, over <code>axes</code>: batch and layer normalization. <code>epsilon</code> defaults to 0.001</td></tr>
+            <tr><td><code>normalizeWith(x, scale, offset, mean, spread, axes)</code> <span class="op-kind">composite</span></td><td>normalize with x's statistics given: (x − mean) / sqrt(spread) × scale + offset, where <code>spread</code> is the variance plus epsilon. What batch normalization does in training, which works them out anyway: element-wise, so a GPU computes it with the work after it. Its gradient is normalize's, through <code>axes</code></td></tr>
             <tr><td><code>normalizeGrad(x, scale, gradient, mean, variance, axes, epsilon)</code> <span class="op-kind">composite</span></td><td>normalize's gradient for x, in one op</td></tr>
         </tbody>
     </table>

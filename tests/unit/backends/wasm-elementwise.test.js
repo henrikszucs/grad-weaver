@@ -83,6 +83,8 @@ const CASES = {
     "pow": (ops, { x, y }) => ops.pow(x, y),
     "erf": (ops, { x }) => ops.erf(x),
     "sigmoid": (ops, { x }) => ops.sigmoid(x),
+    // y as the scale, the offset and the mean, and x's absolute value as the spread.
+    "normalizeWith": (ops, { x, y }) => ops.normalizeWith(x, y, y, y, ops.abs(x), [0]),
     "greater": (ops, { x, y }) => ops.greater(x, y),
     "equal": (ops, { x, y }) => ops.equal(x, ops.round(y)),
     "isNaN": (ops, { x }) => ops.isNaN(x),

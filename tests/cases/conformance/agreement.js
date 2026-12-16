@@ -40,7 +40,7 @@ export const SUMS = new Set([
     "conv3d", "conv3dTranspose", "conv3dKernelGradient", "avgPool", "maxPoolGrad", "resample", "resize", "reduceSum",
     "reduceMean", "variance", "logSumExp", "cumulativeSum", "scatterAdd", "indexAdd", "quantizedMatmul",
     "dequantizedMatmul", "dequantizedDense",
-    "attention", "attentionGrad", "attentionDropout", "attentionDropoutGrad", "normalize", "normalizeGrad", "softmax", "logSoftmax"
+    "attention", "attentionGrad", "attentionDropout", "attentionDropoutGrad", "normalize", "normalizeWith", "normalizeGrad", "softmax", "logSoftmax"
 ]);
 
 // What a backend promises beyond float32 precision: NaN and infinities (`specials`), and -0.

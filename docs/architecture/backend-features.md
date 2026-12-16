@@ -87,7 +87,7 @@ What a device holds a tensor of each dtype in: as it is, in a wider dtype (each 
 
 ### Ops by backend
 
-The 119 ops of the registry, in its order; ops that every backend runs alike share a row. ° marks a composite op (59 of them). A cell says:
+The 120 ops of the registry, in its order; ops that every backend runs alike share a row. ° marks a composite op (60 of them). A cell says:
 
 - `—`: a value of the graph (an input, a constant, a variable read or assigned): no work of its own.
 - `shares memory`: the result is its input's memory; nothing runs.
@@ -123,7 +123,7 @@ The 119 ops of the registry, in its order; ops that every backend runs alike sha
 | `resample` | kernel: reference, rows | `"js"` kernel | kernel: direct; for the floats, else host | kernel: direct; host for the packed integers | kernel: taps; host for the packed integers | kernel: taps; host for int4, uint4, int24, int30, float24_e8m15 | kernel: taps; host for int4, uint4, int24, int30, float24_e8m15 |
 | `randomUniform` | kernel | `"js"` kernel | host | kernel: philox | kernel: philox | kernel: philox; host for float24_e8m15 | kernel: philox; host for float24_e8m15 |
 | `softmax`°, `logSoftmax`° | kernel: rows; for float32, float64, else parts | `"js"` kernel; for float32, float64, else parts | kernel: rows; for float32, else parts | kernel: rows; for float32, else parts | kernel: rows, shared; for float32, else parts | kernel: rows, shared; for float32, else parts | kernel: rows, shared; for float32, else parts |
-| `sigmoid`° | fused; for the native dtypes, else parts | fused; for the native dtypes, else parts | fused | fused | fused | fused; parts for float24_e8m15 | fused; parts for float24_e8m15 |
+| `sigmoid`°, `normalizeWith`° | fused; for the native dtypes, else parts | fused; for the native dtypes, else parts | fused | fused | fused | fused; parts for float24_e8m15 | fused; parts for float24_e8m15 |
 | `less`°, `lessEqual`°, `greaterEqual`°, `notEqual`°, `logicalXor`°, `trunc`°, `square`°, `reciprocal`°, `rsqrt`°, `clip`°, `softplus`°, `softsign`°, `elu`°, `selu`°, `hardSigmoid`°, `hardSilu`°, `mish`°, `logSigmoid`°, `flip`°, `roll`°, `tile`°, `repeat`°, `stack`°, `pad`°, `oneHot`°, `reduceMin`°, `argMin`°, `logSumExp`°, `reduceAny`°, `reduceAll`°, `randomNormal`°, `conv3d`°, `conv3dTranspose`°, `conv3dKernelGradient`°, `avgPool`°, `resize`°, `spaceToDepth`°, `depthToSpace`°, `fakeQuantize`°, `dequantize`° | parts | parts | parts | parts | parts | parts | parts |
 | `variance`°, `normalize`°, `normalizeGrad`° | kernel: groups; for float32, float64, else parts | kernel: simd*; for float32, float64, else parts | kernel: groups, split; for float32, else parts | kernel: groups, split; for float32, else parts | kernel: groups; for float32, else parts | kernel: groups; for float32, else parts | kernel: groups; for float32, else parts |
 | `dense`° | kernel: rows; for float32, float64, else parts | kernel: simd*; for float32, float64, else parts | kernel: direct, packed*, blocked*; for float32, else parts | kernel: direct, packed*, blocked*; for float32, else parts | kernel: tiled, split, rows*; for float32, else parts | kernel: tiled, split, rows*; for float32, else parts | kernel: tiled, split, rows*; for float32, else parts |

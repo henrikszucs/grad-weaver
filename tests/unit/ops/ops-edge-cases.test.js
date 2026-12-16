@@ -373,6 +373,7 @@ function everyOp() {
     const one = ops.constant(1, [], "float32");
     const normal = ops.normalize(flat, ops.constant(2, [], "float32"), one, [1], 0.01);
     const backward = ops.normalizeGrad(flat, one, normal, ops.reduceMean(flat, [1], true), ops.variance(flat, [1], true), [1]);
+    const given = ops.normalizeWith(flat, one, one, ops.reduceMean(flat, [1], true), ops.add(ops.variance(flat, [1], true), 0.01), [1]);
     const layer = ops.dense(flat, ops.constant(new Float32Array(12).fill(0.5), [6, 2]), ops.constant([1, -1], [2]), "relu");
     const convolved2 = ops.conv2dBias(image, kernel, ops.constant([0.5, -0.5], [2]), [1, 1], "same", "relu");
     const transposedProduct = ops.matmulTransposed(flat, ops.constant(new Float32Array(12).fill(0.25), [2, 6]), null, [1, 0]);
@@ -383,7 +384,7 @@ function everyOp() {
     const attentionGradient = ops.attentionGrad(sequence, sequence, sequence, ops.constant(1, [], "bool"), attended, attended, true);
     const dropped = ops.attentionDropout(sequence, sequence, sequence, null, step, false, 0.25, 5, "every op");
     const droppedGradient = ops.attentionDropoutGrad(sequence, sequence, sequence, ops.constant(1, [], "bool"), step, dropped, dropped, false, 0.25, 5, "every op");
-    const composites = [ops.softmax(flat), ops.logSoftmax(flat, 0), ops.sigmoid(flat), ops.variance(flat, [0], true), normal, backward, layer, convolved2, transposedProduct, maxGradient,
+    const composites = [ops.softmax(flat), ops.logSoftmax(flat, 0), ops.sigmoid(flat), ops.variance(flat, [0], true), normal, backward, given, layer, convolved2, transposedProduct, maxGradient,
         attended, attentionGradient, dropped, droppedGradient]
         .map((value) => ops.reduceSum(value)).reduce((a, b) => ops.add(a, b));
     // Quantization.

@@ -75,6 +75,13 @@ export const EXPRESSION = {
         const store = STORE[dtype];
         lines.push(`    const ${name}s = ${store(`Math.exp(-Math.abs(${a}))`)};`, `    const ${name}t = ${store(`${name}s + 1`)};`);
         return `(${a} > 0 ? ${store(`1 / ${name}t`)} : ${store(`${name}s / ${name}t`)})`;
+    },
+    // The decomposition of normalizeWith (ops/definitions/composite/normalize.js), rounded where
+    // it stores values: (x - mean) / sqrt(spread) * scale + offset.
+    "normalizeWith": ([x, scale, offset, mean, spread], dtype, name, lines) => {
+        const store = STORE[dtype];
+        lines.push(`    const ${name}q = ${store(`(${store(`${x} - ${mean}`)}) / ${store(`Math.sqrt(${spread})`)}`)};`);
+        return `(${store(`${name}q * ${scale}`)}) + ${offset}`;
     }
 };
 

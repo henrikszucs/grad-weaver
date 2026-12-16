@@ -599,6 +599,12 @@ test("variance, normalize and normalizeGrad", async () => {
     // As layer normalization uses it: over the features of each sample, with a scale per element.
     const perElement = [spread(6, 11), [3, 2]];
     await checkGradients([image, perElement, perElement], (ops, x, scale, offset) => ops.reduceSum(ops.mul(ops.normalize(x, scale, offset, [2, 3], 1e-3), weights(ops))));
+    // normalizeWith as batch normalization gives it x's statistics, which its gradient goes
+    // through as normalize's does.
+    await checkGradients([image, perChannel, perChannel], (ops, x, scale, offset) => {
+        const given = ops.normalizeWith(x, scale, offset, ops.reduceMean(x, [0, 1, 2]), ops.add(ops.variance(x, [0, 1, 2]), 1e-3), [0, 1, 2]);
+        return ops.reduceSum(ops.mul(given, weights(ops)));
+    });
     // normalizeGrad has no gradient rule: it is differentiated through its decomposition.
     await checkGradients([image, perChannel, [spread(24, 12), [2, 2, 3, 2], [BATCH, 2, 3, 2]]], (ops, x, scale, g) => {
         const mean = ops.reduceMean(x, [0, 1, 2], true);

@@ -1068,6 +1068,9 @@ test("variance, normalize and normalizeGrad: the values of their decompositions"
     });
     const r = Math.sqrt(3 / 14);
     assertClose(gradient.values, [8 * r / 21, -10 * r / 21, 2 * r / 21]);
+    // normalizeWith with the columns' own statistics, and epsilon 0: normalize's values.
+    const given = await compute([square, [[2, 1], [2]], [[0, 10], [2]]], (ops, x, scale, offset) => ops.normalizeWith(x, scale, offset, ops.reduceMean(x, [0]), ops.variance(x, [0]), [0]));
+    assert.deepEqual(given.values, [-2, 9, 2, 11]);
     // A group whose elements are all equal: epsilon keeps the division finite.
     const flat = await compute([[[3, 3, 3, 3], [4]]], (ops, x) => ops.normalize(x, ops.constant(1, [], "float32"), ops.constant(0, [], "float32"), [0]));
     assert.deepEqual(flat.values, [0, 0, 0, 0]);

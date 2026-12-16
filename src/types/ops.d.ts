@@ -100,7 +100,7 @@ export namespace ops {
      * (faster, and keeping no values of the decomposition for the backward pass); elsewhere the
      * compiler runs the decomposition instead. Their kernels give the decomposition's results:
      * bit for bit on "js", within float32 precision on a GPU. They are softmax, logSoftmax,
-     * sigmoid, variance, normalize, normalizeGrad, reduceMaxGrad, attention, attentionGrad,
+     * sigmoid, variance, normalize, normalizeWith, normalizeGrad, reduceMaxGrad, attention, attentionGrad,
      * attentionDropout, attentionDropoutGrad, dense, conv2dBias, matmulTransposed, dequantize,
      * quantizedMatmul, dequantizedMatmul and dequantizedDense; the comparisons less, lessEqual,
      * greaterEqual and notEqual, logicalXor, trunc, square, reciprocal, rsqrt and clip; the
@@ -575,6 +575,15 @@ export namespace ops {
          * keeps nothing of the size of x but x itself.
          */
         normalize(x: SymbolicTensor, scale: SymbolicTensor, offset: SymbolicTensor, axes: number[], epsilon?: number): SymbolicTensor;
+        /**
+         * normalize with x's statistics given: (x - mean) / sqrt(spread) * scale + offset, where
+         * `mean` is the mean of x over `axes` and `spread` its variance plus epsilon, all
+         * broadcast to x. What batch normalization does in training, which computes them anyway:
+         * an element-wise op, which a GPU computes with the work after it. Given x's own
+         * statistics, normalize's results bit for bit on the CPU; its gradient is normalize's, the
+         * statistics' dependence on x included (`axes`), and none flows to them. Composite.
+         */
+        normalizeWith(x: SymbolicTensor, scale: SymbolicTensor, offset: SymbolicTensor, mean: SymbolicTensor, spread: SymbolicTensor, axes: number[]): SymbolicTensor;
         /**
          * The gradient of normalize with respect to x, given the gradient of its result and the
          * mean and variance of x over `axes` (broadcast to x). Composite.

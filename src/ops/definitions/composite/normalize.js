@@ -1,6 +1,6 @@
 // Composite ops (see index.js) of normalization: variance; normalize, the work of batch and
-// layer normalization; and normalizeGrad, its gradient with respect to x, with the checks that
-// the last two share.
+// layer normalization; normalizeWith, the same with statistics given; and normalizeGrad, its
+// gradient with respect to x, with the checks that the last three share.
 
 import { getDType } from "../../../core/dtype/index.js";
 import { broadcastsTo, formatShape, normalizeAxes, sameShape } from "../../../core/graph/shape.js";
@@ -101,6 +101,44 @@ defineOp({
             ops.normalizeGrad(x, scale, g, mean, variance, axes, epsilon),
             unbroadcast(ops, ops.mul(g, normalized), scale.shape),
             unbroadcast(ops, g, offset.shape)
+        ];
+    }
+});
+
+// normalize, with the mean of x over the axes and its variance plus epsilon given (broadcast to
+// x): (x - mean) / sqrt(spread) * scale + offset, what batch normalization does in training, which
+// asks for the statistics anyway (its running averages). An element-wise op, which the generated
+// kernels compute with the work around it (a ReLU), where a kernel of normalize reads x for its
+// statistics again; and whose step inside, (x - mean) / sqrt(spread), is no value of the graph,
+// so that its gradient, which works it out again, does not keep it from the forward pass. Given x's
+// own statistics, it is normalize, bit for bit; its gradient is normalize's, the dependence of
+// the statistics on x included (`axes`, the axes they are over), so none flows to them.
+defineOp({
+    "name": "normalizeWith",
+    "inputs": ["x", "scale", "offset", "mean", "spread"],
+    "attrs": { "axes": { "type": "ints" } },
+    "args": ["axes"],
+    "elementwise": true,
+    "shape": ([x, ...others], { axes }) => {
+        normalizeAxes(axes, x.length);
+        others.forEach((shape, index) => requireBroadcast("normalizeWith", ["scale", "offset", "mean", "spread"][index], shape, x));
+        return x;
+    },
+    "dtype": (dtypes) => {
+        requireNativeFloat(dtypes[0], "normalizeWith");
+        requireSameDType("normalizeWith", dtypes);
+        return dtypes[0];
+    },
+    "decompose": (ops, [x, scale, offset, mean, spread]) => ops.add(ops.mul(ops.div(ops.sub(x, mean), ops.sqrt(spread)), scale), offset),
+    // normalizeGrad with an epsilon of 0 adds nothing to the spread, which has its epsilon.
+    "grad": (ops, [x, scale, offset, mean, spread], outputs, [g], { axes }) => {
+        const normalized = ops.div(ops.sub(x, mean), ops.sqrt(spread));
+        return [
+            ops.normalizeGrad(x, scale, g, mean, spread, axes, 0),
+            unbroadcast(ops, ops.mul(g, normalized), scale.shape),
+            unbroadcast(ops, g, offset.shape),
+            null,
+            null
         ];
     }
 });

@@ -114,6 +114,14 @@ const EXPRESSION = {
     // A composite op: calculated in f32 and rounded once, which is within the precision promised
     // on a GPU of its decomposition, which rounds each step.
     "sigmoid": ([a], dtype, shader) => shader.sigmoid(operand(shader, a, dtype)),
+    // (x - mean) / sqrt(spread) * scale + offset, the quotient as div's (divF32 for f32), within
+    // the precision promised on a GPU of its decomposition.
+    "normalizeWith": ([x, scale, offset, mean, spread], dtype, shader) => {
+        const [a, s, o, m, v] = [x, scale, offset, mean, spread].map((value) => operand(shader, value, dtype));
+        const [deviation, root] = [`(${a} - ${m})`, `sqrt(${v})`];
+        const quotient = shader.computeOf(dtype) === "f32" ? shader.math("divF32", deviation, root) : `(${deviation} / ${root})`;
+        return `(${quotient} * ${s} + ${o})`;
+    },
     // The quotient in f32 through divF32 (a scale of 2^126 or more made it 0 where a GPU divides
     // as a * (1 / b)), rounded as the host's kernel calculates it (quotientDType()). WGSL
     // divides to within 2.5 units in the last place, so a quotient that close to a halfway point

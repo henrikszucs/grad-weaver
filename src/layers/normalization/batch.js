@@ -78,13 +78,18 @@ export class BatchNormalization extends Layer {
         // A frozen layer keeps its averages: it normalizes with them in both passes.
         if (context.training && this.trainable) {
             const others = x.shape.map((_, axis) => axis).filter((axis) => axis !== along);
+            const mean = ops.reduceMean(input, others);
+            const variance = ops.variance(input, others);
             // The running averages of the statistics of the batch, updated when the step ends.
-            for (const [variable, value] of [[this.movingMean, ops.reduceMean(input, others)], [this.movingVariance, ops.variance(input, others)]]) {
+            for (const [variable, value] of [[this.movingMean, mean], [this.movingVariance, variance]]) {
                 const kept = ops.mul(ops.read(variable), this.momentum);
                 const updated = ops.add(kept, ops.mul(ops.cast(ops.stopGradient(value), variable.dtype), 1 - this.momentum));
                 ops.assign(variable, inDType(ops, updated, variable.dtype));
             }
-            return ops.normalize(input, scale, offset, others, this.epsilon);
+            // Normalized with those statistics (normalizeWith), an element-wise op that a GPU
+            // computes with the work after it: normalize's kernel worked them out again.
+            const spread = ops.add(variance, this.epsilon);
+            return ops.normalizeWith(input, scale, offset, ops.reshape(mean, perFeature), ops.reshape(spread, perFeature), others);
         }
         const average = (variable) => ops.reshape(ops.cast(ops.read(variable), dtype), perFeature);
         const deviation = ops.sqrt(ops.add(average(this.movingVariance), this.epsilon));

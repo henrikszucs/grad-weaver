@@ -131,6 +131,14 @@ const EXPRESSION = {
     "cast": ([a], dtype, shader) => shader.convert(a.name, a.dtype, dtype),
     // Calculated in the float and rounded once, within the precision promised of its decomposition.
     "sigmoid": ([a], dtype, shader) => shader.sigmoid(operand(shader, a, dtype), shader.computeOf(dtype)),
+    // (x - mean) / sqrt(spread) * scale + offset, the quotient as div's (divF32 for f32), within
+    // the precision promised on a GPU of its decomposition.
+    "normalizeWith": ([x, scale, offset, mean, spread], dtype, shader) => {
+        const [a, s, o, m, v] = [x, scale, offset, mean, spread].map((value) => operand(shader, value, dtype));
+        const [deviation, root] = [`(${a} - ${m})`, `sqrt(${v})`];
+        const quotient = shader.computeOf(dtype) === "f32" ? shader.math("divF32", deviation, root) : `(${deviation} / ${root})`;
+        return `(${quotient} * ${s} + ${o})`;
+    },
     // The quotient in float64 where the operands promote to it (as the host's), else in f32
     // through divF32 rounded as the host's kernel (quotientDType()), then rounded to the code.
     "quantize": ([x, scale], dtype, shader) => {

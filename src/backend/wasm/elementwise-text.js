@@ -89,6 +89,11 @@ export const OPS = {
         ],
         "code": ([a], lanes, dtypes, [s, t]) => `(v128.bitselect (f32x4.div ${ONE} (local.get ${t})) (f32x4.div (local.get ${s}) (local.get ${t})) (f32x4.gt ${a} ${ZERO}))`
     },
+    // As the "js" emitter's: (x - mean) / sqrt(spread) * scale + offset, each step rounded.
+    "normalizeWith": {
+        "takes": FLOAT,
+        "code": ([x, scale, offset, mean, spread]) => `(f32x4.add (f32x4.mul (f32x4.div (f32x4.sub ${x} ${mean}) (f32x4.sqrt ${spread})) ${scale}) ${offset})`
+    },
     "greater": { "takes": TEST, "code": ([a, b]) => `(f32x4.gt ${a} ${b})` },
     "equal": { "takes": TEST, "code": ([a, b]) => `(f32x4.eq ${a} ${b})` },
     "isNaN": { "takes": TEST, "code": ([a]) => `(f32x4.ne ${a} ${a})` },

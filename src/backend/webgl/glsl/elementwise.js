@@ -140,6 +140,14 @@ const EXPRESSION = {
     // A composite op: calculated in float and rounded once, which is within the precision
     // promised on a GPU of its decomposition, which rounds each step.
     "sigmoid": ([a], dtype, glsl) => `${glsl.use("sigmoidF32")}(${operand(glsl, a, dtype)})`,
+    // (x - mean) / sqrt(spread) * scale + offset, the quotient as div's (divF32 for floats),
+    // within the precision promised on a GPU of its decomposition.
+    "normalizeWith": ([x, scale, offset, mean, spread], dtype, glsl) => {
+        const [a, s, o, m, v] = [x, scale, offset, mean, spread].map((value) => operand(glsl, value, dtype));
+        const [deviation, root] = [`(${a} - ${m})`, `sqrt(${v})`];
+        const quotient = glsl.layout(dtype).kind === "float" ? `${glsl.use("divF32")}(${deviation}, ${root})` : `(${deviation} / ${root})`;
+        return `(${quotient} * ${s} + ${o})`;
+    },
     // The quotient in float through divF32 (a scale of 2^126 or more made it 0), rounded as the
     // host's kernel calculates it (quotientDType()). A GPU divides to within a few units in the
     // last place, so a quotient that close to a halfway point can give the next code.
