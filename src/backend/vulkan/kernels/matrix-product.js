@@ -15,7 +15,8 @@
 // product of 4,096³ bfloat16 values took 1.91 ms, 72 TFLOPS (torch.matmul: 63 to 70); tiles of 128
 // x 128 with subgroups of 64 x 64: 71; 8 subgroups of 64 x 32: 67; tiles of 64 along the sum: 64.
 //
-// The sums are stored a matrix at a time into workgroup memory, from which each invocation rounds 8
+// Workgroups go along the smaller operand first, so that the larger is read once (L2 keeps the
+// smaller). The sums are stored a matrix at a time into workgroup memory, from which each invocation rounds 8
 // of them to the result's dtype and writes those inside the result. Lines and values past the
 // matrices are loaded as zeros, so any sizes are taken. An operand whose rows in memory are not of
 // a multiple of 8 values (GPT-2's 50,257 scores a row) is loaded a value at a time, its 8 values
@@ -161,6 +162,10 @@ export function matrixProductShader(node, target) {
     const sizes = sizesOf(node);
     const { count, batched, M, K, N } = sizes;
     const [a, b] = [operandOf("a", sizes), operandOf("b", sizes)];
+    // The workgroups that run one after the other share a tile of the larger operand, and go
+    // along the smaller one, which the L2 cache keeps: GPT-2's scores, 4,096 x 768 x 50,257, read
+    // their table of 77 MB once, not once for each 64 of the rows (8.0 ms to 5.2).
+    const byRows = M * K < K * N;
     const indent = (lines) => lines.map((line) => `    ${line}`);
     const sums = [];
     for (let i = 0; i < WM / T; i++) {
@@ -195,8 +200,8 @@ export function matrixProductShader(node, target) {
         "",
         `@compute @workgroup_size(${LANES})`,
         "fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lane: u32) {",
-        `    let row0 = group.y * ${BM}u;`,
-        `    let col0 = group.x * ${BN}u;`,
+        `    let row0 = group.${byRows ? "x" : "y"} * ${BM}u;`,
+        `    let col0 = group.${byRows ? "y" : "x"} * ${BN}u;`,
         `    let aBase = group.z * ${(M * K) / a.unit}u;`,
         `    let bBase = ${batched ? `group.z * ${(K * N) / b.unit}u` : "0u"};`,
         `    let cBase = group.z * ${M * N}u;`,
@@ -227,5 +232,6 @@ export function matrixProductShader(node, target) {
         ...sums.flatMap(written),
         "}"
     ];
-    return { "source": shader.source(lines), "workgroups": [Math.ceil(N / BN), Math.ceil(M / BM), count], "count": count * M * N };
+    const [rows, columns] = [Math.ceil(M / BM), Math.ceil(N / BN)];
+    return { "source": shader.source(lines), "workgroups": byRows ? [rows, columns, count] : [columns, rows, count], "count": count * M * N };
 }

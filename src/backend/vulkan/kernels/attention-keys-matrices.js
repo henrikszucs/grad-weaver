@@ -11,9 +11,8 @@
 // the workgroup's first position, but for blocks of steps with such a step.
 
 import { attentionGeometry } from "../../gpu/geometry.js";
-import { maskAllows } from "../../webgpu/shaders/attention.js";
 import { shaderFor } from "../../webgpu/wgsl/index.js";
-import { bindings, BLOCK, GRADIENT, KEY, load, MASK, matrixType, prologue, QUERY, sampleOf, scoreLines, strideOf, T, tileLines, VALUE, WARPS, wordFunctions, writtenLines } from "./attention-parts.js";
+import { bindings, BLOCK, GRADIENT, KEY, load, MASK, maskOf, matrixType, prologue, QUERY, sampleOf, scoreLines, strideOf, T, tileLines, VALUE, WARPS, wordFunctions, writtenLines } from "./attention-parts.js";
 
 const HALF = BLOCK / 2;
 
@@ -27,9 +26,10 @@ export function keysPass(node, target) {
     const SS = Math.max(BLOCK, keyDim, valueDim) + 4;
     const start = prologue(shader, node, positions);
     const columns = Array.from({ "length": HALF }, (_, c) => c);
+    const mask = maskOf(geometry, "input3");
     // Step `c` of this side, its statistics, and whether this position is one it may look at.
     const step = (c) => `start + side * ${HALF}u + ${c}u`;
-    const allowed = (c) => `${step(c)} < ${steps}u && row < ${positions}u && ${causal ? `row <= ${step(c)} && ` : ""}${maskAllows(geometry, "input3", `min(${step(c)}, ${steps - 1}u)`, "p")}`;
+    const allowed = (c) => `${step(c)} < ${steps}u && row < ${positions}u && ${causal ? `row <= ${step(c)} && ` : ""}${mask.allows(`min(${step(c)}, ${steps - 1}u)`, "p")}`;
     const lines = [
         ...bindings(shader, [QUERY, KEY, VALUE, MASK, GRADIENT], "read"),
         `var<workgroup> tileA: array<vec4<u32>, ${BLOCK * Math.max(SQ, SK)}>;`,
@@ -37,10 +37,11 @@ export function keysPass(node, target) {
         `var<workgroup> statistics: array<vec4f, ${BLOCK}>;`,
         `var<workgroup> scores: array<f32, ${WARPS * T * SS}>;`,
         `var<workgroup> weights: array<vec4<u32>, ${WARPS * T * SP}>;`,
-        "var<workgroup> hidden: u32;",
+        "var<workgroup> hidden: array<u32, 2>;",
         ...wordFunctions(shader, node.inputs[QUERY].dtype),
         ...start.lines,
         `    let p = min(row, ${positions - 1}u);`,
+        ...mask.lines,
         `    let subgroupRows = warp * ${T * SS}u;`,
         `    let at = subgroupRows + local * ${SS}u;`,
         ...tileLines("tileA", "input1", "first", positions, heads, keyDim),
@@ -50,12 +51,14 @@ export function keysPass(node, target) {
         ...Array.from({ "length": valueDim / T }, (_, dd) => `    let value${dd} = ${load("left", type, "tileB", `warp * ${T * SV}u + ${dd * 2}`, SV)};`),
         ...Array.from({ "length": keyDim / T }, (_, kk) => `    var dk${kk} = subgroup_matrix_result<f32, ${T}, ${T}>(0.0);`),
         ...Array.from({ "length": valueDim / T }, (_, dd) => `    var dv${dd} = subgroup_matrix_result<f32, ${T}, ${T}>(0.0);`),
-        // Whether a block of steps has one that sees nothing: set by any invocation, cleared by
-        // the first once every invocation has read it.
+        // Whether a block of steps has one that sees nothing: set by any invocation, two flags by
+        // turns, so that the first clears the next block's, which every invocation has read.
         "    if (lane == 0u) {",
-        "        hidden = 0u;",
+        "        hidden[0] = 0u;",
+        "        hidden[1] = 0u;",
         "    }",
         `    for (var start = 0u; start < ${steps}u; start += ${BLOCK}u) {`,
+        `        let turn = (start / ${BLOCK}u) % 2u;`,
         "        workgroupBarrier();",
         ...[...tileLines("tileA", "input0", "start", steps, heads, keyDim), ...tileLines("tileB", "input4", "start", steps, heads, valueDim)].map((line) => `    ${line}`),
         `        if (lane < ${BLOCK}u) {`,
@@ -63,7 +66,7 @@ export function keysPass(node, target) {
         `            if (start + lane < ${steps}u) {`,
         `                found = stats[(b * ${steps}u + start + lane) * ${heads}u + h];`,
         "                if (found.y == 0.0) {",
-        "                    hidden = 1u;",
+        "                    hidden[turn] = 1u;",
         "                }",
         "            }",
         "            statistics[lane] = found;",
@@ -71,29 +74,31 @@ export function keysPass(node, target) {
         "        workgroupBarrier();",
         // With the causal mask, steps before every position of the workgroup only weigh them where
         // they see nothing.
-        ...(causal ? [`        if (start + ${BLOCK}u <= first && hidden == 0u) {`, "            continue;", "        }"] : []),
-        ...scoreLines("score", type, "key", "tileA", SQ, keyDim, SS),
-        "        workgroupBarrier();",
+        "        let anyHidden = hidden[turn] != 0u;",
         "        if (lane == 0u) {",
-        "            hidden = 0u;",
+        "            hidden[1u - turn] = 0u;",
         "        }",
+        ...(causal ? [`        if (start + ${BLOCK}u <= first && !anyHidden) {`, "            continue;", "        }"] : []),
+        // The rest is the subgroup's own, in its rows of workgroup memory.
+        ...scoreLines("score", type, "key", "tileA", SQ, keyDim, SS),
+        "        subgroupBarrier();",
         ...columns.map((c) => [
             `        let s${c} = statistics[side * ${HALF}u + ${c}u];`,
             `        let ok${c} = ${allowed(c)};`,
-            `        let w${c} = select(select(0.0, ${1 / positions}, ${step(c)} < ${steps}u && row < ${positions}u && s${c}.y == 0.0), exp(scores[at + side * ${HALF}u + ${c}u] - s${c}.x) / s${c}.y, ok${c});`
+            `        let w${c} = select(select(0.0, ${1 / positions}, ${step(c)} < ${steps}u && row < ${positions}u && s${c}.y == 0.0), exp(scores[at + side * ${HALF}u + ${c}u] - s${c}.x), ok${c});`
         ]).flat(),
         ...Array.from({ "length": HALF / 8 }, (_, g) => `        weights[warp * ${T * SP}u + local * ${SP}u + side * ${HALF / 8}u + ${g}u] = vec4<u32>(${[0, 2, 4, 6].map((k) => `pack(w${8 * g + k}, w${8 * g + k + 1})`).join(", ")});`),
-        "        workgroupBarrier();",
+        "        subgroupBarrier();",
         ...Array.from({ "length": valueDim / T }, (_, dd) => Array.from({ "length": BLOCK / T }, (_, jj) => `        dv${dd} = subgroupMatrixMultiplyAccumulate(${load("left", type, "weights", `warp * ${T * SP}u + ${jj * 2}`, SP)}, ${load("right", type, "tileB", jj * T * SG + dd * 2, SG)}, dv${dd});`)).flat(),
         ...scoreLines("product", type, "value", "tileB", SG, valueDim, SS),
-        "        workgroupBarrier();",
+        "        subgroupBarrier();",
         ...Array.from({ "length": HALF / 8 }, (_, g) => `        weights[warp * ${T * SP}u + local * ${SP}u + side * ${HALF / 8}u + ${g}u] = vec4<u32>(${[0, 2, 4, 6].map((k) => `pack(${[k, k + 1].map((e) => `select(0.0, w${8 * g + e} * (scores[at + side * ${HALF}u + ${8 * g + e}u] - s${8 * g + e}.z), ok${8 * g + e})`).join(", ")})`).join(", ")});`),
-        "        workgroupBarrier();",
+        "        subgroupBarrier();",
         ...Array.from({ "length": keyDim / T }, (_, kk) => Array.from({ "length": BLOCK / T }, (_, jj) => `        dk${kk} = subgroupMatrixMultiplyAccumulate(${load("left", type, "weights", `warp * ${T * SP}u + ${jj * 2}`, SP)}, ${load("right", type, "tileA", jj * T * SQ + kk * 2, SQ)}, dk${kk});`)).flat(),
         "    }",
-        "    workgroupBarrier();",
+        "    subgroupBarrier();",
         ...writtenLines(Array.from({ "length": keyDim / T }, (_, kk) => `dk${kk}`), keyDim, SS, "result", `(b * ${sampleOf(geometry)}u + ${steps * heads * keyDim}u + (row * ${heads}u + h) * ${keyDim}u) / 8u`, `row < ${positions}u`),
-        "    workgroupBarrier();",
+        "    subgroupBarrier();",
         ...writtenLines(Array.from({ "length": valueDim / T }, (_, dd) => `dv${dd}`), valueDim, SS, "result", `(b * ${sampleOf(geometry)}u + ${(steps + positions) * heads * keyDim}u + (row * ${heads}u + h) * ${valueDim}u) / 8u`, `row < ${positions}u`),
         "}"
     ];

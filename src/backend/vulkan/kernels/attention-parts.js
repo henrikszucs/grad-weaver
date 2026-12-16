@@ -6,6 +6,7 @@
 // words, and a subgroup's matrices of sums written out through workgroup memory, rounded.
 
 import { attentionGeometry } from "../../gpu/geometry.js";
+import { maskAllows } from "../../webgpu/shaders/attention.js";
 import { gridFor } from "../../webgpu/wgsl/index.js";
 
 export const T = 16;
@@ -33,6 +34,19 @@ export function bindings(shader, inputs, stats, result = true) {
 
 // The numbers of a sample's gradients in attentionGrad's result: the query's, the key's and the value's.
 export const sampleOf = ({ steps, positions, heads, keyDim, valueDim }) => steps * heads * keyDim + positions * heads * (keyDim + valueDim);
+
+/**
+ * The mask of an attention node in `buffer`: { lines, allows(step, position) }, the lines that read
+ * it once where it is one value (a model's attention without a mask of its own: read for each pair,
+ * it took most of the gradient's first pass), and the WGSL condition that it lets a step look at a
+ * position.
+ */
+export function maskOf(geometry, buffer) {
+    if (geometry.maskShape.every((size) => size === 1)) {
+        return { "lines": [`    let visible = u32(${buffer}[0]) != 0u;`], "allows": () => "visible" };
+    }
+    return { "lines": [], "allows": (step, position) => maskAllows(geometry, buffer, step, position) };
+}
 
 // The vec4s of a line of `size` 16-bit values in workgroup memory, one of padding.
 export const strideOf = (size) => size / 8 + 1;
@@ -129,7 +143,7 @@ export function prologue(shader, node, rows) {
 export function writtenLines(names, size, stride, buffer, rowAt, inside, divisor = "1.0") {
     return [
         ...names.map((name, k) => `    subgroupMatrixStore(&scores, subgroupRows + ${k * T}u, ${name}, false, ${stride}u);`),
-        "    workgroupBarrier();",
+        "    subgroupBarrier();",
         `    if (${inside}) {`,
         `        let to = ${rowAt} + side * ${size / 16}u;`,
         ...Array.from({ "length": size / 16 }, (_, v) => `        ${buffer}[to + ${v}u] = ${packed((k) => `scores[at + side * ${size / 2}u + ${8 * v + k}u] / ${divisor}`)};`),

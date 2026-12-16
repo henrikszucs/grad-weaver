@@ -14,9 +14,8 @@
 // matrix features are offered only so). Shared parts: attention-parts.js.
 
 import { attentionGeometry } from "../../gpu/geometry.js";
-import { maskAllows } from "../../webgpu/shaders/attention.js";
 import { shaderFor } from "../../webgpu/wgsl/index.js";
-import { BLOCK, load, matrixType, prologue, strideOf, sumLines, T, tileLines, WARPS, wordFunctions } from "./attention-parts.js";
+import { BLOCK, load, maskOf, matrixType, prologue, strideOf, sumLines, T, tileLines, WARPS, wordFunctions } from "./attention-parts.js";
 
 const HALF = BLOCK / 2;
 
@@ -41,9 +40,9 @@ export function attentionMatricesPasses(node, target) {
         ...sumLines(`mixed${dd}`, Array.from({ "length": BLOCK / T }, (_, kk) => [load("left", type, "queriesAndWeights", `warp * ${T * SP}u + ${kk * 2}`, SP), load("right", type, "values", kk * T * SV + dd * 2, SV)])),
         `subgroupMatrixStore(&scores, subgroupRows + ${dd * T}u, mixed${dd}, false, ${SS}u);`
     ]).flat();
-    // Whether this side's position `p` is one the step may look at: a mask of one value is read once.
-    const single = geometry.maskShape.every((size) => size === 1);
-    const allowed = (p) => `${p} < end && ${causal ? `${p} <= r && ` : ""}${single ? "visible" : maskAllows(geometry, "input3", "r", p)}`;
+    // Whether this side's position `p` is one the step may look at.
+    const mask = maskOf(geometry, "input3");
+    const allowed = (p) => `${p} < end && ${causal ? `${p} <= r && ` : ""}${mask.allows("r", p)}`;
     const columns = Array.from({ "length": HALF }, (_, c) => c);
     const lines = [
         "@group(0) @binding(0) var<storage, read> input0: array<vec4<u32>>;",
@@ -72,7 +71,7 @@ export function attentionMatricesPasses(node, target) {
         "    var total = 0.0;",
         "    var seen = false;",
         `    let end = ${causal ? `min(${positions}u, first + ${BLOCK}u)` : `${positions}u`};`,
-        ...(single ? ["    let visible = u32(input3[0]) != 0u;"] : []),
+        ...mask.lines,
         `    for (var start = 0u; start < end; start += ${BLOCK}u) {`,
         // The queries are in registers before the first weights take their place, and every
         // subgroup is done with the tiles before the next ones.

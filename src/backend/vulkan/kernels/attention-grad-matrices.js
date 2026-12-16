@@ -11,13 +11,14 @@
 // the sequences' dtype, as attentionGrad's decomposition lays them out.
 
 import { attentionGeometry } from "../../gpu/geometry.js";
-import { maskAllows } from "../../webgpu/shaders/attention.js";
 import { shaderFor } from "../../webgpu/wgsl/index.js";
-import { BLOCK, bindings, GRADIENT, KEY, LANES, load, MASK, matrixType, OUTPUT, prologue, QUERY, sampleOf, scoreLines, strideOf, T, tileLines, VALUE, WARPS, wordFunctions, writtenLines } from "./attention-parts.js";
+import { BLOCK, bindings, GRADIENT, KEY, load, MASK, maskOf, matrixType, OUTPUT, prologue, QUERY, sampleOf, scoreLines, strideOf, T, tileLines, VALUE, WARPS, wordFunctions, writtenLines } from "./attention-parts.js";
 import { keysPass } from "./attention-keys-matrices.js";
 
 const HALF = BLOCK / 2;
-// The first pass: each step's statistics, vec4f(largest, sum (0 where every position is hidden), g . o, 0).
+// The first pass: each step's statistics, vec4f(largest + log(sum), sum (0 where every position is
+// hidden), g . o, 0): a weight is exp(score - x), one exp, where exp(score - largest) / sum took
+// a division too (the sum's rounding into the exponent errs far below the 16-bit weight's).
 function statsPass(node, target) {
     const shader = shaderFor(target);
     const geometry = attentionGeometry(node);
@@ -25,17 +26,19 @@ function statsPass(node, target) {
     const type = matrixType(node.inputs[QUERY].dtype);
     const [SQ, SK, SS] = [strideOf(keyDim), strideOf(keyDim), BLOCK + 4];
     const start = prologue(shader, node, steps);
-    const allowed = (p) => `${p} < end && ${causal ? `${p} <= r && ` : ""}${maskAllows(geometry, "input2", "r", p)}`;
-    const exchange = (name) => ["    workgroupBarrier();", `    partial[lane] = ${name};`, "    workgroupBarrier();", `    ${name} += partial[lane ^ 1u];`];
+    const mask = maskOf(geometry, "input2");
+    const allowed = (p) => `${p} < end && ${causal ? `${p} <= r && ` : ""}${mask.allows("r", p)}`;
+    // The subgroup's invocations together again after a branch, as a shuffle needs them.
+    const exchange = (name) => ["    subgroupBarrier();", `    ${name} += subgroupShuffleXor(${name}, 1u);`];
     const lines = [
         ...bindings(shader, [QUERY, KEY, MASK, OUTPUT, GRADIENT], "read_write", false),
         `var<workgroup> queries: array<vec4<u32>, ${BLOCK * SQ}>;`,
         `var<workgroup> keys: array<vec4<u32>, ${BLOCK * SK}>;`,
         `var<workgroup> scores: array<f32, ${WARPS * T * SS}>;`,
-        `var<workgroup> partial: array<f32, ${LANES}>;`,
         ...wordFunctions(shader, node.inputs[QUERY].dtype),
         ...start.lines,
         `    let r = min(row, ${steps - 1}u);`,
+        ...mask.lines,
         `    let subgroupRows = warp * ${T * SS}u;`,
         `    let at = subgroupRows + local * ${SS}u;`,
         ...tileLines("queries", "input0", "first", steps, heads, keyDim),
@@ -50,16 +53,14 @@ function statsPass(node, target) {
         ...tileLines("keys", "input1", "start", positions, heads, keyDim).map((line) => `    ${line}`),
         "        workgroupBarrier();",
         ...scoreLines("score", type, "query", "keys", SK, keyDim, SS),
-        "        workgroupBarrier();",
+        "        subgroupBarrier();",
         "        var blockLargest = -3.0e38;",
         `        for (var c = 0u; c < ${HALF}u; c++) {`,
         `            if (${allowed(`start + side * ${HALF}u + c`)}) {`,
         `                blockLargest = max(blockLargest, scores[at + side * ${HALF}u + c]);`,
         "            }",
         "        }",
-        "        partial[lane] = blockLargest;",
-        "        workgroupBarrier();",
-        "        blockLargest = max(blockLargest, partial[lane ^ 1u]);",
+        "        blockLargest = max(blockLargest, subgroupShuffleXor(blockLargest, 1u));",
         "        if (blockLargest > -3.0e38) {",
         "            let newLargest = select(blockLargest, max(largest, blockLargest), seen);",
         "            total *= select(1.0, exp(largest - newLargest), seen);",
@@ -83,7 +84,7 @@ function statsPass(node, target) {
         "    }",
         ...exchange("product"),
         `    if (row < ${steps}u && side == 0u) {`,
-        `        stats[(b * ${steps}u + row) * ${heads}u + h] = vec4f(largest, select(0.0, total, seen), product, 0.0);`,
+        `        stats[(b * ${steps}u + row) * ${heads}u + h] = vec4f(largest + log(total), select(0.0, total, seen), product, 0.0);`,
         "    }",
         "}"
     ];
@@ -100,7 +101,8 @@ function queryPass(node, target) {
     const SS = Math.max(BLOCK, keyDim) + 4;
     const start = prologue(shader, node, steps);
     const column = (c) => `start + side * ${HALF}u + ${c}u`;
-    const allowed = (c) => `${column(c)} < end && ${causal ? `${column(c)} <= r && ` : ""}${maskAllows(geometry, "input3", "r", column(c))}`;
+    const mask = maskOf(geometry, "input3");
+    const allowed = (c) => `${column(c)} < end && ${causal ? `${column(c)} <= r && ` : ""}${mask.allows("r", column(c))}`;
     const columns = Array.from({ "length": HALF }, (_, c) => c);
     const lines = [
         ...bindings(shader, [QUERY, KEY, VALUE, MASK, GRADIENT], "read"),
@@ -111,6 +113,7 @@ function queryPass(node, target) {
         ...wordFunctions(shader, node.inputs[QUERY].dtype),
         ...start.lines,
         `    let r = min(row, ${steps - 1}u);`,
+        ...mask.lines,
         `    let subgroupRows = warp * ${T * SS}u;`,
         `    let at = subgroupRows + local * ${SS}u;`,
         ...tileLines("tileA", "input0", "first", steps, heads, keyDim),
@@ -125,17 +128,18 @@ function queryPass(node, target) {
         "        workgroupBarrier();",
         ...[...tileLines("tileA", "input1", "start", positions, heads, keyDim), ...tileLines("tileB", "input2", "start", positions, heads, valueDim)].map((line) => `    ${line}`),
         "        workgroupBarrier();",
+        // The rest is the subgroup's own, in its rows of workgroup memory.
         ...scoreLines("score", type, "query", "tileA", SK, keyDim, SS),
-        "        workgroupBarrier();",
-        ...columns.map((c) => `        let w${c} = select(0.0, exp(scores[at + side * ${HALF}u + ${c}u] - statistics.x) / statistics.y, ${allowed(c)});`),
-        "        workgroupBarrier();",
+        "        subgroupBarrier();",
+        ...columns.map((c) => `        let w${c} = select(0.0, exp(scores[at + side * ${HALF}u + ${c}u] - statistics.x), ${allowed(c)});`),
+        "        subgroupBarrier();",
         ...scoreLines("product", type, "gradient", "tileB", SV, valueDim, SS),
-        "        workgroupBarrier();",
+        "        subgroupBarrier();",
         ...Array.from({ "length": HALF / 8 }, (_, g) => `        weights[warp * ${T * SP}u + local * ${SP}u + side * ${HALF / 8}u + ${g}u] = vec4<u32>(${[0, 2, 4, 6].map((k) => `pack(${[k, k + 1].map((e) => `w${8 * g + e} * (scores[at + side * ${HALF}u + ${8 * g + e}u] - statistics.z)`).join(", ")})`).join(", ")});`),
-        "        workgroupBarrier();",
+        "        subgroupBarrier();",
         ...Array.from({ "length": keyDim / T }, (_, kk) => Array.from({ "length": BLOCK / T }, (_, jj) => `        dq${kk} = subgroupMatrixMultiplyAccumulate(${load("left", type, "weights", `warp * ${T * SP}u + ${jj * 2}`, SP)}, ${load("right", type, "tileA", jj * T * SK + kk * 2, SK)}, dq${kk});`)).flat(),
         "    }",
-        "    workgroupBarrier();",
+        "    subgroupBarrier();",
         ...writtenLines(Array.from({ "length": keyDim / T }, (_, kk) => `dq${kk}`), keyDim, SS, "result", `(b * ${sampleOf(geometry)}u + (row * ${heads}u + h) * ${keyDim}u) / 8u`, `row < ${steps}u`),
         "}"
     ];
