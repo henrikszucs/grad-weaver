@@ -8,8 +8,8 @@
 <h2 class="h6" id="device">Use the fastest device</h2>
 <p>
     A GPU trains far faster than the CPU. <code>"auto"</code> picks the fastest backend there is:
-    CUDA in Node.js on Windows and Vulkan elsewhere on an NVIDIA GPU, else WebGPU, else WebGL on a
-    GPU, else <code>"wasm"</code>
+    CUDA (or Vulkan) in Node.js, Deno or Bun on an NVIDIA GPU, else WebGPU, else WebGL on a GPU, else
+    <code>"wasm"</code>
     on the CPU. A model without resources
     trains on <code>"js"</code>, the slowest.
 </p>

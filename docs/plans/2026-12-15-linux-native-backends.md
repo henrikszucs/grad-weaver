@@ -1,6 +1,6 @@
 # Plan: the native backends on Linux
 
-**Status:** in progress: part A, `"vulkan"` on Linux, is done in software (2026-12-15, [what was found](#part-a-what-was-found)): every case passes on Mesa's lavapipe in WSL, and CI is set up to run them (it has not run yet); its item 4, a GPU under a native Linux, waits for one ([open question 1](#open-questions)). Part B comes with `"cuda"`. The owner's order (2026-12-15): each native backend comes to Linux right after it works on Windows. The [decisions](#decisions) stand as proposed until the owner changes them.
+**Status:** in progress: part A, `"vulkan"` on Linux, is done in software (2026-12-15, [what was found](#part-a-what-was-found)): every case passes on Mesa's lavapipe in WSL, and CI is set up to run them (it has not run yet); its item 4, a GPU under a native Linux, waits for one ([open question 1](#open-questions)). Part B, `"cuda"` on Linux, is done in WSL on this machine's GPU (2026-12-16, [what was found](#part-b-what-was-found)); its item 3, a native Linux, waits for one too. The owner's order (2026-12-15): each native backend comes to Linux right after it works on Windows. The [decisions](#decisions) stand as proposed until the owner changes them.
 **Date:** 2026-12-15
 **Related:** [the `"vulkan"` backend](2026-12-15-vulkan-backend.md) (first on Windows; its step 6 is this plan's part A) and [the `"cuda"` backend](2026-12-15-cuda-backend.md) (after Vulkan; its step 7 is this plan's part B); [GPU backends and remote resources](2026-11-27-desktop-gpu-acceleration.md) (decision 15: the two native backends); [testing-and-tools.md](../architecture/testing-and-tools.md) (the test categories, `npm run dependency`, CI).
 
@@ -90,6 +90,10 @@ Right after `"cuda"`'s step 6 on Windows.
 2. **Every case on the RTX 3090 through WSL**, and the benchmarks beside Windows': WSL runs on Windows' driver, so this is the CUDA profile's Linux code on the same driver. **Done when** they pass.
 3. **A native Linux,** with the same GPU (open question 1) and NVIDIA's Linux driver: the cases and benchmarks. **Done when** they pass, and differences are written here.
 4. **Documents**, as part A's.
+
+### Part B: what was found
+
+Items 1, 2 and 4 are done (2026-12-16), in WSL on this machine; item 3, a native Linux, waits for one ([open question 1](#open-questions)), as part A's item 4 does. The findings are those of [the CUDA plan's step 7](2026-12-15-cuda-backend.md#step-7-linux-what-was-found): every case of the `cuda` category passes on the RTX 3090 through WSL, on Windows' driver, the benchmarks reach the same results to every digit at about Windows' speed, and `"auto"` takes `"cuda"` on Linux too. Nothing of the backend is Linux's alone but the library's name (`libcuda.so.1`, which WSL puts on the library path from `/usr/lib/wsl/lib`) and the messages of a missing driver or GPU, which say what Linux needs.
 
 ## Decisions
 

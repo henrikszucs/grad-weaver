@@ -12,6 +12,13 @@ import { isaOf, profileFor, versionText } from "./versions.js";
 // NVIDIA's driver library of each system; in WSL, Windows' driver puts it on the library path.
 const LIBRARIES = { "win32": "nvcuda.dll", "linux": "libcuda.so.1" };
 
+// What a system needs where the driver is missing: on Linux NVIDIA's own driver (not Mesa's
+// nouveau or NVK), which in WSL is Windows' (/usr/lib/wsl/lib holds its libcuda.so.1).
+const DRIVER_NEEDED = {
+    "win32": "NVIDIA's driver of CUDA 13 (R580 or later)",
+    "linux": "NVIDIA's driver of CUDA 13 (R580 or later: NVIDIA's own, the distribution's package nvidia-driver-580 or later, not Mesa's nouveau or NVK; in WSL, the Windows driver's, which /usr/lib/wsl/lib holds)"
+};
+
 // What is asked of every driver before its version is known.
 const FIRST = { "cuInit": { "arguments": ["uint32"], "return": "int32" }, "cuDriverGetVersion": { "arguments": ["pointer"], "return": "int32" } };
 
@@ -53,11 +60,11 @@ export function openDriverWith(ffi, platform) {
     try {
         first = ffi.open(library, FIRST);
     } catch {
-        return { "missing": `there is no NVIDIA driver here (${library}): the backend needs NVIDIA's driver of CUDA 13 (R580 or later)` };
+        return { "missing": `there is no NVIDIA driver here (${library}): the backend needs ${DRIVER_NEEDED[platform]}` };
     }
     const initialized = first.functions.cuInit(0);
     if (initialized === CUDA_ERROR_NO_DEVICE) {
-        return { "missing": "NVIDIA's driver finds no CUDA GPU here" };
+        return { "missing": platform === "linux" ? "NVIDIA's driver finds no CUDA GPU here (on Linux, its device files /dev/nvidia* must be open to the user)" : "NVIDIA's driver finds no CUDA GPU here" };
     }
     if (initialized !== 0) {
         return { "missing": `NVIDIA's driver could not start (${resultName(initialized)})` };

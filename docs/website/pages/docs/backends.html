@@ -20,7 +20,7 @@ console.log(gw.backend.listResources());   // id, backend, the device's dtypes, 
 await gw.backend.removeResource(id);</code></pre>
 <p><code>"auto"</code> picks the fastest backend available:</p>
 <ol>
-    <li><code>"cuda"</code>, in Node.js 26.9 or later on Windows, on an NVIDIA GPU (Maxwell or newer), where it was measured faster than WebGPU.</li>
+    <li><code>"cuda"</code>, in Node.js 26.9 or later, Deno (with <code>--allow-ffi</code>) and Bun on Windows and Linux, on an NVIDIA GPU (Maxwell or newer) with NVIDIA's driver of CUDA 13, where it was measured faster than WebGPU.</li>
     <li><code>"vulkan"</code>, in Node.js 26.9 or later, Deno (with <code>--allow-ffi</code>) and Bun, on an NVIDIA GPU, where it was measured faster than WebGPU.</li>
     <li><code>"webgpu"</code>, where WebGPU is.</li>
     <li><code>"webgl2"</code> or <code>"webgl"</code>, in a browser with only WebGL on a GPU (<a href="#/docs/backends/webgl">WebGL</a>).</li>
@@ -48,7 +48,7 @@ await gw.backend.removeResource(id);</code></pre>
             <tr><td><code>"webgl2"</code></td><td>★★★</td><td>Browsers without WebGPU</td><td>The GPU, through WebGL 2.</td></tr>
             <tr><td><code>"webgpu"</code></td><td>★★★★</td><td>Browsers with WebGPU; Node.js with the <code>webgpu</code> package; Deno</td><td>The GPU, through WebGPU.</td></tr>
             <tr><td><code>"vulkan"</code></td><td>★★★★</td><td>Node.js 26.9 or later, Deno and Bun, on Windows and Linux: GPUs of every vendor</td><td>The GPU, through Vulkan: every op, in every dtype, float64 too; 1.0 to 1.6 times as fast as <code>"webgpu"</code> on an NVIDIA RTX 3090. Node prints an <code>ExperimentalWarning</code> for <code>node:ffi</code>, which it uses; Deno needs <code>--allow-ffi</code>. AMD and Intel GPUs are not tested yet, and <code>"auto"</code> passes over it there.</td></tr>
-            <tr><td><code>"cuda"</code></td><td>★★★★</td><td>Node.js 26.9 or later on Windows (Linux next): NVIDIA GPUs, Maxwell and newer</td><td>The GPU, through NVIDIA's driver of CUDA 13 alone (R580 or later; nothing of the CUDA toolkit): every op, in every dtype, float64 too, with the kernels of <code>"vulkan"</code>; about as fast as <code>"vulkan"</code> in training and the fastest of all in prediction, on an NVIDIA RTX 3090. Node prints an <code>ExperimentalWarning</code> for <code>node:ffi</code>. A driver of CUDA 12 and GPUs older than Maxwell are refused, with what to do.</td></tr>
+            <tr><td><code>"cuda"</code></td><td>★★★★</td><td>Node.js 26.9 or later on Windows and Linux: NVIDIA GPUs, Maxwell and newer</td><td>The GPU, through NVIDIA's driver of CUDA 13 alone (R580 or later; nothing of the CUDA toolkit): every op, in every dtype, float64 too, with the kernels of <code>"vulkan"</code>; about as fast as <code>"vulkan"</code> in training and the fastest of all in prediction, on an NVIDIA RTX 3090. Node prints an <code>ExperimentalWarning</code> for <code>node:ffi</code>. A driver of CUDA 12 and GPUs older than Maxwell are refused, with what to do.</td></tr>
         </tbody>
     </table>
 </div>

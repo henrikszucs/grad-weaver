@@ -4,7 +4,7 @@
 // the plan is docs/plans/2026-12-15-cuda-backend.md, and how it is built docs/architecture/cuda.md.
 // The device (device/), with its context, stream, launches, memory and transfers; the kernels,
 // "vulkan"'s written as PTX (kernels.js, ptx/); and the probe, PTX written by hand (probe.js).
-// "auto" takes it first on Windows (takenByAuto() of device/instance.js).
+// "auto" takes it first on Windows and Linux (takenByAuto() of device/instance.js).
 
 // The ops must exist before kernels can be registered for them, and the host work of a step
 // on this device runs on the "js" backend's kernels.

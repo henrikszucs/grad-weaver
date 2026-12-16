@@ -169,7 +169,7 @@ src/
                            groups.js with softmax.js, max-grad.js and normalize.js: composite ops, attention.js and
                            attention-grad.js; copies.js and pixels.js with sampling.js: the device's own shaders);
                            kernels/ (index.js registers every kernel, helpers.js: kernels of one draw or several)
-        cuda/              index.js (the backend: every op; "auto" takes it first on Windows;
+        cuda/              index.js (the backend: every op; "auto" takes it first;
                            docs/plans/2026-12-15-cuda-backend.md, cuda.md), kernels.js ("vulkan"'s kernels,
                            registered for it), dtypes.js (each dtype held as "vulkan" holds it with every
                            feature), probe.js (the probe's kernel, PTX written by hand); ptx/ (the writer of

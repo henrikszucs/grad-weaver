@@ -4,7 +4,7 @@ For a developer or a user who wants to know, per backend, what works and what do
 
 ## The backends
 
-- **Implemented**, in `src/backend/`: `"js"` (the CPU in JavaScript: the default and the reference), `"wasm"` (the CPU, with kernels in WebAssembly SIMD), `"webgl"` (a GPU through WebGL 1; in two configurations, texels of floats or, where WebGL 1 cannot render to float textures, of bytes), `"webgl2"` (WebGL 2), `"webgpu"`, `"vulkan"` (a GPU through Vulkan, in Node.js 26.9 or later, on Windows and Linux), `"cuda"` (an NVIDIA GPU through its driver, in Node.js 26.9 or later; tested on Windows, Linux next: [its plan](../plans/2026-12-15-cuda-backend.md)), and `"remote"` (a resource of another GradWeaver instance, which runs it on one of the seven).
+- **Implemented**, in `src/backend/`: `"js"` (the CPU in JavaScript: the default and the reference), `"wasm"` (the CPU, with kernels in WebAssembly SIMD), `"webgl"` (a GPU through WebGL 1; in two configurations, texels of floats or, where WebGL 1 cannot render to float textures, of bytes), `"webgl2"` (WebGL 2), `"webgpu"`, `"vulkan"` (a GPU through Vulkan, in Node.js 26.9 or later, on Windows and Linux), `"cuda"` (an NVIDIA GPU through its driver, in Node.js 26.9 or later, on Windows and Linux: [its plan](../plans/2026-12-15-cuda-backend.md)), and `"remote"` (a resource of another GradWeaver instance, which runs it on one of the seven).
 - **Not planned**: `"rocm"`, `"oneapi"`, `"directx"` and `"metal"` ([the GPU backends plan](../plans/2026-11-27-desktop-gpu-acceleration.md#decisions), decision 15).
 
 ## Capabilities by backend
@@ -14,8 +14,8 @@ For a developer or a user who wants to know, per backend, what works and what do
 | | `"js"` | `"wasm"` | `"webgl"` | `"webgl2"` | `"webgpu"` | `"vulkan"` | `"cuda"` | `"remote"` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Training, evaluation, inference | yes | yes | yes | yes | yes | yes | yes | yes, on the other instance |
-| Runs in | every runtime | every runtime whose WebAssembly has SIMD (1) | browsers: pages, and workers with `OffscreenCanvas`; not Node.js, Deno or Bun | as `"webgl"` | browsers with WebGPU; Node.js with the `webgpu` package (Dawn); Deno | Node.js 26.9 or later (`node:ffi`), Deno (with `--allow-ffi`) and Bun, through their FFIs, on Windows and Linux; not browsers | Node.js 26.9 or later (`node:ffi`), Deno (with `--allow-ffi`) and Bun, through their FFIs, with NVIDIA's driver of CUDA 13 (R580 or later) and a GPU of Maxwell or newer; tested on Windows; not browsers | wherever a channel reaches the other instance |
-| `"auto"` picks it | last | where no GPU backend is taken | third, not on a software renderer | second, not on a software renderer | first, but after `"cuda"` or `"vulkan"` where one is taken | first but after `"cuda"`, on NVIDIA's GPUs, where it was measured faster than `"webgpu"`; not on other vendors' yet, nor on a CPU (lavapipe) | first, on Windows (where the first GPU is Maxwell or newer); not on Linux yet | never |
+| Runs in | every runtime | every runtime whose WebAssembly has SIMD (1) | browsers: pages, and workers with `OffscreenCanvas`; not Node.js, Deno or Bun | as `"webgl"` | browsers with WebGPU; Node.js with the `webgpu` package (Dawn); Deno | Node.js 26.9 or later (`node:ffi`), Deno (with `--allow-ffi`) and Bun, through their FFIs, on Windows and Linux; not browsers | Node.js 26.9 or later (`node:ffi`), Deno (with `--allow-ffi`) and Bun, through their FFIs, with NVIDIA's driver of CUDA 13 (R580 or later) and a GPU of Maxwell or newer, on Windows and Linux (tested in WSL); not browsers | wherever a channel reaches the other instance |
+| `"auto"` picks it | last | where no GPU backend is taken | third, not on a software renderer | second, not on a software renderer | first, but after `"cuda"` or `"vulkan"` where one is taken | first but after `"cuda"`, on NVIDIA's GPUs, where it was measured faster than `"webgpu"`; not on other vendors' yet, nor on a CPU (lavapipe) | first, on Windows and Linux (where the first GPU is Maxwell or newer) | never |
 | Threads (`options.threads`) | yes (2) | yes (2) | no | no | no | no | no | the other resource's |
 | Results | the reference: the interpreter's, bit for bit, for any number of threads | those of `"js"`, bit for bit | within float32 precision; integers exactly (3) | as `"webgl"` | as `"webgl"` | as `"webgl"`; float64 in float64, its functions within 1e-12 of the host's | as `"vulkan"`, whose kernels it runs | its backend's |
 | NaN, infinities, -0 | as the reference (which NaN, its payload, is not promised) | as `"js"` | not promised (4) | kept (5) | kept (5) | kept (5) | kept (5) | its backend's |
@@ -231,13 +231,13 @@ Everything of `"webgl2"`, and:
 
 - Every op has a kernel, `"vulkan"`'s written as PTX, in every dtype, float64 included; nothing runs as its parts or on the host for want of one.
 - Only where the runtime has an FFI: Node.js 26.9 or later, Deno with `--allow-ffi` and Bun (there a device is made and probed, and nothing more is tested); with NVIDIA's driver of CUDA 13 (R580 or later): a driver of CUDA 12 is refused until its profile is built, and older ones; on GPUs from Maxwell (5.0) on, Kepler refused by name.
-- `"auto"` takes it on Windows only: on Linux (in WSL and native) it is not tested yet.
+- On Linux tested in WSL, on Windows' driver; a native Linux with NVIDIA's Linux driver is not tested. A prediction that reads a large result is slower there (GPT-2 small's 823 MB of scores: 337 ms, 238 on Windows).
 - Each batch size compiles its kernels (note 12), and the driver compiles each kernel's PTX, more slowly than Vulkan's its SPIR-V: the first step of ResNet-50 takes 7.3 s (4.6 on `"vulkan"`), of GPT-2 small 6.9 s; the driver keeps compiled kernels on disk, so a second run compiles less.
 - No tensor cores, `cp.async` or tuning by measurement: large networks take 1.7 to 1.9 times PyTorch's step on CUDA (cuBLAS, cuDNN) on the same GPU. Of the benchmarks, the CIFAR-10 CNN trains 1 to 3% slower than on `"webgpu"`.
 - No `fromPixels()` on the GPU (images are read on the host), no `fromBuffer()` or `toBuffer()`, no application's own context; a model on several of its resources is not tested.
 - Results are not bit for bit the CPU's (note 3); subnormal numbers are kept in every width.
 - A long kernel is not split: one past the 2 s after which Windows' watchdog stops it loses the device, and no case makes one.
-- Tested in Node.js 26.13 on Windows 11 on an NVIDIA RTX 3090 (driver 621.01, CUDA 13.5), and each refusal through a stand-in of the driver ([the plan](../plans/2026-12-15-cuda-backend.md), step 5). Not tested: Linux, other GPUs, a driver of CUDA 12, Windows' TCC and MCDM modes, several GPUs.
+- Tested in Node.js 26.13 on Windows 11 and in WSL (Ubuntu) on an NVIDIA RTX 3090 (driver 621.01, CUDA 13.5), and each refusal through a stand-in of the driver ([the plan](../plans/2026-12-15-cuda-backend.md), step 5). Not tested: a native Linux, other GPUs, a driver of CUDA 12, Windows' TCC and MCDM modes, several GPUs.
 
 ### The backends not planned
 

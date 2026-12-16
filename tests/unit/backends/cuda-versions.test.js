@@ -21,12 +21,13 @@ test("a runtime without an FFI, or one it may not use, is refused with what it n
 
 test("a system without NVIDIA's driver, or of a driver library the backend does not know, is refused", () => {
     assert.match(openDriverWith(standInFfi({ "library": false }), "win32").missing, /^there is no NVIDIA driver here \(nvcuda\.dll\): the backend needs NVIDIA's driver of CUDA 13/);
-    assert.match(openDriverWith(standInFfi({ "library": false }), "linux").missing, /\(libcuda\.so\.1\)/);
+    assert.match(openDriverWith(standInFfi({ "library": false }), "linux").missing, /\(libcuda\.so\.1\): the backend needs NVIDIA's driver of CUDA 13 \(R580 or later: NVIDIA's own, .* not Mesa's nouveau or NVK; in WSL, the Windows driver's, which \/usr\/lib\/wsl\/lib holds\)$/);
     assert.equal(openDriverWith(standInFfi(), "darwin").missing, "NVIDIA's driver has no library the backend knows on darwin");
 });
 
 test("a driver that finds no GPU, or does not start, is refused with CUDA's result", () => {
     assert.equal(openDriverWith(standInFfi({ "init": 100 }), "win32").missing, "NVIDIA's driver finds no CUDA GPU here");
+    assert.match(openDriverWith(standInFfi({ "init": 100 }), "linux").missing, /no CUDA GPU here \(on Linux, its device files \/dev\/nvidia\* must be open to the user\)$/);
     assert.equal(openDriverWith(standInFfi({ "init": 999 }), "win32").missing, "NVIDIA's driver could not start (CUDA_ERROR_UNKNOWN)");
 });
 
@@ -65,11 +66,12 @@ test("Kepler GPUs are refused by name, Maxwell and newer taken; a GPU is chosen 
     assert.throws(() => chooseGpu({ "missing": "there is no NVIDIA driver here" }), /The "cuda" backend cannot run here: there is no NVIDIA driver here/);
 });
 
-test("\"auto\" takes the backend on Windows where the first GPU is Maxwell or newer; not on Linux yet, nor on Kepler", () => {
+test("\"auto\" takes the backend on Windows and Linux where the first GPU is Maxwell or newer; not on Kepler", () => {
     const gpusOf = (...list) => describeGpus(openDriverWith(standInFfi({ "gpus": list }), "win32"));
     assert.equal(takenByAuto(gpusOf(RTX_3090), "win32"), true);
     assert.equal(takenByAuto(gpusOf(GTX_980, GTX_780), "win32"), true, "Maxwell first");
-    assert.equal(takenByAuto(gpusOf(RTX_3090), "linux"), false, "Linux: not measured yet");
+    assert.equal(takenByAuto(gpusOf(RTX_3090), "linux"), true, "Linux, measured in WSL");
+    assert.equal(takenByAuto(gpusOf(RTX_3090), "darwin"), false, "a system it was not measured on");
     assert.equal(takenByAuto(gpusOf(GTX_780, RTX_3090), "win32"), false, "Kepler first, which the backend would open");
     assert.equal(takenByAuto([], "win32"), false, "no GPU");
     assert.equal(takenByAuto({ "missing": "no driver" }, "win32"), false, "no driver");

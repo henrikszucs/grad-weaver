@@ -10,7 +10,7 @@ import gw from "gradweaver";
 // --- Pick a backend -------------------------------------------------------------------------
 
 // "auto" takes the fastest backend this machine has: a native GPU backend where it was measured
-// faster (on NVIDIA's GPUs in Node, "cuda" on Windows and "vulkan" elsewhere), then WebGPU, then
+// faster (on NVIDIA's GPUs "cuda", else "vulkan"), then WebGPU, then
 // WebGL, then the CPU ("wasm", or "js" where WebAssembly cannot run).
 const resource = await gw.backend.addResource({ "backend": "auto" });
 console.log(gw.backend.listResources());   // shows which backend was picked

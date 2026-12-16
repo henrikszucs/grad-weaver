@@ -2,7 +2,7 @@
 // of shared blocks of device memory, counted in gw.memory() as asked for; allocations past the
 // resource's limit or the GPU's are OutOfMemoryErrors; a freed buffer is refused, and a removed
 // resource's device throws ResourceLostError, its pending reads too; reads given up reject; the
-// GPUs are listed and chosen as on the other GPU backends, and "auto" takes the backend first on Windows
+// GPUs are listed and chosen as on the other GPU backends, and "auto" takes the backend first
 // while it is built; the probe's kernel, PTX written by hand, calculates as the backend needs;
 // PTX the driver refuses fails with its JIT's log; and the "ptx" option caps the ISA. Run in Node
 // by tests/cuda/cuda-device.test.js; like the other GPU cases, nothing of Node is used here.
@@ -86,7 +86,7 @@ add("a freed buffer is refused, a removed resource's device throws ResourceLostE
     device.free(buffer);
 });
 
-add("listDevices() names each GPU with its UUID, the device option chooses one by index or name, and \"auto\" takes the backend on Windows", async () => {
+add("listDevices() names each GPU with its UUID, the device option chooses one by index or name, and \"auto\" takes the backend", async () => {
     const listed = await gw.backend.listDevices("cuda");
     check(listed.length > 0 && listed.every((each, index) => each.index === index && each.vendor === "nvidia" && /^GPU-[0-9a-f]{8}-/.test(each.uuid)), `the GPUs: ${JSON.stringify(listed)}`);
     for (const chosen of [0, listed[0].name, listed[0].name.toUpperCase()]) {
@@ -96,10 +96,10 @@ add("listDevices() names each GPU with its UUID, the device option chooses one b
     }
     await rejects(gw.backend.addResource({ "backend": "cuda", "device": listed.length }), (error) => error instanceof RangeError && /has no GPU/.test(error.message), "an index out of the list");
     await rejects(gw.backend.addResource({ "backend": "cuda", "device": "no such gpu" }), (error) => error instanceof RangeError && /has no GPU named/.test(error.message), "a name no GPU has");
-    // "auto" opens the first GPU: on Windows, where the backend was measured, with this backend.
+    // "auto" opens the first GPU with this backend, on Windows and Linux, where it was measured.
     const auto = await gw.backend.addResource({ "backend": "auto" });
     const taken = gw.backend.listResources().find((each) => each.id === auto).backend;
-    check((taken === "cuda") === (globalThis.process?.platform === "win32"), `"auto" took "${taken}" on ${globalThis.process?.platform}`);
+    check(taken === "cuda", `"auto" took "${taken}"`);
     await gw.backend.removeResource(auto);
 });
 

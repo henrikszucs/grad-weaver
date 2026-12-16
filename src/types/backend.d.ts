@@ -20,7 +20,7 @@ export namespace backend {
         id?: string;
         /**
          * Which backend runs the resource. "auto" picks the fastest local backend that is
-         * available: "cuda" on NVIDIA's GPUs on Windows (on Linux once it is measured there), "vulkan"
+         * available: "cuda" on NVIDIA's GPUs (Node.js 26.9 or later, Windows and Linux), "vulkan"
          * on NVIDIA's GPUs (the vendor it was measured faster than "webgpu" on), then "webgpu", "webgl2", "webgl", "wasm", "js",
          * passing over WebGL where the browser's renderer is software (SwiftShader, llvmpipe), on
          * which "wasm" is faster, over a GPU that its probe refuses (`errors.DeviceRefusedError`),

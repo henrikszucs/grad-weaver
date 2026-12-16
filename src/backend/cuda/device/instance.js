@@ -69,13 +69,16 @@ function uuidText(bytes) {
 // GPUs as gw.backend.listDevices("cuda") gives them.
 const devicesOf = (gpus) => (Array.isArray(gpus) ? gpus.map(({ index, name, uuid }) => ({ index, name, "vendor": "nvidia", uuid, "powerPreference": "high-performance" })) : []);
 
+// The systems on which "auto" takes the backend: those it was measured on (docs/plans/
+// 2026-12-15-cuda-backend.md, steps 4 and 7: Linux in WSL, on Windows' driver).
+const MEASURED_ON = new Set(["win32", "linux"]);
+
 /**
- * True if "auto" takes the backend where the driver has `gpus` (listGpus()'s): the first, which it
- * opens, is Maxwell or newer, on Windows, where the backend was measured (docs/plans/
- * 2026-12-15-cuda-backend.md, step 4); on Linux once it is measured there (step 7).
+ * True if "auto" takes the backend where the driver has `gpus` (listGpus()'s) on `platform`
+ * (Node's): the first, which it opens, is Maxwell or newer, on a system it was measured on.
  */
 export function takenByAuto(gpus, platform) {
-    return Array.isArray(gpus) && gpus.length > 0 && platform === "win32" && !olderThanMaxwell(gpus[0]);
+    return Array.isArray(gpus) && gpus.length > 0 && MEASURED_ON.has(platform) && !olderThanMaxwell(gpus[0]);
 }
 
 // True for a GPU of a compute capability before Maxwell's.
