@@ -1,0 +1,850 @@
+{
+    "environment": {
+        "date": "2026-12-16T02:30:37.485Z",
+        "node": "v26.13.0",
+        "platform": "win32 x64",
+        "cpu": "12th Gen Intel(R) Core(TM) i7-12700KF (20 threads)"
+    },
+    "warmup": 10,
+    "settle": {
+        "tolerance": 0.05,
+        "most": 10
+    },
+    "calls": 100,
+    "runs": 3,
+    "skipped": {},
+    "results": [
+        {
+            "benchmark": "mnist",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "batch": 1,
+            "msPerCall": 0.16487799999999994,
+            "samplesPerSecond": 6065.090551801941,
+            "parameters": 101770
+        },
+        {
+            "benchmark": "mnist",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "batch": 128,
+            "msPerCall": 0.19997299999999996,
+            "samplesPerSecond": 640086.411665575,
+            "parameters": 101770
+        },
+        {
+            "benchmark": "mnist",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "batch": 1,
+            "msPerCall": 0.11510899999999964,
+            "samplesPerSecond": 8687.418012492533,
+            "parameters": 101770
+        },
+        {
+            "benchmark": "mnist",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "batch": 128,
+            "msPerCall": 0.1481200000000001,
+            "samplesPerSecond": 864164.1911963266,
+            "parameters": 101770
+        },
+        {
+            "benchmark": "mnist",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "batch": 1,
+            "msPerCall": 0.06161499999999989,
+            "samplesPerSecond": 16229.814168627798,
+            "parameters": 101770
+        },
+        {
+            "benchmark": "mnist",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "batch": 128,
+            "msPerCall": 0.11738,
+            "samplesPerSecond": 1090475.379110581,
+            "parameters": 101770
+        },
+        {
+            "benchmark": "mnist",
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 1,
+            "parameters": 101770,
+            "msPerCall": 0.12142300009145401,
+            "samplesPerSecond": 8235.67198345301
+        },
+        {
+            "benchmark": "mnist",
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 128,
+            "parameters": 101770,
+            "msPerCall": 0.15616899996530265,
+            "samplesPerSecond": 819624.8937269164
+        },
+        {
+            "benchmark": "mnist",
+            "framework": "ONNX Runtime",
+            "version": "1.32.0",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 1,
+            "parameters": 101770,
+            "msPerCall": 0.06900199994561262,
+            "samplesPerSecond": 14492.333566971973
+        },
+        {
+            "benchmark": "mnist",
+            "framework": "ONNX Runtime",
+            "version": "1.32.0",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 128,
+            "parameters": 101770,
+            "msPerCall": 0.09962600001017563,
+            "samplesPerSecond": 1284805.1712095868
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "batch": 1,
+            "msPerCall": 0.21804399999999988,
+            "samplesPerSecond": 4586.230302140855,
+            "parameters": 220234
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "batch": 128,
+            "msPerCall": 0.40469699999999986,
+            "samplesPerSecond": 316286.0115098458,
+            "parameters": 220234
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "batch": 1,
+            "msPerCall": 0.14965100000000006,
+            "samplesPerSecond": 6682.213951126284,
+            "parameters": 220234
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "batch": 128,
+            "msPerCall": 0.3006220000000008,
+            "samplesPerSecond": 425783.87476631673,
+            "parameters": 220234
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "batch": 1,
+            "msPerCall": 0.05975099999999998,
+            "samplesPerSecond": 16736.121571187097,
+            "parameters": 220234
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "batch": 128,
+            "msPerCall": 0.22462499999999977,
+            "samplesPerSecond": 569838.619922093,
+            "parameters": 220234
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 1,
+            "parameters": 220234,
+            "msPerCall": 0.32259900006465614,
+            "samplesPerSecond": 3099.823619414745
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 128,
+            "parameters": 220234,
+            "msPerCall": 0.4118289999314584,
+            "samplesPerSecond": 310808.6123641203
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "framework": "ONNX Runtime",
+            "version": "1.32.0",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 1,
+            "parameters": 220234,
+            "msPerCall": 0.12400499996147119,
+            "samplesPerSecond": 8064.190962547508
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "framework": "ONNX Runtime",
+            "version": "1.32.0",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 128,
+            "parameters": 220234,
+            "msPerCall": 0.27125400010845624,
+            "samplesPerSecond": 471882.4420978913
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "batch": 1,
+            "msPerCall": 0.1554989999999998,
+            "samplesPerSecond": 6430.909523533922,
+            "parameters": 101770
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "batch": 128,
+            "msPerCall": 0.20926199999999995,
+            "samplesPerSecond": 611673.4046315147,
+            "parameters": 101770
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "batch": 1,
+            "msPerCall": 0.1110050000000001,
+            "samplesPerSecond": 9008.60321607134,
+            "parameters": 101770
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "batch": 128,
+            "msPerCall": 0.14392499999999983,
+            "samplesPerSecond": 889352.0931040483,
+            "parameters": 101770
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "batch": 1,
+            "msPerCall": 0.07574299999999994,
+            "samplesPerSecond": 13202.540168728474,
+            "parameters": 101770
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "batch": 128,
+            "msPerCall": 0.11453599999999994,
+            "samplesPerSecond": 1117552.559893833,
+            "parameters": 101770
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 1,
+            "parameters": 101770,
+            "msPerCall": 0.10231599997496232,
+            "samplesPerSecond": 9773.642443456638
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 128,
+            "parameters": 101770,
+            "msPerCall": 0.16889899998204783,
+            "samplesPerSecond": 757849.3656777425
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "framework": "ONNX Runtime",
+            "version": "1.32.0",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 1,
+            "parameters": 101770,
+            "msPerCall": 0.05763900000602007,
+            "samplesPerSecond": 17349.364143992014
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "framework": "ONNX Runtime",
+            "version": "1.32.0",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 128,
+            "parameters": 101770,
+            "msPerCall": 0.0963709999632556,
+            "samplesPerSecond": 1328200.3927405956
+        },
+        {
+            "benchmark": "cifar10",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "batch": 1,
+            "msPerCall": 0.21110500000000001,
+            "samplesPerSecond": 4736.979228346083,
+            "parameters": 1707274
+        },
+        {
+            "benchmark": "cifar10",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "batch": 128,
+            "msPerCall": 0.38204899999999953,
+            "samplesPerSecond": 335035.5582660867,
+            "parameters": 1707274
+        },
+        {
+            "benchmark": "cifar10",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "batch": 1,
+            "msPerCall": 0.1328740000000005,
+            "samplesPerSecond": 7525.9268178875955,
+            "parameters": 1707274
+        },
+        {
+            "benchmark": "cifar10",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "batch": 128,
+            "msPerCall": 0.2899969999999996,
+            "samplesPerSecond": 441383.8763849287,
+            "parameters": 1707274
+        },
+        {
+            "benchmark": "cifar10",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "batch": 1,
+            "msPerCall": 0.08405699999999967,
+            "samplesPerSecond": 11896.68915140921,
+            "parameters": 1707274
+        },
+        {
+            "benchmark": "cifar10",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "batch": 128,
+            "msPerCall": 0.24502899999999955,
+            "samplesPerSecond": 522387.1460112894,
+            "parameters": 1707274
+        },
+        {
+            "benchmark": "cifar10",
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 1,
+            "parameters": 1707274,
+            "msPerCall": 0.1916170000913553,
+            "samplesPerSecond": 5218.7436371681015
+        },
+        {
+            "benchmark": "cifar10",
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 128,
+            "parameters": 1707274,
+            "msPerCall": 0.29770599998300895,
+            "samplesPerSecond": 429954.3845515555
+        },
+        {
+            "benchmark": "cifar10",
+            "framework": "ONNX Runtime",
+            "version": "1.32.0",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 1,
+            "parameters": 1707274,
+            "msPerCall": 0.06806799996411428,
+            "samplesPerSecond": 14691.191169524653
+        },
+        {
+            "benchmark": "cifar10",
+            "framework": "ONNX Runtime",
+            "version": "1.32.0",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 128,
+            "parameters": 1707274,
+            "msPerCall": 0.20226400010869838,
+            "samplesPerSecond": 632836.2928213212
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "batch": 1,
+            "msPerCall": 0.21158500000000002,
+            "samplesPerSecond": 4726.2329560224025,
+            "parameters": 122570
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "batch": 128,
+            "msPerCall": 0.6352310000000011,
+            "samplesPerSecond": 201501.50102875926,
+            "parameters": 122570
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "batch": 1,
+            "msPerCall": 0.1675709999999998,
+            "samplesPerSecond": 5967.61969553205,
+            "parameters": 122570
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "batch": 128,
+            "msPerCall": 0.5232409999999993,
+            "samplesPerSecond": 244629.14794521107,
+            "parameters": 122570
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "batch": 1,
+            "msPerCall": 0.06794399999999996,
+            "samplesPerSecond": 14718.003061344645,
+            "parameters": 122570
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "batch": 128,
+            "msPerCall": 0.4339709999999991,
+            "samplesPerSecond": 294950.5842556306,
+            "parameters": 122570
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 1,
+            "parameters": 122570,
+            "msPerCall": 0.32364400001824833,
+            "samplesPerSecond": 3089.814734534291
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 128,
+            "parameters": 122570,
+            "msPerCall": 0.5978989999857731,
+            "samplesPerSecond": 214082.98057539103
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "framework": "ONNX Runtime",
+            "version": "1.32.0",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 1,
+            "parameters": 122570,
+            "msPerCall": 0.167963999992935,
+            "samplesPerSecond": 5953.656736217658
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "framework": "ONNX Runtime",
+            "version": "1.32.0",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 128,
+            "parameters": 122570,
+            "msPerCall": 0.4250720000709407,
+            "samplesPerSecond": 301125.4563430147
+        },
+        {
+            "benchmark": "cifar100",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "batch": 1,
+            "msPerCall": 0.22104100000000015,
+            "samplesPerSecond": 4524.047574884295,
+            "parameters": 1730404
+        },
+        {
+            "benchmark": "cifar100",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "batch": 128,
+            "msPerCall": 0.4390059999999994,
+            "samplesPerSecond": 291567.7690054354,
+            "parameters": 1730404
+        },
+        {
+            "benchmark": "cifar100",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "batch": 1,
+            "msPerCall": 0.13608099999999979,
+            "samplesPerSecond": 7348.564457933154,
+            "parameters": 1730404
+        },
+        {
+            "benchmark": "cifar100",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "batch": 128,
+            "msPerCall": 0.3334190000000001,
+            "samplesPerSecond": 383901.33735629934,
+            "parameters": 1730404
+        },
+        {
+            "benchmark": "cifar100",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "batch": 1,
+            "msPerCall": 0.09741099999999961,
+            "samplesPerSecond": 10265.7810719529,
+            "parameters": 1730404
+        },
+        {
+            "benchmark": "cifar100",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "batch": 128,
+            "msPerCall": 0.27585699999999974,
+            "samplesPerSecond": 464008.52615666855,
+            "parameters": 1730404
+        },
+        {
+            "benchmark": "cifar100",
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 1,
+            "parameters": 1730404,
+            "msPerCall": 0.1890389999607578,
+            "samplesPerSecond": 5289.913722605324
+        },
+        {
+            "benchmark": "cifar100",
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 128,
+            "parameters": 1730404,
+            "msPerCall": 0.29184400002122857,
+            "samplesPerSecond": 438590.479813494
+        },
+        {
+            "benchmark": "cifar100",
+            "framework": "ONNX Runtime",
+            "version": "1.32.0",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 1,
+            "parameters": 1730404,
+            "msPerCall": 0.08492900000419468,
+            "samplesPerSecond": 11774.541086679576
+        },
+        {
+            "benchmark": "cifar100",
+            "framework": "ONNX Runtime",
+            "version": "1.32.0",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 128,
+            "parameters": 1730404,
+            "msPerCall": 0.21024100002250634,
+            "samplesPerSecond": 608825.1101654653
+        },
+        {
+            "benchmark": "california-housing",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "batch": 1,
+            "msPerCall": 0.1619999999999999,
+            "samplesPerSecond": 6172.839506172844,
+            "parameters": 4801
+        },
+        {
+            "benchmark": "california-housing",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "batch": 64,
+            "msPerCall": 0.16765199999999994,
+            "samplesPerSecond": 381743.13458831405,
+            "parameters": 4801
+        },
+        {
+            "benchmark": "california-housing",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "batch": 1,
+            "msPerCall": 0.116481,
+            "samplesPerSecond": 8585.091130742352,
+            "parameters": 4801
+        },
+        {
+            "benchmark": "california-housing",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "batch": 64,
+            "msPerCall": 0.10567900000000009,
+            "samplesPerSecond": 605607.5473840587,
+            "parameters": 4801
+        },
+        {
+            "benchmark": "california-housing",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "batch": 1,
+            "msPerCall": 0.05379199999999997,
+            "samplesPerSecond": 18590.12492563951,
+            "parameters": 4801
+        },
+        {
+            "benchmark": "california-housing",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "batch": 64,
+            "msPerCall": 0.05396000000000015,
+            "samplesPerSecond": 1186063.7509266092,
+            "parameters": 4801
+        },
+        {
+            "benchmark": "california-housing",
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 1,
+            "parameters": 4801,
+            "msPerCall": 0.17649799992796034,
+            "samplesPerSecond": 5665.786583463617
+        },
+        {
+            "benchmark": "california-housing",
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 64,
+            "parameters": 4801,
+            "msPerCall": 0.13132399995811284,
+            "samplesPerSecond": 487344.2784290265
+        },
+        {
+            "benchmark": "california-housing",
+            "framework": "ONNX Runtime",
+            "version": "1.32.0",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 1,
+            "parameters": 4801,
+            "msPerCall": 0.06767700004274957,
+            "samplesPerSecond": 14776.068669833612
+        },
+        {
+            "benchmark": "california-housing",
+            "framework": "ONNX Runtime",
+            "version": "1.32.0",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 64,
+            "parameters": 4801,
+            "msPerCall": 0.07122499999240972,
+            "samplesPerSecond": 898560.898656656
+        },
+        {
+            "benchmark": "shakespeare",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "batch": 1,
+            "msPerCall": 0.399348,
+            "samplesPerSecond": 2504.0816530945444,
+            "parameters": 112577
+        },
+        {
+            "benchmark": "shakespeare",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "batch": 64,
+            "msPerCall": 1.4457369999999992,
+            "samplesPerSecond": 44268.07918729342,
+            "parameters": 112577
+        },
+        {
+            "benchmark": "shakespeare",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "batch": 1,
+            "msPerCall": 0.37058199999999997,
+            "samplesPerSecond": 2698.458101041065,
+            "parameters": 112577
+        },
+        {
+            "benchmark": "shakespeare",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "batch": 64,
+            "msPerCall": 1.0237760000000002,
+            "samplesPerSecond": 62513.674866377005,
+            "parameters": 112577
+        },
+        {
+            "benchmark": "shakespeare",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "batch": 1,
+            "msPerCall": 0.18477000000000032,
+            "samplesPerSecond": 5412.13400443794,
+            "parameters": 112577
+        },
+        {
+            "benchmark": "shakespeare",
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "batch": 64,
+            "msPerCall": 0.9864229999999998,
+            "samplesPerSecond": 64880.88781384863,
+            "parameters": 112577
+        },
+        {
+            "benchmark": "shakespeare",
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 1,
+            "parameters": 112577,
+            "msPerCall": 1.0872910000034608,
+            "samplesPerSecond": 919.7169846865439
+        },
+        {
+            "benchmark": "shakespeare",
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 64,
+            "parameters": 112577,
+            "msPerCall": 1.3270740000007208,
+            "samplesPerSecond": 48226.398829277976
+        },
+        {
+            "benchmark": "shakespeare",
+            "framework": "ONNX Runtime",
+            "version": "1.32.0",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 1,
+            "parameters": 112577,
+            "msPerCall": 0.3599689999828115,
+            "samplesPerSecond": 2778.016996040631
+        },
+        {
+            "benchmark": "shakespeare",
+            "framework": "ONNX Runtime",
+            "version": "1.32.0",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "batch": 64,
+            "parameters": 112577,
+            "msPerCall": 0.6081219999759924,
+            "samplesPerSecond": 105242.04025265755
+        }
+    ]
+}

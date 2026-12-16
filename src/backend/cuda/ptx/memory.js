@@ -12,6 +12,9 @@ import { scalarsOf } from "./writer.js";
 
 export const SPACES = { [StorageClass.Workgroup]: "shared", [StorageClass.Function]: "local", [StorageClass.Private]: "local", [StorageClass.PushConstant]: "param", [StorageClass.PhysicalStorageBuffer]: "global" };
 const EXPLICIT = new Set(["param", "global"]);
+// The spaces whose addresses fit 32 bits.
+export const NARROW = new Set(["shared", "local"]);
+const U32 = { "kind": "int", "width": 32, "signed": false };
 const U64 = { "kind": "int", "width": 64, "signed": false };
 const sizeOf = (scalar) => (scalar.kind === "bool" ? 4 : scalar.width / 8);
 // The alignment an address keeps once `offset` bytes are added to one of `align`.
@@ -60,11 +63,23 @@ function advance(w, scope, pointer, step, indexId) {
     }
     const index = w.value(scope, indexId);
     const scalar = index.type;
+    const align = Math.min(pointer.align, alignAfter(pointer.align, step.stride));
+    if (NARROW.has(pointer.space)) {
+        // Shared and local memory by 32-bit addresses, as nvcc writes them.
+        let position = index.regs[0];
+        if (scalar.width === 64) {
+            position = w.reg(U32);
+            w.emit(`cvt.u32.u64 ${position}, ${index.regs[0]};`);
+        }
+        const address = w.reg(U32);
+        w.emit(`mad.lo.u32 ${address}, ${position}, ${step.stride}, ${pointer.address};`);
+        return { ...pointer, "type": step.type, address, align };
+    }
     const product = w.reg(U64);
     w.emit(scalar.width === 64 ? `mul.lo.u64 ${product}, ${index.regs[0]}, ${step.stride};` : `mul.wide.${opType(scalar)} ${product}, ${index.regs[0]}, ${step.stride};`);
     const address = w.reg(U64);
     w.emit(`add.u64 ${address}, ${pointer.address}, ${product};`);
-    return { ...pointer, "type": step.type, address, "align": Math.min(pointer.align, alignAfter(pointer.align, step.stride)) };
+    return { ...pointer, "type": step.type, address, align };
 }
 
 // [address+offset], as an operand of a load or store.

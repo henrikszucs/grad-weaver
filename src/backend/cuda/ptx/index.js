@@ -4,11 +4,15 @@
 // source, in the same dtypes. reader.js reads the module; the entry point is written as one PTX
 // kernel, every function it calls inlined (control.js), its values in registers (writer.js), its
 // push constants (the buffers' addresses) its one parameter, its variables in registers, local
-// or shared memory (globals.js, memory.js).
+// or shared memory (globals.js, memory.js); then its small branches become predicated instructions
+// (predicate.js, over its blocks, blocks.js; speculate.js).
 
+import { blocksOf, linesOf } from "./blocks.js";
 import { declareGlobals } from "./globals.js";
 import { inline } from "./control.js";
+import { predicate } from "./predicate.js";
 import { readModule } from "./reader.js";
+import { settersOf } from "./speculate.js";
 import { Writer } from "./writer.js";
 
 // The oldest PTX ISA that has a GPU's .target, by compute capability; a kernel is written at it,
@@ -36,9 +40,11 @@ export function writePtx(words, target) {
     declareGlobals(w);
     const entry = module.functions.find((fn) => fn.id === module.entry);
     inline(w, entry, []);
+    // Small branches, which ptxas leaves as they are, as predicated instructions (predicate.js).
+    w.lines = linesOf(predicate(w, blocksOf(w.lines), settersOf([...w.preamble, ...w.lines])));
     const pushConstants = [...module.variables.values()].find((variable) => variable.type.pointee.kind === "struct");
     const paramBytes = 8 * (pushConstants?.type.pointee.members.length ?? 0);
     const [major, minor] = target.capability;
-    const ptx = [`.version ${isaFor(target.capability, target.isa)}`, `.target sm_${major}${minor}`, ".address_size 64", "", w.text("main", paramBytes), ""].join("\n");
+    const ptx = [`.version ${isaFor(target.capability, target.isa)}`, `.target sm_${major}${minor}`, ".address_size 64", "", ...w.declarations, w.text("main", paramBytes), ""].join("\n");
     return { ptx, "workgroupSize": module.workgroupSize, paramBytes };
 }

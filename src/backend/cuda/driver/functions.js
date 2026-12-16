@@ -44,6 +44,7 @@ export const CUDA_13 = {
     "recordEvent": fn("cuEventRecord", 2000, RESULT, H, H),
     "queryEvent": fn("cuEventQuery", 2000, RESULT, H),
     "destroyEvent": fn("cuEventDestroy_v2", 4000, RESULT, H),
+    "elapsedTime": fn("cuEventElapsedTime", 2000, RESULT, P, H, H),
 
     // Memory of the device, and pinned memory of the host
     "allocate": fn("cuMemAlloc_v2", 3020, RESULT, P, H),
@@ -59,7 +60,17 @@ export const CUDA_13 = {
     "loadModule": fn("cuModuleLoadDataEx", 2010, RESULT, P, P, U32, P, P),
     "unloadModule": fn("cuModuleUnload", 2000, RESULT, H),
     "kernel": fn("cuModuleGetFunction", 2000, RESULT, P, H, P),
-    "launch": fn("cuLaunchKernel", 4000, RESULT, H, U32, U32, U32, U32, U32, U32, U32, H, P, P)
+    // Its parameters' and extra's addresses as values (bigints), not typed arrays: node:ffi takes a
+    // pointer's conversion the slow way, and a launch cost 5.3 µs on the host.
+    "launch": fn("cuLaunchKernel", 4000, RESULT, H, U32, U32, U32, U32, U32, U32, U32, H, H, H),
+
+    // Graphs of launches, captured from the stream and launched with one call (device/launches.js)
+    "beginCapture": fn("cuStreamBeginCapture_v2", 10010, RESULT, H, U32),
+    "endCapture": fn("cuStreamEndCapture", 10000, RESULT, H, P),
+    "instantiateGraph": fn("cuGraphInstantiateWithFlags", 11040, RESULT, P, H, H),
+    "launchGraph": fn("cuGraphLaunch", 10000, RESULT, H, H),
+    "destroyGraph": fn("cuGraphDestroy", 10000, RESULT, H),
+    "destroyGraphExec": fn("cuGraphExecDestroy", 10000, RESULT, H)
 };
 
 /** A profile's signatures, by symbol, as the FFIs open a library with them. */

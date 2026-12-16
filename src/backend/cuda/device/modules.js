@@ -8,7 +8,7 @@
 import { cell } from "../driver/index.js";
 import { CudaError } from "../driver/results.js";
 import { writePtx } from "../ptx/index.js";
-import { PUSH_BYTES } from "./target.js";
+import { Timing } from "./timing.js";
 
 // CUjit_option values (cuda.h): where the JIT writes its errors, and how many bytes it may.
 const ERROR_LOG_BUFFER = 5;
@@ -28,15 +28,12 @@ export class Modules {
     #pointerOf;
     // source -> { handle, kernels: Map(name -> CUfunction) }
     #modules = new Map();
-    // The push constants of a launch, copied in for each: the driver reads them as it launches.
-    #constants = cell(Uint8Array, PUSH_BYTES);
-    #parameters = cell(BigUint64Array, 1);
+    #timing = null;
 
     /** `context` is { driver } of the device. */
     constructor({ driver: { cu, pointerOf } }) {
         this.#cu = cu;
         this.#pointerOf = pointerOf;
-        this.#parameters[0] = pointerOf(this.#constants);
     }
 
     /** The kernel of a SPIR-V module, written as PTX for `target`: { kernel, block } for dispatch(). */
@@ -45,10 +42,18 @@ export class Modules {
         return { "kernel": this.kernel(ptx, "main"), "block": workgroupSize };
     }
 
-    /** Queues a run of a pipeline over a grid of workgroups on `stream`, its push constants bytes. */
-    dispatch(stream, { kernel, block }, constants, grid) {
-        this.#constants.set(constants);
-        stream.check(this.#cu.launch(kernel, grid[0], grid[1], grid[2], block[0], block[1], block[2], 0, stream.handle, this.#parameters, null), "cuLaunchKernel");
+    /**
+     * Queues a run of a pipeline over a grid of workgroups on `stream`, its push constants bytes:
+     * held with the stream's launches (launches.js); launched at once, timed, for a tool's
+     * `timing` where there is one (timing.js).
+     */
+    dispatch(stream, { kernel, block }, constants, grid, timing = null) {
+        if (timing === null) {
+            stream.launches.hold(kernel, block, grid, constants);
+        } else {
+            this.#timing ??= new Timing(this.#cu);
+            this.#timing.around(stream, timing, () => stream.launches.now(stream.handle, kernel, block, grid, constants));
+        }
     }
 
     /** The kernel `name` of the module of PTX `source`, compiled once: a CUfunction for launch(). */
@@ -80,7 +85,7 @@ export class Modules {
         pointers.forEach((_, k) => {
             pointers[k] = base + BigInt(8 * k);
         });
-        stream.check(this.#cu.launch(kernel, grid[0], grid[1], grid[2], block[0], block[1], block[2], shared, stream.handle, pointers, null), "cuLaunchKernel");
+        stream.check(this.#cu.launch(kernel, grid[0], grid[1], grid[2], block[0], block[1], block[2], shared, stream.handle, this.#pointerOf(pointers), 0n), "cuLaunchKernel");
     }
 
     #load(source) {
@@ -102,6 +107,7 @@ export class Modules {
     }
 
     destroy() {
+        this.#timing?.destroy();
         for (const { handle } of this.#modules.values()) {
             this.#cu.unloadModule(handle);
         }

@@ -88,10 +88,15 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, aAlongK, bAlongN, pr
     // invocation. Element e of a tile is (m, k) or (k, n), with the dimension that is contiguous
     // in memory varying fastest. Workgroup memory holds [k][m] and [k][n], one longer than a tile
     // row so that a column is not read from one memory bank.
+    // Element `invocation + offset` of a tile as its index along a dimension of `size` and across
+    // it, [e / size, e % size], written without the offset where size divides it (it does: sizes
+    // are 16 to 128, offsets multiples of 256), so that an invocation's loads share what they
+    // compute from the index along: a compiler that does not see (e + 256) % 64 as e % 64 (ptxas)
+    // took ResNet-50's kernel gradients apart again for each.
+    const split = (offset, size) => (offset % size === 0 ? [`invocation / ${size}u + ${offset / size}u`, `invocation % ${size}u`] : [`(invocation + ${offset}u) / ${size}u`, `(invocation + ${offset}u) % ${size}u`]);
     const loads = [
         ...indices(rows).flatMap((r) => {
-            const e = `invocation + ${r * TILE * TILE}u`;
-            const [m, k] = aAlongK ? [`(${e}) / ${TILE}u`, `(${e}) % ${TILE}u`] : [`(${e}) % ${tileM}u`, `(${e}) / ${tileM}u`];
+            const [m, k] = aAlongK ? split(r * TILE * TILE, TILE) : split(r * TILE * TILE, tileM).reverse();
             return [
                 "{",
                 `    let mLocal = ${m};`,
@@ -107,8 +112,7 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, aAlongK, bAlongN, pr
             ];
         }),
         ...indices(columns).flatMap((c) => {
-            const e = `invocation + ${c * TILE * TILE}u`;
-            const [k, n] = bAlongN ? [`(${e}) / ${tileN}u`, `(${e}) % ${tileN}u`] : [`(${e}) % ${TILE}u`, `(${e}) / ${TILE}u`];
+            const [k, n] = bAlongN ? split(c * TILE * TILE, tileN) : split(c * TILE * TILE, TILE).reverse();
             return [
                 "{",
                 `    let kLocal = ${k};`,

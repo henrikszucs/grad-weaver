@@ -279,7 +279,7 @@ node tests/bench/gradient-accuracy.mjs mnist --epochs 5 --dtypes float16,fp8_e5m
 
 ## Baselines
 
-`baselines/` holds results of `compare.mjs` on the machine GradWeaver is developed on (and of `inference.mjs` there: `2026-12-13-inference-gpu.json`, `-cpu.json`, before the inference-speed plan's kernels, at commit 25ea956; the CPU's with `--calls 30`, the machine otherwise idle), under Windows and in WSL, of `browser.mjs` on a laptop and on that machine (`2026-12-15-browser-gpu.json`, with `browser-inference.mjs`'s `2026-12-15-browser-inference-gpu.json`), of `"vulkan"` beside `"webgpu"` and PyTorch on the GPU (`2026-12-15-vulkan-gpu.json`, `2026-12-15-vulkan-inference-gpu.json`), and of `quantized.mjs` in WSL. They are the reference that later work is measured against. To see how much a change gained, measure GradWeaver alone against the baseline of the system you are on:
+`baselines/` holds results of `compare.mjs` on the machine GradWeaver is developed on (and of `inference.mjs` there: `2026-12-13-inference-gpu.json`, `-cpu.json`, before the inference-speed plan's kernels, at commit 25ea956; the CPU's with `--calls 30`, the machine otherwise idle), under Windows and in WSL, of `browser.mjs` on a laptop and on that machine (`2026-12-15-browser-gpu.json`, with `browser-inference.mjs`'s `2026-12-15-browser-inference-gpu.json`), of `"vulkan"` beside `"webgpu"` and PyTorch on the GPU (`2026-12-15-vulkan-gpu.json`, `2026-12-15-vulkan-inference-gpu.json`), of `"cuda"` beside them (`2026-12-16-cuda-gpu.json`, `2026-12-16-cuda-inference-gpu.json`), and of `quantized.mjs` in WSL. They are the reference that later work is measured against. To see how much a change gained, measure GradWeaver alone against the baseline of the system you are on:
 
 ```sh
 npm run bench:compare -- --devices gpu --runs 5 --frameworks gradweaver --baseline tests/bench/baselines/2026-11-30-gpu.json
@@ -661,3 +661,31 @@ The large networks (`large.mjs --networks resnet50,gpt2 --backends webgpu,vulkan
 | GPT-2 small, PyTorch (CUDA) | 197.4 | 60.8 | | |
 
 Our predictions bring the scores into host memory, which for GPT-2 is 823 MB and most of the time (the GPU's work is 78 ms on `"vulkan"`); PyTorch's leave them on the GPU.
+
+### `"cuda"` on the GPU, 2026-12-16
+
+`2026-12-16-cuda-gpu.json` (`compare.mjs --devices gpu --runs 5 --frameworks gradweaver,pytorch`) and `2026-12-16-cuda-inference-gpu.json` (`inference.mjs --devices gpu --frameworks gradweaver,pytorch,onnxruntime`), at the end of step 4 of [the CUDA plan](../../docs/plans/2026-12-15-cuda-backend.md), on the machine above (NVIDIA's driver 621.01, CUDA 13.5, Node 26.13), whose findings say how each number came about. Milliseconds per training step and per prediction (batch 1, then the benchmark's):
+
+| Benchmark | Step: `"cuda"` | `"vulkan"` | `"webgpu"` | PyTorch (CUDA) | Prediction: `"cuda"` | `"vulkan"` | `"webgpu"` | PyTorch (CUDA) | ONNX Runtime (CUDA) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `mnist` | 0.54 | 0.59 | 0.70 | 1.30 | 0.062, 0.117 | 0.115, 0.148 | 0.165, 0.200 | 0.121, 0.156 | 0.069, 0.100 |
+| `mnist-cnn` | 0.81 | 0.80 | 0.89 | 1.63 | 0.060, 0.225 | 0.150, 0.301 | 0.218, 0.405 | 0.323, 0.412 | 0.124, 0.271 |
+| `fashion-mnist` | 0.46 | 0.50 | 0.64 | 1.17 | 0.076, 0.115 | 0.111, 0.144 | 0.155, 0.209 | 0.102, 0.169 | 0.058, 0.096 |
+| `cifar10` | 0.81 | 0.98 | 1.09 | 1.45 | 0.084, 0.245 | 0.133, 0.290 | 0.211, 0.382 | 0.192, 0.298 | 0.068, 0.202 |
+| `cifar10-cnn` | 1.33 | 1.30 | 1.29 | 1.90 | 0.068, 0.434 | 0.168, 0.523 | 0.212, 0.635 | 0.324, 0.598 | 0.168, 0.425 |
+| `cifar100` | 1.00 | 0.92 | 1.09 | 1.31 | 0.097, 0.276 | 0.136, 0.333 | 0.221, 0.439 | 0.189, 0.292 | 0.085, 0.210 |
+| `california-housing` | 0.22 | 0.29 | 0.43 | 1.29 | 0.054, 0.054 | 0.116, 0.106 | 0.162, 0.168 | 0.176, 0.131 | 0.068, 0.071 |
+| `shakespeare` | 2.08 | 2.20 | 2.25 | 4.26 | 0.185, 0.986 | 0.371, 1.024 | 0.399, 1.446 | 1.087, 1.327 | 0.360, 0.608 |
+
+The large networks (`large.mjs --backends cuda,vulkan,webgpu --runs 5`; PyTorch's from the section above, of the day before), in milliseconds:
+
+| | Training step | Prediction | First step | Planned peak |
+| --- | ---: | ---: | ---: | ---: |
+| ResNet-50, batch 16, `"cuda"` | 80.7 | 15.1 | 7.3 s | 3,062 MB |
+| ResNet-50, `"vulkan"` | 84.2 | 16.1 | 4.6 s | 3,062 MB |
+| ResNet-50, `"webgpu"` | 85.7 | 16.6 | 5.5 s | 3,507 MB |
+| ResNet-50, PyTorch (CUDA; in float32, TF32 off) | 36.4 (43.5) | 11.4 (13.6) | | |
+| GPT-2 small, batch 4, `"cuda"` | 335.0 | 237.9 | 6.9 s | 8,140 MB |
+| GPT-2 small, `"vulkan"` | 312.5 | 236.2 | 6.3 s | 8,140 MB |
+| GPT-2 small, `"webgpu"` | 325.8 | 283.0 | 6.8 s | 8,091 MB |
+| GPT-2 small, PyTorch (CUDA) | 197.4 | 60.8 | | |

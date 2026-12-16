@@ -31,6 +31,10 @@ export class Writer {
     preamble = [];
     // Declarations of the kernel's arrays in shared and local memory.
     arrays = [];
+    // Declarations of the module's own (speculate.js), before the kernel.
+    declarations = [];
+    // The register of the address speculated loads fall back to (speculate.js), once there is one.
+    fallback;
     // Values and pointers of the module's own ids: its variables.
     globals = new Map();
     #counters = new Map();
@@ -84,6 +88,23 @@ export class Writer {
             return this.constant(id);
         }
         throw new Error(`SPIR-V to PTX: id ${id} has no value here.`);
+    }
+
+    /**
+     * A scalar constant's literal for an instruction's operand, or null for another id (a bool's,
+     * a float16's or a composite's): so that ptxas sees a divisor, a shift, a bound as the constant
+     * it is (a division by a register takes the long way, ResNet-50's convolutions twice the time).
+     */
+    immediate(id) {
+        const found = this.module.constants.get(id);
+        if (found === undefined || Array.isArray(found.value) || found.value === null) {
+            return null;
+        }
+        const { type, value } = found;
+        if (type.kind === "int") {
+            return type.signed && type.width <= 32 ? String(value) : literal(type, value);
+        }
+        return type.kind === "float" && type.width !== 16 ? literal(type, value) : null;
     }
 
     // A constant's value, its registers set once in the preamble.

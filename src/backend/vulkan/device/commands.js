@@ -11,7 +11,7 @@
 import { owned } from "../driver/layouts.js";
 import { check, VK_ERROR_DEVICE_LOST } from "../driver/results.js";
 import { Hazards } from "./hazards.js";
-import { pollWhile } from "../../gpu/polls.js";
+import { Poller } from "../../gpu/polls.js";
 import { Timestamps } from "./timestamps.js";
 
 const RESET_COMMAND_BUFFER = 0x2;
@@ -44,7 +44,7 @@ export class Commands {
     #done = 0n;
     // Waits: { value, resolve, reject }, and whether a poll is under way.
     #waits = [];
-    #polling = false;
+    #poller = new Poller();
     #toHost;
 
     // `onLost(reason)` is told when Vulkan reports the device lost; `timing()` gives the device's
@@ -228,12 +228,7 @@ export class Commands {
     }
 
     #poll() {
-        if (!this.#polling) {
-            this.#polling = true;
-            pollWhile(() => (this.#reclaim() && this.#waits.length > 0 ? Math.min(...this.#waits.map((wait) => wait.since)) : null), () => {
-                this.#polling = false;
-            });
-        }
+        this.#poller.poll(() => (this.#reclaim() && this.#waits.length > 0 ? Math.min(...this.#waits.map((wait) => wait.since)) : null));
     }
 
     #lostIf(result) {

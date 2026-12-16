@@ -2,7 +2,8 @@
 // memory from cuMemAlloc, whose ranges kernels and copies reach by their addresses; and pinned
 // host memory from cuMemHostAlloc, seen from JavaScript without a copy, which copies between the
 // host and the device run from asynchronously (transfers.js). cuMemAlloc and cuMemFree wait for
-// the GPU, so blocks are kept rather than made for each buffer. The device's context must be
+// the GPU, so blocks are kept rather than made for each buffer; before a block is freed, the
+// launches the stream holds are sent (`beforeFree`), which may use it. The device's context must be
 // current where a block is made or freed (device/index.js).
 
 import { OutOfMemoryError } from "../../../errors.js";
@@ -16,9 +17,9 @@ const WRITE_COMBINED = 0x4;
 
 /**
  * Device memory: ranges { block, offset, size, address }. `context` is { driver, resource, name }
- * of the device.
+ * of the device; `beforeFree()` runs before a block is given back.
  */
-export function deviceMemory({ driver: { cu }, resource, name }, blockSize) {
+export function deviceMemory({ driver: { cu }, resource, name }, blockSize, beforeFree) {
     return new BlockRanges({
         blockSize,
         "make": (size) => {
@@ -30,7 +31,10 @@ export function deviceMemory({ driver: { cu }, resource, name }, blockSize) {
             check(result, "cuMemAlloc_v2");
             return { size, "address": address[0], "mapped": null };
         },
-        "unmake": (block) => cu.free(block.address)
+        "unmake": (block) => {
+            beforeFree();
+            cu.free(block.address);
+        }
     });
 }
 

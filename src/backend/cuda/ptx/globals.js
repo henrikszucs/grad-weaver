@@ -10,8 +10,32 @@ import { bitType, layoutOf } from "./types.js";
 import { scalarsOf } from "./writer.js";
 
 const U32 = { "kind": "int", "width": 32, "signed": false };
-const U64 = { "kind": "int", "width": 64, "signed": false };
 const AXES = ["x", "y", "z"];
+
+// The operands of an instruction that are ids of values, which a pointer may be: not its literals
+// (an OpExtInst's instruction, an OpCompositeExtract's indices), whose numbers may be a variable's
+// id (GLSL.std.450's Fma is 50: a variable of id 50 was held in local memory), nor labels.
+function valuesOf({ opcode, operands }) {
+    switch (opcode) {
+        case Op.ExtInst:
+            return operands.slice(2);
+        case Op.CompositeExtract:
+        case Op.Switch:
+        case Op.BranchConditional:
+            return operands.slice(0, 1);
+        case Op.CompositeInsert:
+        case Op.VectorShuffle:
+            return operands.slice(0, 2);
+        case Op.Phi:
+            return operands.filter((_, k) => k % 2 === 0);
+        case Op.Branch:
+        case Op.SelectionMerge:
+        case Op.LoopMerge:
+            return [];
+        default:
+            return operands;
+    }
+}
 
 // True if every use of the variable `root` in `functions` is a load, a store into it, or an access
 // chain of constant indices whose uses are the same: then its scalars are registers.
@@ -27,11 +51,11 @@ function inRegisters(module, functions, root) {
         }
     }
     // The ids each instruction uses but may not be such a pointer (a load's literals are left out).
-    const used = ({ opcode, operands }) => {
-        if (opcode === Op.Load || opcode === Op.AccessChain) {
+    const used = (instruction) => {
+        if (instruction.opcode === Op.Load || instruction.opcode === Op.AccessChain) {
             return [];
         }
-        return opcode === Op.Store ? [operands[1]] : operands;
+        return instruction.opcode === Op.Store ? [instruction.operands[1]] : valuesOf(instruction);
     };
     return instructions.every((each) => !used(each).some((id) => derived.has(id)));
 }
@@ -62,8 +86,9 @@ function variable(w, { type, typeId, initializer, registers, space }) {
     const symbol = w.symbol(space);
     const aligned = Math.max(align, 16);
     w.arrays.push(`    .${space} .align ${aligned} .b8 ${symbol}[${Math.max(size, 1)}];`);
-    const address = w.reg(U64);
-    w.preamble.push(`    mov.u64 ${address}, ${symbol};`);
+    // A 32-bit address, as shared and local memory take (memory.js).
+    const address = w.reg(U32);
+    w.preamble.push(`    mov.u32 ${address}, ${symbol};`);
     const pointer = { "pointer": "memory", space, address, "offset": 0, type, "align": aligned, typeId };
     if (initializer !== undefined) {
         store(w, pointer, w.constant(initializer).regs);

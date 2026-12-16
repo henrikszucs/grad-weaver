@@ -65,7 +65,10 @@ export function perItem(inputCount, items, body, maxWorkgroups) {
 /**
  * The passes that add up `terms` (WGSL expressions of the element at offset `at` of x, after the
  * statements `setup`, which may use its group g) over each group, into
- * scratch[stats + g * terms.length + t]. Partial sums go to scratch[partials ...].
+ * scratch[stats + g * terms.length + t]. Partial sums go to scratch[partials ...], where a group
+ * has more than one chunk; a group of one chunk larger than SMALL_GROUP is summed by a workgroup
+ * all the same, into its sums at once (one invocation a group left ResNet-50's normalizeGrad, of
+ * 3136 elements a group, a few workgroups: 2.5 ms a dispatch on "cuda", 0.24 on "vulkan").
  */
 export function groupSums(layout, inputCount, { terms, setup = [], stats, partials }, maxWorkgroups) {
     const { groups, size, chunks } = layout;
@@ -73,7 +76,7 @@ export function groupSums(layout, inputCount, { terms, setup = [], stats, partia
     const sums = terms.map((_, t) => `var sum${t} = 0.0;`);
     const add = terms.map((term, t) => `sum${t} += ${term};`);
     const element = [`let at = base + ${layout.element};`, ...setup];
-    if (chunks === 1) {
+    if (size <= SMALL_GROUP) {
         return [perItem(inputCount, groups, [
             "let g = item;",
             `let base = ${layout.base};`,
@@ -109,9 +112,12 @@ export function groupSums(layout, inputCount, { terms, setup = [], stats, partia
         "    workgroupBarrier();",
         "}",
         "if (valid && local.x == 0u) {",
-        ...terms.map((_, t) => `    scratch[${partials}u + w * ${count}u + ${t}u] = partial[${t}u];`),
+        ...terms.map((_, t) => `    scratch[${chunks === 1 ? stats : partials}u + w * ${count}u + ${t}u] = partial[${t}u];`),
         "}"
     ], [gridX, Math.ceil(items / gridX), 1], items);
+    if (chunks === 1) {
+        return [partial];
+    }
     const combine = perItem(inputCount, groups, [
         "let g = item;",
         ...sums,

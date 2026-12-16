@@ -176,15 +176,20 @@ src/
                            reader.js: the module, writer.js: registers, lines and values, control.js:
                            blocks, branches, phis and calls inlined, globals.js: variables and built-ins,
                            memory.js: loads, stores and access chains, arithmetic.js, conversions.js,
-                           composites.js, glsl.js: GLSL.std.450, instructions.js: which writes each, types.js);
+                           composites.js, glsl.js: GLSL.std.450, instructions.js: which writes each, types.js;
+                           then over the written kernel: blocks.js: its lines as blocks and back,
+                           predicate.js: small branches as instructions under their predicates, speculate.js:
+                           which of them run whatever the predicate, loads from a fallback address);
                            driver/ (index.js: NVIDIA's driver through ../gpu/ffi.js, functions.js: the
                            functions by meaning, the CUDA 13 profile of their symbols, versions.js: drivers
                            taken and refused, the PTX ISA of each, results.js: CUresult and CudaError);
                            device/ (CudaDevice, with context.js: the GPU's primary context, made current
                            for each call, instance.js: the GPUs and the choice of one, memory.js: device
                            and pinned host memory in blocks, stream.js: the stream, submits as events,
-                           polled, transfers.js: through pinned staging memory, modules.js: PTX compiled by
-                           the driver, launches, target.js: what kernels are made for, as "vulkan"'s)
+                           polled, launches.js: kernels' launches held, and sent as a CUDA graph where the
+                           same were sent before, transfers.js: through pinned staging memory, modules.js:
+                           PTX compiled by the driver, launches, timing.js: the GPU time of each dispatch
+                           where a tool asks, target.js: what kernels are made for, as "vulkan"'s)
         vulkan/            index.js (the backend: its device and its kernels, every op;
                            docs/plans/2026-12-15-vulkan-backend.md), dtypes.js (how the device holds each dtype:
                            its own width where it has the feature, and the type it is calculated in),

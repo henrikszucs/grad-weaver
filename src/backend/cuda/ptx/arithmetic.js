@@ -50,32 +50,45 @@ export function arithmetic(w, scope, { opcode, type, result, operands }) {
     const resultType = w.module.types.get(type);
     const count = resultType?.kind === "vector" ? resultType.count : 1;
     const operand = (k) => spread(w.value(scope, operands[k]), count);
+    // The second operand: a scalar constant as its literal (Writer.immediate()).
+    const second = () => {
+        const literal = w.immediate(operands[1]);
+        return literal === null ? operand(1) : Array(count).fill(literal);
+    };
     const define = (each) => {
         const regs = Array.from({ "length": count }, (_, k) => each(k, w.reg(scalarOf(resultType))));
         scope.values.set(result, { "type": resultType, regs });
     };
     if (Object.hasOwn(FLOAT, opcode)) {
-        const [a, b] = [operand(0), operand(1)];
+        const [a, b] = [operand(0), second()];
         define((k, reg) => (w.emit(`${FLOAT[opcode]}.${opType(scalarOf(resultType))} ${reg}, ${a[k]}, ${b[k]};`), reg));
     } else if (Object.hasOwn(INTEGER, opcode)) {
         const [name, kind] = INTEGER[opcode];
         const scalar = scalarOf(resultType);
         const a = operand(0);
-        let b = operand(1);
+        let b = second();
         // A shift counts in 32 bits, whatever the count's type.
-        if ((name === "shl" || name === "shr") && scalarOf(w.value(scope, operands[1]).type).width === 64) {
+        if ((name === "shl" || name === "shr") && w.immediate(operands[1]) === null && scalarOf(w.value(scope, operands[1]).type).width === 64) {
             b = b.map((reg) => {
                 const count = w.reg({ "kind": "int", "width": 32, "signed": false });
                 w.emit(`cvt.u32.u64 ${count}, ${reg};`);
                 return count;
             });
         }
+        // A signed division by 1, which ptxas does not fold (a convolution's stride of 1, checked
+        // with %: conv2dTranspose took 0.36 ms on "cuda", 0.25 without). Only that: folding the
+        // rest by 1 too changed what ptxas made of a convolution, 0.29 ms became 0.34.
+        const one = kind === "s" && w.immediate(operands[1]) === "1" ? { "div": a, "rem": Array(count).fill("0") }[name] : undefined;
+        if (one !== undefined) {
+            define((k, reg) => (w.emit(`mov.${bitType(scalar)} ${reg}, ${one[k]};`), reg));
+            return true;
+        }
         define((k, reg) => (w.emit(`${name}.${integerType(scalar, kind)} ${reg}, ${a[k]}, ${b[k]};`), normalize(w, scalar, reg), reg));
     } else if (Object.hasOwn(COMPARE, opcode)) {
         const [comparison, kind] = COMPARE[opcode];
         const source = w.value(scope, operands[0]);
         const scalar = scalarOf(source.type);
-        const [a, b] = [operand(0), operand(1)];
+        const [a, b] = [operand(0), second()];
         const of = scalar.kind === "float" ? opType(scalar) : integerType(scalar, kind);
         define((k, reg) => (w.emit(`setp.${comparison}.${of} ${reg}, ${a[k]}, ${b[k]};`), reg));
     } else if (Object.hasOwn(LOGICAL, opcode) || opcode === Op.LogicalEqual) {

@@ -228,7 +228,7 @@ Everything of `"webgl2"`, and:
 
 ### The backends being built, and those not planned
 
-`"cuda"`: being built ([its plan](../plans/2026-12-15-cuda-backend.md)): every op runs on it, in every dtype; its speed comes next. `"rocm"`, `"oneapi"`, `"directx"` and `"metal"` are not planned ([decision 15](../plans/2026-11-27-desktop-gpu-acceleration.md#decisions)).
+`"cuda"`: being built ([its plan](../plans/2026-12-15-cuda-backend.md)): every op runs on it, in every dtype, about as fast as on `"vulkan"` on the benchmarks; it is offered once its plan's step 6 is done. `"rocm"`, `"oneapi"`, `"directx"` and `"metal"` are not planned ([decision 15](../plans/2026-11-27-desktop-gpu-acceleration.md#decisions)).
 
 ## How this document is kept
 

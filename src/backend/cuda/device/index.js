@@ -1,10 +1,10 @@
 // The device of the "cuda" backend: a GPU's primary context and one stream, with the memory,
 // transfers, modules and launches that executables use (backend/interface.js). Its buffers are
 // ranges of blocks of device memory (memory.js), reached by kernels at their addresses; work is
-// queued on the stream as it is asked for, and submit() records an event to wait for
-// (stream.js); transfers go through pinned staging memory (transfers.js); every call into the
-// driver is made in its context (context.js). A device whose context CUDA reports unusable stays
-// lost: every call throws a ResourceLostError, and the resource is added again.
+// queued on the stream as asked for, launches held until other work comes (launches.js), and
+// submit() records an event to wait for (stream.js); transfers go through pinned staging memory
+// (transfers.js); driver calls run in its context (context.js). A device whose context CUDA
+// reports unusable stays lost: calls throw a ResourceLostError (its resource is added again).
 
 import { requireRoom } from "../../../core/memory-limit.js";
 import { trackBytes, untrackBytes } from "../../../core/memory.js";
@@ -33,6 +33,8 @@ export class CudaDevice {
     name;
     // What kernels are made for (target.js): a "vulkan" device's target, and the GPU's own.
     target;
+    // A tool's timing of each dispatch, or null (timing.js).
+    timing = null;
     #resource;
     #context;
     #gpu;
@@ -51,14 +53,12 @@ export class CudaDevice {
         this.#resource = resource;
         this.name = gpu.name;
         this.target = targetOf(gpu, isa);
-        const lose = (reason) => {
-            this.#lost ??= reason;
-        };
+        const lose = (reason) => (this.#lost ??= reason);
         this.#context = new Context(driver, gpu, resource, lose);
         try {
             this.#context.enter();
             this.#stream = new Stream(this.#context, lose);
-            this.#memory = deviceMemory(this.#context, BLOCK);
+            this.#memory = deviceMemory(this.#context, BLOCK, () => this.#stream.send());
             this.#transfers = new Transfers(this.#context, this.#stream);
             this.#modules = new Modules(this.#context);
         } catch (error) {
@@ -162,7 +162,7 @@ export class CudaDevice {
     // `access` is a "vulkan" device's, and the one stream orders all work here.
     dispatch(handle, constants, grid) {
         this.#requireAlive();
-        this.#call(() => this.#modules.dispatch(this.#stream, handle, constants, grid));
+        this.#call(() => this.#modules.dispatch(this.#stream, handle, constants, grid, this.timing));
     }
 
     // Queues a launch of kernel `name` of PTX `source` (written by hand, compiled once) over a grid
@@ -205,7 +205,9 @@ export class CudaDevice {
         }
         this.#destroyed = true;
         this.#context.enter();
-        // What runs on the GPU still may use the memory: the device waits for it first.
+        // What runs on the GPU still may use the memory: the device waits for it first, and drops
+        // the launches its stream holds.
+        this.#stream.launches.destroy();
         this.#context.driver.cu.synchronizeContext();
         const removed = new ResourceLostError(this.#resource, "it was removed");
         this.#transfers.abandon(removed);

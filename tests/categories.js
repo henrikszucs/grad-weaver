@@ -127,7 +127,7 @@ export const COVERS = [
     { "prefix": "src/backend/wasm/", "run": ["unit", "conformance", "browser/browser.test.js"] },
     { "prefix": "src/backend/gpu/", "run": ["gpu", "vulkan", "cuda", "unit/backends", "unit/api", "browser/browser-webgpu.test.js", "browser/browser-webgl.test.js"] },
     // Its shaders, helpers and list of kernels are the "vulkan" backend's too, compiled by its compiler.
-    { "prefix": "src/backend/webgpu/", "run": ["gpu", "vulkan", "unit/backends", "unit/api", "browser/browser-webgpu.test.js"] },
+    { "prefix": "src/backend/webgpu/", "run": ["gpu", "vulkan", "cuda", "unit/backends", "unit/api", "browser/browser-webgpu.test.js"] },
     // Its dtypes are the "cuda" backend's too.
     { "prefix": "src/backend/vulkan/", "run": ["vulkan", "cuda", "unit/backends", "unit/api"] },
     { "prefix": "src/backend/cuda/", "run": ["cuda", "unit/backends", "unit/api"] },

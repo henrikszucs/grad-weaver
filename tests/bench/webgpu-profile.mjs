@@ -142,7 +142,7 @@ class HostTiming {
 async function timedResource(gpu, options) {
     if (options.backend !== "webgpu") {
         // "vulkan" times its dispatches on the GPU (backend/vulkan/device/timestamps.js), the CPU's on the host.
-        const gpuTimed = options.backend === "vulkan";
+        const gpuTimed = options.backend === "vulkan" || options.backend === "cuda";
         const resource = await gw.backend.addResource({ "backend": options.backend, "options": gpuTimed ? {} : { "threads": options.threads } });
         const timing = new HostTiming();
         getResource(resource).device.timing = timing;

@@ -1,13 +1,15 @@
-// The work of a "cuda" device: one stream, in order. CUDA queues work as it is asked for, so a
-// submit records an event after the work so far, and a wait for it (until()) resolves once the
+// The work of a "cuda" device: one stream, in order. CUDA queues work as it is asked for, but for
+// the launches of kernels, which wait in Launches (launches.js) until the stream is used for
+// anything else (its handle asked for), and are sent then. A submit records an event after the work so far, and a wait for it (until()) resolves once the
 // event has passed: events are polled between tasks (../../gpu/polls.js), as the FFI takes no
 // callbacks from the driver's threads. What the work holds (the staging memory of transfers) is
 // let go once the event after it has passed. A result that leaves the context unusable (LOST in
 // ../driver/results.js) loses the device.
 
-import { pollWhile } from "../../gpu/polls.js";
+import { Poller } from "../../gpu/polls.js";
 import { cell } from "../driver/index.js";
 import { check, CUDA_ERROR_NOT_READY, CUDA_SUCCESS, CudaError, LOST, resultName } from "../driver/results.js";
+import { Launches } from "./launches.js";
 
 // cuStreamCreate's flag: the stream does not wait for the legacy default stream.
 const NON_BLOCKING = 0x1;
@@ -17,7 +19,9 @@ const NO_TIMING = 0x2;
 export class Stream {
     #cu;
     #onLost;
-    handle;
+    #handle;
+    /** The launches held for the stream (launches.js). */
+    launches;
     // Events no longer in flight, for the next submits.
     #events = [];
     // { value, event, held } of each submit whose event has not passed, oldest first.
@@ -27,15 +31,27 @@ export class Stream {
     #submitted = 0;
     #done = 0;
     #waits = [];
-    #polling = false;
+    #poller = new Poller();
 
     /** `context` is { driver } of the device, its context current; `onLost(reason)` loses it. */
-    constructor({ driver: { cu } }, onLost) {
+    constructor({ driver: { cu, pointerOf } }, onLost) {
         this.#cu = cu;
         this.#onLost = onLost;
         const handle = cell(BigUint64Array);
         check(cu.createStream(handle, NON_BLOCKING), "cuStreamCreate");
-        this.handle = handle[0];
+        this.#handle = handle[0];
+        this.launches = new Launches(cu, pointerOf, (result, call) => this.check(result, call));
+    }
+
+    /** The stream (a CUstream), for work queued on it: the held launches are sent first, so that it runs after them. */
+    get handle() {
+        this.send();
+        return this.#handle;
+    }
+
+    /** Sends the held launches. */
+    send() {
+        this.launches.send(this.#handle);
     }
 
     /** Checks a result of a call that queues work on the stream: throws, and loses the device where it is lost. */
@@ -108,12 +124,7 @@ export class Stream {
     }
 
     #poll() {
-        if (!this.#polling) {
-            this.#polling = true;
-            pollWhile(() => (this.#reclaim() && this.#waits.length > 0 ? Math.min(...this.#waits.map((wait) => wait.since)) : null), () => {
-                this.#polling = false;
-            });
-        }
+        this.#poller.poll(() => (this.#reclaim() && this.#waits.length > 0 ? Math.min(...this.#waits.map((wait) => wait.since)) : null));
     }
 
     #lostIf(result) {
@@ -132,6 +143,7 @@ export class Stream {
         }
         this.#held.splice(0).forEach((release) => release());
         this.#events.splice(0).forEach((event) => this.#cu.destroyEvent(event));
-        this.#cu.destroyStream(this.handle);
+        this.launches.destroy();
+        this.#cu.destroyStream(this.#handle);
     }
 }
