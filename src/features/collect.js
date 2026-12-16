@@ -7,6 +7,7 @@
 // docs/architecture/backend-features.md ("How this document is kept").
 
 import { getGenerator, hostDType, kernelUsable, listKernels } from "../backend/kernels.js";
+import { CudaDevice } from "../backend/cuda/device/index.js";
 import { kernelBackends } from "../backend/registry.js";
 import { VulkanDevice } from "../backend/vulkan/device/index.js";
 import { OPS as WASM_OPS } from "../backend/wasm/elementwise-text.js";
@@ -25,10 +26,12 @@ const gpu = (Device, target) => Object.freeze({ "hostMemory": false, "features":
 
 // A device of each backend that runs kernels, as kernel selection sees it. "webgpu" is without
 // "shader-f16", which changes only what a buffer holds narrow floats in (F16 below); "vulkan" has
-// every optional feature, as a GPU of today opens it (without one, what needs it stays on the host).
+// every optional feature, as a GPU of today opens it (without one, what needs it stays on the host),
+// and "cuda" holds what "vulkan" holds so.
 const DEVICES = {
     "js": CPU,
     "wasm": CPU,
+    "cuda": gpu(CudaDevice, {}),
     "vulkan": gpu(VulkanDevice, { "float64": true, "float16": true, "int16": true, "int8": true }),
     "webgpu": gpu(WebGpuDevice, { "f16": false }),
     "webgl2": gpu(WebGlDevice, { "version": 2, "texels": "words" }),
@@ -36,13 +39,9 @@ const DEVICES = {
 };
 const F16 = gpu(WebGpuDevice, { "f16": true });
 
-// Backends being built, left out of the tables until they are offered to users: "cuda", whose
-// rows come with step 6 of docs/plans/2026-12-15-cuda-backend.md.
-const BEING_BUILT = new Set(["cuda"]);
-
 /** The backends that run kernels, slowest first, as the README lists them. */
 export function backends() {
-    const names = kernelBackends().reverse().filter((name) => !BEING_BUILT.has(name));
+    const names = kernelBackends().reverse();
     const unknown = names.filter((name) => !Object.hasOwn(DEVICES, name));
     if (unknown.length > 0) {
         throw new Error(`src/features/collect.js has no device for backend ${unknown.join(", ")}: add it to DEVICES.`);

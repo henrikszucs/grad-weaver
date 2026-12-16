@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../../../src/index.js";
+import cuda from "../../../src/backend/cuda/index.js";
 import vulkan from "../../../src/backend/vulkan/index.js";
 import { Random } from "../../../src/core/random.js";
 import { assertClose } from "../../helpers/helpers.js";
@@ -544,10 +545,11 @@ test("compile.fallback names another resource of this instance", async () => {
 test("backend resources", async () => {
     assert.equal(await gw.backend.isAvailable("js"), true);
     assert.equal(await gw.backend.isAvailable("metal"), false);
-    // Depends on the machine: a GPU, and in Node the "webgpu" package, or Vulkan (Node 26.9 or
-    // later) on a GPU that "auto" takes it on.
+    // Depends on the machine: a GPU, and in Node the "webgpu" package, or CUDA or Vulkan (Node
+    // 26.9 or later) on a GPU that "auto" takes them on.
     const gpu = await gw.backend.isAvailable("webgpu");
-    const fastest = await vulkan.isAvailable({ "auto": true }) ? "vulkan" : (gpu ? "webgpu" : "wasm");
+    const native = await cuda.isAvailable({ "auto": true }) ? "cuda" : (await vulkan.isAvailable({ "auto": true }) ? "vulkan" : null);
+    const fastest = native ?? (gpu ? "webgpu" : "wasm");
 
     // "auto" takes the fastest backend available: a GPU, or the CPU in WebAssembly.
     const chosen = await gw.backend.addResource({ "backend": "auto" });

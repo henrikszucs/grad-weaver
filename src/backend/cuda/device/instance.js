@@ -69,6 +69,18 @@ function uuidText(bytes) {
 // GPUs as gw.backend.listDevices("cuda") gives them.
 const devicesOf = (gpus) => (Array.isArray(gpus) ? gpus.map(({ index, name, uuid }) => ({ index, name, "vendor": "nvidia", uuid, "powerPreference": "high-performance" })) : []);
 
+/**
+ * True if "auto" takes the backend where the driver has `gpus` (listGpus()'s): the first, which it
+ * opens, is Maxwell or newer, on Windows, where the backend was measured (docs/plans/
+ * 2026-12-15-cuda-backend.md, step 4); on Linux once it is measured there (step 7).
+ */
+export function takenByAuto(gpus, platform) {
+    return Array.isArray(gpus) && gpus.length > 0 && platform === "win32" && !olderThanMaxwell(gpus[0]);
+}
+
+// True for a GPU of a compute capability before Maxwell's.
+const olderThanMaxwell = ({ capability: [major, minor] }) => major < OLDEST[0] || (major === OLDEST[0] && minor < OLDEST[1]);
+
 /** The GPUs as gw.backend.listDevices("cuda") gives them. */
 export async function listCudaDevices() {
     return devicesOf(await listGpus());
@@ -99,9 +111,8 @@ export function chooseGpu(gpus, device) {
         }
         gpu = gpus[chosen.index];
     }
-    const [major, minor] = gpu.capability;
-    if (major < OLDEST[0] || (major === OLDEST[0] && minor < OLDEST[1])) {
-        throw new Error(`${gpu.name} is of compute capability ${major}.${minor}: the "cuda" backend needs Maxwell (5.0) or newer.`);
+    if (olderThanMaxwell(gpu)) {
+        throw new Error(`${gpu.name} is of compute capability ${gpu.capability.join(".")}: the "cuda" backend needs Maxwell (5.0) or newer.`);
     }
     return gpu;
 }

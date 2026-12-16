@@ -15,12 +15,11 @@
 <h2 class="h6" id="labels">The labels</h2>
 <p>
     A backend is where the math runs: <code>"js"</code> and <code>"wasm"</code> on the CPU,
-    <code>"webgpu"</code>, <code>"vulkan"</code>, <code>"webgl2"</code> and <code>"webgl"</code> on the GPU. Every op
+    <code>"webgpu"</code>, <code>"vulkan"</code>, <code>"cuda"</code>, <code>"webgl2"</code> and <code>"webgl"</code> on the GPU. Every op
     runs on all of them; a label marks where one runs an op differently. Both CPU backends give
     exactly the same results, and a GPU agrees with them within float32 precision. A
     device of another GradWeaver instance (distributed computation) runs ops as its own backend
-    does; the planned <code>"cuda"</code> runs nothing yet
-    (<a class="link" href="#/docs/backends/backends">Backends and devices</a>).
+    does (<a class="link" href="#/docs/backends/backends">Backends and devices</a>).
 </p>
 <div class="scroll">
     <table class="stripes">

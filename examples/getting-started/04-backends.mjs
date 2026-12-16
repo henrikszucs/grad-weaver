@@ -1,5 +1,6 @@
 // Mock-up: every part works today, but the dataset holds no samples, so the file does not run as
-// it is. The last part needs two GPUs, and Node 26.9 or later for the "vulkan" backend.
+// it is. The last part needs two GPUs, and Node 26.9 or later for the "vulkan" backend; "cuda"
+// needs Node 26.9 or later too, an NVIDIA GPU and NVIDIA's driver of CUDA 13 (R580 or later).
 //
 // Use the fastest backend that is available, train on two GPUs, look at what the compiler
 // chose, stop training early, handle device errors, and keep values on the GPU.
@@ -9,14 +10,20 @@ import gw from "gradweaver";
 // --- Pick a backend -------------------------------------------------------------------------
 
 // "auto" takes the fastest backend this machine has: a native GPU backend where it was measured
-// faster ("vulkan" in Node on NVIDIA's GPUs), then WebGPU, then WebGL, then the CPU ("wasm", or
-// "js" where WebAssembly cannot run).
+// faster (on NVIDIA's GPUs in Node, "cuda" on Windows and "vulkan" elsewhere), then WebGPU, then
+// WebGL, then the CPU ("wasm", or "js" where WebAssembly cannot run).
 const resource = await gw.backend.addResource({ "backend": "auto" });
 console.log(gw.backend.listResources());   // shows which backend was picked
 
 // To decide yourself, ask first:
 if (!await gw.backend.isAvailable("webgpu")) {
     console.warn("No WebGPU here; training will be slower.");
+}
+// Or name a backend: "cuda" reaches an NVIDIA GPU through its driver alone (no CUDA toolkit).
+if (await gw.backend.isAvailable("cuda")) {
+    const nvidia = await gw.backend.addResource({ "id": "nvidia", "backend": "cuda" });
+    console.log(await gw.backend.listDevices("cuda"));   // [{ index, name, vendor, uuid, ... }]
+    await gw.backend.removeResource(nvidia);
 }
 
 // --- The model does not change with the backend ---------------------------------------------

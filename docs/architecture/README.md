@@ -8,6 +8,7 @@ How GradWeaver is built, one document per part: Moved from AGENTS.md on 2026-12-
 - [webgpu.md](webgpu.md): the `"webgpu"` backend
 - [webgl.md](webgl.md): the `"webgl2"` and `"webgl"` backends
 - [vulkan.md](vulkan.md): the `"vulkan"` backend: Vulkan through the runtime's FFI (Node, Deno, Bun), its device, and its compiler of WGSL into SPIR-V
+- [cuda.md](cuda.md): the `"cuda"` backend: NVIDIA's driver through the same FFIs, its device and its launches as CUDA graphs, and its writer of `"vulkan"`'s SPIR-V as PTX
 - [backend-features.md](backend-features.md): what each backend does and what it lacks: its capabilities, and every dtype and op by backend (those tables generated from the registries, `src/features/`)
 - [model.md](model.md): the model's graph, several resources, remote peers, precision plans, saving and loading, export to PyTorch, layers and default names
 - [formats.md](formats.md): the codecs of other tools' files (zip, pickle), and the seam of a second bundle
@@ -168,8 +169,8 @@ src/
                            groups.js with softmax.js, max-grad.js and normalize.js: composite ops, attention.js and
                            attention-grad.js; copies.js and pixels.js with sampling.js: the device's own shaders);
                            kernels/ (index.js registers every kernel, helpers.js: kernels of one draw or several)
-        cuda/              index.js (the backend, being built: every op;
-                           docs/plans/2026-12-15-cuda-backend.md), kernels.js ("vulkan"'s kernels,
+        cuda/              index.js (the backend: every op; "auto" takes it first on Windows;
+                           docs/plans/2026-12-15-cuda-backend.md, cuda.md), kernels.js ("vulkan"'s kernels,
                            registered for it), dtypes.js (each dtype held as "vulkan" holds it with every
                            feature), probe.js (the probe's kernel, PTX written by hand); ptx/ (the writer of
                            PTX from "vulkan"'s SPIR-V: index.js: writePtx() and the ISA of a target,

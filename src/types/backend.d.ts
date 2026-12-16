@@ -8,8 +8,9 @@ export namespace backend {
     /**
      * Name of a backend. "js" is the CPU backend and always available; "wasm" is the CPU in
      * WebAssembly. "webgpu", "webgl2" (WebGL 2), "webgl" (WebGL 1), "vulkan" (in Node.js 26.9 or
-     * later, Deno with --allow-ffi and Bun, through their FFIs) and "cuda" (being built: every
-     * op runs on it; "auto" passes over it) run on a GPU through the API of that name.
+     * later, Deno with --allow-ffi and Bun, through their FFIs) and "cuda" (NVIDIA's GPUs, Maxwell
+     * and newer, through the driver of CUDA 13 alone, by the same FFIs; tested on Windows) run on a
+     * GPU through the API of that name.
      * "remote" is a resource of another GradWeaver instance (distributed computing).
      */
     export type BackendName = "js" | "wasm" | "webgpu" | "webgl2" | "webgl" | "cuda" | "vulkan" | "remote" | (string & {});
@@ -19,15 +20,15 @@ export namespace backend {
         id?: string;
         /**
          * Which backend runs the resource. "auto" picks the fastest local backend that is
-         * available: "cuda" on NVIDIA's GPUs once it is built, "vulkan" on NVIDIA's GPUs (the vendor
-         * it was measured faster than "webgpu" on), then "webgpu", "webgl2", "webgl", "wasm", "js",
+         * available: "cuda" on NVIDIA's GPUs on Windows (on Linux once it is measured there), "vulkan"
+         * on NVIDIA's GPUs (the vendor it was measured faster than "webgpu" on), then "webgpu", "webgl2", "webgl", "wasm", "js",
          * passing over WebGL where the browser's renderer is software (SwiftShader, llvmpipe), on
          * which "wasm" is faster, over a GPU that its probe refuses (`errors.DeviceRefusedError`),
          * and over one whose device cannot be made (a WebGL context the browser no longer gives).
          */
         backend: BackendName | "auto";
         /**
-         * The GPU, for "webgpu", "webgl2", "webgl" and "vulkan": an index into `listDevices(backend)`, or a
+         * The GPU, for "webgpu", "webgl2", "webgl", "vulkan" and "cuda": an index into `listDevices(backend)`, or a
          * name, which a listed GPU's name or vendor holds, compared without case, spaces or
          * punctuation ("amd", "Radeon"; several GPUs of that name reject). In Node, a "webgpu"
          * name that no listed GPU holds goes to Dawn's `adapter=` option, which can reach any GPU

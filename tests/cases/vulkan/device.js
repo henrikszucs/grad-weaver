@@ -8,6 +8,7 @@
 // nothing of Node is used here.
 
 import gw from "../../../src/index.js";
+import cuda from "../../../src/backend/cuda/index.js";
 import { getResource } from "../../../src/backend/resources.js";
 import { probeInputs, shortfallsOf, COUNT } from "../../../src/backend/gpu/probe.js";
 import { probeShader } from "../../../src/backend/vulkan/probe.js";
@@ -102,10 +103,12 @@ add("listDevices() names each GPU Vulkan has, the device option chooses one by i
     await rejects(gw.backend.addResource({ "backend": "vulkan", "device": "no such gpu" }), (error) => error instanceof RangeError && /has no GPU named/.test(error.message), "a name no GPU has");
     await rejects(gw.backend.addResource({ "backend": "vulkan", "options": { "features": ["shader-f16"] } }), (error) => error instanceof TypeError && /float64, float16, int16, int8/.test(error.message), "a feature the backend does not know");
     // Of the GPUs, "auto" opens the first listed: on NVIDIA's, where it was measured faster than
-    // "webgpu", it takes this backend; on the others', another.
+    // "webgpu", it takes this backend, but where it takes "cuda" first (on Windows); on the
+    // others', another.
     const auto = await gw.backend.addResource({ "backend": "auto" });
     const taken = gw.backend.listResources().find((each) => each.id === auto).backend;
-    check((taken === "vulkan") === (listed[0].vendor === "nvidia"), `"auto" took "${taken}" on ${listed[0].name}`);
+    const expected = await cuda.isAvailable({ "auto": true }) ? "cuda" : (listed[0].vendor === "nvidia" ? "vulkan" : null);
+    check(expected === null ? !["cuda", "vulkan"].includes(taken) : taken === expected, `"auto" took "${taken}" on ${listed[0].name}`);
     await gw.backend.removeResource(auto);
 });
 

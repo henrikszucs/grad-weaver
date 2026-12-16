@@ -1,12 +1,12 @@
 // The "cuda" backend's refusals, each through a stand-in of NVIDIA's driver library
 // (cuda-stand-in.js): a runtime without an FFI, a system without a driver, a driver that finds no
 // GPU, drivers of CUDA 12 and older, a driver that lacks a function, and Kepler GPUs; what a
-// driver of CUDA 13 opens; and the PTX ISA kernels are written at for every GPU from Maxwell to
-// Blackwell. None needs a GPU; the GPU cases are in tests/cuda/.
+// driver of CUDA 13 opens; where "auto" takes the backend; and the PTX ISA kernels are written at
+// for every GPU from Maxwell to Blackwell. None needs a GPU; the GPU cases are in tests/cuda/.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chooseGpu, describeGpus } from "../../../src/backend/cuda/device/instance.js";
+import { chooseGpu, describeGpus, takenByAuto } from "../../../src/backend/cuda/device/instance.js";
 import { CUDA_13 } from "../../../src/backend/cuda/driver/functions.js";
 import { openDriverWith } from "../../../src/backend/cuda/driver/index.js";
 import { FLOOR, isaOf } from "../../../src/backend/cuda/driver/versions.js";
@@ -63,6 +63,16 @@ test("Kepler GPUs are refused by name, Maxwell and newer taken; a GPU is chosen 
     assert.throws(() => chooseGpu(gpus, "titan"), /has no GPU named "titan"/);
     assert.throws(() => chooseGpu([]), /NVIDIA's driver finds no CUDA GPU here/);
     assert.throws(() => chooseGpu({ "missing": "there is no NVIDIA driver here" }), /The "cuda" backend cannot run here: there is no NVIDIA driver here/);
+});
+
+test("\"auto\" takes the backend on Windows where the first GPU is Maxwell or newer; not on Linux yet, nor on Kepler", () => {
+    const gpusOf = (...list) => describeGpus(openDriverWith(standInFfi({ "gpus": list }), "win32"));
+    assert.equal(takenByAuto(gpusOf(RTX_3090), "win32"), true);
+    assert.equal(takenByAuto(gpusOf(GTX_980, GTX_780), "win32"), true, "Maxwell first");
+    assert.equal(takenByAuto(gpusOf(RTX_3090), "linux"), false, "Linux: not measured yet");
+    assert.equal(takenByAuto(gpusOf(GTX_780, RTX_3090), "win32"), false, "Kepler first, which the backend would open");
+    assert.equal(takenByAuto([], "win32"), false, "no GPU");
+    assert.equal(takenByAuto({ "missing": "no driver" }, "win32"), false, "no driver");
 });
 
 test("kernels are written at the oldest PTX ISA that has their GPU's target, which a CUDA 12.0 driver compiles up to Hopper", () => {

@@ -54,8 +54,9 @@ add("\"auto\" passes over a device that is refused, to the next backend", async 
     });
     const { backend } = gw.backend.listResources().find((resource) => resource.id === id);
     await gw.backend.removeResource(id);
-    // In Node, "vulkan" comes first where "auto" takes it (its probe is halved too).
-    check(probed[0] === "webgpu" || (probed[0] === "vulkan" && probed[1] === "webgpu"), `"auto" tried ${probed.join(", ") || "no GPU backend"} first, not "webgpu"`);
+    // In Node, "cuda" and "vulkan" come first where "auto" takes them (their probes are halved too).
+    const before = probed.slice(0, probed.indexOf("webgpu"));
+    check(probed.includes("webgpu") && before.every((name) => name === "cuda" || name === "vulkan"), `"auto" tried ${probed.join(", ") || "no GPU backend"} first, not "webgpu"`);
     check(!probed.includes(backend), `"auto" took the refused device of "${backend}"`);
 });
 
