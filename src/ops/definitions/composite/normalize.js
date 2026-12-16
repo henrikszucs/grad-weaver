@@ -105,6 +105,29 @@ defineOp({
     }
 });
 
+/**
+ * normalizeWith's gradient with respect to x. Where the scale is one number a group (batch
+ * normalization's, per channel), it is scale / sqrt(spread) * (g - sum(g) / n - y * sum(g * y) / n)
+ * over each group of n elements, y the normalized x: the sums are those of the offset's and the
+ * scale's gradients, which the compiler merges with them, and what is left is element-wise, which
+ * a GPU computes in one pass where normalizeGrad took two (its own sums, then the gradient). y is
+ * worked out again as (mean - x) * -1 / sqrt(spread), so that no value of the size of x is shared
+ * with the sums', which the step would then keep. Elsewhere, normalizeGrad (with an epsilon of 0,
+ * which adds nothing to the spread, which has its epsilon).
+ */
+function xGradient(ops, { x, scale, mean, spread, g, normalized, axes }) {
+    const reduced = normalizeAxes(axes, x.shape.length);
+    const lead = x.shape.length - scale.shape.length;
+    if (!reduced.every((axis) => axis < lead || scale.shape[axis - lead] === 1)) {
+        return ops.normalizeGrad(x, scale, g, mean, spread, axes, 0);
+    }
+    const count = reducedCount(ops, x, axes, g.dtype);
+    const sumOf = (value) => ops.div(ops.reduceSum(value, axes, true), count);
+    const reciprocal = ops.div(1, ops.sqrt(spread));
+    const y = ops.mul(ops.sub(mean, x), ops.neg(reciprocal));
+    return ops.mul(ops.mul(scale, reciprocal), ops.sub(ops.sub(g, sumOf(g)), ops.mul(y, sumOf(ops.mul(g, normalized)))));
+}
+
 // normalize, with the mean of x over the axes and its variance plus epsilon given (broadcast to
 // x): (x - mean) / sqrt(spread) * scale + offset, what batch normalization does in training, which
 // asks for the statistics anyway (its running averages). An element-wise op, which the generated
@@ -130,16 +153,11 @@ defineOp({
         return dtypes[0];
     },
     "decompose": (ops, [x, scale, offset, mean, spread]) => ops.add(ops.mul(ops.div(ops.sub(x, mean), ops.sqrt(spread)), scale), offset),
-    // normalizeGrad with an epsilon of 0 adds nothing to the spread, which has its epsilon.
     "grad": (ops, [x, scale, offset, mean, spread], outputs, [g], { axes }) => {
         const normalized = ops.div(ops.sub(x, mean), ops.sqrt(spread));
-        return [
-            ops.normalizeGrad(x, scale, g, mean, spread, axes, 0),
-            unbroadcast(ops, ops.mul(g, normalized), scale.shape),
-            unbroadcast(ops, g, offset.shape),
-            null,
-            null
-        ];
+        const scaleGradient = unbroadcast(ops, ops.mul(g, normalized), scale.shape);
+        const offsetGradient = unbroadcast(ops, g, offset.shape);
+        return [xGradient(ops, { x, scale, mean, spread, g, normalized, axes }), scaleGradient, offsetGradient, null, null];
     }
 });
 

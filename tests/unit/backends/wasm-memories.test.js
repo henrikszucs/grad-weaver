@@ -135,13 +135,14 @@ test("the last 64th of a memory is kept for borrowed regions; an unshared memory
     }
 });
 
-// A resource of `threads` threads whose memories hold 6 pages, 384 KiB: the models' steps and
-// weights need a few times that. Its threads share every job, however small, so that the workers
+// A resource of `threads` threads whose memories hold 5 pages, 320 KiB: the models' steps and
+// weights need a few times that, and some kernels' operands land in different memories (with 6,
+// none of the image model's did once batch normalization's gradient was element-wise). Its threads share every job, however small, so that the workers
 // compute in every memory; `waiting` "async" makes it wait for them as a page's main thread does.
 async function smallMemories(threads, waiting) {
     setWaiting(waiting);
     try {
-        const resource = await withPages(6, () => gw.backend.addResource({ "backend": "wasm", "options": { threads } }));
+        const resource = await withPages(5, () => gw.backend.addResource({ "backend": "wasm", "options": { threads } }));
         if (threads > 1) {
             splitEveryJob(getResource(resource).device.pool);
         }
