@@ -1,6 +1,6 @@
-// conv2d and conv2dTranspose of bfloat16 or float16 images on the GPU's matrix units: the template
-// of matrix-template.js with an image unfolded into rows of patches as it loads (implicit GEMM, as
-// ../../webgpu/shaders/conv-tiled.js reads them). Images are [batch, height, width, channels],
+// conv2d, conv2dTranspose and conv2dKernelGradient of bfloat16 or float16 images on the GPU's
+// matrix units: the template of matrix-template.js with an image unfolded into rows of patches as
+// it loads (implicit GEMM, as ../../webgpu/shaders/conv-tiled.js reads them). Images are [batch, height, width, channels],
 // kernels [height, width, in, out], so a chunk of 8 channels of one tap lies in 8 neighbouring
 // values: both counts of channels must be multiples of 8 (not ResNet's first layer's 3), and of one
 // group.
@@ -8,30 +8,36 @@
 // - conv2dTranspose, conv2d's gradient with respect to its image: [positions (b, h, w) of the
 //   result, (i, j, o)] x the kernel [i, j, c, o] read as [(i, j, o), c], each tap's out channels
 //   side by side
-// The kernel's gradient, whose sums run over the batch and every position, stays the tiled split
-// product's (conv-tiled.js) until the template splits its sums.
+// - conv2dKernelGradient: [(i, j, c), positions (b, oh, ow)], the image read a position a line,
+//   x the gradient as [positions, out]: few results with a sum over the batch and every position,
+//   which the template splits into chunks (matricesPasses())
 
 import { convolutionGeometry } from "../../gpu/geometry.js";
 import { layoutOf } from "../dtypes.js";
 import { operandOf } from "./matrix-product.js";
-import { BM, BN, matricesPass, MAX_WORKGROUPS, SUBGROUP, tileOf } from "./matrix-template.js";
+import { BM, BN, matricesPasses, MAX_WORKGROUPS, SUBGROUP, tileOf } from "./matrix-template.js";
 
 // The sizes of the product of a node: [M, K] x [K, N], and its image's and kernel's.
 function sizesOf(node) {
-    const [x, kernel] = node.inputs;
-    const [kernelHeight, kernelWidth, inChannels, outChannels] = kernel.shape;
+    const [x, second] = node.inputs;
+    if (node.op === "conv2dKernelGradient") {
+        const [batch, outHeight, outWidth, outChannels] = second.shape;
+        const [kernelHeight, kernelWidth] = node.attrs.size;
+        const inChannels = x.shape[3];
+        return { x, kernelWidth, inChannels, outChannels, "M": kernelHeight * kernelWidth * inChannels, "N": outChannels, "K": batch * outHeight * outWidth };
+    }
+    const [kernelHeight, kernelWidth, inChannels, outChannels] = second.shape;
     const [batch, height, width] = node.output.shape;
-    const positions = batch * height * width;
     const transposed = node.op === "conv2dTranspose";
     return {
         x, kernelWidth, inChannels, outChannels, transposed,
-        "M": positions,
+        "M": batch * height * width,
         "N": transposed ? inChannels : outChannels,
         "K": kernelHeight * kernelWidth * (transposed ? outChannels : inChannels)
     };
 }
 
-/** Whether the kernel takes a conv2d or conv2dTranspose node on `device` (see the file's comment). */
+/** Whether the kernel takes a node of a convolution on `device` (see the file's comment). */
 export function convMatricesTake(node, device) {
     const { M, N, K, inChannels, outChannels } = sizesOf(node);
     return node.attrs.groups === 1 && node.inputs.every((input) => input.dtype === node.output.dtype)
@@ -105,12 +111,48 @@ function kernelTransposedOperand(sizes) {
     };
 }
 
-/** The shader of a conv2d or conv2dTranspose node of 16-bit floats (see the file's comment). */
-export function convMatricesShader(node, target) {
+// A of the kernel's gradient: the image read a position a line (along the sum), a tap's 8 channels
+// a load (along M): a function that loads the chunk of (i, j, c) at position p, zeros past the
+// matrix and in the padding.
+function positionsOperand(node, { x, kernelWidth, inChannels, M, K }) {
+    const [, height, width] = x.shape;
+    const [, outHeight, outWidth] = node.inputs[1].shape;
+    const { down, across, top, left, tapDown, tapAcross } = convolutionGeometry(node, height, width, node.attrs.size);
+    return {
+        ...tileOf("a", true),
+        "binding": "vec4<u32>",
+        "helpers": [
+            "fn tap(i: u32, j: u32, c: u32, m: u32, p: u32) -> vec4<u32> {",
+            `    if (m >= ${M}u || p >= ${K}u) { return vec4<u32>(0u); }`,
+            `    let ow = p % ${outWidth}u;`,
+            `    let oh = (p / ${outWidth}u) % ${outHeight}u;`,
+            `    let b = p / ${outWidth * outHeight}u;`,
+            `    let ih = i32(oh * ${down}u + i * ${tapDown}u) - ${top};`,
+            `    let iw = i32(ow * ${across}u + j * ${tapAcross}u) - ${left};`,
+            `    if (ih < 0 || ih >= ${height} || iw < 0 || iw >= ${width}) { return vec4<u32>(0u); }`,
+            `    return input0[(((b * ${height}u + u32(ih)) * ${width}u + u32(iw)) * ${inChannels}u + c) / 8u];`,
+            "}"
+        ],
+        "places": (l) => [
+            `    let aM${l} = row0 + aVector${l} * 8u;`,
+            `    let aC${l} = aM${l} % ${inChannels}u;`,
+            `    let aJ${l} = (aM${l} / ${inChannels}u) % ${kernelWidth}u;`,
+            `    let aI${l} = aM${l} / ${inChannels * kernelWidth}u;`
+        ],
+        "fetch": (l, k) => ({ "inside": "true", "value": `tap(aI${l}, aJ${l}, aC${l}, aM${l}, ${k} + aLine${l})` })
+    };
+}
+
+/** The passes of a node of a convolution of 16-bit floats (see the file's comment). */
+export function convMatricesPasses(node, target) {
     const sizes = sizesOf(node);
     const { M, N, K, transposed } = sizes;
+    if (node.op === "conv2dKernelGradient") {
+        const gradient = operandOf("b", { M, K, N, "aT": false, "bT": false, "batched": false });
+        return matricesPasses(target, { "dtype": node.output.dtype, M, N, K, "count": 1, "operands": [positionsOperand(node, sizes), gradient], "byRows": M < N, "pipelined": target.capability !== undefined });
+    }
     const kernel = transposed ? kernelTransposedOperand(sizes) : operandOf("b", { M, K, N, "aT": false, "bT": false, "batched": false });
     // The image is mostly the larger: workgroups go along the kernel first, sharing a tile of the
     // image, so that it is read once, the kernel's tiles kept by L2 (as matmul's, matrix-product.js).
-    return matricesPass(target, { "dtype": node.output.dtype, M, N, K, "count": 1, "operands": [imageOperand(node, sizes), kernel], "byRows": M < N, "pipelined": target.capability !== undefined });
+    return matricesPasses(target, { "dtype": node.output.dtype, M, N, K, "count": 1, "operands": [imageOperand(node, sizes), kernel], "byRows": M < N, "pipelined": target.capability !== undefined });
 }

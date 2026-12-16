@@ -11,7 +11,7 @@
 import { productLayout } from "../../../ops/definitions/linalg.js";
 import { transposeAxes } from "../../../ops/definitions/shape.js";
 import { layoutOf } from "../dtypes.js";
-import { BM, BN, matricesPass, MAX_WORKGROUPS, SUBGROUP, tileOf } from "./matrix-template.js";
+import { BM, BN, matricesPasses, MAX_WORKGROUPS, SUBGROUP, tileOf } from "./matrix-template.js";
 
 // Whether `axes` (null: none) transposes a stored operand of `rank` dimensions as a product reads
 // it: true where it swaps its matrices' two axes, false for none, null for another order.
@@ -60,7 +60,7 @@ export function operandOf(name, { M, K, N, aT, bT, batched }) {
     const unit = valuesTotal % 8 === 0 ? 8 : 1;
     const input = name === "a" ? 0 : 1;
     const start = name === "a" ? "row0" : "col0";
-    const base = name === "a" || batched ? `group.z * ${(linesTotal * valuesTotal) / unit}u` : "0u";
+    const base = name === "a" || batched ? `product * ${(linesTotal * valuesTotal) / unit}u` : "0u";
     return {
         ...tile, unit,
         "binding": unit === 8 ? "vec4<u32>" : "u16",
@@ -96,13 +96,13 @@ export function matricesTake(node, device) {
         && count <= MAX_WORKGROUPS && Math.ceil(M / BM) <= MAX_WORKGROUPS && Math.ceil(N / BN) <= MAX_WORKGROUPS;
 }
 
-/** The shader of a matmul or matmulTransposed node of 16-bit floats (see the file's comment). */
-export function matrixProductShader(node, target) {
+/** The passes of a matmul or matmulTransposed node of 16-bit floats (see the file's comment). */
+export function matrixProductPasses(node, target) {
     const sizes = sizesOf(node);
     const { count, M, K, N } = sizes;
     const operands = [operandOf("a", sizes), operandOf("b", sizes)];
     // "cuda" loads the next tile ahead (matrix-template.js), but where a value at a time: GPT-2's
     // scores' gradient took 13.8 ms to 16.2 that way.
     const pipelined = target.capability !== undefined && operands.every((operand) => operand.unit === 8);
-    return matricesPass(target, { "dtype": node.output.dtype, M, N, K, count, operands, "byRows": M * K < K * N, pipelined });
+    return matricesPasses(target, { "dtype": node.output.dtype, M, N, K, count, operands, "byRows": M * K < K * N, pipelined });
 }

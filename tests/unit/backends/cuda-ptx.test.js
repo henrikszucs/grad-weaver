@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isaFor, writePtx } from "../../../src/backend/cuda/ptx/index.js";
-import { matrixProductShader } from "../../../src/backend/vulkan/kernels/matrix-product.js";
+import { matrixProductPasses } from "../../../src/backend/vulkan/kernels/matrix-product.js";
 import { Shader } from "../../../src/backend/vulkan/kernels/shader.js";
 import { compileWgsl } from "../../../src/backend/vulkan/wgsl/index.js";
 import { elementwiseKernels } from "./elementwise-kernels.js";
@@ -107,7 +107,7 @@ test("a kernel is written at the oldest PTX ISA that has the GPU's target, 7.0 a
 test("cooperative matrices are the tensor cores' fragments: ldmatrix from shared memory (transposed where pairs cross lines), mma.sync a half, values loaded one by one elsewhere", () => {
     const target = { ...TARGET, "cooperativeMatrix": true, "bfloat16": true, "bfloat16Matrix": true, "subgroupSize": 32, Shader };
     const node = { "op": "matmul", "attrs": {}, "inputs": [{ "shape": [256, 256], "dtype": "bfloat16" }, { "shape": [256, 256], "dtype": "bfloat16" }], "output": { "shape": [256, 256], "dtype": "bfloat16" } };
-    const { ptx } = writePtx(compileWgsl(matrixProductShader(node, target).source, target).words, RTX_3090);
+    const { ptx } = writePtx(compileWgsl(matrixProductPasses(node, target).passes[0].source, target).words, RTX_3090);
     const count = (pattern) => ptx.split("\n").filter((line) => pattern.test(line)).length;
     // A tile along the sum: 2 x 16 of it, each 2 left and 4 right matrices, and 2 x 4 products of
     // two halves; A row-major as it is, B row-major transposed into its fragments.

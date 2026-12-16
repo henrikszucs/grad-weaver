@@ -15,9 +15,12 @@
 // took 1.90 ms, 72 TFLOPS (torch.matmul: 63 to 70); tiles of 128 x 128 with subgroups of 64 x 64:
 // 71; 8 subgroups of 64 x 32: 67; tiles of 64 along the sum: 64. The sums are stored a matrix at a
 // time into workgroup memory, from which each invocation rounds 8 of them to the result's dtype and
-// writes those inside the result, [M, N] row-major.
+// writes those inside the result, [M, N] row-major. Where the results' tiles are too few to fill
+// the GPU and the sum is long (a convolution's kernel gradient, over the batch and every
+// position), the sum is split into chunks, a workgroup each, whose sums go to scratch memory in
+// f32; a second pass adds them up and rounds them (matricesPasses()).
 
-import { shaderFor } from "../../webgpu/wgsl/index.js";
+import { perElement, shaderFor } from "../../webgpu/wgsl/index.js";
 
 export const T = 16;
 export const [BM, BN, BK] = [64, 128, 32];
@@ -77,13 +80,16 @@ function multiplyLines(type, a, b) {
  *   (the workgroups' z, its result at `group.z * M * N`)
  * - operands: [a, b], tileOf()'s with `binding` (its buffer's elements: "vec4<u32>" or "u16"),
  *   `helpers` (lines before main()), `places(l)` (lines run once for an invocation's load l, which
- *   know its line and vec4 in the tile, `${name}Line${l}` and `${name}Vector${l}`), and `fetch(l,
+ *   know its line and vec4 in the tile, `${name}Line${l}` and `${name}Vector${l}`, and the
+ *   workgroup's `product` of `count`), and `fetch(l,
  *   k)`, the { inside, value } of that load at `k` along the sum (a WGSL condition and vec4<u32>)
  * - prelude: lines at the start of main() (after row0, col0: the tile's first row and column)
  * - byRows: whether workgroups go along M first (along N where not)
  * - pipelined: whether the next tile is loaded at the end of the iteration before (else at the top)
+ * - chunk: with `count` 1, the length of a workgroup's part of the sum (a multiple of BK), whose
+ *   sums go to scratch memory, the workgroups' z its parts; or 0
  */
-export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], prelude = [], byRows, pipelined }) {
+export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], prelude = [], byRows, pipelined, chunk = 0 }) {
     const shader = shaderFor(target);
     const indent = (lines) => lines.map((line) => `    ${line}`);
     const sums = [];
@@ -100,7 +106,7 @@ export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], 
         `        let row = row0 + warpRow + ${i * T}u + e / ${T}u;`,
         `        let column = col0 + warpCol + ${j * T}u + e % ${T}u;`,
         `        if (row < ${M}u && column < ${N}u) {`,
-        `            output0[group.z * ${M * N}u + row * ${N}u + column] = ${shader.store(shader.round("sums[mine + e]", dtype), dtype)};`,
+        `            output0[group.z * ${M * N}u + row * ${N}u + column] = ${chunk > 0 ? "sums[mine + e]" : shader.store(shader.round("sums[mine + e]", dtype), dtype)};`,
         "        }",
         "    }",
         "    workgroupBarrier();"
@@ -115,7 +121,7 @@ export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], 
     const lines = [
         `@group(0) @binding(0) var<storage, read> input0: array<${a.binding}>;`,
         `@group(0) @binding(1) var<storage, read> input1: array<${b.binding}>;`,
-        `@group(0) @binding(2) var<storage, read_write> output0: array<${shader.layout(dtype).storage}>;`,
+        `@group(0) @binding(2) var<storage, read_write> output0: array<${chunk > 0 ? "f32" : shader.layout(dtype).storage}>;`,
         "",
         `var<workgroup> tileA: array<vec4<u32>, ${2 * a.lines * a.stride}>;`,
         `var<workgroup> tileB: array<vec4<u32>, ${2 * b.lines * b.stride}>;`,
@@ -128,6 +134,11 @@ export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], 
         `    let row0 = group.${byRows ? "x" : "y"} * ${BM}u;`,
         `    let col0 = group.${byRows ? "y" : "x"} * ${BN}u;`,
         ...prelude,
+        // The product the workgroup takes (the operands' places read it), and the part of its sum:
+        // all of it, or its chunk.
+        `    let product = ${chunk > 0 ? "0u" : "group.z"};`,
+        `    let kStart = ${chunk > 0 ? `group.z * ${chunk}u` : "0u"};`,
+        `    let kEnd = ${chunk > 0 ? `min(kStart + ${chunk}u, ${K}u)` : `${K}u`};`,
         `    let warp = lane / ${SUBGROUP}u;`,
         `    let warpRow = (warp / ${BN / WN}u) * ${WM}u;`,
         `    let warpCol = (warp % ${BN / WN}u) * ${WN}u;`,
@@ -139,14 +150,14 @@ export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], 
         // `pipelined` ("cuda"'s) at the end of the one before, since ptxas moved loads at the top down
         // to their stores after the products and waited for them there (GPT-2's qkv dX: 0.35 ms to
         // 0.26; on "vulkan", whose compiler keeps them apart, that order took 0.21 ms to 0.51).
-        ...loadLines(a, "0u", "first"),
-        ...loadLines(b, "0u", "first"),
+        ...loadLines(a, "kStart", "first"),
+        ...loadLines(b, "kStart", "first"),
         ...storeLines(a, "first", ""),
         ...storeLines(b, "first", ""),
-        ...(pipelined ? [...loadLines(a, `${BK}u`, "next"), ...loadLines(b, `${BK}u`, "next")] : []),
+        ...(pipelined ? [...loadLines(a, `kStart + ${BK}u`, "next"), ...loadLines(b, `kStart + ${BK}u`, "next")] : []),
         "    workgroupBarrier();",
-        `    for (var k = 0u; k < ${K}u; k += ${BK}u) {`,
-        `        let stage = (k / ${BK}u) % 2u;`,
+        `    for (var k = kStart; k < kEnd; k += ${BK}u) {`,
+        `        let stage = ((k - kStart) / ${BK}u) % 2u;`,
         ...(pipelined ? [] : indent([...loadLines(a, `k + ${BK}u`, "next"), ...loadLines(b, `k + ${BK}u`, "next")])),
         `        let fromA = stage * ${a.lines * a.stride}u;`,
         `        let fromB = stage * ${b.lines * b.stride}u;`,
@@ -161,5 +172,45 @@ export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], 
         "}"
     ];
     const [rows, columns] = [Math.ceil(M / BM), Math.ceil(N / BN)];
-    return { "source": shader.source(lines), "workgroups": byRows ? [rows, columns, count] : [columns, rows, count], "count": count * M * N };
+    const z = chunk > 0 ? Math.ceil(K / chunk) : count;
+    return { "source": shader.source(lines), "workgroups": byRows ? [rows, columns, z] : [columns, rows, z], "count": z * M * N };
+}
+
+// Results' tiles that fill the GPU (two workgroups of each of an RTX 3090's 82 multiprocessors);
+// a chunk of a split sum is 8 tiles along it at least; its sums take at most SCRATCH bytes.
+const FILLED = 160;
+const SHORTEST = 8 * BK;
+const SCRATCH = 64 * 2 ** 20;
+
+/**
+ * The passes of a product kernel on the matrix units (see matricesPass()), for passesKernel():
+ * one, or where the results' tiles are few and the sum long, the split sum and the pass that adds
+ * its chunks' sums up and rounds them into the result.
+ */
+export function matricesPasses(target, options) {
+    const { dtype, M, N, K, count } = options;
+    const tiles = count * Math.ceil(M / BM) * Math.ceil(N / BN);
+    const parts = count === 1 && tiles < FILLED ? Math.min(Math.ceil((2 * FILLED) / tiles), Math.floor(K / SHORTEST), Math.floor(SCRATCH / (4 * M * N))) : 1;
+    if (parts < 2) {
+        return { "passes": [matricesPass(target, options)], "scratch": 0 };
+    }
+    const chunk = Math.ceil(K / parts / BK) * BK;
+    const split = { ...matricesPass(target, { ...options, chunk }), "inputs": [0, 1], "result": false };
+    const shader = shaderFor(target);
+    const each = perElement(M * N, shader.maxWorkgroups, "e");
+    const total = Math.ceil(K / chunk);
+    const lines = [
+        "@group(0) @binding(0) var<storage, read> sums: array<f32>;",
+        `@group(0) @binding(1) var<storage, read_write> output0: array<${shader.layout(dtype).storage}>;`,
+        "",
+        ...each.lines,
+        "    var sum = 0.0;",
+        `    for (var p = 0u; p < ${total}u; p++) {`,
+        `        sum += sums[p * ${M * N}u + e];`,
+        "    }",
+        `    output0[e] = ${shader.store(shader.round("sum", dtype), dtype)};`,
+        "}"
+    ];
+    const added = { "source": shader.source(lines), "workgroups": each.workgroups, "count": M * N, "inputs": [], "result": true };
+    return { "passes": [split, added], "scratch": total * M * N * 4 };
 }

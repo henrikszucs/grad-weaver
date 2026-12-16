@@ -1,8 +1,9 @@
-// Vulkan cases: conv2d and conv2dTranspose of bfloat16 and float16 images on the matrix units
-// (src/backend/vulkan/kernels/conv-matrices.js, on matrix-template.js), against float32's in the
-// interpreter of the same values: strides, both paddings, dilations, a 7 x 7 kernel and a 1 x 1 of
-// more out channels than a tile, of sizes that are not of the kernel's tiles. Each result within a
-// rounding of the dtype of the largest. Skipped where the device has no such matrices. Run in Node
+// Vulkan cases: conv2d, conv2dTranspose and conv2dKernelGradient of bfloat16 and float16 images on
+// the matrix units (src/backend/vulkan/kernels/conv-matrices.js, on matrix-template.js), against
+// float32's in the interpreter of the same values: strides, both paddings, dilations, a 7 x 7
+// kernel and a 1 x 1 of more out channels than a tile, of sizes that are not of the kernel's tiles,
+// and a kernel's gradient whose sum is split into chunks. Each result within a rounding of the
+// dtype of the largest. Skipped where the device has no such matrices. Run in Node
 // by tests/vulkan/vulkan-convolutions.test.js, and on "cuda" by tests/cuda/cuda-convolutions.test.js.
 
 import { getResource } from "../../../src/backend/resources.js";
@@ -20,7 +21,9 @@ const SHAPES = [
     [[2, 14, 13, 32], [3, 3, 32, 64], [2, 2], "same", [1, 1]],
     [[1, 8, 8, 64], [1, 1, 64, 136], [1, 1], "valid", [1, 1]],
     [[2, 10, 10, 8], [3, 3, 8, 16], [1, 1], "valid", [2, 2]],
-    [[2, 15, 15, 16], [7, 7, 16, 8], [2, 2], "same", [1, 1]]
+    [[2, 15, 15, 16], [7, 7, 16, 8], [2, 2], "same", [1, 1]],
+    // 3 tiles of results, a sum of 4,096 positions: its kernel's gradient in 16 chunks.
+    [[4, 32, 32, 16], [3, 3, 16, 16], [1, 1], "same", [1, 1]]
 ];
 
 const size = (shape) => shape.reduce((a, b) => a * b, 1);
@@ -33,11 +36,16 @@ async function compareOp(device, op, [image, kernel, strides, padding, dilations
         const input = (name, shape) => (as === dtype ? ops.input(name, shape, dtype) : ops.cast(ops.input(name, shape, dtype), as));
         const k = input("k", kernel);
         // The convolution, which only gives its result's shape to the transpose.
-        const forward = ops.conv2d(input("x", image), k, strides, padding, dilations);
+        const x = input("x", image);
+        const forward = ops.conv2d(x, k, strides, padding, dilations);
         if (op === "conv2d") {
             return { graph, "fetch": forward, "shapes": { "x": image, "k": kernel } };
         }
-        const transposed = ops.conv2dTranspose(input("g", forward.shape), k, [image[1], image[2]], strides, padding, dilations);
+        const g = input("g", forward.shape);
+        if (op === "conv2dKernelGradient") {
+            return { graph, "fetch": ops.conv2dKernelGradient(x, g, [kernel[0], kernel[1]], strides, padding, dilations), "shapes": { "x": image, "g": forward.shape } };
+        }
+        const transposed = ops.conv2dTranspose(g, k, [image[1], image[2]], strides, padding, dilations);
         return { graph, "fetch": transposed, "shapes": { "g": forward.shape, "k": kernel } };
     };
     const wide = build("float32");
@@ -68,7 +76,7 @@ const withMatrices = (dtype, test) => onResource({ "backend": gpuBackend.name, "
 });
 
 for (const [dtype, tolerance] of [["bfloat16", 2 ** -7], ["float16", 2 ** -10]]) {
-    for (const op of ["conv2d", "conv2dTranspose"]) {
+    for (const op of ["conv2d", "conv2dTranspose", "conv2dKernelGradient"]) {
         add(`${op} of ${dtype} on the matrix units: strides, paddings, dilations, kernels of 1 x 1 to 7 x 7, as float32's`, () => withMatrices(dtype, async (device) => {
             for (const shape of SHAPES) {
                 await compareOp(device, op, shape, dtype, tolerance);

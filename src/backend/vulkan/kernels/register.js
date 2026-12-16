@@ -16,8 +16,8 @@ import { canEmit, elementwiseOps, elementwiseShader } from "./elementwise.js";
 import { emitElementwise, passesKernel, shaderKernel } from "./helpers.js";
 import { attentionGradMatricesPasses } from "./attention-grad-matrices.js";
 import { attentionMatricesPasses } from "./attention-matrices.js";
-import { convMatricesShader, convMatricesTake } from "./conv-matrices.js";
-import { matricesTake, matrixProductShader } from "./matrix-product.js";
+import { convMatricesPasses, convMatricesTake } from "./conv-matrices.js";
+import { matricesTake, matrixProductPasses } from "./matrix-product.js";
 
 /** Registers the kernels for `backend`, whose devices take SPIR-V (pipeline()) and dispatch it. */
 export function registerShaderKernels(backend) {
@@ -49,12 +49,12 @@ export function registerShaderKernels(backend) {
     kernels.forEach((kernel) => registerKernel(kernel));
     // Before every other product where they take it: 72 TFLOPS against the tiled kernel's 9.
     const matrices = [["bfloat16", "bfloat16Matrix", "int16"], ["float16", "cooperativeMatrix", "float16"]];
-    const products = [["matmul", matrixProductShader, matricesTake], ["matmulTransposed", matrixProductShader, matricesTake], ["conv2d", convMatricesShader, convMatricesTake], ["conv2dTranspose", convMatricesShader, convMatricesTake]];
-    for (const [op, shader, takes] of products) {
+    const products = [["matmul", matrixProductPasses, matricesTake], ["matmulTransposed", matrixProductPasses, matricesTake], ["conv2d", convMatricesPasses, convMatricesTake], ["conv2dTranspose", convMatricesPasses, convMatricesTake], ["conv2dKernelGradient", convMatricesPasses, convMatricesTake]];
+    for (const [op, passes, takes] of products) {
         for (const [dtype, feature] of matrices) {
             registerKernel({
                 "name": `${backend}.${op}.${dtype}Matrices`,
-                ...shaderKernel(op, shader, { "dtypes": [dtype], "cost": () => 0.1, backend }),
+                ...passesKernel(op, passes, { "dtypes": [dtype], "cost": () => 0.1, backend }),
                 "requires": [feature],
                 "supports": takes
             });
