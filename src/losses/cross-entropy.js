@@ -18,6 +18,15 @@ export function smoothed(targets, smoothing, classes, ops) {
     return smoothing === 0 ? floats : ops.add(ops.mul(floats, 1 - smoothing), smoothing / classes);
 }
 
+// The losses of classes from the scores themselves and their logSumExp, whose kernels read the
+// scores without writing them out: -log p of a class is logSumExp(x) - x of it. Of targets t that
+// add up over the classes, logSumExp(x) * sum(t) - sum(t * x); of one class each, logSumExp(x) - x
+// of it, the same for one-hot targets, bit for bit. Their gradient, softmax(x) * sum(t) - t, is
+// then element-wise, one pass over the scores; made of log-probabilities (x - logSumExp(x), or
+// logSoftmax), the backward pass summed them again, and the forward pass wrote exp(x - lse) for it
+// (GPT-2's loss, 4096 rows of 50,257 scores: 11 ms of a step on "vulkan" with logSoftmax).
+const classLoss = (ops, scores, picked, weight) => ops.sub(ops.mul(ops.logSumExp(scores, [-1]), weight), picked);
+
 // The cross-entropy of scores s for yes-or-no targets y: -(y log p + (1 - y) log(1 - p)) for
 // p = sigmoid(s), as relu(s) - s y + log(1 + exp(-|s|)), in which no exp() can overflow.
 export function sigmoidCrossEntropy(scores, targets, ops) {
@@ -51,7 +60,7 @@ export class SoftmaxCrossEntropy extends OneHotLoss {
     call(yTrue, yPred, ops) {
         requireClassAxis(yPred, `Loss "${this.name}"`);
         const targets = smoothed(yTrue, this.labelSmoothing, yPred.shape.at(-1), ops);
-        return this.weighted(ops.neg(ops.reduceSum(ops.mul(targets, ops.logSoftmax(yPred, -1)), [-1])), yTrue, ops);
+        return this.weighted(classLoss(ops, yPred, ops.reduceSum(ops.mul(targets, yPred), [-1]), ops.reduceSum(targets, [-1])), yTrue, ops);
     }
 }
 
@@ -80,16 +89,18 @@ export class SparseSoftmaxCrossEntropy extends ClassNumberLoss {
     }
 
     call(yTrue, yPred, ops) {
-        // -log p of the named class: its log-probability, with every other class's set to 0, added up.
-        const logProbabilities = ops.logSoftmax(yPred, -1);
-        const named = ofNamedClass(ops, yTrue, logProbabilities);
+        // -log p of the named class: the scores' logSumExp less its score, the score with every other
+        // class's set to 0, added up; 0 where no class is named (as targets of all 0s).
+        const classes = yPred.shape.at(-1);
+        const names = ops.logicalAnd(ops.greaterEqual(yTrue, 0), ops.less(yTrue, classes));
+        const named = ops.select(names, classLoss(ops, yPred, ofNamedClass(ops, yTrue, yPred), 1), 0);
         // Smoothed one-hot targets, without making them: 1 - α of the named class's term and α of
-        // the mean of every class's.
+        // the mean of every class's, logSumExp(x) - mean(x).
         const { labelSmoothing } = this;
-        const likelihood = labelSmoothing === 0
+        const loss = labelSmoothing === 0
             ? named
-            : ops.add(ops.mul(named, 1 - labelSmoothing), ops.mul(ops.reduceMean(logProbabilities, [-1]), labelSmoothing));
-        return this.weighted(withoutIgnored(ops, ops.neg(likelihood), yTrue, this.ignoreClass), yTrue, ops);
+            : ops.add(ops.mul(named, 1 - labelSmoothing), ops.mul(ops.sub(ops.logSumExp(yPred, [-1]), ops.reduceMean(yPred, [-1])), labelSmoothing));
+        return this.weighted(withoutIgnored(ops, loss, yTrue, this.ignoreClass), yTrue, ops);
     }
 }
 

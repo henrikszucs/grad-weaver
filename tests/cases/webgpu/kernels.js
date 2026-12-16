@@ -779,7 +779,9 @@ add("composite ops agree with their decompositions on the GPU, and are lowered f
         // 70 channels of 512 elements: two blocks of columns, the second partly used.
         ops.variance(wide, [0, 1, 2]), ops.normalize(wide, wideScale, wideScale, [0, 1, 2]),
         ops.normalizeGrad(wide, wideScale, wideG, ops.reduceMean(wide, [0, 1, 2], true), ops.variance(wide, [0, 1, 2], true), [0, 1, 2]),
-        ops.variance(far, [1, 2]), ops.normalize(far, ops.constant(2, [], "float32"), ops.constant(1, [], "float32"), [1, 2])
+        ops.variance(far, [1, 2]), ops.normalize(far, ops.constant(2, [], "float32"), ops.constant(1, [], "float32"), [1, 2]),
+        // logSumExp: groups of 4,096 and 8,192 (a workgroup each), of 32 and 8 (an invocation each).
+        ops.logSumExp(x, [1, 2, 3]), ops.logSumExp(x), ops.logSumExp(x, [2], true), ops.logSumExp(x, [0, 3])
     ];
     const feeds = {
         "x": [numbers(8192), [2, 32, 32, 4]],
@@ -793,7 +795,7 @@ add("composite ops agree with their decompositions on the GPU, and are lowered f
     };
     await compare(device, graph, { fetches }, feeds, { "tolerance": 2e-4 });
     const kernels = new Set(kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel));
-    for (const name of ["webgpu.softmax.rows", "webgpu.logSoftmax.rows", "webgpu.variance.groups", "webgpu.normalize.groups", "webgpu.normalizeGrad.groups"]) {
+    for (const name of ["webgpu.softmax.rows", "webgpu.logSoftmax.rows", "webgpu.variance.groups", "webgpu.normalize.groups", "webgpu.normalizeGrad.groups", "webgpu.logSumExp.rows", "webgpu.logSumExp.shared"]) {
         check(kernels.has(name), `${name} runs on the GPU`);
     }
     // float16 has no kernels of its own here: the ops are lowered, and still run on the GPU.

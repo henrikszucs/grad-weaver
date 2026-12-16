@@ -12,7 +12,7 @@ These combine elements into one, such as a sum, over <code>axes</code> (all by d
 <tr><td><code>reduceMax(x, axes, keepDims)</code></td><td>The largest element, as <code>Math.max</code> (NaN if there is one)</td></tr>
 <tr><td><code>reduceMaxGrad(x, y, g, axes, keepDims)</code> <span class="op-kind">composite</span></td><td>reduceMax's gradient in one op (max pooling's)</td></tr>
 <tr><td><code>reduceMin(x, axes, keepDims)</code> <span class="op-kind">composite</span></td><td>The smallest element, as <code>Math.min</code> (NaN if there is one, and −0 below +0)</td></tr>
-<tr><td><code>logSumExp(x, axes, keepDims)</code> <span class="op-kind">composite</span></td><td>log(sum(exp(x))), without overflow even for large values: the largest value plus the log of the sum of exp(x − largest). Its gradient is softmax</td></tr>
+<tr><td><code>logSumExp(x, axes, keepDims)</code> <span class="op-kind">composite</span></td><td>log(sum(exp(x))), without overflow even for large values: the largest value plus the log of the sum of exp(x − largest). Its gradient is softmax, worked out again from x and the result. The GPUs run it as one kernel, the class cross-entropies among its users<div class="backends"><span class="backend parts">js · as its parts</span><span class="backend parts">wasm · as its parts</span></div></td></tr>
 <tr><td><code>reduceAny(x, axes, keepDims)</code> <span class="op-kind">composite</span></td><td>Whether any element is true (not 0), as a bool</td></tr>
 <tr><td><code>reduceAll(x, axes, keepDims)</code> <span class="op-kind">composite</span></td><td>Whether every element is true (not 0), as a bool</td></tr>
 </tbody>

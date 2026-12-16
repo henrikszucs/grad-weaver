@@ -4,7 +4,7 @@
 // passesKernel(op, build, options) and shaderKernel(op, shader, options), as helpers.js's are,
 // and its name before theirs ("webgpu.matmul.tiled"). Their order is the order of registration.
 
-import { argMaxPasses, attentionGradPasses, attentionPasses, broadcastShader, concatPasses, conv2dKernelGradientShader, conv2dKernelGradientTiledPasses, conv2dShader, conv2dTransposeShader, convPhasesPasses, convPhasesTake, convSplitPasses, convSplitPays, convTiledShader, cumulativeSumPasses, gatherRowsShader, indexAddListedPasses, indexAddListsPay, indexAddShader, indexSelectShader, matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays, maxPoolGradPasses, maxPoolShader, normalizeGradPasses, normalizePasses, randomUniformShader, reduceMaxGradShader, reducePasses, reduceSplitPasses, resampleShader, scatterAddListedPasses, scatterAddListsPay, scatterAddShader, sliceShader, softmaxRowsPasses, softmaxSharedPays, softmaxSharedShader, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
+import { argMaxPasses, attentionGradPasses, attentionPasses, broadcastShader, concatPasses, conv2dKernelGradientShader, conv2dKernelGradientTiledPasses, conv2dShader, conv2dTransposeShader, convPhasesPasses, convPhasesTake, convSplitPasses, convSplitPays, convTiledShader, cumulativeSumPasses, gatherRowsShader, indexAddListedPasses, indexAddListsPay, indexAddShader, indexSelectShader, logSumExpRowsShader, logSumExpSharedPays, logSumExpSharedShader, matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays, maxPoolGradPasses, maxPoolShader, normalizeGradPasses, normalizePasses, randomUniformShader, reduceMaxGradShader, reducePasses, reduceSplitPasses, resampleShader, scatterAddListedPasses, scatterAddListsPay, scatterAddShader, sliceShader, softmaxRowsPasses, softmaxSharedPays, softmaxSharedShader, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
 
 /** The kernels of the shaders of ../shaders/ for `backend`, made with its kernel helpers. */
 export function shaderKernels({ backend, passesKernel, shaderKernel }) {
@@ -149,6 +149,9 @@ export function shaderKernels({ backend, passesKernel, shaderKernel }) {
     const sharedCost = (node) => (softmaxSharedPays(node) ? 0.5 : 2);
     add({ "name": `${backend}.softmax.shared`, ...shaderKernel("softmax", softmaxSharedShader, { "cost": sharedCost }), "dtypes": ["float32"] });
     add({ "name": `${backend}.logSoftmax.shared`, ...shaderKernel("logSoftmax", softmaxSharedShader, { "cost": sharedCost }), "dtypes": ["float32"] });
+    // logSumExp over any axes, an invocation or a workgroup per result (shaders/logsumexp.js).
+    add({ "name": `${backend}.logSumExp.rows`, ...shaderKernel("logSumExp", logSumExpRowsShader), "dtypes": ["float32"] });
+    add({ "name": `${backend}.logSumExp.shared`, ...shaderKernel("logSumExp", logSumExpSharedShader, { "cost": (node) => (logSumExpSharedPays(node) ? 0.5 : 2) }), "dtypes": ["float32"] });
 
     return kernels;
 }

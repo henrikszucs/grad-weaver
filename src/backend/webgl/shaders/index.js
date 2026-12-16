@@ -26,4 +26,5 @@ export { reduceSplitPasses, reduceSplitPays } from "./reduce-split.js";
 export { resampleShader } from "./resample.js";
 export { argMaxShader, cumulativeSumShader } from "./scan.js";
 export { broadcastShader, concatPasses, sliceShader, transposeShader } from "./shape.js";
+export { logSumExpPasses } from "./logsumexp.js";
 export { softmaxPasses } from "./softmax.js";

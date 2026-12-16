@@ -4,7 +4,7 @@
 import { getDType, integerRange } from "../../../core/dtype/index.js";
 import { defineOp } from "../../registry.js";
 import { ARGMAX_ATTRS, REDUCTION_ATTRS, reducedShape } from "../reduce.js";
-import { asReal, inDType, realOf } from "../rules.js";
+import { asReal, inDType, keepReduced, realOf } from "../rules.js";
 
 /**
  * x's values in reverse order, exactly, which reversing again gives back: a float negated (NaN
@@ -75,6 +75,13 @@ defineOp({
         const shift = ops.stopGradient(ops.select(ops.isFinite(largest), largest, ops.constant(0, [], values.dtype)));
         const total = ops.add(ops.log(ops.reduceSum(ops.exp(ops.sub(values, shift)), axes, true)), shift);
         return keepDims ? total : ops.reshape(total, reducedShape([x.shape], { axes, keepDims }));
+    },
+    // g * exp(x - y), softmax's weights, worked out again from x and the result: through the
+    // decomposition, the backward pass would keep its exp(x - shift), a value of the size of x
+    // (as GPT-2's loss has it, 823 MB).
+    "grad": (ops, [x], [y], [g], attrs) => {
+        const keep = (value) => keepReduced(ops, value, x, attrs);
+        return [ops.mul(keep(g), ops.exp(ops.sub(asReal(ops, x), keep(y))))];
     }
 });
 

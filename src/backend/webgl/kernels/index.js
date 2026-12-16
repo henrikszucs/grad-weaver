@@ -10,7 +10,7 @@ import { groupOfOne } from "../../gpu/elementwise.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
 import { computeDTypeOf } from "../dtypes.js";
 import { canEmit, elementwiseOps, elementwiseShaders } from "../glsl/index.js";
-import { argMaxShader, attentionGradPasses, attentionPasses, blockedConvPays, blockedGradientPays, blockedProductPays, broadcastShader, concatPasses, conv2dKernelGradientBlockedPasses, conv2dKernelGradientPackedPasses, conv2dBlockedPasses, conv2dKernelGradientShader, conv2dKernelGradientSplitPasses, conv2dPackedPasses, conv2dShader, conv2dTransposeBlockedPasses, conv2dTransposePackedPasses, conv2dTransposeShader, cumulativeSumShader, gatherShader, indexAddShader, indexSelectShader, matmulBlockedPasses, matmulPackedPasses, matmulPackedPays, matmulShader, normalizeGradPasses, normalizeGradSplitPasses, normalizePasses, normalizeSplitPasses, normalizeSplitPays, packedGradientPays, packedPays, randomUniformShader, reduceMaxGradPasses, reduceShader, reduceSplitPasses, reduceSplitPays, resampleShader, scatterAddShader, sliceShader, softmaxPasses, splitPays, transposeShader, variancePasses, varianceSplitPasses } from "../shaders/index.js";
+import { argMaxShader, attentionGradPasses, attentionPasses, blockedConvPays, blockedGradientPays, blockedProductPays, broadcastShader, concatPasses, conv2dKernelGradientBlockedPasses, conv2dKernelGradientPackedPasses, conv2dBlockedPasses, conv2dKernelGradientShader, conv2dKernelGradientSplitPasses, conv2dPackedPasses, conv2dShader, conv2dTransposeBlockedPasses, conv2dTransposePackedPasses, conv2dTransposeShader, cumulativeSumShader, gatherShader, indexAddShader, indexSelectShader, logSumExpPasses, matmulBlockedPasses, matmulPackedPasses, matmulPackedPays, matmulShader, normalizeGradPasses, normalizeGradSplitPasses, normalizePasses, normalizeSplitPasses, normalizeSplitPays, packedGradientPays, packedPays, randomUniformShader, reduceMaxGradPasses, reduceShader, reduceSplitPasses, reduceSplitPays, resampleShader, scatterAddShader, sliceShader, softmaxPasses, splitPays, transposeShader, variancePasses, varianceSplitPasses } from "../shaders/index.js";
 import { emitElementwise, passesKernel, shaderKernel, VERSIONS } from "./helpers.js";
 
 // Where a kernel's texels hold four values (the packed kernels': not bytes, which hold one), and
@@ -53,7 +53,8 @@ const COMPOSITE = {
     "variance": ["groups", variancePasses],
     "normalize": ["groups", normalizePasses],
     "normalizeGrad": ["groups", normalizeGradPasses],
-    "reduceMaxGrad": ["groups", reduceMaxGradPasses]
+    "reduceMaxGrad": ["groups", reduceMaxGradPasses],
+    "logSumExp": ["groups", logSumExpPasses]
 };
 
 for (const [backend, version] of Object.entries(VERSIONS)) {
