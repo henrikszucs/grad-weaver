@@ -760,6 +760,9 @@ add("composite ops agree with their decompositions on the GPU, and are lowered f
     const offset = ops.input("offset", [32, 4]);
     const g = ops.input("g", [BATCH, 32, 32, 4]);
     const statistics = (axes) => [ops.reduceMean(x, axes, true), ops.variance(x, axes, true)];
+    const wide = ops.input("wide", [BATCH, 16, 16, 70]);
+    const wideScale = ops.input("wideScale", [70]);
+    const wideG = ops.input("wideG", [BATCH, 16, 16, 70]);
     const fetches = [
         ops.softmax(x), ops.logSoftmax(x, 1), ops.sigmoid(x),
         ops.variance(x, [0, 1, 2]), ops.variance(x, [3], true),
@@ -769,13 +772,19 @@ add("composite ops agree with their decompositions on the GPU, and are lowered f
         // Groups of 128, which one invocation each normalizes in one pass.
         ops.normalize(x, offset, scale, [2, 3]), ops.variance(x, [2, 3]),
         ops.normalizeGrad(x, scale, g, ...statistics([0, 1, 2]), [0, 1, 2]),
-        ops.normalizeGrad(x, offset, g, ...statistics([2, 3]), [2, 3], 1e-2)
+        ops.normalizeGrad(x, offset, g, ...statistics([2, 3]), [2, 3], 1e-2),
+        // 70 channels of 512 elements: two blocks of columns, the second partly used.
+        ops.variance(wide, [0, 1, 2]), ops.normalize(wide, wideScale, wideScale, [0, 1, 2]),
+        ops.normalizeGrad(wide, wideScale, wideG, ops.reduceMean(wide, [0, 1, 2], true), ops.variance(wide, [0, 1, 2], true), [0, 1, 2])
     ];
     const feeds = {
         "x": [numbers(8192), [2, 32, 32, 4]],
         "scale": [numbers(4), [4]],
         "offset": [numbers(128), [32, 4]],
-        "g": [numbers(8192), [2, 32, 32, 4]]
+        "g": [numbers(8192), [2, 32, 32, 4]],
+        "wide": [numbers(2 * 16 * 16 * 70), [2, 16, 16, 70]],
+        "wideScale": [numbers(70), [70]],
+        "wideG": [numbers(2 * 16 * 16 * 70), [2, 16, 16, 70]]
     };
     await compare(device, graph, { fetches }, feeds, { "tolerance": 2e-4 });
     const kernels = new Set(kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel));
@@ -856,9 +865,13 @@ add("reductions of few long sums are split into chunks, with the same results", 
     const x = ops.mul(ops.input("x", [BATCH, 64, 32, 3]), 2);
     const ints = ops.mul(ops.input("ints", [BATCH, 64, 32, 3], "int32"), 3);
     const bytes = ops.add(ops.input("bytes", [BATCH, 64, 32, 3], "uint8"), 1);
+    // 300 channels of 1,056 elements, columns that are many: split all the same, five blocks of
+    // columns, the last partly used.
+    const wide = ops.mul(ops.input("wide", [BATCH, 16, 22, 300]), 2);
     const fetches = [
         ops.reduceSum(x, [0, 1, 2]), ops.reduceMean(x, [0, 1, 2], true), ops.reduceMax(x, [0, 1, 2]), ops.reduceSum(x),
-        ops.reduceSum(ints, [0, 1, 2]), ops.reduceMax(ints, [0, 1, 2]), ops.reduceSum(bytes, [0, 1, 2]), ops.reduceMax(bytes)
+        ops.reduceSum(ints, [0, 1, 2]), ops.reduceMax(ints, [0, 1, 2]), ops.reduceSum(bytes, [0, 1, 2]), ops.reduceMax(bytes),
+        ops.reduceSum(wide, [0, 1, 2]), ops.reduceMax(wide, [0, 1, 2])
     ];
     const count = 3 * 64 * 32 * 3;
     const values = Array.from({ "length": count }, () => random.normal());
@@ -868,7 +881,8 @@ add("reductions of few long sums are split into chunks, with the same results", 
     await compare(device, graph, { fetches }, {
         "x": [values, [3, 64, 32, 3]],
         "ints": [intValues, [3, 64, 32, 3], "int32"],
-        "bytes": [intValues.map((value) => Math.abs(value) % 256), [3, 64, 32, 3], "uint8"]
+        "bytes": [intValues.map((value) => Math.abs(value) % 256), [3, 64, 32, 3], "uint8"],
+        "wide": [Array.from({ "length": 3 * 16 * 22 * 300 }, () => random.normal()), [3, 16, 22, 300]]
     }, { "tolerance": 1e-4 });
     const kernels = kernelsOf(device, graph, { fetches }, 3).nodes.map((node) => node.kernel);
     check(kernels.filter((name) => name.endsWith(".split")).length === fetches.length, `every reduction is split: ${kernels.join(", ")}`);

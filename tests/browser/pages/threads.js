@@ -55,15 +55,22 @@ async function checkFreeThread() {
     const values = () => new Tensor(Array.from({ "length": 512 * 512 }, (_, i) => Math.sin(i)), [512, 512]);
     const feeds = { "a": values(), "b": values() };
     const executable = new Executable(graph, { "fetches": [fetch] }, { "backend": "wasm", device });
-    const events = [];
-    setTimeout(() => events.push("other work"), 0);
-    const running = executable.run({ feeds });
-    if (!(running instanceof Promise)) {
-        throw new Error("A step on threads does not return a Promise on a page's main thread.");
+    // A timer only runs where the step gave the thread back. Workers that end the job before the
+    // page's thread starts to wait leave it nothing to wait for, and the step ends before the
+    // timer (WebKit, on a busy machine): up to three steps, of which one must let the timer in.
+    let actual;
+    let events = [];
+    for (let attempt = 0; attempt < 3 && events.join(", ") !== "other work, step done"; attempt++) {
+        events = [];
+        setTimeout(() => events.push("other work"), 0);
+        const running = executable.run({ feeds });
+        if (!(running instanceof Promise)) {
+            throw new Error("A step on threads does not return a Promise on a page's main thread.");
+        }
+        [actual] = await running;
+        events.push("step done");
+        await new Promise((resolve) => setTimeout(resolve, 0));
     }
-    const [actual] = await running;
-    events.push("step done");
-    // A timer only runs where the step gave the thread back.
     if (events.join(", ") !== "other work, step done") {
         throw new Error(`The page's thread was not free while the step computed: ${events.join(", ")}.`);
     }

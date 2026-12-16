@@ -12,22 +12,57 @@ import { reductionGeometry } from "./reduce.js";
 // is summed by one invocation. A large one is cut into chunks of CHUNK elements, each summed by
 // a workgroup, and a second dispatch adds up the partial sums of each group: batch
 // normalization has few groups (the channels) of many elements, which one workgroup each would
-// leave most of a GPU idle for. The workgroups of one chunk of every group run side by side, so
-// that where the groups are channels they read neighbouring memory.
+// leave most of a GPU idle for.
+// Groups that are columns (the reduced axes lead, the kept ones follow: the channels of a batch
+// normalization of images, channels last) are summed as columns: a workgroup takes COLUMNS
+// neighbouring groups and a chunk of their rows, its invocations a column each along every
+// (WORKGROUP / COLUMNS)th row, so that neighbours read neighbouring memory; then the rows' sums
+// of each column are added in a tree. A workgroup per group and chunk read a group's elements a
+// row apart each, every load a cache line of its own (ResNet-50's batch normalizations moved at
+// most 264 GB/s). The chunks are as many as make COLUMN_WORKGROUPS workgroups, at most
+// MOST_COLUMN_CHUNKS, whose partial sums one invocation a group adds up. ResNet-50's training step
+// took 66 ms by the clock with 1,024 workgroups, 65 with 256 and 68 with 128 on "cuda", and the
+// kernels' partial sums 67, 22 and 11 MB more than one workgroup a group and chunk of 4,096.
 const SMALL_GROUP = 256;
 const CHUNK = 4096;
+const COLUMNS = 64;
+const COLUMN_WORKGROUPS = 256;
+const MOST_COLUMN_CHUNKS = 256;
+
+/**
+ * The columns of a reduction over the leading axes of `shape`, `groups` results of `size`
+ * elements each: { columns, rows, chunkRows, blocks, chunks }, the workgroup's columns and rows,
+ * the rows of a chunk, the workgroups across the groups and the chunks; or null where the groups
+ * are not columns, or small. For the reductions' split kernels too (reduce-split.js).
+ */
+export function columnsOf(shape, axes, groups, size) {
+    const reduced = normalizeAxes(axes, shape.length);
+    const leading = reduced.length < shape.length && reduced.every((axis) => axis < reduced.length);
+    if (!leading || size <= SMALL_GROUP) {
+        return null;
+    }
+    const columns = Math.min(COLUMNS, 2 ** Math.ceil(Math.log2(groups)));
+    const rows = WORKGROUP / columns;
+    const blocks = Math.ceil(groups / columns);
+    const chunks = Math.max(1, Math.min(MOST_COLUMN_CHUNKS, Math.ceil(COLUMN_WORKGROUPS / blocks), Math.ceil(size / rows)));
+    const chunkRows = Math.ceil(size / chunks / rows) * rows;
+    return { columns, rows, chunkRows, blocks, "chunks": Math.ceil(size / chunkRows) };
+}
 
 // The groups of a reduction over `axes` of x: how many, their size, their chunks, and the
-// offsets that find their elements.
+// offsets that find their elements; `columns` where they are columns (columnsOf()).
 export function groupLayout(x, axes) {
     // Offset in x of the first element of group g, and of element e of a group from there.
     const { results, count, base, offset } = reductionGeometry(x.shape, axes, ["g", "e"]);
+    const columns = columnsOf(x.shape, axes, results, count);
     return {
         "groups": results,
         "size": count,
-        "chunks": count <= SMALL_GROUP ? 1 : Math.ceil(count / CHUNK),
-        base,
-        "element": offset,
+        "chunks": columns?.chunks ?? (count <= SMALL_GROUP ? 1 : Math.ceil(count / CHUNK)),
+        columns,
+        // Of columns, element e of group g is at e * groups + g: no division to find it.
+        "base": columns === null ? base : "g",
+        "element": columns === null ? offset : `e * ${results}u`,
         // The group of element i of x.
         "groupOf": offsetExpression("i", x.shape, keptSteps(x.shape, new Set(normalizeAxes(axes, x.shape.length))))
     };
@@ -87,10 +122,32 @@ export function groupSums(layout, inputCount, { terms, setup = [], stats, partia
             ...terms.map((_, t) => `scratch[${stats}u + g * ${count}u + ${t}u] = sum${t};`)
         ], maxWorkgroups)];
     }
+    const sumsOf = { sums, add, element, terms, "into": chunks === 1 ? stats : partials };
+    const partial = layout.columns === null ? chunkPass(layout, inputCount, sumsOf, maxWorkgroups) : columnPass(layout, inputCount, sumsOf, maxWorkgroups);
+    if (chunks === 1) {
+        return [partial];
+    }
+    const combine = perItem(inputCount, groups, [
+        "let g = item;",
+        ...sums,
+        `for (var k = 0u; k < ${chunks}u; k++) {`,
+        `    let w = k * ${groups}u + g;`,
+        ...terms.map((_, t) => `    sum${t} += scratch[${partials}u + w * ${count}u + ${t}u];`),
+        "}",
+        ...terms.map((_, t) => `scratch[${stats}u + g * ${count}u + ${t}u] = sum${t};`)
+    ], maxWorkgroups);
+    return [partial, combine];
+}
+
+// The pass that sums the chunks of the groups: a workgroup per group and chunk, the partial sums
+// (or, of one chunk, the sums) into scratch[into + (chunk * groups + g) * terms + t].
+function chunkPass(layout, inputCount, { sums, add, element, terms, into }, maxWorkgroups) {
+    const { groups, size, chunks } = layout;
+    const count = terms.length;
     const items = groups * chunks;
     const gridX = Math.max(1, Math.min(items, maxWorkgroups));
     const head = [`@compute @workgroup_size(${WORKGROUP})`, "fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local: vec3u) {", ...usesOf(namesOf(inputCount))];
-    const partial = groupPass(inputCount, [`var<workgroup> partial: array<f32, ${WORKGROUP * count}>;`], head, [
+    return groupPass(inputCount, [`var<workgroup> partial: array<f32, ${WORKGROUP * count}>;`], head, [
         `let w = group.x + group.y * ${gridX}u;`,
         `let valid = w < ${items}u;`,
         `let g = w % ${groups}u;`,
@@ -112,20 +169,44 @@ export function groupSums(layout, inputCount, { terms, setup = [], stats, partia
         "    workgroupBarrier();",
         "}",
         "if (valid && local.x == 0u) {",
-        ...terms.map((_, t) => `    scratch[${chunks === 1 ? stats : partials}u + w * ${count}u + ${t}u] = partial[${t}u];`),
+        ...terms.map((_, t) => `    scratch[${into}u + w * ${count}u + ${t}u] = partial[${t}u];`),
         "}"
     ], [gridX, Math.ceil(items / gridX), 1], items);
-    if (chunks === 1) {
-        return [partial];
-    }
-    const combine = perItem(inputCount, groups, [
-        "let g = item;",
+}
+
+// The same of groups that are columns (columnsOf()): a workgroup per block of columns and chunk
+// of rows, each invocation a column along every rows-th row, the rows' sums added in a tree.
+function columnPass(layout, inputCount, { sums, add, element, terms, into }, maxWorkgroups) {
+    const { groups, size } = layout;
+    const { columns, rows, chunkRows, blocks, chunks } = layout.columns;
+    const count = terms.length;
+    const items = blocks * chunks;
+    const gridX = Math.max(1, Math.min(items, maxWorkgroups));
+    const head = [`@compute @workgroup_size(${WORKGROUP})`, "fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local: vec3u) {", ...usesOf(namesOf(inputCount))];
+    return groupPass(inputCount, [`var<workgroup> partial: array<f32, ${WORKGROUP * count}>;`], head, [
+        `let w = group.x + group.y * ${gridX}u;`,
+        `let k = w / ${blocks}u;`,
+        `let row = local.x / ${columns}u;`,
+        `let g = (w % ${blocks}u) * ${columns}u + local.x % ${columns}u;`,
+        `let valid = w < ${items}u && g < ${groups}u;`,
         ...sums,
-        `for (var k = 0u; k < ${chunks}u; k++) {`,
-        `    let w = k * ${groups}u + g;`,
-        ...terms.map((_, t) => `    sum${t} += scratch[${partials}u + w * ${count}u + ${t}u];`),
+        "if (valid) {",
+        `    let base = ${layout.base};`,
+        `    let end = min((k + 1u) * ${chunkRows}u, ${size}u);`,
+        `    for (var e = k * ${chunkRows}u + row; e < end; e += ${rows}u) {`,
+        ...[...element, ...add].map((line) => `        ${line}`),
+        "    }",
         "}",
-        ...terms.map((_, t) => `scratch[${stats}u + g * ${count}u + ${t}u] = sum${t};`)
-    ], maxWorkgroups);
-    return [partial, combine];
+        ...terms.map((_, t) => `partial[local.x * ${count}u + ${t}u] = sum${t};`),
+        "workgroupBarrier();",
+        `for (var width = ${rows / 2}u; width > 0u; width = width / 2u) {`,
+        "    if (row < width) {",
+        ...terms.map((_, t) => `        partial[local.x * ${count}u + ${t}u] += partial[(local.x + width * ${columns}u) * ${count}u + ${t}u];`),
+        "    }",
+        "    workgroupBarrier();",
+        "}",
+        "if (valid && row == 0u) {",
+        ...terms.map((_, t) => `    scratch[${into}u + (k * ${groups}u + g) * ${count}u + ${t}u] = partial[local.x * ${count}u + ${t}u];`),
+        "}"
+    ], [gridX, Math.ceil(items / gridX), 1], items);
 }

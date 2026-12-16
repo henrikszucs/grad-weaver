@@ -2,21 +2,30 @@
 // up, then combined. Kernel selection prefers them by cost where that pays (splitPays).
 
 import { perElement, shaderFor, treeCombine, usesOf, WORKGROUP, ZERO } from "../wgsl/index.js";
+import { columnsOf } from "./groups.js";
 import { finishOf, reductionGeometry, smallestOf } from "./reduce.js";
 
 // A reduction with few results, each a long sum (the gradient of a bias per channel, or a sum of
 // everything), gives reduceShader few workgroups: most of a GPU would idle. Split instead: each
 // result's elements are cut into chunks, a workgroup sums each chunk into the kernel's scratch
 // memory, and a second dispatch combines the chunks of each result. The workgroups of one chunk
-// of every result run side by side, which read neighbouring memory where the results are
-// channels.
+// of every result run side by side. Results that are columns (a reduction over the leading axes:
+// the gradient of a bias per channel of images, channels last) are summed as the normalization's
+// groups are (columnsOf() of groups.js): a workgroup takes neighbouring columns and a chunk of
+// their rows, so that its invocations read neighbouring memory, where a workgroup per result read
+// a column a row apart each; and they are split whatever their number, from COLUMN_WORK elements
+// on, where an invocation per result left most of a GPU idle (2,048 channels of 784 rows are 8
+// workgroups).
 const SPLIT_CHUNK = 4096;
 const SPLIT_RESULTS = 256;
+const COLUMN_WORK = 2 ** 18;
 
-// True if splitting a reduction pays: few results, of more than one chunk each.
+// True if splitting a reduction pays: few results, of more than one chunk each; or columns of
+// enough elements.
 export function splitPays(node) {
-    const { results, count } = reductionGeometry(node.inputs[0].shape, node.attrs.axes);
-    return results < SPLIT_RESULTS && count > SPLIT_CHUNK;
+    const { shape } = node.inputs[0];
+    const { results, count } = reductionGeometry(shape, node.attrs.axes);
+    return (results < SPLIT_RESULTS && count > SPLIT_CHUNK) || (results * count >= COLUMN_WORK && columnsOf(shape, node.attrs.axes, results, count) !== null);
 }
 
 // reduceSum, reduceMean and reduceMax, split (see above). Returns { passes, scratch }; every pass
@@ -26,7 +35,8 @@ export function reduceSplitPasses(node, target) {
     const shader = shaderFor(target);
     const [x] = node.inputs;
     const { dtype } = node.output;
-    const { results, count, base, offset } = reductionGeometry(x.shape, node.attrs.axes);
+    const geometry = reductionGeometry(x.shape, node.attrs.axes);
+    const { results, count } = geometry;
     const type = shader.computeOf(dtype);
     const max = node.op === "reduceMax";
     const combine = max ? (a, b) => shader.max(a, b, type) : (a, b) => `${a} + ${b}`;
@@ -34,16 +44,26 @@ export function reduceSplitPasses(node, target) {
     // What a result is with no elements: the largest of nothing is the smallest value, a sum of
     // nothing is 0 (and a mean of nothing NaN, see finishOf()).
     const empty = max ? smallestOf(dtype, type) : ZERO[type];
-    const chunks = Math.ceil(count / SPLIT_CHUNK);
+    const columns = columnsOf(x.shape, node.attrs.axes, results, count);
+    // Of columns, element r of result o is at r * results + o: no division to find it.
+    const [base, offset] = columns === null ? [geometry.base, geometry.offset] : ["o", `r * ${results}u`];
+    const chunks = columns?.chunks ?? Math.ceil(count / SPLIT_CHUNK);
     const items = results * chunks;
-    const gridX = Math.max(1, Math.min(items, shader.maxWorkgroups));
+    // The workgroups of the first pass: one per result and chunk, or per block of columns and chunk.
+    const groups = columns === null ? items : columns.blocks * chunks;
+    const gridX = Math.max(1, Math.min(groups, shader.maxWorkgroups));
     const declarations = [
         `@group(0) @binding(0) var<storage, read> input0: array<${shader.layout(x.dtype).storage}>;`,
         `@group(0) @binding(1) var<storage, read_write> scratch: array<${type}>;`,
         `@group(0) @binding(2) var<storage, read_write> output0: array<${shader.layout(dtype).storage}>;`
     ];
     const uses = usesOf(["input0", "scratch", "output0"]);
-    const partial = [
+    const load = (lines) => [
+        ...lines,
+        `        let x = ${shader.load(`input0[base + ${offset}]`, x.dtype)};`,
+        `        sum = ${combine("sum", shader.widen("x", x.dtype, type))};`
+    ];
+    const partial = columns !== null ? columnPass(columns, { declarations, uses, type, empty, combine, base, gridX, results, count, groups, "element": load([]) }) : [
         ...declarations,
         "",
         `var<workgroup> partial: array<${type}, ${WORKGROUP}>;`,
@@ -86,11 +106,51 @@ export function reduceSplitPasses(node, target) {
     // Both shaders use the same helpers; each gets the ones the shader object collected.
     return {
         "passes": [
-            { "source": shader.source(partial), "workgroups": [gridX, Math.ceil(items / gridX), 1], "count": items },
+            { "source": shader.source(partial), "workgroups": [gridX, Math.ceil(groups / gridX), 1], "count": items },
             { "source": shader.source(combined), "workgroups": main.workgroups, "count": results }
         ],
         // At least one element, so that the passes have scratch memory to bind even with no
         // chunks (the plan allocates none for 0 bytes).
         "scratch": 4 * Math.max(items, 1)
     };
+}
+
+// The first pass over results that are columns (columnsOf()): a workgroup per block of columns and
+// chunk of rows, each invocation a column (result o) along every rows-th row, the rows' results
+// combined in a tree, each column's into scratch[k * results + o], as the other pass leaves them.
+function columnPass({ columns, rows, chunkRows, blocks }, { declarations, uses, type, empty, combine, base, gridX, results, count, groups, element }) {
+    return [
+        ...declarations,
+        "",
+        `var<workgroup> partial: array<${type}, ${WORKGROUP}>;`,
+        "",
+        `@compute @workgroup_size(${WORKGROUP})`,
+        "fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local: vec3u) {",
+        ...uses,
+        `    let w = group.x + group.y * ${gridX}u;`,
+        `    let k = w / ${blocks}u;`,
+        `    let row = local.x / ${columns}u;`,
+        `    let o = (w % ${blocks}u) * ${columns}u + local.x % ${columns}u;`,
+        `    let valid = w < ${groups}u && o < ${results}u;`,
+        `    var sum = ${empty};`,
+        "    if (valid) {",
+        `        let base = ${base};`,
+        `        let end = min((k + 1u) * ${chunkRows}u, ${count}u);`,
+        `        for (var r = k * ${chunkRows}u + row; r < end; r += ${rows}u) {`,
+        ...element.map((line) => `    ${line}`),
+        "        }",
+        "    }",
+        "    partial[local.x] = sum;",
+        "    workgroupBarrier();",
+        `    for (var width = ${rows / 2}u; width > 0u; width = width / 2u) {`,
+        "        if (row < width) {",
+        `            partial[local.x] = ${combine("partial[local.x]", `partial[local.x + width * ${columns}u]`)};`,
+        "        }",
+        "        workgroupBarrier();",
+        "    }",
+        "    if (valid && row == 0u) {",
+        `        scratch[k * ${results}u + o] = partial[local.x];`,
+        "    }",
+        "}"
+    ];
 }

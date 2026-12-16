@@ -79,7 +79,7 @@ export function variancePasses(node, target) {
     const [x] = node.inputs;
     const layout = groupLayout(x, node.attrs.axes);
     const value = layout.size === 0 ? "bitcast<f32>(0x7fc00000u | (item & 0u))" : `scratch[${layout.groups}u + item] / ${layout.size}.0`;
-    if (layout.chunks === 1 && layout.size > 0) {
+    if (layout.chunks === 1 && layout.columns === null && layout.size > 0) {
         return { "passes": [smallGroupPass(layout, 1, ["output0[g] = variance;"], target.maxWorkgroups, false)], "scratch": 4 };
     }
     return {
@@ -98,7 +98,7 @@ export function normalizePasses(node, target) {
     const layout = groupLayout(x, node.attrs.axes);
     const at = (input) => offsetExpression("i", x.shape, broadcastSteps(input.shape, x.shape));
     const epsilon = exactF32(node.attrs.epsilon);
-    if (layout.chunks === 1 && layout.size > 0) {
+    if (layout.chunks === 1 && layout.columns === null && layout.size > 0) {
         const apply = ["let i = at;", `output0[i] = (input0[i] - mean) / sqrt(variance + ${epsilon}) * input1[${at(scale)}] + input2[${at(offset)}];`];
         return { "passes": [smallGroupPass(layout, 3, apply, target.maxWorkgroups)], "scratch": 4 };
     }

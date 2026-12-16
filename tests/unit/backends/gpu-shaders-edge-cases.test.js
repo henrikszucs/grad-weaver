@@ -8,6 +8,7 @@ import { targetOf } from "../../../src/backend/cuda/device/target.js";
 import { writePtx } from "../../../src/backend/cuda/ptx/index.js";
 import { compileWgsl } from "../../../src/backend/vulkan/wgsl/index.js";
 import { convTiledShader, normalizeGradPasses } from "../../../src/backend/webgpu/shaders/index.js";
+import { columnsOf } from "../../../src/backend/webgpu/shaders/groups.js";
 import { splitting } from "../../../src/backend/webgpu/shaders/split-product.js";
 
 // An RTX 3090's target on "cuda".
@@ -15,15 +16,16 @@ const TARGET = targetOf({ "capability": [8, 6], "warpSize": 32, "sharedPerBlock"
 const f32 = (shape) => ({ shape, "dtype": "float32" });
 const SETTINGS = { "strides": [1, 1], "padding": "same", "dilations": [1, 1], "groups": 1, "pads": null };
 
-test("normalizeGrad sums a group of one chunk but more than 256 elements with a workgroup, not one invocation", () => {
+test("normalizeGrad sums a group of more than 256 elements with workgroups, not one invocation", () => {
     // ResNet-50's batch normalization of 16 x 14 x 14 images of 256 channels: 256 groups of 3136
-    // elements took one invocation each, 2.5 ms a dispatch on "cuda" (0.09 since).
+    // elements took one invocation each, 2.5 ms a dispatch on "cuda" (0.09 since). They are
+    // columns now: workgroups of 64 columns by a chunk of rows, then each group's chunks added up.
     const shape = [16, 14, 14, 256];
     const node = { "op": "normalizeGrad", "attrs": { "axes": [0, 1, 2], "epsilon": 0.001 }, "inputs": [f32(shape), f32([256]), f32(shape), f32([256]), f32([256])], "output": f32(shape) };
     const { passes } = normalizeGradPasses(node, TARGET);
-    assert.equal(passes.length, 2, "the sums, then the gradient: no second pass of partial sums");
-    assert.deepEqual(passes[0].workgroups, [256, 1, 1], "a workgroup a group");
-    assert.match(passes[0].source, /workgroupBarrier\(\);/, "which adds its invocations' sums up together");
+    assert.equal(passes.length, 3, "the chunks' sums, each group's sum of them, then the gradient");
+    assert.ok(passes[0].workgroups[0] * passes[0].workgroups[1] >= 64, `${passes[0].workgroups} workgroups`);
+    assert.match(passes[0].source, /workgroupBarrier\(\);/, "which add their invocations' sums up together");
     assert.doesNotMatch(passes[0].source, /for \(var e = 0u; e < 3136u; e\+\+\)/, "not one invocation over the whole group");
 });
 
@@ -59,4 +61,17 @@ test("a product's sum longer than 8,192 terms is split into chunks however many 
     // where they would take more, the sum stays whole (here 64 rows of 50,000 columns).
     assert.equal(splitting(64, 50000, 9000, 1, { ...options, "longest": 8192 }).chunks, 1);
     assert.equal(splitting(1024, 1024, 9000, 1, { ...options, "longest": 8192 }).chunks, 2);
+});
+
+test("the groups of a reduction over the leading axes are columns, which neighbouring invocations walk side by side", () => {
+    // A batch normalization's channels: 64 columns of 16 x 56 x 56 rows, a workgroup of 64 columns
+    // by 4 rows; 70 columns are two blocks; few columns take more rows a workgroup.
+    const channels = columnsOf([16, 56, 56, 64], [0, 1, 2], 64, 16 * 56 * 56);
+    assert.deepEqual([channels.columns, channels.rows, channels.blocks], [64, 4, 1]);
+    assert.ok(channels.chunks > 1 && channels.chunkRows % channels.rows === 0 && channels.chunks * channels.chunkRows >= 16 * 56 * 56, JSON.stringify(channels));
+    assert.deepEqual([columnsOf([2, 16, 16, 70], [0, 1, 2], 70, 512).blocks, columnsOf([2, 32, 32, 4], [0, 1, 2], 4, 2048).rows], [2, 64]);
+    // Not columns: axes that do not lead, all of them, or groups too small to split.
+    assert.equal(columnsOf([16, 56, 56, 64], [1, 2], 16 * 64, 56 * 56), null);
+    assert.equal(columnsOf([16, 56, 56, 64], [0, 1, 2, 3], 1, 16 * 56 * 56 * 64), null);
+    assert.equal(columnsOf([2, 8, 8, 64], [0, 1, 2], 64, 128), null);
 });
