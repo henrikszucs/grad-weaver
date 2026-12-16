@@ -279,7 +279,7 @@ node tests/bench/gradient-accuracy.mjs mnist --epochs 5 --dtypes float16,fp8_e5m
 
 ## Baselines
 
-`baselines/` holds results of `compare.mjs` on the machine GradWeaver is developed on (and of `inference.mjs` there: `2026-12-13-inference-gpu.json`, `-cpu.json`, before the inference-speed plan's kernels, at commit 25ea956; the CPU's with `--calls 30`, the machine otherwise idle), under Windows and in WSL, of `browser.mjs` on a laptop and on that machine (`2026-12-15-browser-gpu.json`, with `browser-inference.mjs`'s `2026-12-15-browser-inference-gpu.json`), of `"vulkan"` beside `"webgpu"` and PyTorch on the GPU (`2026-12-15-vulkan-gpu.json`, `2026-12-15-vulkan-inference-gpu.json`), of `"cuda"` beside them (`2026-12-16-cuda-gpu.json`, `2026-12-16-cuda-inference-gpu.json`), and of `quantized.mjs` in WSL. They are the reference that later work is measured against. To see how much a change gained, measure GradWeaver alone against the baseline of the system you are on:
+`baselines/` holds results of `compare.mjs` on the machine GradWeaver is developed on (and of `inference.mjs` there: `2026-12-13-inference-gpu.json`, `-cpu.json`, before the inference-speed plan's kernels, at commit 25ea956; the CPU's with `--calls 30`, the machine otherwise idle), under Windows and in WSL, of `browser.mjs` on a laptop and on that machine (`2026-12-15-browser-gpu.json`, with `browser-inference.mjs`'s `2026-12-15-browser-inference-gpu.json`), of `"vulkan"` beside `"webgpu"` and PyTorch on the GPU (`2026-12-15-vulkan-gpu.json`, `2026-12-15-vulkan-inference-gpu.json`), of `"cuda"` beside them (`2026-12-16-cuda-gpu.json`, `2026-12-16-cuda-inference-gpu.json`), of every framework for the first release (`2026-12-16-release-gpu.json`, `-release-cpu.json`, `-release-inference.json`), and of `quantized.mjs` in WSL. They are the reference that later work is measured against. To see how much a change gained, measure GradWeaver alone against the baseline of the system you are on:
 
 ```sh
 npm run bench:compare -- --devices gpu --runs 5 --frameworks gradweaver --baseline tests/bench/baselines/2026-11-30-gpu.json
@@ -689,3 +689,7 @@ The large networks (`large.mjs --backends cuda,vulkan,webgpu --runs 5`; PyTorch'
 | GPT-2 small, `"vulkan"` | 312.5 | 236.2 | 6.3 s | 8,140 MB |
 | GPT-2 small, `"webgpu"` | 325.8 | 283.0 | 6.8 s | 8,091 MB |
 | GPT-2 small, PyTorch (CUDA) | 197.4 | 60.8 | | |
+
+### The first release, 2026-12-16
+
+`2026-12-16-release-gpu.json` (`compare.mjs --devices gpu --runs 5`), `2026-12-16-release-cpu.json` (`compare.mjs --devices cpu --steps 30 --runs 3 --threads 8`) and `2026-12-16-release-inference.json` (`inference.mjs --threads 8`): every framework on the machine above (NVIDIA's driver 621.01, Node 26.13; PyTorch 2.14.1, TensorFlow 2.22.0 with Keras 3.16, TensorFlow.js 4.22.0, ONNX Runtime 1.32.0), at the commit of the CUDA plan's step 8 with the release's changes (no change to `src/` beyond it), the machine otherwise idle. The website's speed comparison (`docs/website/pages/docs/comparison.html`) shows them, generated from these files. TensorFlow has no GPU on native Windows; TensorFlow.js's CPU backend does not run the convolutional networks, and its layers not the Transformer.

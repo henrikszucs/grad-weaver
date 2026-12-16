@@ -63,13 +63,10 @@
 
 <h2 class="h6" id="install">Installing</h2>
 <p>
-    GradWeaver runs in Node.js 24 or later, Deno, Bun and browsers. It is not on the npm registry
-    yet: install it from a clone of the repository. The clone holds the built library
-    (<code>dist/</code>), so there is nothing to build.
+    GradWeaver runs in Node.js 24 or later, Deno, Bun and browsers. Install it from npm; it has
+    no dependencies.
 </p>
-<pre><code class="language-sh">git clone https://github.com/henrikszucs/grad-weaver.git
-cd my-project                   # your own project, next to the clone
-npm install ../grad-weaver      # links the clone into node_modules/gradweaver</code></pre>
+<pre><code class="language-sh">npm install gradweaver</code></pre>
 <p>Then import it, as an ES module or with CommonJS:</p>
 <pre><code class="language-js">// The whole API, one object
 import gw from "gradweaver";
@@ -79,15 +76,17 @@ import { layers, model } from "gradweaver";
 // CommonJS
 const gw = require("gradweaver");</code></pre>
 <p>
-    For a GPU in Node.js, also run <code>npm install webgpu</code>. Without it, models run on the
-    CPU.
+    For a GPU in Node.js, also run <code>npm install webgpu</code> (WebGPU), or use Node.js 26.9 or
+    later, which reaches Vulkan and, on NVIDIA's GPUs, CUDA without a package. Without a GPU,
+    models run on the CPU.
 </p>
 
 <h3 class="h6 small">In a browser</h3>
 <p>
     A browser needs an import map to find the library by name. Serve
-    <code>dist/gradweaver.mjs</code> (and its <code>.map</code>) with your page, over HTTP: module
-    scripts do not run from <code>file://</code>. WebGPU also needs HTTPS or <code>localhost</code>.
+    <code>node_modules/gradweaver/dist/gradweaver.mjs</code> (and its <code>.map</code>) with your
+    page, over HTTP: module scripts do not run from <code>file://</code>. WebGPU also needs HTTPS or
+    <code>localhost</code>. A bundler finds it by name, as Node.js does.
 </p>
 <pre><code class="language-html">&lt;script type="importmap"&gt;
     { "imports": { "gradweaver": "/lib/gradweaver.mjs" } }
@@ -97,9 +96,9 @@ const gw = require("gradweaver");</code></pre>
 &lt;/script&gt;</code></pre>
 
 <h3 class="h6 small">In Deno</h3>
-<p>Map the name to the file in <code>deno.json</code>, as the import map does in a browser:</p>
+<p>Map the name to npm's package in <code>deno.json</code> (<code>deno add npm:gradweaver</code> writes it):</p>
 <pre><code class="language-js">{
-    "imports": { "gradweaver": "../grad-weaver/dist/gradweaver.mjs" }
+    "imports": { "gradweaver": "npm:gradweaver@^0.1.0" }
 }</code></pre>
 
 <h2 class="h6" id="first-model">A first model</h2>

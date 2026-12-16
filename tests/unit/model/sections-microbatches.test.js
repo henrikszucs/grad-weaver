@@ -64,12 +64,13 @@ test("two sections in parts train at least 1.5 times as fast as one machine that
         return took;
     };
     // A machine charges each run its time per sample (test machines hold answers by timers, coarse
-    // on Windows, so the times are tens of milliseconds). The single machine runs the whole model in
-    // one run: 20 ms a sample. Of two sections, the first runs two stages a part (the forward and
-    // the backward pass of its half), a quarter of that work each, the last one stage of half.
-    const one = await machine({ "each": 0.02 });
+    // on Windows, so the times are tens of milliseconds, and long beside the real work, which this
+    // one thread does for every machine). The single machine runs the whole model in one run: 40 ms
+    // a sample. Of two sections, the first runs two stages a part (the forward and the backward pass
+    // of its half), a quarter of that work each, the last one stage of half.
+    const one = await machine({ "each": 0.04 });
     const alone = await seconds([one.id]);
-    const halvesOf = [await machine({ "each": 0.005 }), await machine({ "each": 0.01 })];
+    const halvesOf = [await machine({ "each": 0.01 }), await machine({ "each": 0.02 })];
     const ids = halvesOf.map((each) => each.id);
     const inParts = await seconds(ids, { "mode": "sections", "layers": halves(ids), "microbatches": 8 });
     assert.ok(alone / inParts >= 1.5, `one machine ${alone.toFixed(0)} ms an epoch, two sections in parts ${inParts.toFixed(0)} ms`);

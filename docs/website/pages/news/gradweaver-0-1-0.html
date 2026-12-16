@@ -1,0 +1,95 @@
+<h1 class="h4">GradWeaver 0.1.0, the first release</h1>
+<p class="lead">
+    GradWeaver is on npm. It is a neural network library for JavaScript with an API like Keras's: a
+    model is written once, and trains and runs on the CPU or a GPU, in a browser, Node.js, Deno or
+    Bun.
+</p>
+<pre><code class="language-sh">npm install gradweaver</code></pre>
+<p>
+    Start with <a class="link" href="#/docs/getting-started">Getting started</a>, or, if machine
+    learning is new to you, with <a class="link" href="#/learn">the lessons</a>. This is a first
+    version: the API may still change before 1.0.
+</p>
+
+<h2 class="h6" id="models">Models and training</h2>
+<p>
+    Layers are connected into a graph, as in Keras's functional API: dense, convolutional (1-D to
+    3-D, transposed, depthwise, separable), recurrent (LSTM, GRU), attention (multi-head,
+    grouped-query, rotary positions), normalization, embeddings and more. <code>fit()</code> trains
+    with Keras's optimizers, learning-rate schedules, early stopping, gradient clipping and
+    accumulation, and class and sample weights. Training is repeatable from a seed; on the CPU,
+    bit for bit. See <a class="link" href="#/docs/models">Models and training</a> and
+    <a class="link" href="#/docs/layers">Layers</a>.
+</p>
+
+<h2 class="h6" id="backends">Where it runs</h2>
+<p>
+    The same model code runs on every backend, and <code>"auto"</code> picks the fastest one the
+    machine has (<a class="link" href="#/docs/backends">Backends and devices</a>):
+</p>
+<div class="scroll">
+    <table class="stripes">
+        <thead><tr><th>Backend</th><th>Hardware</th><th>Runs in</th></tr></thead>
+        <tbody>
+            <tr><td><code>"js"</code>, <code>"wasm"</code></td><td>The CPU, on one thread or several</td><td>Everywhere (<code>"wasm"</code> with WebAssembly SIMD)</td></tr>
+            <tr><td><code>"webgpu"</code></td><td>GPUs</td><td>Browsers with WebGPU, Deno, Node.js with the <code>webgpu</code> package</td></tr>
+            <tr><td><code>"webgl2"</code>, <code>"webgl"</code></td><td>GPUs</td><td>Browsers without WebGPU</td></tr>
+            <tr><td><code>"vulkan"</code></td><td>GPUs</td><td>Node.js 26.9 or later, Deno and Bun, on Windows and Linux</td></tr>
+            <tr><td><code>"cuda"</code></td><td>NVIDIA's GPUs, Maxwell and newer</td><td>Node.js 26.9 or later, Deno and Bun, on Windows and Linux, with NVIDIA's driver alone</td></tr>
+        </tbody>
+    </table>
+</div>
+<p>
+    A model can also train on several devices at once, of any backends, and on another GradWeaver
+    instance's, in a worker, another process or another machine
+    (<a class="link" href="#/docs/backends/several">Distributed computation</a>).
+</p>
+
+<h2 class="h6" id="generative">Generative and language models</h2>
+<p>
+    Two networks trained against each other, as a GAN's are, are phases of one model, each with its
+    objectives and its optimizer (<a class="link" href="#/docs/models/phases">Training in phases</a>);
+    a running average of the weights predicts and saves
+    (<a class="link" href="#/docs/models/averages">Averaged weights</a>). A model created for
+    generation writes text a token at a time, with a cache of keys and values
+    (<a class="link" href="#/docs/generation">Text generation</a>), and GPT-2's, CLIP's and BERT's
+    tokenizers are in the library. The repository's examples train a VAE, a GAN, a diffusion model
+    and a super-resolution network, run GPT-2 small with its published weights (the tokens PyTorch
+    writes), and Stable Diffusion 1.5 from its ONNX files on WebGPU.
+</p>
+
+<h2 class="h6" id="files">Other tools' files</h2>
+<p>
+    ONNX models are imported, trainable, and exported; Keras and TensorFlow.js models are imported
+    as GradWeaver's layers and exported; models are exported to PyTorch, and PyTorch's own files are
+    read without Python; safetensors and NumPy's files are read and written
+    (<a class="link" href="#/docs/formats">Formats</a>).
+</p>
+
+<h2 class="h6" id="smaller">Smaller models</h2>
+<p>
+    Weights can be stored in narrower floats (float16, bfloat16, FP8, FP4), the narrowest that keep
+    the accuracy you ask for found by measuring, or as int8 and int4 codes with a scale per
+    channel; both can be fine-tuned (<a class="link" href="#/docs/saving/precision">Narrower
+    weights</a>, <a class="link" href="#/docs/saving/quantize">Quantized files</a>).
+</p>
+
+<h2 class="h6" id="speed">Speed</h2>
+<p>
+    On a desktop with an NVIDIA RTX 3090, the benchmarks' small networks train faster on
+    <code>"cuda"</code>, <code>"vulkan"</code> and <code>"webgpu"</code> than in PyTorch, which runs
+    them eagerly, and in a fraction of TensorFlow.js's time. On large networks PyTorch leads, with
+    NVIDIA's libraries: in float32, ResNet-50's training step takes 1.9 times as long on
+    <code>"cuda"</code> as in PyTorch, GPT-2 small's 1.7 times. The numbers are in the
+    <a class="link" href="#/docs/comparison">Speed comparison</a>.
+</p>
+
+<h2 class="h6" id="untested">Not tested yet</h2>
+<p>
+    macOS, Safari and phones; a GPU on a native Linux (<code>"vulkan"</code> and
+    <code>"webgpu"</code> are tested there on Mesa's lavapipe, which runs on the CPU, and
+    <code>"cuda"</code> in WSL); <code>"vulkan"</code> on AMD's and Intel's GPUs, which
+    <code>"auto"</code> passes over for now; and distribution between two machines. If you try one
+    of them, a report is welcome on
+    <a class="link" href="https://github.com/henrikszucs/grad-weaver/issues">GitHub</a>.
+</p>

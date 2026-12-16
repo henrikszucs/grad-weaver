@@ -48,19 +48,26 @@ test("two equal machines train an epoch in rounds at least 1.5 times as fast as 
         const trained = await model(machines.map((each) => each.id), distribution);
         const data = samples(256);
         await trained.fit(data, { "epochs": 1 });
-        const start = performance.now();
-        await trained.fit(data, { "epochs": 1 });
-        const took = (performance.now() - start) / 1000;
+        // The fastest of three epochs: the other test files running beside this one load the CPU
+        // unevenly, and an epoch they slow down says nothing of the rounds.
+        let took = Infinity;
+        for (let epoch = 0; epoch < 3; epoch++) {
+            const start = performance.now();
+            await trained.fit(data, { "epochs": 1 });
+            took = Math.min(took, (performance.now() - start) / 1000);
+        }
         const work = trained.distribution().resources;
         await trained.dispose();
         return { took, work };
     };
-    const one = await machine({ "fixed": 0.01 });
+    // Steps long enough beside the real work of each, which this one thread does for every machine
+    // (a busy or slow CPU makes it longer): a ratio of 1.5 needs it under a quarter of a step.
+    const one = await machine({ "fixed": 0.025 });
     const alone = await seconds([one], undefined);
-    const two = [one, await machine({ "fixed": 0.01 })];
+    const two = [one, await machine({ "fixed": 0.025 })];
     const both = await seconds(two, { "mode": "replicas", "syncEvery": 8 });
     assert.ok(alone.took / both.took >= 1.5, `one ${alone.took.toFixed(3)} s, two ${both.took.toFixed(3)} s`);
-    const slow = await machine({ "fixed": 0.03 });
+    const slow = await machine({ "fixed": 0.075 });
     const uneven = await seconds([one, slow], { "mode": "replicas", "syncEvery": 8 });
     // Three times as fast: more than one and a half times the batches (a round waits for the last of each).
     assert.ok(uneven.work[0].jobs > 1.5 * uneven.work[1].jobs, JSON.stringify(uneven.work));

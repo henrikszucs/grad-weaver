@@ -9,7 +9,12 @@
         "optimization",
         "gradients",
         "webgl",
-        "webgpu"
+        "webgpu",
+        "webassembly",
+        "vulkan",
+        "cuda",
+        "keras",
+        "onnx"
     ],
     "author": "Henrik Szucs (https://github.com/henrikszucs)",
     "license": "MIT",

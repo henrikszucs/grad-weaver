@@ -2,10 +2,10 @@
 
 Platform-independent neural network library for training and inference.
 
-> **Status:** early development, version 0.1.0: a first internal release, not published to npm. Every milestone of the [core plan](docs/plans/2026-11-27-core-architecture.md) is in. Models train, evaluate and predict on the CPU (`"js"`, `"wasm"`) and on a GPU, through WebGPU or, in browsers without it, WebGL 2 or WebGL 1; on one device or several, also another GradWeaver instance's; they save and load, export to PyTorch, and take narrower dtypes for smaller files (`gw.precision`). The native GPU backends are planned (see [Backends and platforms](#backends-and-platforms)). The built library is committed (`dist/`), so `node examples/getting-started/01-first-model.mjs` runs right after cloning; for WebGPU in Node, install the `webgpu` package (`npm install webgpu`).
+> **Status:** version 0.1.0, the first release: young, and its API may still change before 1.0. Every milestone of the [core plan](docs/plans/2026-11-27-core-architecture.md) is in. Models train, evaluate and predict on the CPU (`"js"`, `"wasm"`) and on a GPU: through WebGPU, or in browsers without it WebGL 2 or WebGL 1, and in Node.js, Deno and Bun through Vulkan or, on NVIDIA's GPUs, CUDA; on one device or several, also another GradWeaver instance's. They save and load, import and export other tools' files, and take narrower dtypes for smaller files (`gw.precision`). Not tested yet: macOS, Safari, phones, a GPU on a native Linux, and distribution between two machines (see [Backends and platforms](#backends-and-platforms)). The built library is also committed (`dist/`), so `node examples/getting-started/01-first-model.mjs` runs right after cloning.
 
 ## Features
-- 🚀 Hardware independent: the CPU (JavaScript and WebAssembly), WebGPU, WebGL 1 and 2, and Vulkan (in Node.js) today; CUDA planned
+- 🚀 Hardware independent: the CPU (JavaScript and WebAssembly), WebGPU, WebGL 1 and 2, and in Node.js, Deno and Bun Vulkan and CUDA
 - 🌐 Distributed computation: one model trained on several devices at once: a GPU and the CPU, say, or a device of another GradWeaver instance, in a worker, another process or another machine, reached through a connection of your own (a worker's messages, IPC, a WebSocket)
 - 🎯 Keras-like API, with Keras's layers: dense, convolution in 1-D, 2-D and 3-D (dilated, grouped, causal, transposed, depthwise and separable too), pooling in 1-D, 2-D and 3-D (with strides and padding, and global), normalization, dropout and noise, embeddings (and an output layer tied to one), recurrent (SimpleRNN, LSTM, GRU, Bidirectional), attention (MultiHeadAttention, GroupQueryAttention, Attention, AdditiveAttention; rotary positions), merging, reshaping, resizing (TensorFlow's filters: nearest, bilinear, bicubic, Lanczos and area, antialiased), cropping and zero padding, and TimeDistributed
 - 📉 Trained as in Keras: its optimizers (SGD with momentum, RMSprop, Adagrad, Adadelta, Adam, AdamW, Adamax, Nadam, Lion), with weight decay, gradient clipping and gradient accumulation on each; learning-rate schedules that a saved model keeps; early stopping that keeps the best weights, and a learning rate that falls when training stalls; losses for regression, classification and segmentation, with label smoothing, class weights and sample weights; metrics of classes (precision, recall, F1, AUC, mean IoU, top-k accuracy) ([example](examples/classification/rare-faults/main.mjs)); L1 and L2 regularizers; and its initializers, from a seed, the same on every device ([example](examples/getting-started/10-training-options.mjs))
@@ -16,6 +16,13 @@ Platform-independent neural network library for training and inference.
 - 🪶 Smaller models: weights in narrower float dtypes (float16, bfloat16, FP8, FP4), the narrowest that keep the accuracy you ask for found by measuring, and fine-tuned with them ([example](examples/getting-started/08-smaller-models.mjs)); matrices as int8 or int4 codes with a scale per channel, fine-tuned through their rounding ([example](examples/getting-started/09-integer-weights.mjs))
 
 ## Installation
+
+```sh
+npm install gradweaver
+npm install webgpu      # optional: WebGPU in Node.js (browsers and Deno have it built in)
+```
+
+The package has no dependencies. In a browser without a bundler, import `dist/gradweaver.mjs` from it (or from a CDN that serves npm's packages). `"vulkan"` and `"cuda"` need no package: Node.js 26.9 or later reaches the GPU's driver itself (`node:ffi`), as Deno (`--allow-ffi`) and Bun do.
 
 ```js
 // Option A: ES module

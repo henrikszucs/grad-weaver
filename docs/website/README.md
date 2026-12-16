@@ -61,8 +61,8 @@ js/routes.js            the two books: the documentation's pages, in order and i
 js/lessons.js           the Learn page's list of lessons, and a lesson's frame (way up, level and number, pager)
 js/animations/          the lessons' animations: index.js (their registry), player.js (the button and the bar), draw.js
                         (what they are drawn with), points.js (the points of the first lessons), a module for each
-js/news.js              the news: every post, newest first, with its date, kind and summary (none
-                        until the library's first release)
+js/news.js              the news: every post, newest first, with its date, kind and summary (from the
+                        library's first release on)
 js/posts.js             the News page's list (a page of PER_PAGE posts at a time, of every kind or one,
                         each at an address of its own), the home page's newest posts, and a post's frame
 js/shelves.js           the pages that list items, each with a page of its own: tools and demos
@@ -114,7 +114,7 @@ A figure that moves is `<figure class="figure" data-animation="<name>">` with an
 
 ## Adding a news post
 
-The library is not released yet, and the news starts with its first release: until then there are no posts, and the News page and the home page say so. The News page shows `PER_PAGE` posts at a time (`js/posts.js`), newest first, at `#/news`, `#/news/page/<n>` and, for one kind, `#/news/<kind>` and `#/news/<kind>/page/<n>`, so a post's slug is never `page` or a kind's (`tests/website/website.test.js` checks).
+The news starts with the library's first release, 0.1.0. The News page shows `PER_PAGE` posts at a time (`js/posts.js`), newest first, at `#/news`, `#/news/page/<n>` and, for one kind, `#/news/<kind>` and `#/news/<kind>/page/<n>`, so a post's slug is never `page` or a kind's (`tests/website/website.test.js` checks).
 
 A post is `pages/news/<slug>.html` and an entry in `NEWS` (`js/news.js`), at the top: its title, its date (`YYYY-MM-DD`), its kind (`release` for release notes, `article`, `announcement`) and a summary, which the News page and the home page show; and a line in `PRECACHE`. Its page is `#/news/<slug>`, with the way up, its kind and date, and the links to the newer and the older post. Release notes name what reached the repository, on the day it did, and link to the documentation of each part.
 

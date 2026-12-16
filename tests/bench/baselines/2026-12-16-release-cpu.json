@@ -1,0 +1,734 @@
+{
+    "environment": {
+        "date": "2026-12-16T07:34:56.505Z",
+        "node": "v26.13.0",
+        "platform": "win32 x64",
+        "cpu": "12th Gen Intel(R) Core(TM) i7-12700KF (20 threads)",
+        "gpu": {
+            "name": "nvidia-geforce-rtx-3090",
+            "driver": "D3D12 driver version 32.0.16.2101"
+        }
+    },
+    "steps": 30,
+    "warmup": 10,
+    "runs": 3,
+    "skipped": {},
+    "results": [
+        {
+            "benchmark": "mnist",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "wasm",
+            "threads": 8,
+            "msPerStep": 1.6403000000000247,
+            "samplesPerSecond": 78034.50588306898,
+            "result": {
+                "accuracy": 0.8575
+            }
+        },
+        {
+            "benchmark": "mnist",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "js",
+            "threads": 8,
+            "msPerStep": 3.889755000000014,
+            "samplesPerSecond": 32906.9568648924,
+            "result": {
+                "accuracy": 0.8575
+            }
+        },
+        {
+            "benchmark": "mnist",
+            "batch": 128,
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cpu",
+            "threads": 12,
+            "msPerStep": 0.6909650001034606,
+            "samplesPerSecond": 185248.16739029344,
+            "result": {
+                "accuracy": 0.8575
+            }
+        },
+        {
+            "benchmark": "mnist",
+            "batch": 128,
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cpu",
+            "threads": 1,
+            "msPerStep": 1.1160699999891222,
+            "samplesPerSecond": 114688.14680194572,
+            "result": {
+                "accuracy": 0.8575
+            }
+        },
+        {
+            "benchmark": "mnist",
+            "batch": 128,
+            "framework": "TensorFlow",
+            "version": "2.22.0",
+            "device": "cpu",
+            "threads": 20,
+            "msPerStep": 3.201814999920316,
+            "samplesPerSecond": 39977.32536176686,
+            "result": {
+                "accuracy": 0.857
+            }
+        },
+        {
+            "benchmark": "mnist",
+            "batch": 128,
+            "framework": "TensorFlow",
+            "version": "2.22.0",
+            "device": "cpu",
+            "threads": 1,
+            "msPerStep": 3.0096599999524187,
+            "samplesPerSecond": 42529.72096583123,
+            "result": {
+                "accuracy": 0.857
+            }
+        },
+        {
+            "benchmark": "mnist",
+            "batch": 128,
+            "framework": "TensorFlow.js",
+            "version": "4.22.0",
+            "device": "cpu",
+            "threads": 1,
+            "msPerStep": 59.951290000000014,
+            "samplesPerSecond": 2135.066651609998,
+            "result": {
+                "accuracy": 0.8525
+            }
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "wasm",
+            "threads": 8,
+            "msPerStep": 40.837895000000024,
+            "samplesPerSecond": 3134.3437265804205,
+            "result": {
+                "accuracy": 0.9165
+            }
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "js",
+            "threads": 8,
+            "msPerStep": 119.06101999999991,
+            "samplesPerSecond": 1075.0789805093227,
+            "result": {
+                "accuracy": 0.9165
+            }
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "batch": 128,
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cpu",
+            "threads": 12,
+            "msPerStep": 15.862779999588383,
+            "samplesPerSecond": 8069.203506782634,
+            "result": {
+                "accuracy": 0.924
+            }
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "batch": 128,
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cpu",
+            "threads": 1,
+            "msPerStep": 63.629239999863785,
+            "samplesPerSecond": 2011.6537617025444,
+            "result": {
+                "accuracy": 0.924
+            }
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "batch": 128,
+            "framework": "TensorFlow",
+            "version": "2.22.0",
+            "device": "cpu",
+            "threads": 20,
+            "msPerStep": 10.276385000179289,
+            "samplesPerSecond": 12455.74197519525,
+            "result": {
+                "accuracy": 0.92
+            }
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "batch": 128,
+            "framework": "TensorFlow",
+            "version": "2.22.0",
+            "device": "cpu",
+            "threads": 1,
+            "msPerStep": 29.904339999484364,
+            "samplesPerSecond": 4280.315165029794,
+            "result": {
+                "accuracy": 0.92
+            }
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "batch": 128,
+            "framework": "TensorFlow.js",
+            "version": "4.22.0",
+            "device": "cpu",
+            "threads": 1,
+            "error": "not measured: over a minute per step of a convolutional network"
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "wasm",
+            "threads": 8,
+            "msPerStep": 1.4235399999997753,
+            "samplesPerSecond": 89916.68657011408,
+            "result": {
+                "accuracy": 0.79
+            }
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "js",
+            "threads": 8,
+            "msPerStep": 4.407530000000042,
+            "samplesPerSecond": 29041.209021832812,
+            "result": {
+                "accuracy": 0.79
+            }
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "batch": 128,
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cpu",
+            "threads": 12,
+            "msPerStep": 0.7099599999492057,
+            "samplesPerSecond": 180291.84744092316,
+            "result": {
+                "accuracy": 0.7955
+            }
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "batch": 128,
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cpu",
+            "threads": 1,
+            "msPerStep": 1.133424999716226,
+            "samplesPerSecond": 112932.04228956232,
+            "result": {
+                "accuracy": 0.7955
+            }
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "batch": 128,
+            "framework": "TensorFlow",
+            "version": "2.22.0",
+            "device": "cpu",
+            "threads": 20,
+            "msPerStep": 3.1528849998721853,
+            "samplesPerSecond": 40597.73826358684,
+            "result": {
+                "accuracy": 0.782
+            }
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "batch": 128,
+            "framework": "TensorFlow",
+            "version": "2.22.0",
+            "device": "cpu",
+            "threads": 1,
+            "msPerStep": 3.0718599999090657,
+            "samplesPerSecond": 41668.565625968986,
+            "result": {
+                "accuracy": 0.782
+            }
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "batch": 128,
+            "framework": "TensorFlow.js",
+            "version": "4.22.0",
+            "device": "cpu",
+            "threads": 1,
+            "msPerStep": 60.28117999999999,
+            "samplesPerSecond": 2123.382455353396,
+            "result": {
+                "accuracy": 0.793
+            }
+        },
+        {
+            "benchmark": "cifar10",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "wasm",
+            "threads": 8,
+            "msPerStep": 11.682229999999981,
+            "samplesPerSecond": 10956.812183975167,
+            "result": {
+                "accuracy": 0.278
+            }
+        },
+        {
+            "benchmark": "cifar10",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "js",
+            "threads": 8,
+            "msPerStep": 54.3399599999997,
+            "samplesPerSecond": 2355.540931572285,
+            "result": {
+                "accuracy": 0.278
+            }
+        },
+        {
+            "benchmark": "cifar10",
+            "batch": 128,
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cpu",
+            "threads": 12,
+            "msPerStep": 4.978940000000875,
+            "samplesPerSecond": 25708.28328920965,
+            "result": {
+                "accuracy": 0.3045
+            }
+        },
+        {
+            "benchmark": "cifar10",
+            "batch": 128,
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cpu",
+            "threads": 1,
+            "msPerStep": 11.140185000112979,
+            "samplesPerSecond": 11489.93486182697,
+            "result": {
+                "accuracy": 0.2975
+            }
+        },
+        {
+            "benchmark": "cifar10",
+            "batch": 128,
+            "framework": "TensorFlow",
+            "version": "2.22.0",
+            "device": "cpu",
+            "threads": 20,
+            "msPerStep": 7.715194999764208,
+            "samplesPerSecond": 16590.637048566103,
+            "result": {
+                "accuracy": 0.2775
+            }
+        },
+        {
+            "benchmark": "cifar10",
+            "batch": 128,
+            "framework": "TensorFlow",
+            "version": "2.22.0",
+            "device": "cpu",
+            "threads": 1,
+            "msPerStep": 14.07443999996758,
+            "samplesPerSecond": 9094.500385116198,
+            "result": {
+                "accuracy": 0.2775
+            }
+        },
+        {
+            "benchmark": "cifar10",
+            "batch": 128,
+            "framework": "TensorFlow.js",
+            "version": "4.22.0",
+            "device": "cpu",
+            "threads": 1,
+            "msPerStep": 946.6144449999999,
+            "samplesPerSecond": 135.21872677529234,
+            "result": {
+                "accuracy": 0.298
+            }
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "wasm",
+            "threads": 8,
+            "msPerStep": 79.6499649999998,
+            "samplesPerSecond": 1607.031465738878,
+            "result": {
+                "accuracy": 0.3735
+            }
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "js",
+            "threads": 8,
+            "msPerStep": 208.29510500000032,
+            "samplesPerSecond": 614.5127606335242,
+            "result": {
+                "accuracy": 0.3735
+            }
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "batch": 128,
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cpu",
+            "threads": 12,
+            "msPerStep": 24.153695000131847,
+            "samplesPerSecond": 5299.396220714938,
+            "result": {
+                "accuracy": 0.414
+            }
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "batch": 128,
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cpu",
+            "threads": 1,
+            "msPerStep": 89.79467500030296,
+            "samplesPerSecond": 1425.47428340899,
+            "result": {
+                "accuracy": 0.412
+            }
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "batch": 128,
+            "framework": "TensorFlow",
+            "version": "2.22.0",
+            "device": "cpu",
+            "threads": 20,
+            "msPerStep": 14.372019999427721,
+            "samplesPerSecond": 8906.194119205013,
+            "result": {
+                "accuracy": 0.3445
+            }
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "batch": 128,
+            "framework": "TensorFlow",
+            "version": "2.22.0",
+            "device": "cpu",
+            "threads": 1,
+            "msPerStep": 50.945225000032224,
+            "samplesPerSecond": 2512.502398407683,
+            "result": {
+                "accuracy": 0.338
+            }
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "batch": 128,
+            "framework": "TensorFlow.js",
+            "version": "4.22.0",
+            "device": "cpu",
+            "threads": 1,
+            "error": "not measured: over a minute per step of a convolutional network"
+        },
+        {
+            "benchmark": "cifar100",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "wasm",
+            "threads": 8,
+            "msPerStep": 12.214034999998693,
+            "samplesPerSecond": 10479.747274345758,
+            "result": {
+                "accuracy": 0.0455
+            }
+        },
+        {
+            "benchmark": "cifar100",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "js",
+            "threads": 8,
+            "msPerStep": 50.92026000000042,
+            "samplesPerSecond": 2513.7342189532997,
+            "result": {
+                "accuracy": 0.0455
+            }
+        },
+        {
+            "benchmark": "cifar100",
+            "batch": 128,
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cpu",
+            "threads": 12,
+            "msPerStep": 4.621814999700291,
+            "samplesPerSecond": 27694.747627999037,
+            "result": {
+                "accuracy": 0.044
+            }
+        },
+        {
+            "benchmark": "cifar100",
+            "batch": 128,
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cpu",
+            "threads": 1,
+            "msPerStep": 11.311489999934565,
+            "samplesPerSecond": 11315.927433144567,
+            "result": {
+                "accuracy": 0.044
+            }
+        },
+        {
+            "benchmark": "cifar100",
+            "batch": 128,
+            "framework": "TensorFlow",
+            "version": "2.22.0",
+            "device": "cpu",
+            "threads": 20,
+            "msPerStep": 7.732670000405051,
+            "samplesPerSecond": 16553.143997260344,
+            "result": {
+                "accuracy": 0.0305
+            }
+        },
+        {
+            "benchmark": "cifar100",
+            "batch": 128,
+            "framework": "TensorFlow",
+            "version": "2.22.0",
+            "device": "cpu",
+            "threads": 1,
+            "msPerStep": 14.256459999887738,
+            "samplesPerSecond": 8978.385938796022,
+            "result": {
+                "accuracy": 0.0305
+            }
+        },
+        {
+            "benchmark": "cifar100",
+            "batch": 128,
+            "framework": "TensorFlow.js",
+            "version": "4.22.0",
+            "device": "cpu",
+            "threads": 1,
+            "msPerStep": 972.292615,
+            "samplesPerSecond": 131.64761104351285,
+            "result": {
+                "accuracy": 0.03
+            }
+        },
+        {
+            "benchmark": "california-housing",
+            "batch": 64,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "wasm",
+            "threads": 8,
+            "msPerStep": 0.4352950000000419,
+            "samplesPerSecond": 147026.7289998595,
+            "result": {
+                "meanAbsoluteError": 129430.02573703414
+            }
+        },
+        {
+            "benchmark": "california-housing",
+            "batch": 64,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "js",
+            "threads": 8,
+            "msPerStep": 0.7049499999993714,
+            "samplesPerSecond": 90786.58060863474,
+            "result": {
+                "meanAbsoluteError": 129430.02573703414
+            }
+        },
+        {
+            "benchmark": "california-housing",
+            "batch": 64,
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cpu",
+            "threads": 12,
+            "msPerStep": 0.5691350001143292,
+            "samplesPerSecond": 112451.35158994532,
+            "result": {
+                "meanAbsoluteError": 95838.08779716492
+            }
+        },
+        {
+            "benchmark": "california-housing",
+            "batch": 64,
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cpu",
+            "threads": 1,
+            "msPerStep": 0.4996499999833759,
+            "samplesPerSecond": 128089.66276819649,
+            "result": {
+                "meanAbsoluteError": 95838.08779716492
+            }
+        },
+        {
+            "benchmark": "california-housing",
+            "batch": 64,
+            "framework": "TensorFlow",
+            "version": "2.22.0",
+            "device": "cpu",
+            "threads": 20,
+            "msPerStep": 2.412470000126632,
+            "samplesPerSecond": 26528.827300086883,
+            "result": {
+                "meanAbsoluteError": 125596.16565704346
+            }
+        },
+        {
+            "benchmark": "california-housing",
+            "batch": 64,
+            "framework": "TensorFlow",
+            "version": "2.22.0",
+            "device": "cpu",
+            "threads": 1,
+            "msPerStep": 2.5952200005121995,
+            "samplesPerSecond": 24660.722400169845,
+            "result": {
+                "meanAbsoluteError": 125596.16565704346
+            }
+        },
+        {
+            "benchmark": "california-housing",
+            "batch": 64,
+            "framework": "TensorFlow.js",
+            "version": "4.22.0",
+            "device": "cpu",
+            "threads": 1,
+            "msPerStep": 3.267184999999999,
+            "samplesPerSecond": 19588.728523178215,
+            "result": {
+                "meanAbsoluteError": 190372.02000999823
+            }
+        },
+        {
+            "benchmark": "shakespeare",
+            "batch": 64,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "wasm",
+            "threads": 8,
+            "msPerStep": 63.958694999999715,
+            "samplesPerSecond": 1000.6458074230609,
+            "result": {
+                "accuracy": 0.2625
+            }
+        },
+        {
+            "benchmark": "shakespeare",
+            "batch": 64,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "js",
+            "threads": 8,
+            "msPerStep": 126.71471999999775,
+            "samplesPerSecond": 505.07154969841804,
+            "result": {
+                "accuracy": 0.2625
+            }
+        },
+        {
+            "benchmark": "shakespeare",
+            "batch": 64,
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cpu",
+            "threads": 12,
+            "msPerStep": 16.192120000050636,
+            "samplesPerSecond": 3952.539877409497,
+            "result": {
+                "accuracy": 0.26296875
+            }
+        },
+        {
+            "benchmark": "shakespeare",
+            "batch": 64,
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cpu",
+            "threads": 1,
+            "msPerStep": 53.94594999961555,
+            "samplesPerSecond": 1186.3726563431749,
+            "result": {
+                "accuracy": 0.26296875
+            }
+        },
+        {
+            "benchmark": "shakespeare",
+            "batch": 64,
+            "framework": "TensorFlow",
+            "version": "2.22.0",
+            "device": "cpu",
+            "threads": 20,
+            "msPerStep": 22.35443000026862,
+            "samplesPerSecond": 2862.9672060182675,
+            "result": {
+                "accuracy": 0.26765625
+            }
+        },
+        {
+            "benchmark": "shakespeare",
+            "batch": 64,
+            "framework": "TensorFlow",
+            "version": "2.22.0",
+            "device": "cpu",
+            "threads": 1,
+            "msPerStep": 55.40458999967086,
+            "samplesPerSecond": 1155.1389514908458,
+            "result": {
+                "accuracy": 0.26765625
+            }
+        },
+        {
+            "benchmark": "shakespeare",
+            "batch": 64,
+            "framework": "TensorFlow.js",
+            "version": "4.22.0",
+            "device": "cpu",
+            "threads": 1,
+            "error": "its Layers API has no MultiHeadAttention"
+        }
+    ]
+}
