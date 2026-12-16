@@ -22,6 +22,7 @@ const SIZES = {
     "VkApplicationInfo": 48, "VkInstanceCreateInfo": 64, "VkDeviceQueueCreateInfo": 40, "VkDeviceCreateInfo": 72,
     "VkQueueFamilyProperties": 24, "VkExtensionProperties": 260, "VkPhysicalDeviceFeatures": 220, "VkPhysicalDeviceFeatures2": 240,
     "VkPhysicalDeviceVulkan11Features": 64, "VkPhysicalDeviceVulkan12Features": 208, "VkPhysicalDeviceVulkan13Features": 80,
+    "VkPhysicalDeviceCooperativeMatrixFeaturesKHR": 24, "VkPhysicalDeviceShaderBfloat16FeaturesKHR": 32,
     "VkPhysicalDeviceLimits": 504, "VkPhysicalDeviceSparseProperties": 20, "VkPhysicalDeviceProperties": 824,
     "VkPhysicalDeviceProperties2": 840, "VkPhysicalDeviceSubgroupProperties": 32, "VkPhysicalDeviceDriverProperties": 536,
     "VkPhysicalDeviceFloatControlsProperties": 88, "VkPhysicalDeviceMaintenance3Properties": 32, "VkPhysicalDeviceMaintenance4Properties": 24,

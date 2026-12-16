@@ -85,8 +85,18 @@ export class SpirvModule {
         return this.#type(`int ${width} ${signed}`, Op.TypeInt, [width, signed ? 1 : 0], { "kind": "int", width, signed });
     }
 
-    floatType(width) {
-        return this.#type(`float ${width}`, Op.TypeFloat, [width], { "kind": "float", width });
+    // A float of `width` bits; with `encoding` (FPEncoding), another layout of them: bfloat16.
+    floatType(width, encoding = null) {
+        const operands = encoding === null ? [width] : [width, encoding];
+        return this.#type(`float ${width}${encoding === null ? "" : ` ${encoding}`}`, Op.TypeFloat, operands, { "kind": "float", width, encoding });
+    }
+
+    // A cooperative matrix of a subgroup: `rows` x `columns` of `component` (a type id), `use`
+    // (CooperativeMatrixUse) A, B or the accumulator; its scope and sizes are constants.
+    cooperativeMatrixType(component, rows, columns, use) {
+        const u32 = this.intType(32, false);
+        const operands = [component, this.constant(u32, 3), this.constant(u32, rows), this.constant(u32, columns), this.constant(u32, use)];
+        return this.#type(`matrix ${component} ${rows} ${columns} ${use}`, Op.TypeCooperativeMatrixKHR, operands, { "kind": "matrix", component, rows, columns, use });
     }
 
     vectorType(component, count) {

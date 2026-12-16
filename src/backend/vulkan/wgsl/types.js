@@ -1,10 +1,11 @@
 // The types of the WGSL compiler: WGSL's (bool, i32, u32, f32, f16, vectors, arrays, atomics), the
-// widths it adds for the "vulkan" backend (f64, i64, u64, i8, u8, i16, u16), and the abstract
-// types of literals, which take the type of what they meet. Types are interned objects, so that
+// widths it adds for the "vulkan" backend (f64, i64, u64, i8, u8, i16, u16, and bf16, of matrices
+// alone), Dawn's subgroup matrices (subgroup_matrix_left, _right, _result: matrices.js), and the
+// abstract types of literals, which take the type of what they meet. Types are interned objects, so that
 // they compare with ===: { kind: "scalar" | "vector" | "array" | "atomic", name, ... }. Also
 // their SPIR-V ids in a module, their sizes in a buffer, and the types written in a source.
 
-import { StorageClass } from "../spirv/enums.js";
+import { CooperativeMatrixUse, FPEncoding, StorageClass } from "../spirv/enums.js";
 import { WgslError } from "./lexer.js";
 
 // Scalars: { scalar: "bool" | "int" | "float" | "abstract-int" | "abstract-float", width, signed }.
@@ -12,7 +13,7 @@ const SCALARS = {
     "bool": ["bool", 32, false], "abstract-int": ["abstract-int", 64, true], "abstract-float": ["abstract-float", 64, true],
     "i8": ["int", 8, true], "u8": ["int", 8, false], "i16": ["int", 16, true], "u16": ["int", 16, false],
     "i32": ["int", 32, true], "u32": ["int", 32, false], "i64": ["int", 64, true], "u64": ["int", 64, false],
-    "f16": ["float", 16, true], "f32": ["float", 32, true], "f64": ["float", 64, true]
+    "f16": ["float", 16, true], "f32": ["float", 32, true], "f64": ["float", 64, true], "bf16": ["float", 16, true]
 };
 
 const interned = new Map();
@@ -36,6 +37,12 @@ export const vector = (count, element) => intern(`vec${count}<${element.name}>`,
 // An array of `count` elements, or of a count known at run time (null: a storage buffer's).
 export const array = (element, count) => intern(`array<${element.name}${count === null ? "" : `, ${count}`}>`, () => ({ "kind": "array", element, count }));
 export const atomic = (element) => intern(`atomic<${element.name}>`, () => ({ "kind": "atomic", element }));
+
+// A subgroup matrix (Dawn's chromium_experimental_subgroup_matrix): `use` "left" (an A of
+// `rows` x `columns`), "right" (a B) or "result" (the accumulator), of `component` scalars.
+// WGSL names one by its columns, then its rows: subgroup_matrix_left<f16, K, M> is M x K.
+export const matrix = (use, component, columns, rows) => intern(`subgroup_matrix_${use}<${component.name}, ${columns}, ${rows}>`, () => ({ "kind": "matrix", use, component, columns, rows }));
+const USES = { "left": CooperativeMatrixUse.MatrixAKHR, "right": CooperativeMatrixUse.MatrixBKHR, "result": CooperativeMatrixUse.MatrixAccumulatorKHR };
 
 export const BOOL = scalar("bool");
 export const I32 = scalar("i32");
@@ -103,8 +110,14 @@ export function typeId(m, type, used, explicit = false) {
             if (type.scalar === "bool") {
                 return m.boolType();
             }
-            return type.scalar === "float" ? m.floatType(type.width) : m.intType(type.width, type.signed);
+            if (type.scalar === "float") {
+                return m.floatType(type.width, type.name === "bf16" ? FPEncoding.BFloat16KHR : null);
+            }
+            return m.intType(type.width, type.signed);
         }
+        case "matrix":
+            used.add(type.component.name === "bf16" ? "bf16-matrix" : "matrix");
+            return m.cooperativeMatrixType(typeId(m, type.component, used), type.rows, type.columns, USES[type.use]);
         case "vector":
             return m.vectorType(typeId(m, type.element, used), type.count);
         case "atomic":
@@ -156,10 +169,15 @@ export function resolveType(tree, constant) {
     if (name === "atomic" && template?.length === 1) {
         return atomic(resolveType(template[0], constant));
     }
+    const kind = /^subgroup_matrix_(left|right|result)$/.exec(name);
+    if (kind && template?.length === 3) {
+        const size = (tree) => Number(constant(tree.kind === undefined ? { "kind": "identifier", "name": tree.name, "line": tree.line } : tree));
+        return matrix(kind[1], resolveType(template[0], constant), size(template[1]), size(template[2]));
+    }
     throw new WgslError(`Unknown type ${name}${template ? "<...>" : ""}.`, tree.line);
 }
 
 /** True if a name is a type's (a constructor where it is called). */
 export function namesType(name) {
-    return (Object.hasOwn(SCALARS, name) && !name.startsWith("abstract")) || /^vec[234][fhiu]?$/.test(name) || name === "array";
+    return (Object.hasOwn(SCALARS, name) && !name.startsWith("abstract")) || /^vec[234][fhiu]?$/.test(name) || name === "array" || /^subgroup_matrix_(left|right|result)$/.test(name);
 }

@@ -4,6 +4,7 @@
 // they are clamped first). An integer becomes a narrower or wider one wrapped, or extended by its
 // own sign; to bool, anything but 0 is true, NaN too.
 
+import { fillMatrix } from "./matrices.js";
 import { Glsl, Op } from "../spirv/enums.js";
 import { constantId, materialize, typeOf, valueOf } from "./builder.js";
 import { convertConstant, roundFloat } from "./constants.js";
@@ -109,6 +110,9 @@ function convertValue(context, value, to) {
  * Without arguments, the type's zero.
  */
 export function construct(context, type, args) {
+    if (type.kind === "matrix") {
+        return fillMatrix(context, type, args);
+    }
     if (args.length === 0) {
         return { type, "id": context.module.m.nullConstant(typeOf(context, type)) };
     }

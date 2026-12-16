@@ -1,7 +1,8 @@
 // What the backend needs to know of a physical device: its name and vendor, its Vulkan version,
 // the limits kernels are made for, the float controls (NaN, the infinities, -0 and subnormals kept
-// exactly), its features (those the backend needs, and the optional ones: float64, float16, and
-// 8- and 16-bit storage), its queue family for compute, and its memory types.
+// exactly), its features (those the backend needs, and the optional ones: float64, float16, 8- and
+// 16-bit storage, and the matrix units through VK_KHR_cooperative_matrix and VK_KHR_shader_bfloat16),
+// its queue family for compute, and its memory types.
 
 // Vendors by their PCI ids (and Mesa's own, for lavapipe), named as WebGPU names them.
 const VENDORS = new Map([[0x10de, "nvidia"], [0x1002, "amd"], [0x8086, "intel"], [0x106b, "apple"], [0x13b5, "arm"], [0x5143, "qualcomm"], [0x1414, "microsoft"], [0x10005, "mesa"]]);
@@ -11,6 +12,9 @@ const VENDORS = new Map([[0x10de, "nvidia"], [0x1002, "amd"], [0x8086, "intel"],
 export const REQUIRED = ["int64", "bufferDeviceAddress", "timelineSemaphore"];
 
 const QUEUE_COMPUTE = 0x2;
+
+/** The device extensions each optional feature needs beside Vulkan 1.3 (open.js enables them). */
+export const EXTENSIONS = { "cooperativeMatrix": ["VK_KHR_cooperative_matrix"], "bfloat16": ["VK_KHR_shader_bfloat16"], "bfloat16Matrix": ["VK_KHR_cooperative_matrix", "VK_KHR_shader_bfloat16"] };
 
 /** What `handle`, a physical device, is: see the file's comment. Read once, when Vulkan starts. */
 export function describe(driver, handle) {
@@ -58,7 +62,11 @@ function propertiesOf({ vk, structure }, handle) {
 
 // The features of a device, by the backend's names; `missing`, the REQUIRED ones it lacks.
 function featuresOf({ vk, structure }, handle) {
-    const v13 = structure("VkPhysicalDeviceVulkan13Features");
+    const extensions = extensionsOf({ vk, structure }, handle);
+    // The extensions' structures are chained only where the device has them.
+    const matrix = extensions.has("VK_KHR_cooperative_matrix") ? structure("VkPhysicalDeviceCooperativeMatrixFeaturesKHR") : null;
+    const bfloat16 = extensions.has("VK_KHR_shader_bfloat16") ? structure("VkPhysicalDeviceShaderBfloat16FeaturesKHR", { "pNext": matrix }) : null;
+    const v13 = structure("VkPhysicalDeviceVulkan13Features", { "pNext": bfloat16 ?? matrix });
     const v12 = structure("VkPhysicalDeviceVulkan12Features", { "pNext": v13 });
     const v11 = structure("VkPhysicalDeviceVulkan11Features", { "pNext": v12 });
     const features = structure("VkPhysicalDeviceFeatures2", { "pNext": v11 });
@@ -72,9 +80,22 @@ function featuresOf({ vk, structure }, handle) {
         "float64": has(features, "features.shaderFloat64"),
         "float16": storage16 && has(v12, "shaderFloat16"),
         "int16": storage16 && has(features, "features.shaderInt16"),
-        "int8": has(v12, "storageBuffer8BitAccess") && has(v12, "shaderInt8")
+        "int8": has(v12, "storageBuffer8BitAccess") && has(v12, "shaderInt8"),
+        // Matrices of 16-bit floats, which the products take (their buffers held as 16 bits).
+        "cooperativeMatrix": storage16 && has(v12, "shaderFloat16") && matrix !== null && has(matrix, "cooperativeMatrix"),
+        "bfloat16": storage16 && bfloat16 !== null && has(bfloat16, "shaderBFloat16Type"),
+        "bfloat16Matrix": storage16 && matrix !== null && bfloat16 !== null && has(matrix, "cooperativeMatrix") && has(bfloat16, "shaderBFloat16Type") && has(bfloat16, "shaderBFloat16CooperativeMatrix")
     };
     return Object.freeze({ ...found, "missing": REQUIRED.filter((name) => !found[name]) });
+}
+
+// The names of the device's extensions.
+function extensionsOf({ vk, structure }, handle) {
+    const count = new Uint32Array(new ArrayBuffer(4));
+    vk.vkEnumerateDeviceExtensionProperties(handle, null, count, null);
+    const properties = structure("VkExtensionProperties", {}, Math.max(count[0], 1));
+    vk.vkEnumerateDeviceExtensionProperties(handle, null, count, properties.bytes);
+    return new Set(Array.from({ "length": count[0] }, (_, index) => properties.text("extensionName", index)));
 }
 
 // The first queue family that computes, and the memory types and heaps.

@@ -29,7 +29,7 @@ const LARGE_TILES_BYTES = 2 * 16 * 33 * 32;
 /** The target of a device of `physical` (device/properties.js) opened with `features`. */
 export function targetOf(physical, features) {
     return Object.freeze({
-        ...Object.fromEntries(["float64", "float16", "int16", "int8"].map((name) => [name, features.has(name)])),
+        ...Object.fromEntries(["float64", "float16", "int16", "int8", "cooperativeMatrix", "bfloat16", "bfloat16Matrix"].map((name) => [name, features.has(name)])),
         "pushBytes": Math.min(PUSH_BYTES, physical.limits.maxPushConstantsSize),
         "subgroupSize": physical.subgroupSize,
         "maxWorkgroups": Math.min(MAX_WORKGROUPS, physical.limits.maxComputeWorkGroupCount[0]),

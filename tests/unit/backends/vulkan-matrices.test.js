@@ -1,0 +1,118 @@
+// The subgroup matrices of the "vulkan" backend's compiler of WGSL (src/backend/vulkan/wgsl/
+// matrices.js), without a GPU: each builtin written as SPIR-V's cooperative matrices (their types
+// by use and shape, bf16's encoding, loads and stores with their layouts and strides, Aligned
+// through a buffer's address and not in workgroup memory, the multiply-add), the capabilities and
+// extensions asked for, and the errors of a source that misuses them or of a device without them.
+// spirv-val checks the float16 kernels where it is on the PATH (bfloat16 needs a newer spirv-tools
+// than 2025.1's). The GPU runs them in tests/cases/vulkan/matrices.js.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Capability, CooperativeMatrixLayout, CooperativeMatrixUse, FPEncoding, MemoryAccess, Op } from "../../../src/backend/vulkan/spirv/enums.js";
+import { compileWgsl } from "../../../src/backend/vulkan/wgsl/index.js";
+import { invalidModules, spirvValSkip } from "./spirv-val.js";
+
+// A device with matrices of both 16-bit floats.
+const TARGET = Object.freeze({
+    "float64": true, "float16": true, "int16": true, "int8": true, "cooperativeMatrix": true, "bfloat16": true, "bfloat16Matrix": true,
+    "maxWorkgroups": 65535, "signedZeroInfNanPreserve": { "16": true, "32": true, "64": true }, "denormPreserve": { "16": true }
+});
+
+// A kernel of matrices of `type` (f16, or bf16 held as u16) that runs `body`.
+const kernel = (type, body, helpers = "") => `@group(0) @binding(0) var<storage, read> a: array<${type === "f16" ? "f16" : "u16"}>;
+@group(0) @binding(1) var<storage, read_write> c: array<f32>;
+${helpers}
+@compute @workgroup_size(32)
+fn main(@builtin(local_invocation_index) lane: u32) {
+${body}
+}`;
+
+// Every builtin: loads row- and column-major, both multiplies, stores of both layouts.
+const everything = (type) => kernel(type, [
+    `    let left = subgroupMatrixLoad<subgroup_matrix_left<${type}, 16, 16> >(&a, 0u, false, 16u);`,
+    `    let right = subgroupMatrixLoad<subgroup_matrix_right<${type}, 16, 16> >(&a, 256u, true, 16u);`,
+    "    var sum = subgroup_matrix_result<f32, 16, 16>(0.0);",
+    "    sum = subgroupMatrixMultiplyAccumulate(left, right, sum);",
+    "    let more = subgroupMatrixMultiply<subgroup_matrix_result<f32, 16, 16> >(left, right);",
+    "    subgroupMatrixStore(&c, 0u, sum, false, 16u);",
+    "    subgroupMatrixStore(&c, 256u, more, true, 16u);"
+].join("\n"));
+
+// The instructions of a module: [opcode, operands].
+function instructions(words) {
+    const found = [];
+    for (let at = 5; at < words.length; at += words[at] >>> 16) {
+        found.push([words[at] & 0xffff, Array.from(words.slice(at + 1, at + (words[at] >>> 16)))]);
+    }
+    return found;
+}
+
+// The value of each constant of a module by its id.
+const constants = (found) => new Map(found.filter(([opcode]) => opcode === Op.Constant).map(([, [, id, value]]) => [id, value]));
+
+test("each builtin is a cooperative matrix instruction: types by use and shape, loads and stores with their layouts, the multiply-adds", () => {
+    const found = instructions(compileWgsl(everything("f16"), TARGET).words);
+    const values = constants(found);
+    const types = found.filter(([opcode]) => opcode === Op.TypeCooperativeMatrixKHR).map(([, [, , scope, rows, columns, use]]) => [values.get(scope), values.get(rows), values.get(columns), values.get(use)]);
+    // Subgroup scope (3); A 16 x 16, B 16 x 16, the accumulator 16 x 16.
+    assert.deepEqual(types.sort(), [[3, 16, 16, CooperativeMatrixUse.MatrixAKHR], [3, 16, 16, CooperativeMatrixUse.MatrixBKHR], [3, 16, 16, CooperativeMatrixUse.MatrixAccumulatorKHR]].sort());
+    const loads = found.filter(([opcode]) => opcode === Op.CooperativeMatrixLoadKHR).map(([, [, , , layout, stride, ...memory]]) => [values.get(layout), values.get(stride), memory[0]]);
+    assert.deepEqual(loads, [[CooperativeMatrixLayout.RowMajorKHR, 16, MemoryAccess.Aligned], [CooperativeMatrixLayout.ColumnMajorKHR, 16, MemoryAccess.Aligned]], "through buffer addresses, Aligned");
+    const stores = found.filter(([opcode]) => opcode === Op.CooperativeMatrixStoreKHR).map(([, [, , layout]]) => values.get(layout));
+    assert.deepEqual(stores, [CooperativeMatrixLayout.RowMajorKHR, CooperativeMatrixLayout.ColumnMajorKHR]);
+    assert.equal(found.filter(([opcode]) => opcode === Op.CooperativeMatrixMulAddKHR).length, 2);
+    const capabilities = found.filter(([opcode]) => opcode === Op.Capability).map(([, [capability]]) => capability);
+    assert.ok(capabilities.includes(Capability.CooperativeMatrixKHR) && !capabilities.includes(Capability.BFloat16CooperativeMatrixKHR));
+    const extensions = found.filter(([opcode]) => opcode === Op.Extension).map(([, operands]) => new TextDecoder().decode(new Uint8Array(Uint32Array.from(operands).buffer)).replace(/\0+$/, ""));
+    assert.ok(extensions.includes("SPV_KHR_cooperative_matrix"));
+});
+
+test("bfloat16 matrices: a float of 16 bits encoded BFloat16KHR, read from u16 words, with bfloat16's capabilities and extension", () => {
+    const found = instructions(compileWgsl(everything("bf16"), TARGET).words);
+    assert.ok(found.some(([opcode, [, width, encoding]]) => opcode === Op.TypeFloat && width === 16 && encoding === FPEncoding.BFloat16KHR), "OpTypeFloat 16 BFloat16KHR");
+    const capabilities = found.filter(([opcode]) => opcode === Op.Capability).map(([, [capability]]) => capability);
+    for (const capability of [Capability.CooperativeMatrixKHR, Capability.BFloat16TypeKHR, Capability.BFloat16CooperativeMatrixKHR]) {
+        assert.ok(capabilities.includes(capability), `capability ${capability}`);
+    }
+    const extensions = found.filter(([opcode]) => opcode === Op.Extension).map(([, operands]) => new TextDecoder().decode(new Uint8Array(Uint32Array.from(operands).buffer)).replace(/\0+$/, ""));
+    assert.ok(extensions.includes("SPV_KHR_bfloat16"));
+});
+
+test("matrices loaded from workgroup memory are not Aligned (the operand is for buffers' addresses)", () => {
+    const helpers = "var<workgroup> tile: array<f16, 256>;";
+    const body = [
+        "    tile[lane] = a[lane];",
+        "    workgroupBarrier();",
+        "    let left = subgroupMatrixLoad<subgroup_matrix_left<f16, 16, 16> >(&tile, 0u, false, 16u);",
+        "    let right = subgroupMatrixLoad<subgroup_matrix_right<f16, 16, 16> >(&tile, 0u, false, 16u);",
+        "    subgroupMatrixStore(&c, 0u, subgroupMatrixMultiply<subgroup_matrix_result<f32, 16, 16> >(left, right), false, 16u);"
+    ].join("\n");
+    const found = instructions(compileWgsl(kernel("f16", body, helpers), TARGET).words);
+    const loads = found.filter(([opcode]) => opcode === Op.CooperativeMatrixLoadKHR);
+    assert.deepEqual(loads.map(([, operands]) => operands.length), [5, 5], "no memory operands");
+});
+
+test("a source that misuses subgroup matrices, or a device without them, gets WgslErrors", () => {
+    const load = (template, args = "&a, 0u, false, 16u") => kernel("f16", `    let m = subgroupMatrixLoad<${template}>(${args});`);
+    assert.throws(() => compileWgsl(everything("f16"), { ...TARGET, "cooperativeMatrix": false }), /multiplies subgroup matrices, which this device was not opened with \(its feature "cooperativeMatrix"\)/);
+    assert.throws(() => compileWgsl(everything("bf16"), { ...TARGET, "bfloat16Matrix": false }), /subgroup matrices of bf16.*"bfloat16Matrix"/);
+    assert.throws(() => compileWgsl(load("f32"), TARGET), /loads a subgroup matrix T/);
+    assert.throws(() => compileWgsl(load("subgroup_matrix_left<f16, 16, 16>", "&a, 0u, lane == 0u, 16u"), TARGET), /column-major must be a constant/);
+    assert.throws(() => compileWgsl(kernel("f16", "    var x = a[0];\n    let m = subgroupMatrixLoad<subgroup_matrix_left<f16, 16, 16> >(&x, 0u, false, 16u);"), TARGET), /from and stored into an array/);
+    const mismatched = kernel("f16", [
+        "    let left = subgroupMatrixLoad<subgroup_matrix_left<f16, 16, 16> >(&a, 0u, false, 16u);",
+        "    let right = subgroupMatrixLoad<subgroup_matrix_right<f16, 8, 16> >(&a, 0u, false, 16u);",
+        "    let sum = subgroupMatrixMultiply<subgroup_matrix_result<f32, 16, 16> >(left, right);"
+    ].join("\n"));
+    assert.throws(() => compileWgsl(mismatched, TARGET), /is no subgroup_matrix_result/);
+    const swapped = kernel("f16", [
+        "    let left = subgroupMatrixLoad<subgroup_matrix_left<f16, 16, 16> >(&a, 0u, false, 16u);",
+        "    let sum = subgroupMatrixMultiply<subgroup_matrix_result<f32, 16, 16> >(left, left);"
+    ].join("\n"));
+    assert.throws(() => compileWgsl(swapped, TARGET), /takes a subgroup_matrix_right there/);
+    assert.throws(() => compileWgsl(kernel("f16", "    let m = subgroup_matrix_result<f32, 16, 16>(0.0, 1.0);"), TARGET), /takes one value, which fills it/);
+});
+
+test("spirv-val finds the float16 matrix kernels valid for Vulkan 1.3", { "skip": spirvValSkip }, () => {
+    assert.deepEqual(invalidModules({ "f16": compileWgsl(everything("f16"), TARGET).words }), []);
+});

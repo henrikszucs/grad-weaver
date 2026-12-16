@@ -30,14 +30,25 @@ export const Op = Object.freeze({
     "AtomicStore": 228, "AtomicExchange": 229, "AtomicCompareExchange": 230, "AtomicIAdd": 234, "AtomicISub": 235,
     "AtomicSMin": 236, "AtomicUMin": 237, "AtomicSMax": 238, "AtomicUMax": 239, "AtomicAnd": 240, "AtomicOr": 241,
     "AtomicXor": 242, "Phi": 245, "LoopMerge": 246, "SelectionMerge": 247, "Label": 248, "Branch": 249,
-    "BranchConditional": 250, "Switch": 251, "Return": 253, "ReturnValue": 254, "Unreachable": 255
+    "BranchConditional": 250, "Switch": 251, "Return": 253, "ReturnValue": 254, "Unreachable": 255,
+    // SPV_KHR_cooperative_matrix.
+    "TypeCooperativeMatrixKHR": 4456, "CooperativeMatrixLoadKHR": 4457, "CooperativeMatrixStoreKHR": 4458,
+    "CooperativeMatrixMulAddKHR": 4459, "CooperativeMatrixLengthKHR": 4460
 });
 
 export const Capability = Object.freeze({
     "Shader": 1, "Float16": 9, "Float64": 10, "Int64": 11, "Int16": 22, "Int8": 39, "StorageBuffer16BitAccess": 4433,
     "StorageBuffer8BitAccess": 4448, "DenormPreserve": 4464, "SignedZeroInfNanPreserve": 4466, "RoundingModeRTE": 4467,
-    "PhysicalStorageBufferAddresses": 5347
+    "PhysicalStorageBufferAddresses": 5347, "BFloat16TypeKHR": 5116, "BFloat16CooperativeMatrixKHR": 5118,
+    "CooperativeMatrixKHR": 6022
 });
+
+// SPV_KHR_bfloat16: the encoding of OpTypeFloat's 16 bits as bfloat16.
+export const FPEncoding = Object.freeze({ "BFloat16KHR": 0 });
+
+// SPV_KHR_cooperative_matrix: what a matrix is (A, B or the accumulator) and how it lies in memory.
+export const CooperativeMatrixUse = Object.freeze({ "MatrixAKHR": 0, "MatrixBKHR": 1, "MatrixAccumulatorKHR": 2 });
+export const CooperativeMatrixLayout = Object.freeze({ "RowMajorKHR": 0, "ColumnMajorKHR": 1 });
 
 export const ExecutionMode = Object.freeze({
     "LocalSize": 17, "DenormPreserve": 4459, "SignedZeroInfNanPreserve": 4461, "RoundingModeRTE": 4462

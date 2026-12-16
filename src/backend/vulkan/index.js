@@ -32,7 +32,8 @@ export default {
     /**
      * - device:  the GPU: an index into listDevices(), or a name; default: the first listed
      * - options: { features }: the optional features to use, of those the backend knows
-     *            ("float64", "float16", "int16", "int8"); default: each one the GPU has. Without
+     *            ("float64", "float16", "int16", "int8", "cooperativeMatrix", "bfloat16",
+     *            "bfloat16Matrix"); default: each one the GPU has. Without
      *            one, its dtypes are held as WebGPU holds them (dtypes.js)
      * A device that calculates below what the backend needs is refused (probe.js).
      */

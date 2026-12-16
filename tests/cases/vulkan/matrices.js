@@ -1,0 +1,134 @@
+// Vulkan cases: the subgroup matrices of the WGSL compiler (src/backend/vulkan/wgsl/matrices.js),
+// SPIR-V's cooperative matrices, on a device opened with them (its target's cooperativeMatrix and
+// bfloat16Matrix): products of float16 and of bfloat16 (held as u16) into float32 sums, of
+// several tiles, loaded from buffers and from workgroup memory, row- and column-major, stored row-
+// and column-major, with subgroupMatrixMultiplyAccumulate and subgroupMatrixMultiply, each exact
+// against the host's sums (the values are multiples of 1/8, their sums exact in float32). Skipped
+// where the device has no such matrices. Run in Node by tests/vulkan/vulkan-matrices.test.js.
+
+import { getResource } from "../../../src/backend/resources.js";
+import { compileWgsl } from "../../../src/backend/vulkan/wgsl/index.js";
+import { caseList, gpuBackend, same, skipCase } from "../webgpu/checks.js";
+import { onResource } from "../webgpu/tensors.js";
+
+export const { cases, add } = caseList();
+
+// The tile of every product here: 16 x 16 x 16, which the matrix units of NVIDIA's GPUs (and AMD's
+// and Intel's) take for 16-bit floats into f32.
+const TILE = 16;
+
+// Values from a seed: multiples of 1/8 in [-2, 2], exact in float16 and bfloat16.
+const values = (count, seed) => Array.from({ "length": count }, (_, k) => (((k * 7 + seed * 13) % 33) - 16) / 8);
+
+// The bits of a float16 or bfloat16 that holds `value` exactly (a normal number or 0).
+const bitsOf = {
+    "f16": (value) => {
+        const bits = new Uint32Array(new Float32Array([value]).buffer)[0];
+        const exponent = (bits >>> 23) & 0xff;
+        return exponent === 0 ? (bits >>> 16) & 0x8000 : ((bits >>> 16) & 0x8000) | ((exponent - 112) << 10) | ((bits >>> 13) & 0x3ff);
+    },
+    "bf16": (value) => new Uint32Array(new Float32Array([value]).buffer)[0] >>> 16
+};
+
+// 16-bit words as the u32s that hold them in pairs, for a buffer (device.write of "uint32").
+const packed = (words) => Uint32Array.from({ "length": Math.ceil(words.length / 2) }, (_, k) => (words[2 * k] | ((words[2 * k + 1] ?? 0) << 16)) >>> 0);
+
+// The values of `matrix`, `rows` x `columns` row-major, as `layout` ("row" or "column") lays them out.
+const laidOut = (matrix, rows, columns, layout) => (layout === "row" ? matrix : Array.from({ "length": rows * columns }, (_, k) => matrix[(k % rows) * columns + Math.floor(k / rows)]));
+
+// a (M x K) x b (K x N), row-major.
+const product = (a, b, M, K, N) => Array.from({ "length": M * N }, (_, k) => {
+    let sum = 0;
+    for (let i = 0; i < K; i++) {
+        sum += a[Math.floor(k / N) * K + i] * b[i * N + (k % N)];
+    }
+    return sum;
+});
+
+/**
+ * Runs `body` in one workgroup of a subgroup on a device with matrices of `type` ("f16" or
+ * "bf16"): buffers a and b of 16-bit words (`a`, `b`), and c of `count` f32s. Resolves to c.
+ */
+async function runMatrices(device, { type, body, a, b, count, helpers = "" }) {
+    const storage = type === "f16" ? "f16" : "u16";
+    const source = [
+        `@group(0) @binding(0) var<storage, read> a: array<${storage}>;`,
+        `@group(0) @binding(1) var<storage, read> b: array<${storage}>;`,
+        "@group(0) @binding(2) var<storage, read_write> c: array<f32>;",
+        helpers,
+        `@compute @workgroup_size(${device.target.subgroupSize})`,
+        "fn main(@builtin(local_invocation_index) lane: u32) {",
+        body,
+        "}"
+    ].join("\n");
+    const pipeline = device.pipeline(compileWgsl(source, device.target).words);
+    const inputs = [packed(a.map(bitsOf[type])), packed(b.map(bitsOf[type]))];
+    const buffers = [...inputs.map((array) => array.byteLength), count * 4].map((bytes) => device.allocate(bytes));
+    inputs.forEach((array, k) => device.write(buffers[k], array, "uint32"));
+    device.write(buffers[2], new Float32Array(count), "float32");
+    device.dispatch(pipeline, new Uint8Array(BigUint64Array.from(buffers, (buffer) => buffer.address).buffer), [1, 1, 1]);
+    const read = device.read(buffers[2], "float32", count);
+    await device.submit();
+    const result = Array.from(await read);
+    buffers.forEach((buffer) => device.free(buffer));
+    return result;
+}
+
+// On a device of the backend the runner names, opened with its matrices of `type`.
+const withMatrices = (type, run) => onResource({ "backend": gpuBackend.name, "options": {} }, (resource) => {
+    const { device } = getResource(resource);
+    const flag = type === "f16" ? "cooperativeMatrix" : "bfloat16Matrix";
+    if (!device.target[flag]) {
+        skipCase(`${device.name} has no cooperative matrices of ${type === "f16" ? "float16" : "bfloat16"} (${flag})`);
+    }
+    return run(device);
+});
+
+for (const type of ["f16", "bf16"]) {
+    const matrix = (use, rows, columns) => `subgroup_matrix_${use}<${type}, ${columns}, ${rows}>`;
+
+    add(`${type}: a product of 32 x 48 by 48 x 32 in tiles of 16, loaded from buffers row- and column-major, stored row- and column-major, is the host's`, () => withMatrices(type, async (device) => {
+        const [M, K, N] = [32, 48, 32];
+        const [a, b] = [values(M * K, 1), values(K * N, 2)];
+        // a row-major; b column-major (its columns K apart); c row-major in its first M x N, and
+        // column-major after it.
+        const body = [
+            `    for (var i = 0u; i < ${M / TILE}u; i++) {`,
+            `        for (var j = 0u; j < ${N / TILE}u; j++) {`,
+            `            var sum = subgroup_matrix_result<f32, ${TILE}, ${TILE}>(0.0);`,
+            `            for (var k = 0u; k < ${K / TILE}u; k++) {`,
+            `                let left = subgroupMatrixLoad<${matrix("left", TILE, TILE)}>(&a, i * ${TILE * K}u + k * ${TILE}u, false, ${K}u);`,
+            `                let right = subgroupMatrixLoad<${matrix("right", TILE, TILE)}>(&b, j * ${TILE * K}u + k * ${TILE}u, true, ${K}u);`,
+            "                sum = subgroupMatrixMultiplyAccumulate(left, right, sum);",
+            "            }",
+            `            subgroupMatrixStore(&c, i * ${TILE * N}u + j * ${TILE}u, sum, false, ${N}u);`,
+            `            subgroupMatrixStore(&c, ${M * N}u + j * ${TILE * M}u + i * ${TILE}u, sum, true, ${M}u);`,
+            "        }",
+            "    }"
+        ].join("\n");
+        const c = await runMatrices(device, { type, body, a, "b": laidOut(b, K, N, "column"), "count": 2 * M * N });
+        const expected = product(a, b, M, K, N);
+        same(c.slice(0, M * N), expected, "row-major");
+        same(c.slice(M * N), laidOut(expected, M, N, "column"), "column-major");
+    }));
+
+    add(`${type}: tiles staged in workgroup memory, and subgroupMatrixMultiply, are the host's`, () => withMatrices(type, async (device) => {
+        const [a, b] = [values(TILE * TILE, 3), values(TILE * TILE, 4)];
+        const storage = type === "f16" ? "f16" : "u16";
+        const lanes = device.target.subgroupSize;
+        const helpers = `var<workgroup> tileA: array<${storage}, ${TILE * TILE}>;\nvar<workgroup> tileB: array<${storage}, ${TILE * TILE}>;`;
+        const body = [
+            `    for (var e = lane; e < ${TILE * TILE}u; e += ${lanes}u) {`,
+            "        tileA[e] = a[e];",
+            "        tileB[e] = b[e];",
+            "    }",
+            "    workgroupBarrier();",
+            `    let left = subgroupMatrixLoad<${matrix("left", TILE, TILE)}>(&tileA, 0u, false, ${TILE}u);`,
+            `    let right = subgroupMatrixLoad<${matrix("right", TILE, TILE)}>(&tileB, 0u, false, ${TILE}u);`,
+            `    let sum = subgroupMatrixMultiply<subgroup_matrix_result<f32, ${TILE}, ${TILE}> >(left, right);`,
+            `    subgroupMatrixStore(&c, 0u, sum, false, ${TILE}u);`
+        ].join("\n");
+        const c = await runMatrices(device, { type, body, a, b, "count": TILE * TILE, helpers });
+        same(c, product(a, b, TILE, TILE, TILE), "from workgroup memory");
+    }));
+}

@@ -1,12 +1,14 @@
 // Opening a Vulkan device on a physical device (properties.js): one queue of its compute family,
 // and the features the backend needs (REQUIRED) with the optional ones that are asked for and
-// that it has: float64, float16, and 8- and 16-bit integers in buffers.
+// that it has: float64, float16, 8- and 16-bit integers in buffers, and the matrix units (cooperative
+// matrices of float16 and bfloat16, through their extensions).
 
-import { owned } from "../driver/layouts.js";
+import { cString, owned } from "../driver/layouts.js";
 import { check, resultName, VK_ERROR_INITIALIZATION_FAILED } from "../driver/results.js";
+import { EXTENSIONS } from "./properties.js";
 
 // The optional features of the backend, by their names in a resource's `options.features`.
-export const OPTIONAL_FEATURES = ["float64", "float16", "int16", "int8"];
+export const OPTIONAL_FEATURES = ["float64", "float16", "int16", "int8", "cooperativeMatrix", "bfloat16", "bfloat16Matrix"];
 
 /**
  * Opens a device of `physical` with those of the `wanted` optional features it has. Resolves to
@@ -21,14 +23,18 @@ export function openDevice(driver, physical, wanted) {
     }
     const features = OPTIONAL_FEATURES.filter((name) => wanted.includes(name) && physical.features[name]);
     const has = (name) => (features.includes(name) ? 1 : 0);
+    const matrices = has("cooperativeMatrix") | has("bfloat16Matrix");
+    const matrix = matrices ? structure("VkPhysicalDeviceCooperativeMatrixFeaturesKHR", { "cooperativeMatrix": 1 }) : null;
+    const bfloat16 = has("bfloat16") | has("bfloat16Matrix") ? structure("VkPhysicalDeviceShaderBfloat16FeaturesKHR", { "pNext": matrix, "shaderBFloat16Type": 1, "shaderBFloat16CooperativeMatrix": has("bfloat16Matrix") }) : null;
     const v12 = structure("VkPhysicalDeviceVulkan12Features", {
+        "pNext": bfloat16 ?? matrix,
         "bufferDeviceAddress": 1,
         "timelineSemaphore": 1,
         "storageBuffer8BitAccess": has("int8"),
         "shaderInt8": has("int8"),
-        "shaderFloat16": has("float16")
+        "shaderFloat16": has("float16") | has("cooperativeMatrix")
     });
-    const v11 = structure("VkPhysicalDeviceVulkan11Features", { "pNext": v12, "storageBuffer16BitAccess": has("float16") | has("int16") });
+    const v11 = structure("VkPhysicalDeviceVulkan11Features", { "pNext": v12, "storageBuffer16BitAccess": has("float16") | has("int16") | matrices | has("bfloat16") });
     const enabled = structure("VkPhysicalDeviceFeatures2", {
         "pNext": v11,
         "features.shaderInt64": 1,
@@ -36,7 +42,10 @@ export function openDevice(driver, physical, wanted) {
         "features.shaderInt16": has("int16")
     });
     const queue = structure("VkDeviceQueueCreateInfo", { "queueFamilyIndex": physical.family, "queueCount": 1, "pQueuePriorities": owned(Float32Array, [1]) });
-    const info = structure("VkDeviceCreateInfo", { "pNext": enabled, "queueCreateInfoCount": 1, "pQueueCreateInfos": queue });
+    const names = [...new Set(features.flatMap((name) => EXTENSIONS[name] ?? []))].map(cString);
+    // The array of their addresses holds the names too, so that they live while the info does.
+    const extensions = names.length === 0 ? null : Object.assign(owned(BigUint64Array, names.map((name) => driver.pointerOf(name))), { names });
+    const info = structure("VkDeviceCreateInfo", { "pNext": enabled, "queueCreateInfoCount": 1, "pQueueCreateInfos": queue, "enabledExtensionCount": names.length, "ppEnabledExtensionNames": extensions });
     const handle = new BigUint64Array(1);
     const result = vk.vkCreateDevice(physical.handle, info.bytes, null, handle);
     if (result === VK_ERROR_INITIALIZATION_FAILED) {

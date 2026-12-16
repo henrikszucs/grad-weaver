@@ -213,7 +213,7 @@ src/
                            by their addresses in push constants: lexer.js, parser.js with statement-parser.js and
                            expressions.js, types.js, constants.js: folding, builder.js: FunctionBuilder and
                            values, evaluate.js, operators.js, conversions.js, builtins.js, access.js: indexing,
-                           statements.js: control flow, program.js: the module's declarations, index.js:
+                           matrices.js: subgroup matrices as cooperative matrices, statements.js: control flow, program.js: the module's declarations, index.js:
                            compileWgsl()); kernels/ (index.js registers them through register.js, which
                            "cuda" registers them with too, WebGPU's list of kernels among them,
                            helpers.js: a source's pipeline and its kernels of one shader or several, elementwise.js: the emitter's EXPRESSION table and fused groups,

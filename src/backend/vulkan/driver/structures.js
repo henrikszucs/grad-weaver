@@ -20,6 +20,9 @@ export const STRUCTURES = {
     // `middle` are the 28 from descriptorIndexing to hostQueryReset).
     "VkPhysicalDeviceFeatures": [null, "u32 before[39], u32 shaderFloat64, u32 shaderInt64, u32 shaderInt16, u32 after[13]"],
     "VkPhysicalDeviceFeatures2": [1000059000, "VkPhysicalDeviceFeatures features"],
+    // VK_KHR_cooperative_matrix's and VK_KHR_shader_bfloat16's features.
+    "VkPhysicalDeviceCooperativeMatrixFeaturesKHR": [1000506000, "u32 cooperativeMatrix, u32 cooperativeMatrixRobustBufferAccess"],
+    "VkPhysicalDeviceShaderBfloat16FeaturesKHR": [1000141000, "u32 shaderBFloat16Type, u32 shaderBFloat16DotProduct, u32 shaderBFloat16CooperativeMatrix"],
     "VkPhysicalDeviceVulkan11Features": [49, `u32 storageBuffer16BitAccess, u32 uniformAndStorageBuffer16BitAccess, u32 storagePushConstant16,
         u32 storageInputOutput16, u32 multiview, u32 multiviewGeometryShader, u32 multiviewTessellationShader, u32 variablePointersStorageBuffer,
         u32 variablePointers, u32 protectedMemory, u32 samplerYcbcrConversion, u32 shaderDrawParameters`],

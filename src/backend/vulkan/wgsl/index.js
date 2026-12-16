@@ -23,11 +23,20 @@ export { WgslError };
 const CAPABILITIES = {
     "f64": [Capability.Float64], "f16": [Capability.Float16, Capability.StorageBuffer16BitAccess],
     "i16": [Capability.Int16, Capability.StorageBuffer16BitAccess], "u16": [Capability.Int16, Capability.StorageBuffer16BitAccess],
-    "i8": [Capability.Int8, Capability.StorageBuffer8BitAccess], "u8": [Capability.Int8, Capability.StorageBuffer8BitAccess]
+    "i8": [Capability.Int8, Capability.StorageBuffer8BitAccess], "u8": [Capability.Int8, Capability.StorageBuffer8BitAccess],
+    "bf16": [Capability.BFloat16TypeKHR], "matrix": [Capability.CooperativeMatrixKHR],
+    "bf16-matrix": [Capability.CooperativeMatrixKHR, Capability.BFloat16CooperativeMatrixKHR]
 };
 
+// The extensions of SPIR-V that each needs.
+const EXTENSIONS = { "bf16": ["SPV_KHR_bfloat16"], "matrix": ["SPV_KHR_cooperative_matrix"], "bf16-matrix": ["SPV_KHR_cooperative_matrix", "SPV_KHR_bfloat16"] };
+
 // The optional feature of a device (its target) that each scalar type needs.
-const FEATURES = { "f64": "float64", "f16": "float16", "i16": "int16", "u16": "int16", "i8": "int8", "u8": "int8" };
+const FEATURES = {
+    "f64": "float64", "f16": "float16", "i16": "int16", "u16": "int16", "i8": "int8", "u8": "int8",
+    "bf16": "bfloat16", "matrix": "cooperativeMatrix", "bf16-matrix": "bfloat16Matrix"
+};
+const USES = { "matrix": "multiplies subgroup matrices", "bf16-matrix": "multiplies subgroup matrices of bf16" };
 
 // The float controls, by the target's properties: [its name there, capability, execution mode].
 // Not RoundingModeRTE, which GPUs round by anyway, and which made NVIDIA's driver (621.01) take a
@@ -61,9 +70,10 @@ export function compileWgsl(source, target) {
     m.capability(Capability.Shader, Capability.Int64, Capability.PhysicalStorageBufferAddresses);
     for (const name of program.used) {
         if (Object.hasOwn(FEATURES, name) && !target[FEATURES[name]]) {
-            throw new WgslError(`The kernel calculates in ${name}, which this device was not opened with (its feature "${FEATURES[name]}").`);
+            throw new WgslError(`The kernel ${USES[name] ?? `calculates in ${name}`}, which this device was not opened with (its feature "${FEATURES[name]}").`);
         }
         m.capability(...(CAPABILITIES[name] ?? []));
+        (EXTENSIONS[name] ?? []).forEach((extension) => m.extension(extension));
     }
     m.entryPoint(ExecutionModel.GLCompute, main, "main", program.interfaces);
     m.executionMode(main, ExecutionMode.LocalSize, ...workgroupSize);

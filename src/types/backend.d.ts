@@ -73,8 +73,9 @@ export namespace backend {
          * Vulkan driver, as in WSL (with the environment variable GALLIUM_DRIVER=d3d12, and a
          * libEGL.so: Debian's and Ubuntu's libegl-dev); `device` is then a name. For "vulkan":
          * `{ features }`, the optional features to use (default: each one the GPU has, of
-         * "float64", "float16", "int16" and "int8"; without one, its dtypes are held widened, as
-         * "webgpu" holds them). For "webgl2" and "webgl": `{ drawBuffers }`, the most outputs one draw writes (default: as
+         * "float64", "float16", "int16" and "int8", without one of which its dtypes are held
+         * widened, as "webgpu" holds them; and of the matrix units, "cooperativeMatrix",
+         * "bfloat16" and "bfloat16Matrix"). For "webgl2" and "webgl": `{ drawBuffers }`, the most outputs one draw writes (default: as
          * many as the context can; tests lower it); for "webgl" also `{ texels }`, "floats" or
          * "bytes": whether its textures hold float32 values, or their four bytes (default:
          * floats where WebGL 1 can render to float textures, else bytes; tests force bytes). For

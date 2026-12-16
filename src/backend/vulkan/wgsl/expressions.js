@@ -12,7 +12,8 @@
 import { WgslError } from "./lexer.js";
 
 // The names whose `<` opens a template list.
-const TEMPLATED = new Set(["vec2", "vec3", "vec4", "array", "bitcast", "atomic", "ptr", "mat2x2", "mat3x3", "mat4x4"]);
+const TEMPLATED = new Set(["vec2", "vec3", "vec4", "array", "bitcast", "atomic", "ptr", "mat2x2", "mat3x3", "mat4x4",
+    "subgroup_matrix_left", "subgroup_matrix_right", "subgroup_matrix_result", "subgroupMatrixLoad", "subgroupMatrixMultiply"]);
 
 // Binary operators by precedence, loosest first.
 const LEVELS = [["||"], ["&&"], ["|"], ["^"], ["&"], ["==", "!="], ["<", "<=", ">", ">="], ["<<", ">>"], ["+", "-"], ["*", "/", "%"]];
