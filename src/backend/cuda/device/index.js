@@ -14,7 +14,7 @@ import { Context } from "./context.js";
 import { deviceMemory } from "./memory.js";
 import { Modules } from "./modules.js";
 import { Stream } from "./stream.js";
-import { MAX_BINDINGS, targetOf } from "./target.js";
+import { MATRIX_FEATURES, MAX_BINDINGS, targetOf } from "./target.js";
 import { Transfers } from "./transfers.js";
 
 // Device memory in blocks of 64 MiB; a buffer of more than half of one has a block of its own.
@@ -53,6 +53,7 @@ export class CudaDevice {
         this.#resource = resource;
         this.name = gpu.name;
         this.target = targetOf(gpu, isa);
+        MATRIX_FEATURES.filter((name) => this.target[name]).forEach((name) => this.features.add(name));
         const lose = (reason) => (this.#lost ??= reason);
         this.#context = new Context(driver, gpu, resource, lose);
         try {

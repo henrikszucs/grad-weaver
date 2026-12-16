@@ -1,12 +1,15 @@
 // The "cuda" backend's writer of PTX from SPIR-V (src/backend/cuda/ptx/), without a GPU: the
 // element-wise kernel of every op in every dtype is written as one kernel of one parameter, its
-// functions inlined, its float arithmetic IEEE's; and the ISA a kernel is written at. That the
+// functions inlined, its float arithmetic IEEE's; cooperative matrices as the tensor cores'
+// ldmatrix and mma.sync; and the ISA a kernel is written at. That the
 // driver compiles and runs what it writes, as "vulkan" runs the SPIR-V, is the GPU cases'
 // (tests/cuda/: the conformance sweep, the compiler's and the element-wise cases).
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isaFor, writePtx } from "../../../src/backend/cuda/ptx/index.js";
+import { matrixProductShader } from "../../../src/backend/vulkan/kernels/matrix-product.js";
+import { Shader } from "../../../src/backend/vulkan/kernels/shader.js";
 import { compileWgsl } from "../../../src/backend/vulkan/wgsl/index.js";
 import { elementwiseKernels } from "./elementwise-kernels.js";
 
@@ -99,4 +102,32 @@ test("a kernel is written at the oldest PTX ISA that has the GPU's target, 7.0 a
     assert.equal(isaFor([8, 9], "8.0"), "7.8");
     assert.equal(isaFor([12, 0], "9.0"), "8.7");
     assert.throws(() => isaFor([12, 0], "8.0"), /needs ISA 8\.7, and the driver \(or the "ptx" option\) takes 8\.0 at most/);
+});
+
+test("cooperative matrices are the tensor cores' fragments: ldmatrix from shared memory (transposed where pairs cross lines), mma.sync a half, values loaded one by one elsewhere", () => {
+    const target = { ...TARGET, "cooperativeMatrix": true, "bfloat16": true, "bfloat16Matrix": true, "subgroupSize": 32, Shader };
+    const node = { "op": "matmul", "attrs": {}, "inputs": [{ "shape": [256, 256], "dtype": "bfloat16" }, { "shape": [256, 256], "dtype": "bfloat16" }], "output": { "shape": [256, 256], "dtype": "bfloat16" } };
+    const { ptx } = writePtx(compileWgsl(matrixProductShader(node, target).source, target).words, RTX_3090);
+    const count = (pattern) => ptx.split("\n").filter((line) => pattern.test(line)).length;
+    // A tile along the sum: 2 x 16 of it, each 2 left and 4 right matrices, and 2 x 4 products of
+    // two halves; A row-major as it is, B row-major transposed into its fragments.
+    assert.equal(count(/ldmatrix\.sync\.aligned\.m8n8\.x4\.shared\.b16/), 4);
+    assert.equal(count(/ldmatrix\.sync\.aligned\.m8n8\.x4\.trans\.shared\.b16/), 8);
+    assert.equal(count(/mma\.sync\.aligned\.m16n8k16\.row\.col\.f32\.bf16\.bf16\.f32/), 32);
+    assert.match(ptx, /mov\.u32 %r\d+, %laneid;/);
+    // From a buffer, a matrix of float16 is loaded value by value, and a result stored so.
+    const loose = [
+        "@group(0) @binding(0) var<storage, read> a: array<f16>;",
+        "@group(0) @binding(1) var<storage, read_write> c: array<f32>;",
+        "@compute @workgroup_size(32)",
+        "fn main() {",
+        "    let left = subgroupMatrixLoad<subgroup_matrix_left<f16, 16, 16> >(&a, 0u, true, 16u);",
+        "    let right = subgroupMatrixLoad<subgroup_matrix_right<f16, 16, 16> >(&a, 256u, false, 16u);",
+        "    subgroupMatrixStore(&c, 0u, subgroupMatrixMultiply<subgroup_matrix_result<f32, 16, 16> >(left, right), false, 16u);",
+        "}"
+    ].join("\n");
+    const written = writePtx(compileWgsl(loose, target).words, RTX_3090).ptx;
+    assert.equal(written.split("\n").filter((line) => /ld\.global\.b16/.test(line)).length, 16, "8 values of each matrix a lane");
+    assert.equal(written.split("\n").filter((line) => /st\.global\.f32/.test(line)).length, 8, "8 sums a lane");
+    assert.match(written, /mma\.sync\.aligned\.m16n8k16\.row\.col\.f32\.f16\.f16\.f32/);
 });

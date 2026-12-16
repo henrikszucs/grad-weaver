@@ -3,7 +3,8 @@
 // the generator of fused element-wise groups, a kernel of each element-wise op (a group of one),
 // and the kernels of the other ops that the "webgpu" backend registers
 // (../../webgpu/kernels/list.js), whose shaders are built with the device's Shader (through its
-// target). A helper file: it registers nothing as it loads. The ops must exist before kernels can
+// target); and matmul of 16-bit floats on the matrix units, where the device has them
+// (matrix-product.js). A helper file: it registers nothing as it loads. The ops must exist before kernels can
 // be registered for them.
 
 import "../../../ops/definitions/index.js";
@@ -13,6 +14,7 @@ import { shaderKernels } from "../../webgpu/kernels/list.js";
 import { computeDTypeOf } from "../dtypes.js";
 import { canEmit, elementwiseOps, elementwiseShader } from "./elementwise.js";
 import { emitElementwise, passesKernel, shaderKernel } from "./helpers.js";
+import { matricesTake, matrixProductShader } from "./matrix-product.js";
 
 /** Registers the kernels for `backend`, whose devices take SPIR-V (pipeline()) and dispatch it. */
 export function registerShaderKernels(backend) {
@@ -42,4 +44,13 @@ export function registerShaderKernels(backend) {
         "shaderKernel": (op, shader, options) => shaderKernel(op, shader, { ...options, backend })
     });
     kernels.forEach((kernel) => registerKernel(kernel));
+    // Before every other product where they take it: 72 TFLOPS against the tiled kernel's 9.
+    for (const [dtype, feature] of [["bfloat16", "bfloat16Matrix"], ["float16", "cooperativeMatrix"]]) {
+        registerKernel({
+            "name": `${backend}.matmul.${dtype}Matrices`,
+            ...shaderKernel("matmul", matrixProductShader, { "dtypes": [dtype], "cost": () => 0.1, backend }),
+            "requires": [feature],
+            "supports": matricesTake
+        });
+    }
 }

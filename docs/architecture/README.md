@@ -178,7 +178,8 @@ src/
                            reader.js: the module, writer.js: registers, lines and values, control.js:
                            blocks, branches, phis and calls inlined, globals.js: variables and built-ins,
                            memory.js: loads, stores and access chains, arithmetic.js, conversions.js,
-                           composites.js, glsl.js: GLSL.std.450, instructions.js: which writes each, types.js;
+                           composites.js, glsl.js: GLSL.std.450, matrices.js: cooperative matrices as
+                           ldmatrix and mma.sync, instructions.js: which writes each, types.js;
                            then over the written kernel: blocks.js: its lines as blocks and back,
                            predicate.js: small branches as instructions under their predicates, speculate.js:
                            which of them run whatever the predicate, loads from a fallback address);
@@ -217,6 +218,7 @@ src/
                            compileWgsl()); kernels/ (index.js registers them through register.js, which
                            "cuda" registers them with too, WebGPU's list of kernels among them,
                            helpers.js: a source's pipeline and its kernels of one shader or several, elementwise.js: the emitter's EXPRESSION table and fused groups,
+                           matrix-product.js: matmul of 16-bit floats on the matrix units,
                            shader.js: the Shader, which shares WebGPU's helpers of f32, math64.js with
                            trig64.js and f64.js: the functions of float64)
         gpu/               what every GPU backend can share: ffi.js (the runtime's FFI, Node's, Deno's or

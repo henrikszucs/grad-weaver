@@ -10,11 +10,12 @@ import { Decoration, ExecutionMode, MAGIC, Op } from "../../vulkan/spirv/enums.j
 const NO_RESULT = new Set([
     Op.Nop, Op.Name, Op.Extension, Op.MemoryModel, Op.EntryPoint, Op.ExecutionMode, Op.Capability, Op.Decorate,
     Op.MemberDecorate, Op.Store, Op.FunctionEnd, Op.ControlBarrier, Op.MemoryBarrier, Op.AtomicStore, Op.LoopMerge,
-    Op.SelectionMerge, Op.Branch, Op.BranchConditional, Op.Switch, Op.Return, Op.ReturnValue, Op.Unreachable
+    Op.SelectionMerge, Op.Branch, Op.BranchConditional, Op.Switch, Op.Return, Op.ReturnValue, Op.Unreachable,
+    Op.CooperativeMatrixStoreKHR
 ]);
 const RESULT_ONLY = new Set([
     Op.ExtInstImport, Op.TypeVoid, Op.TypeBool, Op.TypeInt, Op.TypeFloat, Op.TypeVector, Op.TypeArray,
-    Op.TypeRuntimeArray, Op.TypeStruct, Op.TypePointer, Op.TypeFunction, Op.Label
+    Op.TypeRuntimeArray, Op.TypeStruct, Op.TypePointer, Op.TypeFunction, Op.Label, Op.TypeCooperativeMatrixKHR
 ]);
 
 // An instruction: { opcode, type (its result type's id, or undefined), result (its id), operands }.
@@ -36,13 +37,18 @@ function typeOf(instruction, types, constants) {
         case Op.TypeVoid: return { "kind": "void" };
         case Op.TypeBool: return { "kind": "bool" };
         case Op.TypeInt: return { "kind": "int", "width": a, "signed": b === 1 };
-        case Op.TypeFloat: return { "kind": "float", "width": a };
+        // bfloat16 is a float of 16 bits encoded BFloat16KHR (0).
+        case Op.TypeFloat: return b === undefined ? { "kind": "float", "width": a } : { "kind": "float", "width": a, "encoding": b };
         case Op.TypeVector: return { "kind": "vector", "element": types.get(a), "count": b };
         case Op.TypeArray: return { "kind": "array", "element": types.get(a), "length": Number(constants.get(b).value) };
         case Op.TypeRuntimeArray: return { "kind": "array", "element": types.get(a), "length": null };
         case Op.TypeStruct: return { "kind": "struct", "members": instruction.operands.map((id) => types.get(id)) };
         case Op.TypePointer: return { "kind": "pointer", "storageClass": a, "pointee": types.get(b) ?? b };
         case Op.TypeFunction: return { "kind": "function", "returns": types.get(a), "params": instruction.operands.slice(1).map((id) => types.get(id)) };
+        case Op.TypeCooperativeMatrixKHR: {
+            const [, rows, columns, use] = instruction.operands.slice(1).map((id) => Number(constants.get(id).value));
+            return { "kind": "matrix", "component": types.get(a), rows, columns, use };
+        }
         default: throw new Error(`SPIR-V to PTX: no type of opcode ${instruction.opcode}.`);
     }
 }
@@ -91,7 +97,7 @@ export function readModule(words) {
         const count = words[at] >>> 16;
         const instruction = instructionAt(words, at, opcode, count);
         at += count;
-        if (opcode >= Op.TypeVoid && opcode <= Op.TypeFunction) {
+        if ((opcode >= Op.TypeVoid && opcode <= Op.TypeFunction) || opcode === Op.TypeCooperativeMatrixKHR) {
             // Each type knows its id: decorations (a stride) are of the id.
             module.types.set(instruction.result, { ...typeOf(instruction, module.types, module.constants), "id": instruction.result });
         } else if (opcode === Op.Constant) {

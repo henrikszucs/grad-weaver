@@ -1,14 +1,18 @@
 // Vulkan cases: the subgroup matrices of the WGSL compiler (src/backend/vulkan/wgsl/matrices.js),
 // SPIR-V's cooperative matrices, on a device opened with them (its target's cooperativeMatrix and
-// bfloat16Matrix): products of float16 and of bfloat16 (held as u16) into float32 sums, of
-// several tiles, loaded from buffers and from workgroup memory, row- and column-major, stored row-
-// and column-major, with subgroupMatrixMultiplyAccumulate and subgroupMatrixMultiply, each exact
-// against the host's sums (the values are multiples of 1/8, their sums exact in float32). Skipped
-// where the device has no such matrices. Run in Node by tests/vulkan/vulkan-matrices.test.js.
+// bfloat16Matrix): products of float16 and of bfloat16 (held as u16) into float32 sums, of several
+// tiles, loaded from buffers and from workgroup memory (of 16-byte lines too, which "cuda" loads by
+// ldmatrix), row- and column-major, stored row- and column-major, with
+// subgroupMatrixMultiplyAccumulate and subgroupMatrixMultiply, each exact against the host's sums
+// (the values are multiples of 1/8, their sums exact in float32); and the kernel of matmul on them
+// (src/backend/vulkan/kernels/matrix-product.js), of sizes that are not multiples of its tiles,
+// batched, as the interpreter within a rounding of the dtype. Skipped where the device has no such
+// matrices. Run in Node by tests/vulkan/vulkan-matrices.test.js, and on "cuda", whose writer of PTX
+// makes them mma.sync, by tests/cuda/cuda-matrices.test.js.
 
 import { getResource } from "../../../src/backend/resources.js";
 import { compileWgsl } from "../../../src/backend/vulkan/wgsl/index.js";
-import { caseList, gpuBackend, same, skipCase } from "../webgpu/checks.js";
+import { caseList, compare, gpuBackend, newGraph, same, skipCase } from "../webgpu/checks.js";
 import { onResource } from "../webgpu/tensors.js";
 
 export const { cases, add } = caseList();
@@ -130,5 +134,58 @@ for (const type of ["f16", "bf16"]) {
         ].join("\n");
         const c = await runMatrices(device, { type, body, a, b, "count": TILE * TILE, helpers });
         same(c, product(a, b, TILE, TILE, TILE), "from workgroup memory");
+    }));
+
+    add(`${type}: tiles in workgroup memory of 16-byte rows, row- and column-major (ldmatrix on "cuda", transposed or not), are the host's`, () => withMatrices(type, async (device) => {
+        const [a, b] = [values(TILE * TILE, 5), values(TILE * TILE, 6)];
+        // A row-major, A column-major, B row-major and B column-major in workgroup memory, one after
+        // the other, in vec4<u32>s of 8 values, their lines 3 vec4s apart (one of padding).
+        const lanes = device.target.subgroupSize;
+        const storage = type === "f16" ? "f16" : "u16";
+        const helpers = [`var<workgroup> tiles: array<vec4<u32>, ${4 * TILE * 3}>;`, `var<workgroup> words: array<${storage}, ${4 * TILE * 24}>;`];
+        const body = [
+            // Each value goes to its place in a row-major and a column-major copy, as 16-bit words.
+            `    for (var e = lane; e < ${TILE * TILE}u; e += ${lanes}u) {`,
+            `        let row = e / ${TILE}u;`,
+            `        let column = e % ${TILE}u;`,
+            "        words[row * 24u + column] = a[e];",
+            `        words[${TILE * 24}u + column * 24u + row] = a[e];`,
+            `        words[${2 * TILE * 24}u + row * 24u + column] = b[e];`,
+            `        words[${3 * TILE * 24}u + column * 24u + row] = b[e];`,
+            "    }",
+            "    workgroupBarrier();",
+            `    for (var e = lane; e < ${4 * TILE * 3}u; e += ${lanes}u) {`,
+            "        tiles[e] = vec4<u32>(pack(e * 8u), pack(e * 8u + 2u), pack(e * 8u + 4u), pack(e * 8u + 6u));",
+            "    }",
+            "    workgroupBarrier();",
+            `    var sum = subgroup_matrix_result<f32, ${TILE}, ${TILE}>(0.0);`,
+            `    let rowsA = subgroupMatrixLoad<${matrix("left", TILE, TILE)}>(&tiles, 0u, false, 3u);`,
+            `    let columnsB = subgroupMatrixLoad<${matrix("right", TILE, TILE)}>(&tiles, ${3 * TILE * 3}u, true, 3u);`,
+            `    let columnsA = subgroupMatrixLoad<${matrix("left", TILE, TILE)}>(&tiles, ${TILE * 3}u, true, 3u);`,
+            `    let rowsB = subgroupMatrixLoad<${matrix("right", TILE, TILE)}>(&tiles, ${2 * TILE * 3}u, false, 3u);`,
+            "    subgroupMatrixStore(&c, 0u, subgroupMatrixMultiplyAccumulate(rowsA, columnsB, sum), false, 16u);",
+            `    subgroupMatrixStore(&c, ${TILE * TILE}u, subgroupMatrixMultiplyAccumulate(columnsA, rowsB, sum), false, 16u);`
+        ].join("\n");
+        const bitsOfWord = type === "f16" ? "bitcast<u32>(vec2<f16>(words[at], words[at + 1u]))" : "u32(words[at]) | (u32(words[at + 1u]) << 16u)";
+        const pack = `fn pack(at: u32) -> u32 { return ${bitsOfWord}; }`;
+        const c = await runMatrices(device, { type, body, a, b, "count": 2 * TILE * TILE, "helpers": [...helpers, pack].join("\n") });
+        const expected = product(a, b, TILE, TILE, TILE);
+        same(c.slice(0, TILE * TILE), expected, "A row-major, B column-major");
+        same(c.slice(TILE * TILE), expected, "A column-major, B row-major");
+    }));
+}
+
+for (const [dtype, type] of [["bfloat16", "bf16"], ["float16", "f16"]]) {
+    add(`matmul of ${dtype} on the matrix units, of sizes not of its tiles and batched (B shared and not), agrees with the interpreter`, () => withMatrices(type, async (device) => {
+        const { graph, ops } = newGraph();
+        const shapes = [[[100, 40], [40, 136]], [[3, 70, 24], [24, 40]], [[2, 70, 24], [2, 24, 40]], [[200, 1000], [1000, 264]]];
+        const feeds = {};
+        const fetches = shapes.map(([a, b], k) => {
+            feeds[`a${k}`] = [values(a.reduce((x, y) => x * y), 5 + k), a, dtype];
+            feeds[`b${k}`] = [values(b.reduce((x, y) => x * y), 9 + k), b, dtype];
+            return ops.matmul(ops.input(`a${k}`, a, dtype), ops.input(`b${k}`, b, dtype));
+        });
+        // Its sums are f32's, the interpreter's float64's: within a rounding of the dtype.
+        await compare(device, graph, { fetches }, feeds, { "backend": gpuBackend.name, "tolerance": dtype === "bfloat16" ? 2 ** -8 : 2 ** -11, "kernels": { "matmul": `${gpuBackend.name}.matmul.${dtype}Matrices` } });
     }));
 }

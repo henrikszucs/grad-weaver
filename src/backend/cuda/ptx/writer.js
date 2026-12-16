@@ -9,10 +9,17 @@
 // state space of PTX), { pointer: "registers", type, regs } (a variable held in registers), or
 // { pointer: "builtin", regs } (an input of the invocation, read in the preamble).
 
+import { matrixScalars } from "./matrices.js";
 import { bitType, componentsOf, literal, registerClass, scalarOf } from "./types.js";
 
-/** The scalars a type holds, in order: a vector's components, an array's elements, a struct's members. */
+/**
+ * The scalars a type holds, in order: a vector's components, an array's elements, a struct's
+ * members, a lane's registers of a cooperative matrix (matrices.js).
+ */
 export function scalarsOf(type) {
+    if (type.kind === "matrix") {
+        return matrixScalars(type);
+    }
     if (type.kind === "vector") {
         return Array(type.count).fill(type.element);
     }

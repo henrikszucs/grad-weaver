@@ -29,6 +29,7 @@ How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and Tenso
 | `distributed-compare.mjs` | GradWeaver's distribution beside PyTorch's on two processes of one computer, one CPU thread each by default, joined over TCP on localhost (`distributed_reference.py`): one process; the batch divided, gradients exchanged at every step (PyTorch's DistributedDataParallel); rounds of averaged weights (PyTorch's local SGD); sections in parts (PyTorch's pipelining, GPipe) |
 | `large-profile.mjs` | where the large networks' training step, evaluation and prediction spend their GPU time on `"vulkan"` or `"cuda"`: each dispatch timed by the device, summed by kind of work (products, convolutions, attention, normalization, reductions, the rest) with the TFLOPS or GB/s that the graph's work gives, and by kernel; `large_profile_reference.py` profiles PyTorch's the same way (`torch.profiler`, each kernel given to its aten op) |
 | `large-products.mjs` | every product and convolution of the large networks' training steps one at a time, taken from the model's graph, on `"vulkan"` and `"cuda"` and in PyTorch (`large_products_reference.py`) in float32, TF32 and bfloat16, each repeated for about 40 ms of work so that the GPU keeps its clocks; the step's products and convolutions together |
+| `matrix-products.mjs` | square products of n × n matrices (1,024 to 8,192) on `"vulkan"` and `"cuda"` in bfloat16, float16 and float32, with the kernel that ran each, beside `torch.matmul` in float32, TF32 and bfloat16 (`large_products_reference.py`), timed as `large-products.mjs` times them |
 | `rounds-accuracy.mjs` | the accuracy of each benchmark trained in rounds (`syncEvery`) on two resources beside one resource's, from the same starting weights |
 | `gradient-accuracy.mjs` | the accuracy of each benchmark trained on two replicas whose gradients are rounded to a smaller dtype (`gradientDType`) beside one resource's, from the same starting weights (`accuracy.mjs` holds what the two share) |
 | `wasm-memory.mjs` | `"wasm"` beyond one WebAssembly memory (4 GiB): a made-up network of 5 GiB of weights predicts, its values in several memories, and what the copies between a device's memories cost a training step |
@@ -727,3 +728,16 @@ The products and convolutions of a training step one at a time (`large-products.
 | --- | ---: | ---: | ---: | ---: | ---: |
 | GPT-2 small's 219 products | 199.3 (15.2) | 206.7 (14.7) | 137.9 (22.0) | 96.1 (31.6) | 50.5 (60.1) |
 | ResNet-50's 161 convolutions | 35.7 (10.9) | 40.7 (9.5) | 25.5 (15.3) | 18.3 (21.2) | 9.9 (39.1) |
+
+Square products on the matrix units (`matrix-products.mjs`, 2026-12-16; step 4 of [the plan](../../docs/plans/2026-12-16-faster-than-pytorch.md)), on the machine above: milliseconds a product (TFLOPS), and the kernel. bfloat16 and float16 run `matmul`'s kernel of cooperative matrices (`src/backend/vulkan/kernels/matrix-product.js`), written as `mma.sync` on `"cuda"`; float32 the tiled kernel.
+
+| n | 1,024 | 2,048 | 4,096 | 8,192 |
+| --- | ---: | ---: | ---: | ---: |
+| `"vulkan"` bfloat16 | 0.061 (35.4) | 0.301 (57.1) | 1.995 (68.9) | 19.302 (57.0) |
+| `"vulkan"` float16 | 0.054 (39.8) | 0.293 (58.7) | 2.006 (68.5) | 19.507 (56.4) |
+| `"vulkan"` float32 | 0.171 (12.6) | 1.141 (15.1) | 7.648 (18.0) | 59.298 (18.5) |
+| `"cuda"` bfloat16 | 0.083 (25.8) | 0.415 (41.4) | 2.270 (60.6) | 19.581 (56.2) |
+| `"cuda"` float16 | 0.092 (23.4) | 0.396 (43.4) | 2.251 (61.1) | 20.382 (53.9) |
+| PyTorch float32 | 0.109 (19.6) | 0.735 (23.4) | 5.262 (26.1) | 40.238 (27.3) |
+| PyTorch TF32 | 0.080 (26.8) | 0.572 (30.0) | 3.908 (35.2) | 27.564 (39.9) |
+| PyTorch bfloat16 | 0.039 (54.9) | 0.254 (67.6) | 1.959 (70.2) | 14.075 (78.1) |
