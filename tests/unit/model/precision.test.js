@@ -1,9 +1,11 @@
 // gw.precision (src/precision/): the plan a model has, and models made with a plan's dtypes. A plan
-// rounds values and never changes how an op calculates, so an applied model gives the results of
-// the same model with its weights and layer outputs rounded by hand ("fake quantization"), bit
-// for bit, in every step: evaluate, predict, training. Also its master pass, saving and loading,
-// a plan for weights that are narrow already, int8 and int4 weights (codes with a scale per
-// channel, rounded by hand with quantize and dequantize), and the plans and calls that are refused.
+// rounds values and changes how an op calculates only for the products of a layer of 16-bit float
+// outputs, which calculate in that dtype, so an applied model gives the results of the same model
+// with its weights and layer outputs rounded by hand ("fake quantization"), and such products cast
+// to 16 bits, bit for bit, in every step: evaluate, predict, training. Also its master pass,
+// saving and loading, a plan for weights that are narrow already, int8 and int4 weights (codes with
+// a scale per channel, rounded by hand with quantize and dequantize), and the plans and calls that
+// are refused.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -44,11 +46,12 @@ function roundedByHand(ops, value, dtype) {
 }
 
 // A Dense layer with relu whose kernel and output are rounded to a dtype and back, by hand: what a
-// plan does to a weight and to a layer's outputs.
+// plan does to a weight and to a layer's outputs; and with `product`, a 16-bit float its product
+// calculates in, as a plan's layer of 16-bit outputs calculates its products (src/precision/edit.js).
 class RoundedDense extends Layer {
-    constructor({ units, seed, kernel = null, output = null, relu = true, ...options }) {
+    constructor({ units, seed, kernel = null, output = null, product = null, relu = true, ...options }) {
         super(options);
-        Object.assign(this, { units, seed, "rounding": { kernel, output }, relu });
+        Object.assign(this, { units, seed, "rounding": { kernel, output, product }, relu });
     }
 
     build([shape]) {
@@ -57,7 +60,10 @@ class RoundedDense extends Layer {
     }
 
     call([x], ops) {
-        const output = ops.add(ops.matmul(x, roundedByHand(ops, ops.read(this.kernel), this.rounding.kernel)), ops.read(this.bias));
+        const kernel = roundedByHand(ops, ops.read(this.kernel), this.rounding.kernel);
+        const { product } = this.rounding;
+        const made = product === null ? ops.matmul(x, kernel) : ops.cast(ops.matmul(ops.cast(x, product), ops.cast(kernel, product)), x.dtype);
+        const output = ops.add(made, ops.read(this.bias));
         return roundedByHand(ops, this.relu ? ops.relu(output) : output, this.rounding.output);
     }
 }
@@ -120,7 +126,8 @@ test("planOf() lists the trained weights and the layers' float outputs with thei
 });
 
 test("an applied plan rounds as fake quantization by hand does, bit for bit: evaluating, predicting, training", async () => {
-    const rounding = { "hidden": { "kernel": "fp8_e4m3", "output": "float16" }, "scores": { "kernel": "bfloat16", "output": null } };
+    // The hidden layer's outputs in float16: its product calculates in float16 too.
+    const rounding = { "hidden": { "kernel": "fp8_e4m3", "output": "float16", "product": "float16" }, "scores": { "kernel": "bfloat16", "output": null } };
     const { model, byHand } = await trainedPair(rounding);
     const before = await resultsOf(model, { "train": false });
     const applied = await gw.precision.apply(model, {
@@ -129,7 +136,8 @@ test("an applied plan rounds as fake quantization by hand does, bit for bit: eva
     });
     assert.deepEqual(gw.precision.planOf(applied).weights["hidden/kernel"], "fp8_e4m3");
     assert.deepEqual(gw.precision.planOf(applied).activations.hidden, "float16");
-    // The master pass: the weights unrounded, the layer outputs still rounded.
+    // The master pass: the weights unrounded, the layer outputs still rounded, the products in
+    // the layers' own dtype.
     const masters = await modelOf({ "hidden": { "output": "float16" } });
     await masters.importWeights(await exportBytes(model));
     assert.deepEqual(await resultsOf(applied, { "weights": "master", "train": false }), await resultsOf(masters, { "train": false }));

@@ -5,7 +5,7 @@
 
 import { transposeAxes } from "../../../ops/definitions/shape.js";
 import { getOp } from "../../../ops/registry.js";
-import { getDType } from "../../dtype/index.js";
+import { getDType, promote } from "../../dtype/index.js";
 import { sameShape } from "../../graph/shape.js";
 
 /**
@@ -56,6 +56,29 @@ function withoutBroadcast(program, op, attrs, inputs, output) {
     return null;
 }
 
+// A cast back to the dtype a value had before a cast to a float that holds all its values, maybe
+// through a transpose or reshape between: the value itself, or its transpose or reshape (exact:
+// the casts change no value, and NaN's payload is not promised). So a product of 16-bit floats
+// reads a weight that a precision plan casts back to float32 for a transpose (precision/edit.js)
+// as the weight's own transpose, which the matmul-transposed rewrite takes, and no float32 copy is
+// made of it.
+function castBack(program, a, output) {
+    const moved = program.producerOf(a);
+    const between = moved?.op === "transpose" || moved?.op === "reshape" ? moved : null;
+    const inner = between === null ? moved : program.producerOf(moved.inputs[0]);
+    if (inner?.op !== "cast") {
+        return null;
+    }
+    const value = inner.inputs[0];
+    const widened = between === null ? a : between.inputs[0];
+    const [narrow, wide] = [getDType(program.values[value].dtype), getDType(program.values[widened].dtype)];
+    const holds = narrow.kind === "float" && wide.kind === "float" && getDType(promote(narrow.name, wide.name)) === wide;
+    if (!holds || getDType(output.dtype) !== narrow) {
+        return null;
+    }
+    return between === null ? value : { "op": between.op, "attrs": between.attrs, "inputs": [value] };
+}
+
 // The rules. Each returns the index of an existing value if the op does nothing, a replacement
 // { op, attrs, inputs } if it can be said more simply, or null.
 function simplifyOnce(program, op, attrs, inputs, output) {
@@ -83,6 +106,7 @@ function simplifyOnce(program, op, attrs, inputs, output) {
             return inner?.op === "neg" && !getDType(output.dtype).packed && program.sameAs(output, inner.inputs[0]) ? inner.inputs[0] : null;
         }
         case "cast":
+            return program.sameAs(output, a) ? a : castBack(program, a, output);
         case "broadcastTo":
         case "stopGradient":
             return program.sameAs(output, a) ? a : null;

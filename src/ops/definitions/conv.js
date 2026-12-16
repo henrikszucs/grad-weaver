@@ -15,7 +15,7 @@ import { formatShape } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
 import { checkGroups, checkInput, checkKernel, checkSettings, checkSize, convolutionAttrs, resultOf, SETTINGS, settingsOf, spatialAxes } from "./conv-shapes.js";
 import { ACCUMULATE, requireAccumulate } from "./linalg.js";
-import { arithmetic } from "./rules.js";
+import { arithmetic, productGradient } from "./rules.js";
 
 // The attributes of the three ops, and of conv2dBias (composite/layer-ops.js): see
 // convolutionAttrs().
@@ -49,10 +49,13 @@ defineOp({
         return [x[0], ...resultOf("conv2d", x, kernel, attrs, 2), kernel[3]];
     },
     "dtype": ([x, kernel]) => arithmetic(x, kernel),
-    "grad": (ops, [x, kernel], outputs, [g], attrs) => [
-        ops.conv2dTranspose(g, kernel, [x.shape[1], x.shape[2]], ...settingsOf(attrs)),
-        ops.conv2dKernelGradient(x, g, [kernel.shape[0], kernel.shape[1]], ...settingsOf(attrs))
-    ]
+    "grad": (ops, [x, kernel], [output], [given], attrs) => {
+        const g = productGradient(ops, given, output);
+        return [
+            ops.conv2dTranspose(g, kernel, [x.shape[1], x.shape[2]], ...settingsOf(attrs)),
+            ops.conv2dKernelGradient(x, g, [kernel.shape[0], kernel.shape[1]], ...settingsOf(attrs))
+        ];
+    }
 });
 
 /**
@@ -81,10 +84,13 @@ defineOp({
         return result;
     },
     "dtype": ([x, kernel]) => arithmetic(x, kernel),
-    "grad": (ops, [x, kernel], outputs, [g], attrs) => [
-        ops.conv2d(g, kernel, ...settingsOf(attrs)),
-        ops.conv2dKernelGradient(g, x, [kernel.shape[0], kernel.shape[1]], ...settingsOf(attrs))
-    ]
+    "grad": (ops, [x, kernel], [output], [given], attrs) => {
+        const g = productGradient(ops, given, output);
+        return [
+            ops.conv2d(g, kernel, ...settingsOf(attrs)),
+            ops.conv2dKernelGradient(g, x, [kernel.shape[0], kernel.shape[1]], ...settingsOf(attrs))
+        ];
+    }
 });
 
 /**
@@ -113,8 +119,11 @@ defineOp({
         return kernel;
     },
     "dtype": ([x, gradient]) => arithmetic(x, gradient),
-    "grad": (ops, [x, gradient], outputs, [g], attrs) => [
-        ops.conv2dTranspose(gradient, g, [x.shape[1], x.shape[2]], ...settingsOf(attrs)),
-        ops.conv2d(x, g, ...settingsOf(attrs))
-    ]
+    "grad": (ops, [x, gradient], [output], [given], attrs) => {
+        const g = productGradient(ops, given, output);
+        return [
+            ops.conv2dTranspose(gradient, g, [x.shape[1], x.shape[2]], ...settingsOf(attrs)),
+            ops.conv2d(x, g, ...settingsOf(attrs))
+        ];
+    }
 });

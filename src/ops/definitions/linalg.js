@@ -3,7 +3,7 @@
 import { batchCount, batchFactor, batchTimes, isBatch } from "../../core/graph/batch.js";
 import { formatDimension, formatShape, sameShape, sizeOf } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
-import { arithmetic, zerosOf } from "./rules.js";
+import { arithmetic, productGradient, zerosOf } from "./rules.js";
 
 /**
  * The shape of a matrix product, in one of three forms:
@@ -135,5 +135,8 @@ defineOp({
         return matmulShape(a, b);
     },
     "dtype": ([a, b]) => arithmetic(a, b),
-    "grad": (ops, [a, b], outputs, [g], { accumulate }) => [gradientOfA(ops, a, b, g, accumulate), gradientOfB(ops, a, b, g, accumulate)]
+    "grad": (ops, [a, b], [output], [given], { accumulate }) => {
+        const g = productGradient(ops, given, output);
+        return [gradientOfA(ops, a, b, g, accumulate), gradientOfB(ops, a, b, g, accumulate)];
+    }
 });

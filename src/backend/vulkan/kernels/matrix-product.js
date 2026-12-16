@@ -1,23 +1,28 @@
-// matmul of bfloat16 or float16 matrices on the GPU's matrix units: the subgroup matrices of the
-// WGSL compiler (../wgsl/matrices.js), SPIR-V's cooperative matrices, on a device opened with them
-// (its target's bfloat16Matrix or cooperativeMatrix). Products of 16-bit floats are exact in f32,
-// and the sums are f32's, as the tiled kernel's are: only their order differs.
+// matmul and matmulTransposed of bfloat16 or float16 matrices on the GPU's matrix units: the
+// subgroup matrices of the WGSL compiler (../wgsl/matrices.js), SPIR-V's cooperative matrices, on a
+// device opened with them (its target's bfloat16Matrix or cooperativeMatrix). Products of 16-bit
+// floats are exact in f32, and the sums are f32's, as the tiled kernel's are: only their order
+// differs.
 //
 // A workgroup of 4 subgroups takes a tile of 64 x 128 results, a subgroup 32 x 64 of them (2 x 4
-// matrices of 16 x 16 sums). Along the sum, tiles of 32 of A's columns and B's rows are copied into
-// workgroup memory, two stages of it: each invocation loads its share of the next tile (16 bytes a
-// load, 8 values) while the subgroups multiply the current one, and stores it into the other stage
-// after, one barrier a tile. A row of a tile in workgroup memory is padded by 16 bytes, which keeps
-// the matrix units' reads of 8 rows from sharing banks (unpadded, 4096³ took 2.15 ms, not 1.94).
-// Measured on the RTX 3090 (2026-12-16), a product of 4,096³ bfloat16 values took 1.91 ms, 72
-// TFLOPS (torch.matmul: 2.17 ms, 63 TFLOPS; tiles of 128 x 128, 4 subgroups of 64 x 64: 71; of 8
-// subgroups of 64 x 32: 67; 64 columns of the sum a tile: 64).
+// matrices of 16 x 16 sums). Along the sum, tiles of 32 are copied into workgroup memory, two
+// stages of it: each invocation loads its share of the next tiles (16 bytes a load, 8 values)
+// while the subgroups multiply the current ones, and stores it into the other stage after, one
+// barrier a tile. A tile is copied as its operand lies in memory, its lines (an operand's rows)
+// padded by 16 bytes, which keeps the matrix units' reads of 8 lines from sharing banks (unpadded,
+// 4096³ took 2.15 ms, not 1.94): a transposed operand of matmulTransposed (its matrices' two axes
+// swapped) is read column-major from it. Measured on the RTX 3090 (2026-12-16, scratch kernels), a
+// product of 4,096³ bfloat16 values took 1.91 ms, 72 TFLOPS (torch.matmul: 63 to 70); tiles of 128
+// x 128 with subgroups of 64 x 64: 71; 8 subgroups of 64 x 32: 67; tiles of 64 along the sum: 64.
 //
 // The sums are stored a matrix at a time into workgroup memory, from which each invocation rounds 8
-// of them to the result's dtype and writes those inside the result. Rows past M and columns past N
-// are loaded as zeros, so any M is taken; K and N must be multiples of 8, the values of a load.
+// of them to the result's dtype and writes those inside the result. Lines and values past the
+// matrices are loaded as zeros, so any sizes are taken. An operand whose rows in memory are not of
+// a multiple of 8 values (GPT-2's 50,257 scores a row) is loaded a value at a time, its 8 values
+// packed into a vec4 as they go into workgroup memory: its rows' starts are not 16-byte aligned.
 
 import { productLayout } from "../../../ops/definitions/linalg.js";
+import { transposeAxes } from "../../../ops/definitions/shape.js";
 import { shaderFor } from "../../webgpu/wgsl/index.js";
 import { layoutOf } from "../dtypes.js";
 
@@ -27,80 +32,118 @@ const [WM, WN] = [32, 64];
 const SUBGROUP = 32;
 const WARPS = (BM / WM) * (BN / WN);
 const LANES = WARPS * SUBGROUP;
-// The rows of a tile in workgroup memory, in vec4<u32>s of 8 values, padded by one.
-const SA = BK / 8 + 1;
-const SB = BN / 8 + 1;
-// An invocation's loads of a stage, of A's tile and of B's.
-const LOADS = { "a": (BM * BK) / 8 / LANES, "b": (BK * BN) / 8 / LANES };
-
 const MAX_WORKGROUPS = 65535;
 
-// The product's sizes: `count` products of [M, K] and [K, N], B's one for all unless batched.
+// Whether `axes` (null: none) transposes a stored operand of `rank` dimensions as a product reads
+// it: true where it swaps its matrices' two axes, false for none, null for another order.
+function swapOf(axes, rank) {
+    const order = axes === null || axes === undefined ? null : transposeAxes(axes, rank);
+    if (order === null || order.every((axis, index) => axis === index)) {
+        return false;
+    }
+    const leading = order.slice(0, -2).every((axis, index) => axis === index);
+    return leading && order.at(-2) === rank - 1 && order.at(-1) === rank - 2 ? true : null;
+}
+
+// The product's sizes: `count` products of [M, K] and [K, N], B's one for all unless batched, and
+// whether each operand is stored transposed (null: in an order the kernel does not read; a batch
+// of A's transposed matrices times one B, whose rows would be taken as one matrix, too).
 function sizesOf(node) {
     const [a, b] = node.inputs;
-    const { count, rows, inner, columns, batched } = productLayout(a.shape, b.shape);
-    return { count, batched, "M": rows, "K": inner, "N": columns };
+    const transposedRows = swapOf(node.attrs.axesA, a.shape.length) === true && a.shape.length > 2 && b.shape.length === 2;
+    const [aT, bT] = [transposedRows ? null : swapOf(node.attrs.axesA, a.shape.length), swapOf(node.attrs.axesB, b.shape.length)];
+    const read = (shape, swapped) => (swapped ? [...shape.slice(0, -2), shape.at(-1), shape.at(-2)] : shape);
+    const { count, rows, inner, columns, batched } = productLayout(read(a.shape, aT), read(b.shape, bT));
+    return { count, batched, "M": rows, "K": inner, "N": columns, aT, bT };
+}
+
+// How an operand's tiles are copied: `lines` x `values` of a tile as it lies in memory, the
+// matrix's lines (`linesTotal`) and values a line (`valuesTotal`), whether the sum runs along its
+// lines (`kLines`), where a tile starts across the sum (`start`, of the workgroup), the vec4s of a
+// line in workgroup memory (`stride`, one of padding), and the values an index of its buffer
+// takes (`unit`: 8, a vec4's, where its rows are aligned to them, else 1).
+function operandOf(name, { M, K, N, aT, bT }) {
+    // A stored as [M, K] has the sum along its lines' values; B as [K, N] along its lines.
+    const [across, total, kLines] = name === "a" ? [BM, M, aT] : [BN, N, !bT];
+    const [lines, values] = kLines ? [BK, across] : [across, BK];
+    const valuesTotal = kLines ? total : K;
+    return {
+        name, lines, values, kLines, valuesTotal, "stride": values / 8 + 1, "loads": (lines * values) / 8 / LANES,
+        "linesTotal": kLines ? K : total, "start": name === "a" ? "row0" : "col0", "unit": valuesTotal % 8 === 0 ? 8 : 1
+    };
+}
+
+// The functions that load 8 values of an operand's buffer of 16-bit words from `at` as a vec4,
+// the values from `count` on zero, for an operand whose rows are not aligned to vec4s.
+function wordsOf(operand, input) {
+    const value = (j) => `valueOf${input}(at, ${j}u, count)`;
+    return [
+        `fn valueOf${input}(at: u32, j: u32, count: u32) -> u32 { if (j < count) { return u32(input${input}[at + j]); } return 0u; }`,
+        `fn vectorOf${input}(at: u32, count: u32) -> vec4<u32> {`,
+        `    return vec4<u32>(${[0, 2, 4, 6].map((j) => `${value(j)} | (${value(j + 1)} << 16u)`).join(", ")});`,
+        "}"
+    ];
 }
 
 /**
- * Whether the kernel takes a matmul node on `device` (see the file's comment): one whose 16-bit
- * floats the device holds in 16 bits (bfloat16 needs 16-bit integers, its storage).
+ * Whether the kernel takes a matmul or matmulTransposed node on `device` (see the file's comment):
+ * one of two operands of its result's 16-bit float, which the device holds in 16 bits (bfloat16
+ * needs 16-bit integers, its storage); not a product of mixed dtypes.
  */
 export function matricesTake(node, device) {
-    const { count, M, K, N } = sizesOf(node);
-    return device.target.subgroupSize === SUBGROUP && layoutOf(node.output.dtype, device.target)?.bytes === 2 && K % 8 === 0 && N % 8 === 0 && K > 0 && M > 0
+    if (node.inputs.some((input) => input.dtype !== node.output.dtype)) {
+        return false;
+    }
+    const sizes = sizesOf(node);
+    const { count, M, K, N, aT, bT } = sizes;
+    // Words of 16 bits are read where an operand's rows are not aligned.
+    const words = ["a", "b"].some((name) => operandOf(name, sizes).unit === 1);
+    return aT !== null && bT !== null && device.target.subgroupSize === SUBGROUP && layoutOf(node.output.dtype, device.target)?.bytes === 2
+        && (!words || device.target.int16) && K > 0 && M > 0 && N > 0
         && count <= MAX_WORKGROUPS && Math.ceil(M / BM) <= MAX_WORKGROUPS && Math.ceil(N / BN) <= MAX_WORKGROUPS;
 }
 
-// Where an invocation's vec4s of a stage come from (`at`, without the stage's offset along the
-// sum) and go in workgroup memory (`to`): its rows and columns in the tiles.
-function placesOf({ M, K, N }) {
-    const lines = [];
-    for (let l = 0; l < LOADS.a; l++) {
-        lines.push(
-            `    let aRow${l} = (lane + ${l * LANES}u) / ${BK / 8}u;`,
-            `    let aColumn${l} = (lane + ${l * LANES}u) % ${BK / 8}u;`,
-            `    let aAt${l} = aBase + (row0 + aRow${l}) * ${K / 8}u + aColumn${l};`,
-            `    let aTo${l} = aRow${l} * ${SA}u + aColumn${l};`
-        );
-    }
-    for (let l = 0; l < LOADS.b; l++) {
-        lines.push(
-            `    let bRow${l} = (lane + ${l * LANES}u) / ${BN / 8}u;`,
-            `    let bColumn${l} = (lane + ${l * LANES}u) % ${BN / 8}u;`,
-            `    let bAt${l} = bBase + bRow${l} * ${N / 8}u + col0 / 8u + bColumn${l};`,
-            `    let bTo${l} = bRow${l} * ${SB}u + bColumn${l};`
-        );
-    }
-    return lines;
+// Where an invocation's vec4s of a stage of an operand come from (`at`, without the stage's offset
+// along the sum) and go in workgroup memory (`to`): its lines and vec4s in the tile.
+function placesOf(operand) {
+    const { name, values, stride, valuesTotal, kLines, start, unit } = operand;
+    return Array.from({ "length": operand.loads }, (_, l) => [
+        `    let ${name}Line${l} = (lane + ${l * LANES}u) / ${values / 8}u;`,
+        `    let ${name}Vector${l} = (lane + ${l * LANES}u) % ${values / 8}u;`,
+        `    let ${name}At${l} = ${name}Base + (${kLines ? "" : `${start} + `}${name}Line${l}) * ${valuesTotal / unit}u + (${kLines ? `${start} + ` : ""}${name}Vector${l} * 8u) / ${unit}u;`,
+        `    let ${name}To${l} = ${name}Line${l} * ${stride}u + ${name}Vector${l};`
+    ]).flat();
 }
 
-// The lines that load an invocation's share of the tiles at `k` along the sum into registers
-// (`prefix` a and b): zeros outside the matrices.
-function loadLines({ M, K, N }, k, prefix) {
-    const load = (name, l, inside, at) => [`    var ${prefix}${name.toUpperCase()}${l} = vec4<u32>(0u);`, `    if (${inside}) { ${prefix}${name.toUpperCase()}${l} = input${name === "a" ? 0 : 1}[${at}]; }`];
-    return [
-        ...Array.from({ "length": LOADS.a }, (_, l) => load("a", l, `row0 + aRow${l} < ${M}u && ${k} + aColumn${l} * 8u < ${K}u`, `aAt${l} + (${k}) / 8u`)),
-        ...Array.from({ "length": LOADS.b }, (_, l) => load("b", l, `${k} + bRow${l} < ${K}u && col0 + bColumn${l} * 8u < ${N}u`, `bAt${l} + (${k}) * ${N / 8}u`))
-    ].flat();
+// The lines that load an invocation's share of an operand's tile at `k` along the sum into
+// registers (`prefix`): zeros outside the matrix.
+function loadLines(operand, k, prefix) {
+    const { name, kLines, start, linesTotal, valuesTotal, unit } = operand;
+    const register = `${prefix}${name.toUpperCase()}`;
+    const input = name === "a" ? 0 : 1;
+    return Array.from({ "length": operand.loads }, (_, l) => {
+        const line = kLines ? `${k} + ${name}Line${l}` : `${start} + ${name}Line${l}`;
+        const value = kLines ? `${start} + ${name}Vector${l} * 8u` : `${k} + ${name}Vector${l} * 8u`;
+        const at = kLines ? `${name}At${l} + (${k}) * ${valuesTotal / unit}u` : `${name}At${l} + (${k}) / ${unit}u`;
+        const loaded = unit === 8 ? `input${input}[${at}]` : `vectorOf${input}(${at}, min(${valuesTotal}u - (${value}), 8u))`;
+        return [`    var ${register}${l} = vec4<u32>(0u);`, `    if (${line} < ${linesTotal}u && ${value} < ${valuesTotal}u) { ${register}${l} = ${loaded}; }`];
+    }).flat();
 }
 
-// The lines that store the registers (`prefix`) into the stage at `a` and `b` of workgroup memory.
-const storeLines = (prefix, a, b) => [
-    ...Array.from({ "length": LOADS.a }, (_, l) => `    tileA[${a}aTo${l}] = ${prefix}A${l};`),
-    ...Array.from({ "length": LOADS.b }, (_, l) => `    tileB[${b}bTo${l}] = ${prefix}B${l};`)
-];
+// The lines that store the registers (`prefix`) into the stage at `offset` of an operand's tile.
+const storeLines = (operand, prefix, offset) => Array.from({ "length": operand.loads }, (_, l) => `    tile${operand.name.toUpperCase()}[${offset}${operand.name}To${l}] = ${prefix}${operand.name.toUpperCase()}${l};`);
 
 // The lines that multiply the stage's tiles into the sums: a subgroup's 2 x 4 matrices, for each
-// 16 of the tile's 32 along the sum.
-function multiplyLines(type) {
+// 16 of the tile's 32 along the sum. A matrix starts at its first line and vec4 in the tile.
+function multiplyLines(type, a, b) {
+    const at = (operand, kk, across) => (operand.kLines ? `${kk * T * operand.stride}u + (${across}) / 8u` : `(${across}) * ${operand.stride}u + ${(kk * T) / 8}u`);
     const lines = [];
     for (let kk = 0; kk < BK / T; kk++) {
         for (let i = 0; i < WM / T; i++) {
-            lines.push(`    let a${kk}_${i} = subgroupMatrixLoad<subgroup_matrix_left<${type}, ${T}, ${T}> >(&tileA, fromA + ${i * T * SA + (kk * T) / 8}u, false, ${SA}u);`);
+            lines.push(`    let a${kk}_${i} = subgroupMatrixLoad<subgroup_matrix_left<${type}, ${T}, ${T}> >(&tileA, fromA + ${at(a, kk, `warpRow + ${i * T}u`)}, ${a.kLines}, ${a.stride}u);`);
         }
         for (let j = 0; j < WN / T; j++) {
-            lines.push(`    let b${kk}_${j} = subgroupMatrixLoad<subgroup_matrix_right<${type}, ${T}, ${T}> >(&tileB, fromB + ${kk * T * SB + (j * T) / 8}u, false, ${SB}u);`);
+            lines.push(`    let b${kk}_${j} = subgroupMatrixLoad<subgroup_matrix_right<${type}, ${T}, ${T}> >(&tileB, fromB + ${at(b, kk, `warpCol + ${j * T}u`)}, ${!b.kLines}, ${b.stride}u);`);
         }
         for (let i = 0; i < WM / T; i++) {
             for (let j = 0; j < WN / T; j++) {
@@ -111,12 +154,13 @@ function multiplyLines(type) {
     return lines;
 }
 
-/** The shader of a matmul node of 16-bit floats (see the file's comment). */
+/** The shader of a matmul or matmulTransposed node of 16-bit floats (see the file's comment). */
 export function matrixProductShader(node, target) {
     const shader = shaderFor(target);
     const { dtype } = node.output;
     const sizes = sizesOf(node);
     const { count, batched, M, K, N } = sizes;
+    const [a, b] = [operandOf("a", sizes), operandOf("b", sizes)];
     const indent = (lines) => lines.map((line) => `    ${line}`);
     const sums = [];
     for (let i = 0; i < WM / T; i++) {
@@ -137,41 +181,47 @@ export function matrixProductShader(node, target) {
         "    }",
         "    workgroupBarrier();"
     ];
+    const tileVectors = (operand) => 2 * operand.lines * operand.stride;
+    const binding = (operand, input) => `@group(0) @binding(${input}) var<storage, read> input${input}: array<${operand.unit === 8 ? "vec4<u32>" : "u16"}>;`;
     const lines = [
-        "@group(0) @binding(0) var<storage, read> input0: array<vec4<u32>>;",
-        "@group(0) @binding(1) var<storage, read> input1: array<vec4<u32>>;",
+        binding(a, 0),
+        binding(b, 1),
         `@group(0) @binding(2) var<storage, read_write> output0: array<${shader.layout(dtype).storage}>;`,
         "",
-        `var<workgroup> tileA: array<vec4<u32>, ${2 * BM * SA}>;`,
-        `var<workgroup> tileB: array<vec4<u32>, ${2 * BK * SB}>;`,
+        `var<workgroup> tileA: array<vec4<u32>, ${tileVectors(a)}>;`,
+        `var<workgroup> tileB: array<vec4<u32>, ${tileVectors(b)}>;`,
         `var<workgroup> sums: array<f32, ${WARPS * T * T}>;`,
+        ...[a, b].flatMap((operand, input) => (operand.unit === 8 ? [] : wordsOf(operand, input))),
         "",
         `@compute @workgroup_size(${LANES})`,
         "fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lane: u32) {",
         `    let row0 = group.y * ${BM}u;`,
         `    let col0 = group.x * ${BN}u;`,
-        `    let aBase = group.z * ${(M * K) / 8}u;`,
-        `    let bBase = ${batched ? `group.z * ${(K * N) / 8}u` : "0u"};`,
+        `    let aBase = group.z * ${(M * K) / a.unit}u;`,
+        `    let bBase = ${batched ? `group.z * ${(K * N) / b.unit}u` : "0u"};`,
         `    let cBase = group.z * ${M * N}u;`,
         `    let warp = lane / ${SUBGROUP}u;`,
         `    let warpRow = (warp / ${BN / WN}u) * ${WM}u;`,
         `    let warpCol = (warp % ${BN / WN}u) * ${WN}u;`,
         `    let mine = warp * ${T * T}u;`,
-        ...placesOf(sizes),
+        ...placesOf(a),
+        ...placesOf(b),
         ...sums.map(([i, j]) => `    var sum${i}_${j} = subgroup_matrix_result<f32, ${T}, ${T}>(0.0);`),
         // The first stage, then a tile along the sum an iteration.
-        ...loadLines(sizes, "0u", "first"),
-        ...storeLines("first", "", ""),
+        ...loadLines(a, "0u", "first"),
+        ...loadLines(b, "0u", "first"),
+        ...storeLines(a, "first", ""),
+        ...storeLines(b, "first", ""),
         "    workgroupBarrier();",
         `    for (var k = 0u; k < ${K}u; k += ${BK}u) {`,
         `        let stage = (k / ${BK}u) % 2u;`,
-        ...indent(loadLines(sizes, `k + ${BK}u`, "next")),
-        `        let fromA = stage * ${BM * SA}u + warpRow * ${SA}u;`,
-        `        let fromB = stage * ${BK * SB}u + warpCol / 8u;`,
-        ...indent(multiplyLines(dtype === "bfloat16" ? "bf16" : "f16")),
-        `        let toA = (1u - stage) * ${BM * SA}u;`,
-        `        let toB = (1u - stage) * ${BK * SB}u;`,
-        ...indent(storeLines("next", "toA + ", "toB + ")),
+        ...indent([...loadLines(a, `k + ${BK}u`, "next"), ...loadLines(b, `k + ${BK}u`, "next")]),
+        `        let fromA = stage * ${a.lines * a.stride}u;`,
+        `        let fromB = stage * ${b.lines * b.stride}u;`,
+        ...indent(multiplyLines(dtype === "bfloat16" ? "bf16" : "f16", a, b)),
+        `        let toA = (1u - stage) * ${a.lines * a.stride}u;`,
+        `        let toB = (1u - stage) * ${b.lines * b.stride}u;`,
+        ...indent([...storeLines(a, "next", "toA + "), ...storeLines(b, "next", "toB + ")]),
         "        workgroupBarrier();",
         "    }",
         ...sums.flatMap(written),

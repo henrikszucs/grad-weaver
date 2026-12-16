@@ -5,13 +5,20 @@
 // codes, core/dtype/scaled.js); a model whose weights first get masters
 // gets a master pass, a copy of the inference pass whose reads are not cast; and each output of a
 // planned layer gets a cast in the layer's scope, which every use of it from another scope, and
-// the model outputs, read instead. A plan rounds values; it does not change how any op calculates.
-// So the graph is built again node by node, and every node keeps the dtype it gave: an input of a
-// new dtype is passed as it is where the op gives the same dtype with it (a product of a float16
-// input and float32 weights reads the 16-bit values), and cast back to the dtype it had, after the
-// rounding, where the op would calculate in another dtype or does not take it (the layer chose
-// its dtypes when it was built: normalize takes one for all). Positions in the model description
-// follow the nodes.
+// the model outputs, read instead. A plan rounds values; it does not change how an op calculates,
+// but for the matrix products of a layer whose outputs it makes float16 or bfloat16, which
+// calculate in that dtype, as PyTorch's autocast has them (decision 6 of
+// docs/plans/2026-12-16-faster-than-pytorch.md): their float operands are cast to it (rounded, where
+// they are wider) and their results are of it (the GPUs sum in float32, the CPU in float64, and
+// round once), forward and so backward, where the matrix units take them. Convolutions join them
+// with their kernels on matrix units (the plan's step 6): without, ResNet-50's training step of
+// bfloat16 took 52.4 ms of GPU on "vulkan" where it takes 48.7 in float32 arithmetic. So the graph is built
+// again node by node, and every other node keeps the dtype it gave: an input of a new dtype is
+// passed as it is where the op gives the same dtype with it (a product of a float16 input and
+// float32 weights reads the 16-bit values), and cast back to the dtype it had, after the rounding,
+// where the op would calculate in another dtype or does not take it (the layer chose its dtypes
+// when it was built: normalize takes one for all). Positions in the model description follow the
+// nodes.
 
 import { getDType, isScaledWeight } from "../core/dtype/index.js";
 import { Graph } from "../core/graph/graph.js";
@@ -20,6 +27,11 @@ import { getOp } from "../ops/registry.js";
 import { masterFor } from "./plan.js";
 import { moveDescription } from "../model/build/saved.js";
 import { ancestorsOf, rootsOf, tensorsOf } from "./tensors.js";
+
+// The ops that calculate in a layer's 16-bit float outputs' dtype (see the file's comment), and
+// those dtypes.
+const PRODUCTS = new Set(["matmul"]);
+const HALVES = new Set(["float16", "bfloat16"]);
 
 // The saved form with a master pass added: the nodes of the inference pass copied (but the graph
 // inputs, which every pass shares) after the others, and the description's master entries.
@@ -96,6 +108,8 @@ export function applyPlan(saved, plan) {
     // Reads of the master pass only, which read masters as they are.
     const others = ancestorsOf(base.graph.nodes, [...rootsOf(model, "training"), ...rootsOf(model, "inference")]);
     const masterOnly = model.outputs.master === null ? new Set() : new Set([...ancestorsOf(base.graph.nodes, rootsOf(model, "master"))].filter((index) => !others.has(index)));
+    // The layers whose products calculate in 16 bits: layer -> dtype.
+    const halves = new Map([...plan.activations].filter(([, dtype]) => HALVES.has(dtype)));
     const plannedRead = (node) => (node.op === "read" && plan.weights.has(node.attrs.variable) && !masterOnly.has(node.id) ? node.attrs.variable : undefined);
 
     const graph = new Graph();
@@ -130,7 +144,10 @@ export function applyPlan(saved, plan) {
             continue;
         }
         let inputs = node.inputs.map((input) => valueFor(input, scope));
-        if (inputs.some((input, index) => input.dtype !== node.inputs[index].dtype)) {
+        const half = PRODUCTS.has(node.op) && !masterOnly.has(node.id) ? halves.get(scope) : undefined;
+        if (half !== undefined && inputs.every((input) => getDType(input.dtype).kind === "float")) {
+            inputs = inputs.map((input) => (input.dtype === half ? input : cast(input, half, scope)));
+        } else if (inputs.some((input, index) => input.dtype !== node.inputs[index].dtype)) {
             const given = outputDTypes(node, inputs.map((input) => input.dtype), graph);
             if (given === null || given.some((dtype, index) => dtype !== node.outputs[index].dtype)) {
                 inputs = inputs.map((input, index) => (input.dtype === node.inputs[index].dtype ? input : cast(input, node.inputs[index].dtype, scope)));
@@ -146,7 +163,8 @@ export function applyPlan(saved, plan) {
             own.set(node.outputs[0], round(outputs[0], read, scope));
         }
         for (const [index, dtype] of planned.get(node.id) ?? []) {
-            outside.set(node.outputs[index], cast(own.get(node.outputs[index]), dtype, scope));
+            const made = own.get(node.outputs[index]);
+            outside.set(node.outputs[index], made.dtype === dtype ? made : cast(made, dtype, scope));
         }
     }
     graph.scope = null;

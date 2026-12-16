@@ -2,11 +2,15 @@
 // precision plan that gives it to every weight and layer output in float32. A model made with it
 // is the model made without it and then given that plan with gw.precision.apply(), bit for bit;
 // a layer's own dtype stays; a plan applied later overrides it tensor by tensor, and is not
-// narrowed again; a checkpoint loaded with it keeps its masters, optimizer state and counters.
+// narrowed again; a checkpoint loaded with it keeps its masters, optimizer state and counters. In
+// float16 and bfloat16, the products of the training step calculate in that dtype, forward and
+// backward, as PyTorch's autocast has them.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../../../src/index.js";
+import { neededNodes } from "../../../src/core/runtime/step.js";
+import { INTERNALS } from "../../../src/model/model.js";
 import { arrayDataset, exportBytes, waveSamples } from "../../helpers/models.js";
 
 const { Input, Dense, LayerNormalization, Layer } = gw.layers;
@@ -106,6 +110,21 @@ test("compile.precision \"float32\" changes nothing; a layer's own dtype stays",
     assert.ok((await resultsOf(mixed)).training.every(Number.isFinite));
     for (const each of [plain, same, mixed]) {
         await each.dispose();
+    }
+});
+
+test("in float16 and bfloat16, every product of the training step calculates in that dtype, forward and backward", async () => {
+    for (const precision of ["float16", "bfloat16"]) {
+        const model = await modelOf({ "compile": { "precision": precision } });
+        const { built } = model[INTERNALS]();
+        const products = [...neededNodes(built.train.fetches, built.train.assigns)].filter((node) => node.op === "matmul");
+        // Two layers: two products forward, three backward (the first layer's input has no gradient).
+        assert.equal(products.length, 5);
+        for (const node of products) {
+            assert.deepEqual([...node.inputs, node.outputs[0]].map((value) => value.dtype), [precision, precision, precision]);
+        }
+        assert.ok((await resultsOf(model)).training.every(Number.isFinite));
+        await model.dispose();
     }
 });
 

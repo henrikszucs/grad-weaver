@@ -94,8 +94,10 @@ each op, and the memory a step needs.
 }
 console.log(model.plan().peakMemory, "bytes");</code></pre>
 <p>
-Narrow dtypes such as float16 and fp8 make a model smaller, not faster yet: the backends
-calculate them in a wider float (<a class="link" href="#/docs/saving/precision">Narrower weights</a>).
+Narrow dtypes such as fp8 make a model smaller, not faster yet: the backends calculate them in
+a wider float (<a class="link" href="#/docs/saving/precision">Narrower weights</a>). In float16
+and bfloat16, the products of <code>"vulkan"</code> and <code>"cuda"</code> run on a GPU's
+matrix units, where it has them.
 The <code>compile</code> options that turn fusion and rewrites off are for debugging: leave
 them on, as they are by default.
 </p>

@@ -4,11 +4,12 @@
 // tiles, loaded from buffers and from workgroup memory (of 16-byte lines too, which "cuda" loads by
 // ldmatrix), row- and column-major, stored row- and column-major, with
 // subgroupMatrixMultiplyAccumulate and subgroupMatrixMultiply, each exact against the host's sums
-// (the values are multiples of 1/8, their sums exact in float32); and the kernel of matmul on them
-// (src/backend/vulkan/kernels/matrix-product.js), of sizes that are not multiples of its tiles,
-// batched, as the interpreter within a rounding of the dtype. Skipped where the device has no such
-// matrices. Run in Node by tests/vulkan/vulkan-matrices.test.js, and on "cuda", whose writer of PTX
-// makes them mma.sync, by tests/cuda/cuda-matrices.test.js.
+// (the values are multiples of 1/8, their sums exact in float32); and the kernel of matmul and
+// matmulTransposed on them (src/backend/vulkan/kernels/matrix-product.js), of sizes that are not
+// multiples of its tiles or of 8, batched, either operand transposed, as the interpreter within a
+// rounding of the dtype. Skipped where the device has no such matrices. Run in Node by
+// tests/vulkan/vulkan-matrices.test.js, and on "cuda", whose writer of PTX makes them mma.sync, by
+// tests/cuda/cuda-matrices.test.js.
 
 import { getResource } from "../../../src/backend/resources.js";
 import { compileWgsl } from "../../../src/backend/vulkan/wgsl/index.js";
@@ -178,7 +179,8 @@ for (const type of ["f16", "bf16"]) {
 for (const [dtype, type] of [["bfloat16", "bf16"], ["float16", "f16"]]) {
     add(`matmul of ${dtype} on the matrix units, of sizes not of its tiles and batched (B shared and not), agrees with the interpreter`, () => withMatrices(type, async (device) => {
         const { graph, ops } = newGraph();
-        const shapes = [[[100, 40], [40, 136]], [[3, 70, 24], [24, 40]], [[2, 70, 24], [2, 24, 40]], [[200, 1000], [1000, 264]]];
+        // Rows of a multiple of 8 values, read 8 at a time, and others (41, 130, 25), read one by one.
+        const shapes = [[[100, 40], [40, 136]], [[3, 70, 24], [24, 40]], [[2, 70, 24], [2, 24, 40]], [[200, 1000], [1000, 264]], [[100, 41], [41, 130]], [[2, 70, 25], [2, 25, 41]]];
         const feeds = {};
         const fetches = shapes.map(([a, b], k) => {
             feeds[`a${k}`] = [values(a.reduce((x, y) => x * y), 5 + k), a, dtype];
@@ -187,5 +189,30 @@ for (const [dtype, type] of [["bfloat16", "bf16"], ["float16", "f16"]]) {
         });
         // Its sums are f32's, the interpreter's float64's: within a rounding of the dtype.
         await compare(device, graph, { fetches }, feeds, { "backend": gpuBackend.name, "tolerance": dtype === "bfloat16" ? 2 ** -8 : 2 ** -11, "kernels": { "matmul": `${gpuBackend.name}.matmul.${dtype}Matrices` } });
+    }));
+}
+
+for (const dtype of ["bfloat16", "float16"]) {
+    add(`matmulTransposed of ${dtype} on the matrix units: either operand transposed, both, batched, and a long sum, agrees with the interpreter`, () => withMatrices(dtype === "bfloat16" ? "bf16" : "f16", async (device) => {
+        const { graph, ops } = newGraph();
+        // [a's shape, b's shape, axesA, axesB]: rows in memory of a multiple of 8 values, and not.
+        const cases = [
+            [[41, 100], [41, 130], [1, 0], null],
+            [[64, 1001], [64, 1001], [1, 0], null],
+            [[2, 70, 25], [2, 41, 25], null, [0, 2, 1]],
+            [[40, 104], [40, 136], [1, 0], null],
+            [[100, 40], [136, 40], null, [1, 0]],
+            [[40, 104], [136, 40], [1, 0], [1, 0]],
+            [[2, 24, 72], [2, 24, 40], [0, 2, 1], null],
+            [[2, 70, 24], [2, 40, 24], null, [0, 2, 1]],
+            [[64, 1000], [264, 1000], null, [1, 0]]
+        ];
+        const feeds = {};
+        const fetches = cases.map(([a, b, axesA, axesB], k) => {
+            feeds[`a${k}`] = [values(a.reduce((x, y) => x * y), 3 + k), a, dtype];
+            feeds[`b${k}`] = [values(b.reduce((x, y) => x * y), 7 + k), b, dtype];
+            return ops.matmulTransposed(ops.input(`a${k}`, a, dtype), ops.input(`b${k}`, b, dtype), axesA, axesB);
+        });
+        await compare(device, graph, { fetches }, feeds, { "backend": gpuBackend.name, "tolerance": dtype === "bfloat16" ? 2 ** -8 : 2 ** -11, "kernels": { "matmulTransposed": `${gpuBackend.name}.matmulTransposed.${dtype}Matrices` } });
     }));
 }

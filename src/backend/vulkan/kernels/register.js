@@ -3,8 +3,8 @@
 // the generator of fused element-wise groups, a kernel of each element-wise op (a group of one),
 // and the kernels of the other ops that the "webgpu" backend registers
 // (../../webgpu/kernels/list.js), whose shaders are built with the device's Shader (through its
-// target); and matmul of 16-bit floats on the matrix units, where the device has them
-// (matrix-product.js). A helper file: it registers nothing as it loads. The ops must exist before kernels can
+// target); and matmul and matmulTransposed of 16-bit floats on the matrix units, where the device
+// has them (matrix-product.js). A helper file: it registers nothing as it loads. The ops must exist before kernels can
 // be registered for them.
 
 import "../../../ops/definitions/index.js";
@@ -45,12 +45,14 @@ export function registerShaderKernels(backend) {
     });
     kernels.forEach((kernel) => registerKernel(kernel));
     // Before every other product where they take it: 72 TFLOPS against the tiled kernel's 9.
-    for (const [dtype, feature] of [["bfloat16", "bfloat16Matrix"], ["float16", "cooperativeMatrix"]]) {
-        registerKernel({
-            "name": `${backend}.matmul.${dtype}Matrices`,
-            ...shaderKernel("matmul", matrixProductShader, { "dtypes": [dtype], "cost": () => 0.1, backend }),
-            "requires": [feature],
-            "supports": matricesTake
-        });
+    for (const op of ["matmul", "matmulTransposed"]) {
+        for (const [dtype, feature] of [["bfloat16", "bfloat16Matrix"], ["float16", "cooperativeMatrix"]]) {
+            registerKernel({
+                "name": `${backend}.${op}.${dtype}Matrices`,
+                ...shaderKernel(op, matrixProductShader, { "dtypes": [dtype], "cost": () => 0.1, backend }),
+                "requires": [feature],
+                "supports": matricesTake
+            });
+        }
     }
 }
