@@ -28,12 +28,16 @@ let opening = null;
  * - pointerOf(view), memoryAt(address, byteLength): as ../../gpu/ffi.js gives them
  */
 export function openDriver() {
-    opening ??= Promise.resolve().then(open);
+    opening ??= Promise.resolve().then(() => openDriverWith(runtimeFfi(), globalThis.process?.platform ?? globalThis.Deno?.build.os));
     return opening;
 }
 
-function open() {
-    const ffi = runtimeFfi();
+/**
+ * The driver as openDriver() gives it, reached through `ffi` (runtimeFfi() of ../../gpu/ffi.js,
+ * or null where the runtime has none) on `platform` ("win32", "linux"): so that the tests reach a
+ * stand-in of the driver's library, of any version (tests/unit/backends/cuda-stand-in.js).
+ */
+export function openDriverWith(ffi, platform) {
     if (ffi === null) {
         const node = globalThis.process?.versions?.node;
         return { "missing": node ? `it needs node:ffi, which Node.js has from 26.9 on (this is ${node})` : "it needs Node.js 26.9 or later (node:ffi), Deno or Bun, whose FFI reaches NVIDIA's driver" };
@@ -41,7 +45,6 @@ function open() {
     if (ffi.missing !== undefined) {
         return { "missing": ffi.missing };
     }
-    const platform = globalThis.process?.platform ?? globalThis.Deno?.build.os;
     const library = LIBRARIES[platform];
     if (library === undefined) {
         return { "missing": `NVIDIA's driver has no library the backend knows on ${platform}` };

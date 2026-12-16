@@ -24,11 +24,12 @@ let listing = null;
  * sharedPerBlockOptIn }], or { missing } where the driver cannot be reached.
  */
 export function listGpus() {
-    listing ??= openDriver().then((driver) => (driver.missing === undefined ? describeAll(driver) : { "missing": driver.missing }));
+    listing ??= openDriver().then((driver) => (driver.missing === undefined ? describeGpus(driver) : { "missing": driver.missing }));
     return listing;
 }
 
-function describeAll({ cu }) {
+/** The GPUs of an opened driver (../driver/index.js), as listGpus() gives them. */
+export function describeGpus({ cu }) {
     const count = cell(Int32Array);
     check(cu.deviceCount(count), "cuDeviceGetCount");
     return Array.from({ "length": count[0] }, (_, index) => {
@@ -65,10 +66,12 @@ function uuidText(bytes) {
     return `GPU-${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+// GPUs as gw.backend.listDevices("cuda") gives them.
+const devicesOf = (gpus) => (Array.isArray(gpus) ? gpus.map(({ index, name, uuid }) => ({ index, name, "vendor": "nvidia", uuid, "powerPreference": "high-performance" })) : []);
+
 /** The GPUs as gw.backend.listDevices("cuda") gives them. */
 export async function listCudaDevices() {
-    const gpus = await listGpus();
-    return Array.isArray(gpus) ? gpus.map(({ index, name, uuid }) => ({ index, name, "vendor": "nvidia", uuid, "powerPreference": "high-performance" })) : [];
+    return devicesOf(await listGpus());
 }
 
 /**
@@ -76,7 +79,11 @@ export async function listCudaDevices() {
  * first). Rejects where the driver is missing, has no such GPU, or the GPU is older than Maxwell.
  */
 export async function gpuFor(device) {
-    const gpus = await listGpus();
+    return chooseGpu(await listGpus(), device);
+}
+
+/** The GPU of `device` among `gpus` (listGpus()'s, or its { missing }), as gpuFor() chooses it; throws where there is none. */
+export function chooseGpu(gpus, device) {
     if (!Array.isArray(gpus)) {
         throw new Error(`The "cuda" backend cannot run here: ${gpus.missing}.`);
     }
@@ -85,7 +92,7 @@ export async function gpuFor(device) {
     }
     let gpu = gpus[0];
     if (device !== undefined) {
-        const listed = await listCudaDevices();
+        const listed = devicesOf(gpus);
         const chosen = chooseDevice(listed, device, "cuda");
         if (chosen === null) {
             throw noDeviceNamed(listed, device, "cuda");
