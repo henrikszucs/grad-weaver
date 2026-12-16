@@ -763,6 +763,9 @@ add("composite ops agree with their decompositions on the GPU, and are lowered f
     const wide = ops.input("wide", [BATCH, 16, 16, 70]);
     const wideScale = ops.input("wideScale", [70]);
     const wideG = ops.input("wideG", [BATCH, 16, 16, 70]);
+    // Groups of 6,400 elements that are not columns, two chunks each, near 1,000: their variance
+    // in one pass keeps two passes' accuracy (moments.js).
+    const far = ops.add(ops.input("far", [BATCH, 80, 80, 3]), 1000);
     const fetches = [
         ops.softmax(x), ops.logSoftmax(x, 1), ops.sigmoid(x),
         ops.variance(x, [0, 1, 2]), ops.variance(x, [3], true),
@@ -775,7 +778,8 @@ add("composite ops agree with their decompositions on the GPU, and are lowered f
         ops.normalizeGrad(x, offset, g, ...statistics([2, 3]), [2, 3], 1e-2),
         // 70 channels of 512 elements: two blocks of columns, the second partly used.
         ops.variance(wide, [0, 1, 2]), ops.normalize(wide, wideScale, wideScale, [0, 1, 2]),
-        ops.normalizeGrad(wide, wideScale, wideG, ops.reduceMean(wide, [0, 1, 2], true), ops.variance(wide, [0, 1, 2], true), [0, 1, 2])
+        ops.normalizeGrad(wide, wideScale, wideG, ops.reduceMean(wide, [0, 1, 2], true), ops.variance(wide, [0, 1, 2], true), [0, 1, 2]),
+        ops.variance(far, [1, 2]), ops.normalize(far, ops.constant(2, [], "float32"), ops.constant(1, [], "float32"), [1, 2])
     ];
     const feeds = {
         "x": [numbers(8192), [2, 32, 32, 4]],
@@ -784,7 +788,8 @@ add("composite ops agree with their decompositions on the GPU, and are lowered f
         "g": [numbers(8192), [2, 32, 32, 4]],
         "wide": [numbers(2 * 16 * 16 * 70), [2, 16, 16, 70]],
         "wideScale": [numbers(70), [70]],
-        "wideG": [numbers(2 * 16 * 16 * 70), [2, 16, 16, 70]]
+        "wideG": [numbers(2 * 16 * 16 * 70), [2, 16, 16, 70]],
+        "far": [numbers(2 * 80 * 80 * 3), [2, 80, 80, 3]]
     };
     await compare(device, graph, { fetches }, feeds, { "tolerance": 2e-4 });
     const kernels = new Set(kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel));

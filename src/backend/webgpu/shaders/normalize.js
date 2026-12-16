@@ -6,11 +6,17 @@
 import { sizeOf } from "../../../core/graph/shape.js";
 import { broadcastSteps, exactF32, gridFor, offsetExpression, usesOf } from "../wgsl/index.js";
 import { groupLayout, groupPass, groupSums, namesOf, perItem } from "./groups.js";
+import { momentsPasses } from "./moments.js";
 
 // The sums for the mean and the variance of each group of input0: of x into scratch[0 ...], and
-// of the squared distances from the mean into scratch[groups ...]; partial sums after them.
+// of the squared distances from the mean into scratch[groups ...]; partial sums after them. Groups
+// that a workgroup or more sum take one pass (moments.js); small ones, which one invocation sums
+// from what the cache holds, two.
 function statisticsPasses(layout, inputCount, maxWorkgroups) {
     const partials = 2 * layout.groups;
+    if (layout.columns !== null || layout.chunks > 1) {
+        return momentsPasses(layout, inputCount, { "stats": 0, partials }, maxWorkgroups);
+    }
     return [
         ...groupSums(layout, inputCount, { "terms": ["input0[at]"], "stats": 0, partials }, maxWorkgroups),
         ...groupSums(layout, inputCount, {
@@ -87,7 +93,7 @@ export function variancePasses(node, target) {
             ...statisticsPasses(layout, 1, target.maxWorkgroups),
             perItem(1, layout.groups, [`output0[item] = ${value};`], target.maxWorkgroups)
         ],
-        "scratch": scratchOf(layout, 2, 1)
+        "scratch": scratchOf(layout, 2, 3)
     };
 }
 
@@ -113,7 +119,7 @@ export function normalizePasses(node, target) {
                 `output0[i] = (input0[i] - mean) / sqrt(variance + ${epsilon}) * input1[${at(scale)}] + input2[${at(offset)}];`
             ], target.maxWorkgroups)
         ],
-        "scratch": scratchOf(layout, 2, 1)
+        "scratch": scratchOf(layout, 2, 3)
     };
 }
 

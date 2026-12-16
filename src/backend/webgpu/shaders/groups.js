@@ -24,7 +24,7 @@ import { reductionGeometry } from "./reduce.js";
 // took 66 ms by the clock with 1,024 workgroups, 65 with 256 and 68 with 128 on "cuda", and the
 // kernels' partial sums 67, 22 and 11 MB more than one workgroup a group and chunk of 4,096.
 const SMALL_GROUP = 256;
-const CHUNK = 4096;
+export const CHUNK = 4096;
 const COLUMNS = 64;
 const COLUMN_WORKGROUPS = 256;
 const MOST_COLUMN_CHUNKS = 256;
