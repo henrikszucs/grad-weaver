@@ -136,10 +136,11 @@ add("products with long sums split into chunks: matmul, dense and quantizedMatmu
         check(Object.values(kernels).every((name) => chosen.includes(name)), `the split kernels: ${chosen.join(", ")}`);
     }
 
-    // Kernel selection splits a long sum of few tiles, and keeps a short one in one pass.
-    for (const [inner, expected] of [[1024, "webgpu.matmul.split"], [128, "webgpu.matmul.tiled"]]) {
+    // Kernel selection splits a long sum of few tiles, and keeps a short one in one pass; a sum
+    // longer than 8,192 terms it splits however many tiles it has.
+    for (const [rows, inner, expected] of [[64, 1024, "webgpu.matmul.split"], [64, 128, "webgpu.matmul.tiled"], [1024, 1024, "webgpu.matmul.tiled"], [1024, 9000, "webgpu.matmul.split"]]) {
         const { graph: product, ops: build } = newGraph();
-        const result = build.matmul(build.input("a", [64, inner]), build.input("b", [inner, 64]));
+        const result = build.matmul(build.input("a", [rows, inner]), build.input("b", [inner, rows]));
         const kernels = kernelsOf(device, product, { "fetches": [result] }).nodes.map((node) => node.kernel);
         check(kernels.includes(expected), `a sum of ${inner}: ${kernels.join(", ")}`);
     }

@@ -14,11 +14,13 @@ import { tiledProduct } from "./tiled.js";
 const SHORTEST_CHUNK = 64;
 const LONG_SUM = 512;
 const SPLIT_WORK = 2 ** 21;
+// Sums longer than this are split into chunks of at most as many terms (splitting()'s `longest`).
+const LONGEST_SUM = 8192;
 
 // The split of the sums of `products` products of M x N x K for a device, as many workgroups as a
 // product in one pass aims at (its splitWorkgroups, where it has them: the "vulkan" backend's
 // tiles aim at fewer): splitting()'s { blocks, chunks, chunk }.
-const splitFor = (M, N, K, products, target) => splitting(M, N, K, products, { "workgroups": target.splitWorkgroups ?? target.parallelWorkgroups, "shortest": SHORTEST_CHUNK });
+const splitFor = (M, N, K, products, target) => splitting(M, N, K, products, { "workgroups": target.splitWorkgroups ?? target.parallelWorkgroups, "shortest": SHORTEST_CHUNK, "longest": LONGEST_SUM });
 
 /**
  * The split of a product's sums where splitting pays (long sums, in more than one chunk), or

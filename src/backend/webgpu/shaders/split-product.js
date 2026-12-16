@@ -18,13 +18,20 @@ const MOST_PARTIAL_SUMS = 2 ** 21;
  * convolutions 45% slower there), and the chunks as many as make `workgroups` workgroups with
  * them, as long as each chunk has at least `shortest` terms and the partial sums stay within
  * MOST_PARTIAL_SUMS. Large blocks and more chunks measure faster than smaller blocks with longer
- * sums (tests/bench/kernels.mjs).
+ * sums (tests/bench/kernels.mjs). With `longest`, a sum longer than that is cut into chunks of at
+ * most that many terms however many workgroups its tiles make, its partial sums then allowed up
+ * to an eighth of the first operand (products x M x K): workgroups that walk long sums drift
+ * apart and share less of what the GPU's cache holds (GPT-2's scores' gradient into its last
+ * layer's input, a sum of 50,257 terms, ran at 10 TFLOPS in one pass and 15.4 in chunks of 7,180
+ * on "vulkan"; tests/bench/large-products.mjs).
  */
-export function splitting(M, N, K, products, { workgroups, shortest }) {
+export function splitting(M, N, K, products, { workgroups, shortest, longest = Infinity }) {
     const [blocks] = blockSizes(M, N);
     const tiles = tileCount(M, N, blocks) * products;
-    const most = Math.min(Math.floor(K / shortest), Math.floor(MOST_PARTIAL_SUMS / (products * M * N)));
-    const wanted = Math.max(1, Math.min(most, Math.ceil(workgroups / tiles)));
+    const long = Math.ceil(K / longest);
+    const room = long > 1 ? Math.max(MOST_PARTIAL_SUMS, Math.floor(products * M * K / 8)) : MOST_PARTIAL_SUMS;
+    const most = Math.min(Math.floor(K / shortest), Math.floor(room / (products * M * N)));
+    const wanted = Math.max(1, Math.min(most, Math.max(long, Math.ceil(workgroups / tiles))));
     // Chunks of equal length, as far as a multiple of TILE allows; one, of nothing, for an empty
     // sum (WGSL rejects a division by a constant 0, also in a pass that never runs).
     const chunk = Math.max(TILE, Math.ceil(K / wanted / TILE) * TILE);
