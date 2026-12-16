@@ -77,7 +77,7 @@ What a device holds a tensor of each dtype in: as it is, in a wider dtype (each 
 | `fp4_e2m1` | in float32 | in float32 | in float32 | in float32 | in float32 | in float16 | in float16 | in float16 |
 | `fp8_e4m3` | in float32 | in float32 | in float32 | in float32 | in float32 | in float16 | in float16 | in float16 |
 | `fp8_e5m2` | in float32 | in float32 | in float32 | in float32 | in float32 | in float16 | in float16 | in float16 |
-| `bfloat16` | in float32 | in float32 | in float32 | in float32 | in float32 | in float32 | in float32 | in float32 |
+| `bfloat16` | in float32 | in float32 | in float32 | in float32 | in float32 | in float32 | as it is | as it is |
 | `int4` | in float64 | in float64 | in float32 | in int32 | in int32 | in int32 | in int32 | in int32 |
 | `uint4` | in float64 | in float64 | in float32 | in int32 | in int32 | in int32 | in int32 | in int32 |
 | `int24` | in float64 | in float64 | in float32 | in int32 | in int32 | in int32 | in int32 | in int32 |

@@ -31,8 +31,9 @@ export class Transfers {
 
     /** Records a write of host values of a dtype (its typed array) into a buffer (a range). */
     write(buffer, values, dtype) {
-        const { array } = layoutOf(dtype, this.#target);
-        const stored = values.constructor === array ? values : new array(values);
+        const { array, encode } = layoutOf(dtype, this.#target);
+        // bfloat16 in 16 bits takes its values' top halves (encode() of ../dtypes.js).
+        const stored = encode ? encode(values) : (values.constructor === array ? values : new array(values));
         const bytes = new Uint8Array(stored.buffer, stored.byteOffset, stored.byteLength);
         const staging = this.#uploads.allocate(bytes.byteLength);
         staging.mapped.set(bytes);
@@ -59,7 +60,8 @@ export class Transfers {
     finish(reads) {
         for (const { range, dtype, count, resolve } of reads) {
             const layout = layoutOf(dtype, this.#target);
-            const stored = new layout.array(range.mapped.slice(0, count * layout.bytes).buffer);
+            const held = new layout.array(range.mapped.slice(0, count * layout.bytes).buffer);
+            const stored = layout.decode ? layout.decode(held) : held;
             this.#downloads.release(range);
             // Into the dtype's own typed array: an int8 held as an int32 comes back as an int8.
             const { array } = getDType(dtype);

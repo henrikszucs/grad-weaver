@@ -53,9 +53,13 @@ export class Shader {
         return this.layout(dtype).compute;
     }
 
-    // A buffer element of a dtype, as the type it is calculated in.
+    // A buffer element of a dtype, as the type it is calculated in: bfloat16's u16, the top half of
+    // an f32's bits, shifted up into them.
     load(expression, dtype) {
-        const { storage, compute } = this.layout(dtype);
+        const { storage, compute, topHalf } = this.layout(dtype);
+        if (topHalf) {
+            return `bitcast<f32>(u32(${expression}) << 16u)`;
+        }
         return storage === compute ? expression : `${compute}(${expression})`;
     }
 
@@ -69,9 +73,13 @@ export class Shader {
         return this.computeOf(dtype) === "i32" ? `i32(${raw})` : raw;
     }
 
-    // A calculated value of a dtype (already rounded to it), as its buffer holds it.
+    // A calculated value of a dtype (already rounded to it), as its buffer holds it: of bfloat16,
+    // the top half of its bits, which the rounding leaves the bottom half of as 0.
     store(expression, dtype) {
-        const { storage, compute } = this.layout(dtype);
+        const { storage, compute, topHalf } = this.layout(dtype);
+        if (topHalf) {
+            return `u16(bitcast<u32>(${expression}) >> 16u)`;
+        }
         return storage === compute ? expression : `${storage}(${expression})`;
     }
 

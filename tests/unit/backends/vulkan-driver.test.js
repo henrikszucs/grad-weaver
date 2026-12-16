@@ -127,7 +127,7 @@ test("each dtype is held in its own width where the device has the feature, wide
     const none = { "float64": false, "float16": false, "int16": false, "int8": false };
     const held = (target) => Object.fromEntries(["float64", "float32", "float16", "bfloat16", "fp8_e4m3", "int8", "uint8", "int16", "uint16", "bool", "int4", "float24_e8m15", "int31"].map((dtype) => [dtype, storageDTypeOf(dtype, target)]));
     assert.deepEqual(held(full), {
-        "float64": "float64", "float32": "float32", "float16": "float16", "bfloat16": "float32", "fp8_e4m3": "float16", "int8": "int8", "uint8": "uint8",
+        "float64": "float64", "float32": "float32", "float16": "float16", "bfloat16": "bfloat16", "fp8_e4m3": "float16", "int8": "int8", "uint8": "uint8",
         "int16": "int16", "uint16": "uint16", "bool": "bool", "int4": "int32", "float24_e8m15": "float64", "int31": null
     });
     assert.deepEqual(held(none), {
@@ -142,6 +142,15 @@ test("each dtype is held in its own width where the device has the feature, wide
     assert.deepEqual(calculated("int8", none), ["i32", "i32", "wrap"]);
     assert.deepEqual(calculated("uint16", full), ["u16", "u32", "wrap"]);
     assert.deepEqual(calculated("float16", full), ["f16", "f32", "float"]);
+    // bfloat16 in 16 bits with 16-bit storage: the top halves of float32s, as u16 words.
+    assert.deepEqual(calculated("bfloat16", full), ["u16", "f32", "float"]);
+    assert.deepEqual(calculated("bfloat16", none), ["f32", "f32", "float"]);
+    const halves = dtypeLayout("bfloat16", full);
+    assert.deepEqual(Array.from(halves.encode(Float32Array.from([1.5, -2, 3.140625, -0, Infinity, NaN]))), [0x3fc0, 0xc000, 0x4049, 0x8000, 0x7f80, 0x7fc0]);
+    // Rounded to the nearest, ties to even: 1 + 2^-8 is halfway between 1 and 1 + 2^-7.
+    assert.deepEqual(Array.from(halves.encode([1 + 2 ** -8, 1 + 3 * 2 ** -8, 1 + 2 ** -9])), [0x3f80, 0x3f82, 0x3f80]);
+    assert.deepEqual(Array.from(halves.decode(Uint16Array.from([0x3fc0, 0xc000, 0x8000, 0x7f80]))), [1.5, -2, -0, Infinity]);
+    assert.ok(Number.isNaN(halves.decode(Uint16Array.from([0x7fc0]))[0]));
     assert.deepEqual(calculated("float64", full), ["f64", "f64", null]);
     assert.deepEqual(calculated("bool", full), ["u8", "u32", null]);
     assert.deepEqual(calculated("float24_e8m15", full), ["f64", "f64", "float"]);

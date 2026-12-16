@@ -9,7 +9,11 @@
 // - int8, uint8, int16, uint16: themselves where the device has 8- or 16-bit storage and
 //   arithmetic, else 32-bit integers; results wrap.
 // - float16 and the packed floats it holds (fp8, fp4): float16 where the device has it, else
-//   float32; bfloat16 and the other packed floats that float32 holds: float32.
+//   float32. bfloat16: in 16 bits where the device has 16-bit storage, the top half of a float32's
+//   bits as a u16 (bfloat16 is float32 with the bottom half of the mantissa cut), loaded by
+//   shifting it up into an f32 and stored by taking the top half of one rounded to bfloat16, so
+//   that a model of precision "bfloat16" moves half the bytes; else float32. The other packed
+//   floats that float32 holds: float32.
 // - Packed integers up to 30 bits: int32; results saturate. Codebooks of up to 256 levels: float16
 //   or float32, as their levels need.
 //
@@ -41,7 +45,8 @@ const holdsAsFloat16 = (values) => typeof Math.f16round === "function" && values
 /**
  * The layout of a dtype on a device of `target`, or null where only the host holds it:
  * - storage:  the type of a buffer's elements ("f64", "f32", "f16", "i32", "u32", "i16", "u16",
- *             "i8", "u8")
+ *             "i8", "u8"); with `topHalf`, bfloat16's u16 words (encode() and decode() of a
+ *             transfer turn host values into them and back)
  * - compute:  the type it is calculated in ("f64", "f32", "i32", "u32"): narrow integers in 32
  *             bits, float16 in float32, as on WebGPU
  * - bytes:    bytes per element
@@ -73,6 +78,31 @@ function layout(storage, rounding = null) {
     return Object.freeze({ storage, "compute": COMPUTE[storage], bytes, array, dtype, rounding });
 }
 
+// bfloat16 in 16 bits (see above): u16 words of the top halves of float32s, calculated in f32. A
+// transfer encodes the host's float32 values into them, rounding to the nearest (ties to even;
+// NaN as the quiet NaN), and decodes them back.
+function topHalfLayout(rounding) {
+    // Loops, not TypedArray.from(source, map): with a map, V8 made a list of the whole length first,
+    // which a prediction of GPT-2's 205 M scores ran out of memory for.
+    const encode = (values) => {
+        const bits = new Uint32Array((values instanceof Float32Array ? values : Float32Array.from(values)).slice().buffer);
+        const halves = new Uint16Array(bits.length);
+        for (let i = 0; i < bits.length; i++) {
+            const word = bits[i];
+            halves[i] = (word & 0x7fffffff) > 0x7f800000 ? 0x7fc0 | ((word >>> 16) & 0x8000) : (word + 0x7fff + ((word >>> 16) & 1)) >>> 16;
+        }
+        return halves;
+    };
+    const decode = (halves) => {
+        const words = new Uint32Array(halves.length);
+        for (let i = 0; i < halves.length; i++) {
+            words[i] = halves[i] << 16;
+        }
+        return new Float32Array(words.buffer);
+    };
+    return Object.freeze({ "storage": "u16", "compute": "f32", "bytes": 2, "array": Uint16Array, "dtype": "bfloat16", rounding, "topHalf": true, encode, decode });
+}
+
 function findLayout(dtype, target) {
     const half = target.float16 && STORAGE.f16[1] !== undefined;
     if (Object.hasOwn(NATIVE, dtype.name)) {
@@ -99,6 +129,9 @@ function findLayout(dtype, target) {
         case "table":
             return layout(half && holdsAsFloat16(dtype.levels) ? "f16" : "f32", rounding);
         default: {
+            if (dtype.name === "bfloat16" && target.int16) {
+                return topHalfLayout(rounding);
+            }
             const fitsFloat16 = rounding.max <= 65504 && rounding.smallest >= 2 ** -24 && rounding.mantissaBits <= 10;
             return layout(half && fitsFloat16 ? "f16" : "f32", rounding);
         }

@@ -28,12 +28,12 @@ const DTYPES = [
     ["uint16", [0, 65535, 300, 1, 2, 40000], "int16", "uint16", "uint32"],
     ["fp8_e4m3", [0.5, -448, 448, 0, -0.015625, 3], "float16", "float16", "float32"],
     ["fp4_e2m1", [0.5, 1.5, -3, 6, -0, 4], "float16", "float16", "float32"],
-    ["bfloat16", [1.5, -2, 3.140625, 0, 1e30, -1e-30], null, "float32", "float32"],
+    ["bfloat16", [1.5, -2, 3.140625, 0, 1e30, -1e-30], "int16", "bfloat16", "float32"],
     ["int4", [-8, 7, 0, -1, 3, 5], null, "int32", "int32"]
 ];
 
 // Bytes a bool takes: one with 8-bit storage, else four.
-const BYTES = { "float64": 8, "float32": 4, "int32": 4, "uint32": 4, "float16": 2, "int16": 2, "uint16": 2, "int8": 1, "uint8": 1 };
+const BYTES = { "float64": 8, "float32": 4, "int32": 4, "uint32": 4, "float16": 2, "bfloat16": 2, "int16": 2, "uint16": 2, "int8": 1, "uint8": 1 };
 
 add("a tensor moves to the resource and back with its values in every dtype, float64 too, in its own width where the GPU has the feature, else widened", async () => {
     for (const features of [undefined, []]) {

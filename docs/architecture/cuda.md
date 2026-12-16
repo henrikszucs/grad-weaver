@@ -32,7 +32,7 @@ How `"cuda"` is built. Its design, its steps and the measurements behind each ch
 
 ## Dtypes and the target
 
-`dtypes.js` holds each dtype as `"vulkan"` holds it on a device with every optional feature: float64, float16 and the 8- and 16-bit integers in their own widths, bool a byte, the narrow floats in float16, the packed integers in int32. `device/target.js` is what kernels are made for: a Vulkan device's target with every feature, and the GPU's own (its compute capability, multiprocessors, shared memory, the newest ISA its kernels may use, which the `"ptx"` option caps for tests).
+`dtypes.js` holds each dtype as `"vulkan"` holds it on a device with every optional feature: float64, float16, bfloat16 (u16 words, the top halves of float32s: `vulkan.md`) and the 8- and 16-bit integers in their own widths, bool a byte, the narrow floats in float16, the packed integers in int32. `device/target.js` is what kernels are made for: a Vulkan device's target with every feature, and the GPU's own (its compute capability, multiprocessors, shared memory, the newest ISA its kernels may use, which the `"ptx"` option caps for tests).
 
 ## The writer of PTX
 
