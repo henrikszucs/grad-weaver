@@ -48,6 +48,43 @@ add("a large result freed before the work that writes it has run keeps the devic
     });
 });
 
+// A step's work is sent every 64 dispatches while the rest is recorded (commands.js): a chain of
+// 150 layers, each reading the one before, is the CPU's across the submits between them, and so is
+// its training step.
+add("a step of more dispatches than are recorded before a submit, each reading the one before, gives the CPU's results", async () => {
+    const build = async (resource) => {
+        const input = new gw.layers.Input({ "shape": [16] });
+        let x = input;
+        for (let layer = 0; layer < 150; layer++) {
+            x = new gw.layers.Dense({ "units": 16, "activation": "tanh", "kernelInitializer": new gw.initializers.GlorotUniform({ "seed": layer }) }).connect(x);
+        }
+        return gw.model.create({ "inputs": [input], "outputs": [x], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.SGD({ "learningRate": 0.01 }), "resources": [resource] });
+    };
+    const samples = Array.from({ "length": 8 }, (_, index) => ({ "x": Array.from({ "length": 16 }, (__, at) => Math.sin(index * 16 + at)), "y": new Array(16).fill(0.1) }));
+    const run = async (resource) => {
+        const model = await build(resource);
+        try {
+            const data = new gw.data.Dataset(async (index) => ({ "x": new gw.data.Tensor(samples[index].x, [16]), "y": new gw.data.Tensor(samples[index].y, [16]) }), { "batch": 8 });
+            data.add(...samples.map((_, index) => index));
+            await model.fit(data, { "epochs": 2 });
+            data.dispose();
+            const output = await model.predict(new gw.data.Tensor(samples.flatMap(({ x }) => x), [8, 16]));
+            const values = await output.data();
+            output.dispose();
+            return values;
+        } finally {
+            await model.dispose();
+        }
+    };
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const expected = await run(cpu);
+    await gw.backend.removeResource(cpu);
+    await onResource(VULKAN, async (resource) => {
+        const actual = await run(resource);
+        check(actual.length === expected.length && actual.every((value, index) => Math.abs(value - expected[index]) <= 1e-4 * Math.max(1, Math.abs(expected[index]))), "the predictions after training are the CPU's");
+    });
+});
+
 add("buffers are ranges of shared blocks: small ones share one, a large one has its own, a freed one is given out again, and gw.memory() counts what was asked for", async () => {
     await onResource(VULKAN, async (resource) => {
         const { device } = getResource(resource);

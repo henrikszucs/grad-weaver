@@ -6,14 +6,20 @@
 // one of them wrote or writes what one read or wrote (hazards.js), so that a buffer is never read
 // before it is written, nor written while it is read, across submits too; others run side by side.
 // While a tool times the dispatches (the device's `timing`), each submit has timestamps of its
-// own (timestamps.js).
+// own (timestamps.js). Every FLUSH dispatches, what is recorded is sent, so that the GPU works while
+// the rest of a step is recorded (ResNet-50's training step took 63 ms by the clock, 59 so; 32 or
+// 128 the same): its reads wait for the submit that has them all, and a new command buffer's first
+// command has a barrier.
 
-import { ALL_COMMANDS, BIND_POINT_COMPUTE, HOST, HOST_READ, MEMORY_WRITE, ONE_TIME_SUBMIT, RESET_COMMAND_BUFFER, SEMAPHORE_TIMELINE, STAGE_COMPUTE } from "../driver/flags.js";
+import { ALL_COMMANDS, BIND_POINT_COMPUTE, HOST, HOST_READ, MEMORY_WRITE, ONE_TIME_SUBMIT, STAGE_COMPUTE } from "../driver/flags.js";
 import { owned } from "../driver/layouts.js";
 import { check, VK_ERROR_DEVICE_LOST } from "../driver/results.js";
 import { Hazards } from "./hazards.js";
 import { Poller } from "../../gpu/polls.js";
+import { openQueue } from "./queue.js";
 import { Timestamps } from "./timestamps.js";
+
+const FLUSH = 64;
 
 export class Commands {
     #context;
@@ -27,7 +33,7 @@ export class Commands {
     // FFI's fast path, where a typed array's is looked up at each call.
     #addresses = new WeakMap();
     #free = [];
-    // { commandBuffer, held: [release()], stamps } being recorded, or null.
+    // { commandBuffer, held: [release()], stamps, pipeline, dispatches } being recorded, or null.
     #recording = null;
     // Submits that have not run yet: { value, commandBuffer, held, stamps }.
     #inFlight = [];
@@ -44,17 +50,9 @@ export class Commands {
         this.#context = context;
         this.#onLost = onLost;
         this.#timing = timing;
-        const { driver: { vk, structure }, device, physical } = context;
-        const handle = new BigUint64Array(1);
-        vk.vkGetDeviceQueue(device, physical.family, 0, handle);
-        this.#queue = handle[0];
-        check(vk.vkCreateCommandPool(device, structure("VkCommandPoolCreateInfo", { "flags": RESET_COMMAND_BUFFER, "queueFamilyIndex": physical.family }).bytes, null, handle), "vkCreateCommandPool");
-        this.#pool = handle[0];
-        const timeline = structure("VkSemaphoreTypeCreateInfo", { "semaphoreType": SEMAPHORE_TIMELINE, "initialValue": 0 });
-        check(vk.vkCreateSemaphore(device, structure("VkSemaphoreCreateInfo", { "pNext": timeline }).bytes, null, handle), "vkCreateSemaphore");
-        this.#semaphore = handle[0];
+        ({ "queue": this.#queue, "pool": this.#pool, "semaphore": this.#semaphore } = openQueue(context));
         this.#hazards = new Hazards(context);
-        this.#toHost = structure("VkMemoryBarrier", { "srcAccessMask": MEMORY_WRITE, "dstAccessMask": HOST_READ });
+        this.#toHost = context.driver.structure("VkMemoryBarrier", { "srcAccessMask": MEMORY_WRITE, "dstAccessMask": HOST_READ });
     }
 
     // True if work was recorded since the last submit.
@@ -91,6 +89,9 @@ export class Commands {
         vk.vkCmdDispatch(commandBuffer, x, y, z);
         if (timed) {
             stamps.after(commandBuffer, timing.label);
+        }
+        if (++this.#recording.dispatches === FLUSH) {
+            this.submit();
         }
     }
 
@@ -206,7 +207,7 @@ export class Commands {
                 [commandBuffer] = handle;
             }
             check(vk.vkBeginCommandBuffer(commandBuffer, structure("VkCommandBufferBeginInfo", { "flags": ONE_TIME_SUBMIT }).bytes), "vkBeginCommandBuffer");
-            this.#recording = { commandBuffer, "held": [], "stamps": null, "pipeline": null };
+            this.#recording = { commandBuffer, "held": [], "stamps": null, "pipeline": null, "dispatches": 0 };
             this.#hazards.reset();
         }
         return this.#recording;
