@@ -28,7 +28,8 @@ export function describe(driver, handle) {
         // Older than Vulkan 1.3, which the structures below need: it is not listed (instance.js).
         return found;
     }
-    return { ...found, ...propertiesOf(driver, handle), "features": featuresOf(driver, handle), ...queuesAndMemoryOf(driver, handle) };
+    const properties = propertiesOf(driver, handle);
+    return { ...found, ...properties, "features": featuresOf(driver, handle, properties.subgroupSize), ...queuesAndMemoryOf(driver, handle) };
 }
 
 function propertiesOf({ vk, structure }, handle) {
@@ -60,11 +61,13 @@ function propertiesOf({ vk, structure }, handle) {
     };
 }
 
-// The features of a device, by the backend's names; `missing`, the REQUIRED ones it lacks.
-function featuresOf({ vk, structure }, handle) {
+// The features of a device, by the backend's names; `missing`, the REQUIRED ones it lacks. The
+// matrix units' only with subgroups of 32 invocations, which the kernels on them are written for
+// (NVIDIA's warps; kernels/matrix-product.js, attention-matrices.js).
+function featuresOf({ vk, structure }, handle, subgroupSize) {
     const extensions = extensionsOf({ vk, structure }, handle);
     // The extensions' structures are chained only where the device has them.
-    const matrix = extensions.has("VK_KHR_cooperative_matrix") ? structure("VkPhysicalDeviceCooperativeMatrixFeaturesKHR") : null;
+    const matrix = extensions.has("VK_KHR_cooperative_matrix") && subgroupSize === 32 ? structure("VkPhysicalDeviceCooperativeMatrixFeaturesKHR") : null;
     const bfloat16 = extensions.has("VK_KHR_shader_bfloat16") ? structure("VkPhysicalDeviceShaderBfloat16FeaturesKHR", { "pNext": matrix }) : null;
     const v13 = structure("VkPhysicalDeviceVulkan13Features", { "pNext": bfloat16 ?? matrix });
     const v12 = structure("VkPhysicalDeviceVulkan12Features", { "pNext": v13 });

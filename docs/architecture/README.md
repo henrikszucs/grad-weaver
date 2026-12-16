@@ -218,7 +218,9 @@ src/
                            compileWgsl()); kernels/ (index.js registers them through register.js, which
                            "cuda" registers them with too, WebGPU's list of kernels among them,
                            helpers.js: a source's pipeline and its kernels of one shader or several, elementwise.js: the emitter's EXPRESSION table and fused groups,
-                           matrix-product.js: matmul of 16-bit floats on the matrix units,
+                           matrix-product.js: matmul of 16-bit floats on the matrix units, attention-matrices.js,
+                           attention-grad-matrices.js, attention-keys-matrices.js and attention-parts.js: attention
+                           and its gradient on them,
                            shader.js: the Shader, which shares WebGPU's helpers of f32, math64.js with
                            trig64.js and f64.js: the functions of float64)
         gpu/               what every GPU backend can share: ffi.js (the runtime's FFI, Node's, Deno's or

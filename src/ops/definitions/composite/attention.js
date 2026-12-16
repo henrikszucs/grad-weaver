@@ -10,7 +10,7 @@ import { getDType, promote, sameDType } from "../../../core/dtype/index.js";
 import { isBatch } from "../../../core/graph/batch.js";
 import { broadcastsTo, formatShape, sizeOf } from "../../../core/graph/shape.js";
 import { defineOp } from "../../registry.js";
-import { inDType } from "../rules.js";
+import { inDType, productGradient } from "../rules.js";
 
 // What a hidden score becomes: so far below any real score that softmax gives it a weight of 0.
 // Finite, because a GPU may assume that its arithmetic sees no infinities. A step whose every
@@ -99,14 +99,19 @@ export function mixedValues(ops, weights, value, dtype) {
 
 /**
  * True where attention of a dtype and of sequences of these shapes (query, key, value) is one op
- * with kernels of its own and a gradient of its own: float32 or float64 (what the kernels take),
- * and heads of up to 32 numbers, or up to 64 where the weights of a head, steps x positions of
- * them, are many (2^20 or more), and the memory they take is what costs. Elsewhere it is its
- * decomposition, forward and backward, which a GPU then runs faster: its kernels keep a row of a
- * head in an invocation's registers, which a wide head fills.
+ * with kernels of its own and a gradient of its own: float32 or float64, and heads of up to 32
+ * numbers, or up to 64 where the weights of a head, steps x positions of them, are many (2^20 or
+ * more), and the memory they take is what costs (elsewhere its decomposition runs faster on a GPU:
+ * those kernels keep a row of a head in an invocation's registers, which a wide head fills); or
+ * float16 and bfloat16 with heads of a multiple of 16 numbers, up to 64, which the GPUs' matrix
+ * units take (backend/vulkan/kernels/attention-matrices.js). Elsewhere it is its decomposition,
+ * forward and backward.
  */
 export function fusesWell(dtype, [, steps, , keyDim], [, positions], [, , , valueDim]) {
     const widest = Math.max(keyDim, valueDim);
+    if (dtype === "float16" || dtype === "bfloat16") {
+        return positions > 0 && keyDim % 16 === 0 && valueDim % 16 === 0 && widest <= 64;
+    }
     return (dtype === "float32" || dtype === "float64") && positions > 0
         && (widest <= 32 || (widest <= 64 && steps * positions >= 2 ** 20));
 }
@@ -129,10 +134,11 @@ defineOp({
     "dtype": ([query, key, value, mask]) => attentionDType("attention", query, key, value, mask),
     "kernelInputs": ([query, key, value, mask], output, shapes) => takesSequences([query, key, value], mask, output, shapes),
     "decompose": (ops, [query, key, value, mask], { causal }) => mixedValues(ops, attentionWeights(ops, query, key, allowedOf(ops, query, key, mask, causal)), value, query.dtype),
-    // From the inputs, the result and its gradient, all three gradients in one op, cut apart.
+    // From the inputs, the result and its gradient, all three gradients in one op, cut apart; of
+    // 16-bit sequences, the gradient rounded to their dtype, as a product's (productGradient()).
     // Where attention does not fuse well, through the decomposition (null).
     "grad": (ops, [query, key, value, mask], [output], [gradient], { causal }) => (fusesWell(query.dtype, query.shape, key.shape, value.shape)
-        ? [...cutGradients(ops, ops.attentionGrad(query, key, value, mask, output, gradient, causal), query, key, value), null]
+        ? [...cutGradients(ops, ops.attentionGrad(query, key, value, mask, output, productGradient(ops, gradient, output), causal), query, key, value), null]
         : null)
 });
 

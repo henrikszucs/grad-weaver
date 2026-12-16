@@ -1,0 +1,152 @@
+// attentionGrad of bfloat16 or float16 sequences on the GPU's matrix units, after
+// FlashAttention-2's backward pass, in three passes (attention-matrices.js has the forward one and
+// what they share): the first finds each step's statistics into scratch memory (softmax's largest
+// score and sum, as the forward pass finds them, and g . o); the second, the query's gradient, a
+// workgroup per 64 steps walking over the positions (attention-keys-matrices.js has the third, the
+// key's and the value's). With them, a weight is exp(score - largest) / sum, and a score's
+// gradient w (g . v - g . o), 0 where the pair is hidden. A subgroup's scores, and its gradients
+// times the values, go through workgroup memory, where two invocations a step find the weights and
+// the scores' gradients, which they write in 16 bits for the matrix units: dq = sum of dS k. The
+// result holds each sample's gradients of the query, the key and the value one after the other, in
+// the sequences' dtype, as attentionGrad's decomposition lays them out.
+
+import { attentionGeometry } from "../../gpu/geometry.js";
+import { maskAllows } from "../../webgpu/shaders/attention.js";
+import { shaderFor } from "../../webgpu/wgsl/index.js";
+import { BLOCK, bindings, GRADIENT, KEY, LANES, load, MASK, matrixType, OUTPUT, prologue, QUERY, sampleOf, scoreLines, strideOf, T, tileLines, VALUE, WARPS, wordFunctions, writtenLines } from "./attention-parts.js";
+import { keysPass } from "./attention-keys-matrices.js";
+
+const HALF = BLOCK / 2;
+// The first pass: each step's statistics, vec4f(largest, sum (0 where every position is hidden), g . o, 0).
+function statsPass(node, target) {
+    const shader = shaderFor(target);
+    const geometry = attentionGeometry(node);
+    const { batch, steps, heads, keyDim, positions, valueDim, causal } = geometry;
+    const type = matrixType(node.inputs[QUERY].dtype);
+    const [SQ, SK, SS] = [strideOf(keyDim), strideOf(keyDim), BLOCK + 4];
+    const start = prologue(shader, node, steps);
+    const allowed = (p) => `${p} < end && ${causal ? `${p} <= r && ` : ""}${maskAllows(geometry, "input2", "r", p)}`;
+    const exchange = (name) => ["    workgroupBarrier();", `    partial[lane] = ${name};`, "    workgroupBarrier();", `    ${name} += partial[lane ^ 1u];`];
+    const lines = [
+        ...bindings(shader, [QUERY, KEY, MASK, OUTPUT, GRADIENT], "read_write", false),
+        `var<workgroup> queries: array<vec4<u32>, ${BLOCK * SQ}>;`,
+        `var<workgroup> keys: array<vec4<u32>, ${BLOCK * SK}>;`,
+        `var<workgroup> scores: array<f32, ${WARPS * T * SS}>;`,
+        `var<workgroup> partial: array<f32, ${LANES}>;`,
+        ...wordFunctions(shader, node.inputs[QUERY].dtype),
+        ...start.lines,
+        `    let r = min(row, ${steps - 1}u);`,
+        `    let subgroupRows = warp * ${T * SS}u;`,
+        `    let at = subgroupRows + local * ${SS}u;`,
+        ...tileLines("queries", "input0", "first", steps, heads, keyDim),
+        "    workgroupBarrier();",
+        ...Array.from({ "length": keyDim / T }, (_, kk) => `    let query${kk} = ${load("left", type, "queries", `warp * ${T * SQ}u + ${kk * 2}`, SQ)};`),
+        "    var largest = 0.0;",
+        "    var total = 0.0;",
+        "    var seen = false;",
+        `    let end = ${causal ? `min(${positions}u, first + ${BLOCK}u)` : `${positions}u`};`,
+        `    for (var start = 0u; start < end; start += ${BLOCK}u) {`,
+        "        workgroupBarrier();",
+        ...tileLines("keys", "input1", "start", positions, heads, keyDim).map((line) => `    ${line}`),
+        "        workgroupBarrier();",
+        ...scoreLines("score", type, "query", "keys", SK, keyDim, SS),
+        "        workgroupBarrier();",
+        "        var blockLargest = -3.0e38;",
+        `        for (var c = 0u; c < ${HALF}u; c++) {`,
+        `            if (${allowed(`start + side * ${HALF}u + c`)}) {`,
+        `                blockLargest = max(blockLargest, scores[at + side * ${HALF}u + c]);`,
+        "            }",
+        "        }",
+        "        partial[lane] = blockLargest;",
+        "        workgroupBarrier();",
+        "        blockLargest = max(blockLargest, partial[lane ^ 1u]);",
+        "        if (blockLargest > -3.0e38) {",
+        "            let newLargest = select(blockLargest, max(largest, blockLargest), seen);",
+        "            total *= select(1.0, exp(largest - newLargest), seen);",
+        "            largest = newLargest;",
+        "            seen = true;",
+        `            for (var c = 0u; c < ${HALF}u; c++) {`,
+        `                if (${allowed(`start + side * ${HALF}u + c`)}) {`,
+        `                    total += exp(scores[at + side * ${HALF}u + c] - largest);`,
+        "                }",
+        "            }",
+        "        }",
+        "    }",
+        ...exchange("total"),
+        // g . o, a side's half of each, then the other's.
+        `    let from = ((b * ${steps}u + r) * ${heads}u + h) * ${valueDim / 8}u + side * ${valueDim / 16}u;`,
+        "    var product = 0.0;",
+        `    for (var v = 0u; v < ${valueDim / 16}u; v++) {`,
+        "        let o = input3[from + v];",
+        "        let g = input4[from + v];",
+        "        product += dot(unpack(o.xy), unpack(g.xy)) + dot(unpack(o.zw), unpack(g.zw));",
+        "    }",
+        ...exchange("product"),
+        `    if (row < ${steps}u && side == 0u) {`,
+        `        stats[(b * ${steps}u + row) * ${heads}u + h] = vec4f(largest, select(0.0, total, seen), product, 0.0);`,
+        "    }",
+        "}"
+    ];
+    return { "source": shader.source(lines), "workgroups": start.workgroups, "count": batch * steps * heads, "inputs": [QUERY, KEY, MASK, OUTPUT, GRADIENT], "result": false };
+}
+
+// The second pass: the query's gradient, dq = sum over the positions of dS k.
+function queryPass(node, target) {
+    const shader = shaderFor(target);
+    const geometry = attentionGeometry(node);
+    const { batch, steps, heads, keyDim, positions, valueDim, causal } = geometry;
+    const type = matrixType(node.inputs[QUERY].dtype);
+    const [SQ, SK, SV, SG, SP] = [strideOf(keyDim), strideOf(keyDim), strideOf(valueDim), strideOf(valueDim), strideOf(BLOCK)];
+    const SS = Math.max(BLOCK, keyDim) + 4;
+    const start = prologue(shader, node, steps);
+    const column = (c) => `start + side * ${HALF}u + ${c}u`;
+    const allowed = (c) => `${column(c)} < end && ${causal ? `${column(c)} <= r && ` : ""}${maskAllows(geometry, "input3", "r", column(c))}`;
+    const columns = Array.from({ "length": HALF }, (_, c) => c);
+    const lines = [
+        ...bindings(shader, [QUERY, KEY, VALUE, MASK, GRADIENT], "read"),
+        `var<workgroup> tileA: array<vec4<u32>, ${BLOCK * Math.max(SQ, SK)}>;`,
+        `var<workgroup> tileB: array<vec4<u32>, ${BLOCK * Math.max(SG, SV)}>;`,
+        `var<workgroup> scores: array<f32, ${WARPS * T * SS}>;`,
+        `var<workgroup> weights: array<vec4<u32>, ${WARPS * T * SP}>;`,
+        ...wordFunctions(shader, node.inputs[QUERY].dtype),
+        ...start.lines,
+        `    let r = min(row, ${steps - 1}u);`,
+        `    let subgroupRows = warp * ${T * SS}u;`,
+        `    let at = subgroupRows + local * ${SS}u;`,
+        ...tileLines("tileA", "input0", "first", steps, heads, keyDim),
+        ...tileLines("tileB", "input4", "first", steps, heads, valueDim),
+        "    workgroupBarrier();",
+        ...Array.from({ "length": keyDim / T }, (_, kk) => `    let query${kk} = ${load("left", type, "tileA", `warp * ${T * SQ}u + ${kk * 2}`, SQ)};`),
+        ...Array.from({ "length": valueDim / T }, (_, dd) => `    let gradient${dd} = ${load("left", type, "tileB", `warp * ${T * SG}u + ${dd * 2}`, SG)};`),
+        `    let statistics = stats[(b * ${steps}u + r) * ${heads}u + h];`,
+        ...Array.from({ "length": keyDim / T }, (_, kk) => `    var dq${kk} = subgroup_matrix_result<f32, ${T}, ${T}>(0.0);`),
+        `    let end = ${causal ? `min(${positions}u, first + ${BLOCK}u)` : `${positions}u`};`,
+        `    for (var start = 0u; start < end; start += ${BLOCK}u) {`,
+        "        workgroupBarrier();",
+        ...[...tileLines("tileA", "input1", "start", positions, heads, keyDim), ...tileLines("tileB", "input2", "start", positions, heads, valueDim)].map((line) => `    ${line}`),
+        "        workgroupBarrier();",
+        ...scoreLines("score", type, "query", "tileA", SK, keyDim, SS),
+        "        workgroupBarrier();",
+        ...columns.map((c) => `        let w${c} = select(0.0, exp(scores[at + side * ${HALF}u + ${c}u] - statistics.x) / statistics.y, ${allowed(c)});`),
+        "        workgroupBarrier();",
+        ...scoreLines("product", type, "gradient", "tileB", SV, valueDim, SS),
+        "        workgroupBarrier();",
+        ...Array.from({ "length": HALF / 8 }, (_, g) => `        weights[warp * ${T * SP}u + local * ${SP}u + side * ${HALF / 8}u + ${g}u] = vec4<u32>(${[0, 2, 4, 6].map((k) => `pack(${[k, k + 1].map((e) => `w${8 * g + e} * (scores[at + side * ${HALF}u + ${8 * g + e}u] - statistics.z)`).join(", ")})`).join(", ")});`),
+        "        workgroupBarrier();",
+        ...Array.from({ "length": keyDim / T }, (_, kk) => Array.from({ "length": BLOCK / T }, (_, jj) => `        dq${kk} = subgroupMatrixMultiplyAccumulate(${load("left", type, "weights", `warp * ${T * SP}u + ${jj * 2}`, SP)}, ${load("right", type, "tileA", jj * T * SK + kk * 2, SK)}, dq${kk});`)).flat(),
+        "    }",
+        "    workgroupBarrier();",
+        ...writtenLines(Array.from({ "length": keyDim / T }, (_, kk) => `dq${kk}`), keyDim, SS, "result", `(b * ${sampleOf(geometry)}u + (row * ${heads}u + h) * ${keyDim}u) / 8u`, `row < ${steps}u`),
+        "}"
+    ];
+    return { "source": shader.source(lines), "workgroups": start.workgroups, "count": batch * steps * heads, "inputs": [QUERY, KEY, VALUE, MASK, GRADIENT], "result": true };
+}
+
+/** attentionGrad's passes on the matrix units, and the scratch memory of the statistics. */
+export function attentionGradMatricesPasses(node, target) {
+    const { batch, steps, heads } = attentionGeometry(node);
+    return {
+        "passes": [statsPass(node, target), queryPass(node, target), keysPass(node, target)],
+        "scratch": Math.max(1, batch * steps * heads) * 16
+    };
+}

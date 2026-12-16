@@ -64,8 +64,8 @@ export namespace precision {
      * A new model with the dtypes of `plan`; the model itself does not change. A plan rounds
      * values: each op of the new model calculates in the dtype it did, from values rounded to the
      * plan's dtypes (where it reads them directly, they take less memory; where it cannot, it gets
-     * them back in its own dtype), but the matrix products of a layer whose outputs the plan
-     * makes "float16" or "bfloat16", which calculate in that dtype (operands rounded to it,
+     * them back in its own dtype), but the matrix products and attention of a layer whose outputs
+     * the plan makes "float16" or "bfloat16", which calculate in that dtype (operands rounded to it,
      * float32 sums on a GPU), forward and backward, as PyTorch's autocast has them, so that GPUs
      * run them on their matrix units. So the new model's results are those of the model with its
      * weights and layer outputs rounded ("fake quantization"), and such products rounded, bit for

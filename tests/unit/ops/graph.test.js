@@ -809,7 +809,12 @@ test("attention is one op with a gradient of its own where that pays, and its de
     assert.equal(fusesWell("float32", ...sequences(64, 64, 64)), false, "wide heads, short sequences");
     assert.equal(fusesWell("float32", ...sequences(1024, 1024, 64)), true, "wide heads, long sequences");
     assert.equal(fusesWell("float32", ...sequences(4096, 4096, 128)), false, "too wide");
-    assert.equal(fusesWell("float16", ...sequences(64, 64, 16)), false, "a dtype the kernels do not take");
+    // 16-bit floats with heads of a multiple of 16, up to 64: the matrix units' kernels.
+    assert.equal(fusesWell("float16", ...sequences(64, 64, 16)), true);
+    assert.equal(fusesWell("bfloat16", ...sequences(64, 64, 64, 32)), true);
+    assert.equal(fusesWell("bfloat16", ...sequences(64, 64, 24)), false, "not a multiple of 16");
+    assert.equal(fusesWell("float16", ...sequences(1024, 1024, 128)), false, "too wide");
+    assert.equal(fusesWell("int32", ...sequences(64, 64, 16)), false, "a dtype the kernels do not take");
     // The gradient: the ops of attention's gradient, or the decomposition's.
     const gradientOps = (keyDim) => {
         const { graph, ops } = newGraph();
