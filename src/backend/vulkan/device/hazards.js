@@ -6,12 +6,10 @@
 // earlier submits. Commands without a hazard between them run side by side, but for large
 // dispatches, which run alone.
 
+import { ALL_COMMANDS, MEMORY_READ, MEMORY_WRITE } from "../driver/flags.js";
+
 // The workgroups of a dispatch that runs alone, after a barrier, wherever there is work before it.
 const LARGE_DISPATCH = 128;
-
-const ALL_COMMANDS = 0x10000;
-const MEMORY_READ = 0x8000;
-const MEMORY_WRITE = 0x10000;
 
 const overlaps = (a, b) => a.buffer === b.buffer && a.start < b.end && b.start < a.end;
 

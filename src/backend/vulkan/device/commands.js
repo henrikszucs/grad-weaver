@@ -8,21 +8,12 @@
 // While a tool times the dispatches (the device's `timing`), each submit has timestamps of its
 // own (timestamps.js).
 
+import { ALL_COMMANDS, BIND_POINT_COMPUTE, HOST, HOST_READ, MEMORY_WRITE, ONE_TIME_SUBMIT, RESET_COMMAND_BUFFER, SEMAPHORE_TIMELINE, STAGE_COMPUTE } from "../driver/flags.js";
 import { owned } from "../driver/layouts.js";
 import { check, VK_ERROR_DEVICE_LOST } from "../driver/results.js";
 import { Hazards } from "./hazards.js";
 import { Poller } from "../../gpu/polls.js";
 import { Timestamps } from "./timestamps.js";
-
-const RESET_COMMAND_BUFFER = 0x2;
-const ONE_TIME_SUBMIT = 0x1;
-const BIND_POINT_COMPUTE = 1;
-const STAGE_COMPUTE = 0x20;
-const ALL_COMMANDS = 0x10000;
-const HOST = 0x4000;
-const MEMORY_WRITE = 0x10000;
-const HOST_READ = 0x2000;
-const SEMAPHORE_TIMELINE = 1;
 
 export class Commands {
     #context;
@@ -108,6 +99,19 @@ export class Commands {
         this.#begin().held.push(release);
     }
 
+    // Calls `release()` once the work recorded and sent so far has run (at once where there is
+    // none), or the device has gone: what that work may still use (a block of memory) is
+    // destroyed then.
+    afterWork(release) {
+        this.#reclaim();
+        const holder = this.#recording ?? this.#inFlight.at(-1);
+        if (holder) {
+            holder.held.push(release);
+        } else {
+            release();
+        }
+    }
+
     /**
      * Sends the recorded work. Returns the value the semaphore reaches once it has run (until()),
      * that of the last submit where nothing was recorded. Throws a VulkanError where the queue
@@ -163,7 +167,13 @@ export class Commands {
             this.#recording = null;
             this.#context.driver.vk.vkResetCommandBuffer(commandBuffer, 0);
             this.#free.push(commandBuffer);
-            held.forEach((release) => release());
+            // What it held may still be used by work sent before it: let go of with that.
+            const last = this.#inFlight.at(-1);
+            if (last) {
+                last.held.push(...held);
+            } else {
+                held.forEach((release) => release());
+            }
             stamps?.finish(null);
         }
     }

@@ -62,7 +62,7 @@ export class VulkanDevice {
         this.#commands = new Commands(context, (reason) => {
             this.#lost ??= reason;
         }, () => this.timing);
-        this.#memory = new Blocks(context, { "required": DEVICE_LOCAL, "avoided": HOST_VISIBLE }, BLOCK);
+        this.#memory = new Blocks(context, { "required": DEVICE_LOCAL, "avoided": HOST_VISIBLE }, BLOCK, (release) => this.#commands.afterWork(release));
         this.#transfers = new Transfers(context, this.#commands, this.target);
         this.#pipelines = new Pipelines(context, this.target.pushBytes);
     }
@@ -118,7 +118,8 @@ export class VulkanDevice {
     }
 
     // Frees a buffer once. Work recorded before may still use it: work recorded after is ordered
-    // after that (commands.js), so its memory may be given out again at once.
+    // after that (commands.js), so its memory may be given out again at once; a block it leaves
+    // empty is destroyed only once that work has run (memory.js).
     free(buffer) {
         const size = this.#sizes.get(buffer);
         if (size !== undefined) {

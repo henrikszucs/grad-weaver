@@ -45,6 +45,10 @@ export class Blocks {
     #context;
     #kind;
     #ranges;
+    // Calls a function once the work that may use a block has run, or null (commands.js).
+    #later;
+    // Blocks left empty, taken out of use, and destroyed once that work has run.
+    #retiring = new Set();
 
     /**
      * - context:   { driver, device, physical, resource } of the device
@@ -52,11 +56,16 @@ export class Blocks {
      *              `mapped`: true to map each block for the host, and `spare`: true to keep the
      *              largest dedicated block let go of for the next large range it fits
      * - blockSize: the bytes of a shared block
+     * - later:     a function that calls its argument once the work recorded and sent so far has
+     *              run (Commands' afterWork()): a block left empty is destroyed then, since work
+     *              that still uses its memory would lose the device; or null, for memory whose
+     *              ranges are given back only after their work has run (staging)
      */
-    constructor(context, kind, blockSize) {
+    constructor(context, kind, blockSize, later = null) {
         this.#context = context;
         this.#kind = kind;
-        this.#ranges = new BlockRanges({ blockSize, "spare": Boolean(kind.spare), "make": (size) => this.#newBlock(size), "unmake": (block) => this.#destroyBlock(block) });
+        this.#later = later;
+        this.#ranges = new BlockRanges({ blockSize, "spare": Boolean(kind.spare), "make": (size) => this.#newBlock(size), "unmake": (block) => this.#retire(block) });
     }
 
     /**
@@ -76,13 +85,31 @@ export class Blocks {
         this.#ranges.release(range);
     }
 
-    // The bytes of device memory the blocks hold.
+    // The bytes of device memory the blocks hold, those still to be destroyed too.
     get bytes() {
-        return this.#ranges.bytes;
+        return [...this.#retiring].reduce((sum, block) => sum + block.size, this.#ranges.bytes);
     }
 
+    // After the device has stopped, and its commands are gone: every block at once.
     destroy() {
+        this.#later = null;
         this.#ranges.destroy();
+        this.#retiring.forEach((block) => this.#destroyBlock(block));
+        this.#retiring.clear();
+    }
+
+    // A block that no range uses any more: destroyed once the work that may use it has run.
+    #retire(block) {
+        if (this.#later === null) {
+            this.#destroyBlock(block);
+            return;
+        }
+        this.#retiring.add(block);
+        this.#later(() => {
+            if (this.#retiring.delete(block)) {
+                this.#destroyBlock(block);
+            }
+        });
     }
 
     #newBlock(size) {

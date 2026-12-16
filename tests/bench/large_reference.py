@@ -1,5 +1,6 @@
-# The networks of large.mjs in PyTorch, timed the same way: a later training step and a later
-# prediction (the median), on made-up data, in float32. For reading beside large.mjs's numbers.
+# The networks of large.mjs in PyTorch, timed the same way: a later training step, a later
+# evaluation (the loss, without gradients) and a later prediction (the median, after two seconds
+# of each, so that the GPU has reached its clocks), on made-up data, in float32. For reading beside large.mjs's numbers; large_profile_reference.py profiles them.
 #
 #   .venvs/pytorch/Scripts/python tests/bench/large_reference.py            (bin/python elsewhere)
 #   ... --networks resnet50      these networks (comma-separated)
@@ -12,6 +13,11 @@
 #                                (autocast to bfloat16, on tensor cores) with TF32 beside it, as large
 #                                trainings run. tf32 and bf16 also let cuDNN try its algorithms
 #                                (cudnn.benchmark), as training scripts of fixed shapes do
+#   ... --guide                  as PyTorch's tuning guide says besides: channels-last images and
+#                                the optimizer fused into one kernel (fused=True)
+#   ... --compile max-autotune   the model through torch.compile in this mode (default,
+#                                reduce-overhead, max-autotune); it needs Triton, which PyTorch's
+#                                Linux builds bring (WSL), not its Windows ones
 
 import argparse
 import statistics
@@ -87,7 +93,7 @@ def tokens(count):
     return made[:1024].repeat(count, 1), made[1:].repeat(count, 1)
 
 
-sgd = lambda model: torch.optim.SGD(model.parameters(), lr=0.01, momentum=0.9)
+sgd = lambda model, **more: torch.optim.SGD(model.parameters(), lr=0.01, momentum=0.9, **more)
 
 # For each network: its module, a batch of inputs and targets, its optimizer, and the batches
 # of large.mjs.
@@ -101,7 +107,7 @@ NETWORKS = {
     "gpt2": {
         "create": Gpt2,
         "batch": tokens,
-        "optimizer": lambda model: torch.optim.AdamW(model.parameters(), lr=0.0001),
+        "optimizer": lambda model, **more: torch.optim.AdamW(model.parameters(), lr=0.0001, **more),
         "sizes": {"cuda": 4, "cpu": 1},
     },
 }
@@ -115,6 +121,14 @@ def timed(run, device):
     return (time.perf_counter() - start) * 1000
 
 
+def warmed(run, device, seconds=2):
+    """Runs `run` for `seconds`: an idle GPU takes a second or so to reach its clocks, and a
+    median of a few runs from cold is up to 1.7 times too long."""
+    start = time.perf_counter()
+    while time.perf_counter() - start < seconds:
+        timed(run, device)
+
+
 def configure(precision):
     """The arithmetic of --precision (see the top of the file)."""
     if precision != "default":
@@ -123,12 +137,18 @@ def configure(precision):
         torch.backends.cudnn.benchmark = precision in ("tf32", "bf16")
 
 
-def measure(name, device, runs, precision="default"):
+def prepared(name, device, precision="default", guide=False, compiled=None):
+    """A network ready to run: (model, count, step, evaluate, predict), each a function of no
+    arguments that runs once."""
     network = NETWORKS[name]
     count = network["sizes"][device]
     model = network["create"]().to(device)
     x, y = (tensor.to(device) for tensor in network["batch"](count))
-    optimizer = network["optimizer"](model)
+    if guide and x.dim() == 4:
+        model = model.to(memory_format=torch.channels_last)
+        x = x.contiguous(memory_format=torch.channels_last)
+    optimizer = network["optimizer"](model, **({"fused": True} if guide and device == "cuda" else {}))
+    forward = torch.compile(model, mode=compiled) if compiled else model
     # Scores of several positions per sample ([batch, steps, classes]) count one by one.
     loss = lambda scores, targets: nn.functional.cross_entropy(scores.flatten(0, -2), targets.flatten())
 
@@ -136,37 +156,54 @@ def measure(name, device, runs, precision="default"):
     mixed = lambda: torch.autocast(device_type=device, dtype=torch.bfloat16, enabled=precision == "bf16")
 
     def step():
+        model.train()
         optimizer.zero_grad()
         with mixed():
-            value = loss(model(x), y)
+            value = loss(forward(x), y)
         value.backward()
         optimizer.step()
 
-    def predict():
+    def evaluate():
+        model.eval()
         with torch.no_grad(), mixed():
-            model(x)
+            return float(loss(forward(x), y))
 
-    model.train()
-    timed(step, device)
+    def predict():
+        model.eval()
+        with torch.no_grad(), mixed():
+            forward(x)
+
+    return model, count, step, evaluate, predict
+
+
+def measure(name, device, runs, precision="default", guide=False, compiled=None):
+    model, count, step, evaluate, predict = prepared(name, device, precision, guide, compiled)
+
+    warmed(step, device)
     steps = statistics.median(timed(step, device) for _ in range(runs))
-    model.eval()
-    timed(predict, device)
+    warmed(predict, device)
     predictions = statistics.median(timed(predict, device) for _ in range(runs))
+    warmed(evaluate, device)
+    evaluations = statistics.median(timed(evaluate, device) for _ in range(runs))
     parameters = sum(p.numel() for p in model.parameters()) / 1e6
-    print(f"{name} in PyTorch on {device} ({precision}): {parameters:.1f} M parameters, batch {count}; "
+    print(f"{name} in PyTorch on {device} ({precision}{', guide' if guide else ''}{f', compiled {compiled}' if compiled else ''}): {parameters:.1f} M parameters, batch {count}; "
           f"{steps:.1f} ms a step ({steps / count:.1f} ms a sample), "
-          f"{predictions:.1f} ms a batch predicted ({predictions / count:.1f} ms a sample)")
+          f"{predictions:.1f} ms a batch predicted ({predictions / count:.1f} ms a sample), "
+          f"{evaluations:.1f} ms a batch evaluated")
 
 
-parser = argparse.ArgumentParser()
-parser.add_argument("--networks", default=",".join(NETWORKS))
-parser.add_argument("--devices", default="cuda,cpu" if torch.cuda.is_available() else "cpu")
-parser.add_argument("--threads", type=int, default=8)
-parser.add_argument("--runs", type=int, default=5)
-parser.add_argument("--precision", default="default", choices=["default", "float32", "tf32", "bf16"])
-arguments = parser.parse_args()
-torch.set_num_threads(arguments.threads)
-configure(arguments.precision)
-for device in arguments.devices.split(","):
-    for name in arguments.networks.split(","):
-        measure(name, device, arguments.runs, arguments.precision)
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--networks", default=",".join(NETWORKS))
+    parser.add_argument("--devices", default="cuda,cpu" if torch.cuda.is_available() else "cpu")
+    parser.add_argument("--threads", type=int, default=8)
+    parser.add_argument("--runs", type=int, default=5)
+    parser.add_argument("--precision", default="default", choices=["default", "float32", "tf32", "bf16"])
+    parser.add_argument("--guide", action="store_true")
+    parser.add_argument("--compile", default=None, choices=["default", "reduce-overhead", "max-autotune"])
+    arguments = parser.parse_args()
+    torch.set_num_threads(arguments.threads)
+    configure(arguments.precision)
+    for device in arguments.devices.split(","):
+        for name in arguments.networks.split(","):
+            measure(name, device, arguments.runs, arguments.precision, arguments.guide, arguments.compile)

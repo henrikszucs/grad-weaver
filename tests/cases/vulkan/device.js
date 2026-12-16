@@ -19,6 +19,35 @@ export const { cases, add } = caseList();
 
 const VULKAN = { "backend": "vulkan", "options": {} };
 
+// A prediction that leaves its outputs on the device returns before the GPU has run it; the block
+// of its large output (one of its own), freed at once, was destroyed while the work that writes it
+// was still to run, and Vulkan lost the device (found by tests/bench/large-profile.mjs, GPT-2's
+// 823 MB of scores, 2026-12-16).
+add("a large result freed before the work that writes it has run keeps the device: its own block goes once that work has run", async () => {
+    await onResource(VULKAN, async (resource) => {
+        const input = new gw.layers.Input({ "shape": [256] });
+        const output = new gw.layers.Dense({ "units": 65536, "useBias": false, "kernelInitializer": new gw.initializers.Ones() }).connect(input);
+        const model = await gw.model.create({ "inputs": [input], "outputs": [output], "resources": [resource] });
+        const host = new gw.data.Tensor(new Float32Array(256 * 256).fill(0.5), [256, 256]);
+        const x = await host.to(resource);
+        try {
+            // Each result is 64 MB, more than half a block of 64 MiB: a block of its own.
+            for (let run = 0; run < 8; run++) {
+                (await model.predict(x)).dispose();
+            }
+            const scores = await model.predict(host);
+            const values = await scores.data();
+            scores.dispose();
+            check(values.length === 256 * 65536 && values.every((value) => value === 128), "the predictions after it are right");
+            check(getResource(resource).device.alive, "the device is not lost");
+        } finally {
+            x.dispose();
+            host.dispose();
+            await model.dispose();
+        }
+    });
+});
+
 add("buffers are ranges of shared blocks: small ones share one, a large one has its own, a freed one is given out again, and gw.memory() counts what was asked for", async () => {
     await onResource(VULKAN, async (resource) => {
         const { device } = getResource(resource);

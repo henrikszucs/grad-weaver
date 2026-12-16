@@ -27,6 +27,8 @@ How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and Tenso
 | `generation.mjs` | the time of writing a token with shakespeare's network at contexts of 64 and 256: by `predict()` on the whole context, and by a step of the decoding pass (`generation: true`); and a prompt of the whole context fed at once and token by token; on `"js"`, `"wasm"` and WebGPU |
 | `distributed.mjs` | training on two GradWeaver instances, over a test link of a set bandwidth and latency to a worker thread (`tests/helpers/links.js`) or between two computers over TCP: the other instance's resource alone, both with equal shares and with `distribution: "replicas"`, each beside the distribution plan's cost formula |
 | `distributed-compare.mjs` | GradWeaver's distribution beside PyTorch's on two processes of one computer, one CPU thread each by default, joined over TCP on localhost (`distributed_reference.py`): one process; the batch divided, gradients exchanged at every step (PyTorch's DistributedDataParallel); rounds of averaged weights (PyTorch's local SGD); sections in parts (PyTorch's pipelining, GPipe) |
+| `large-profile.mjs` | where the large networks' training step, evaluation and prediction spend their GPU time on `"vulkan"` or `"cuda"`: each dispatch timed by the device, summed by kind of work (products, convolutions, attention, normalization, reductions, the rest) with the TFLOPS or GB/s that the graph's work gives, and by kernel; `large_profile_reference.py` profiles PyTorch's the same way (`torch.profiler`, each kernel given to its aten op) |
+| `large-products.mjs` | every product and convolution of the large networks' training steps one at a time, taken from the model's graph, on `"vulkan"` and `"cuda"` and in PyTorch (`large_products_reference.py`) in float32, TF32 and bfloat16, each repeated for about 40 ms of work so that the GPU keeps its clocks; the step's products and convolutions together |
 | `rounds-accuracy.mjs` | the accuracy of each benchmark trained in rounds (`syncEvery`) on two resources beside one resource's, from the same starting weights |
 | `gradient-accuracy.mjs` | the accuracy of each benchmark trained on two replicas whose gradients are rounded to a smaller dtype (`gradientDType`) beside one resource's, from the same starting weights (`accuracy.mjs` holds what the two share) |
 | `wasm-memory.mjs` | `"wasm"` beyond one WebAssembly memory (4 GiB): a made-up network of 5 GiB of weights predicts, its values in several memories, and what the copies between a device's memories cost a training step |
@@ -707,3 +709,21 @@ The large networks (`large.mjs --backends cuda,vulkan,webgpu --runs 5`; PyTorch'
 | GPT-2 small, a prediction | 240.8 | 238.8 | 283.0 | 59.7 | 59.8 | 44.1 | 23.0 |
 
 Against the same arithmetic (`float32`), GradWeaver's fastest backend takes 1.96 times PyTorch's training step on ResNet-50 and 1.62 times on GPT-2 small; against mixed precision, as such networks are trained, 3.5 times on both. The first part is the float32 kernels' speed (cuBLAS and cuDNN beside ours); the second is the tensor cores, which no GradWeaver backend uses yet. A GPT-2 prediction of GradWeaver's brings the 823 MB of scores to the host, which PyTorch's leaves on the GPU (the GPU's work of it was 78 ms on `"vulkan"`, `webgpu-profile.mjs`).
+
+### The large networks beside PyTorch, step by step, 2026-12-16
+
+Step 1 of [the plan to be faster than PyTorch](../../docs/plans/2026-12-16-faster-than-pytorch.md), which has the findings. On the machine above, every measurement after two seconds of the same work, so that the GPU has its clocks (from cold, a median of ten steps was up to 1.7 times too long; `large_reference.py` warms up so since). GPU time a step, milliseconds (`large-profile.mjs`; PyTorch's `large_reference.py`, which syncs, so its numbers are its steps by the clock):
+
+| | `"vulkan"` | `"cuda"` | PyTorch float32 | TF32 | bfloat16 | bfloat16, `--guide` | bfloat16, `torch.compile` (WSL) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| ResNet-50, a training step | 72.6 | 80.4 | 42.1 | 34.2 | 25.2 | 19.9 | 17.7 |
+| ResNet-50, an evaluation | 14.9 | 15.1 | 13.8 | 11.3 | 7.6 | 6.4 | 4.5 |
+| GPT-2 small, a training step | 321.5 | 340.3 | 197.3 | 162.4 | 88.9 | 81.5 | 81.9 |
+| GPT-2 small, an evaluation | 86.8 | 89.0 | 63.5 | 48.1 | 26.5 | 26.6 | 23.7 |
+
+The products and convolutions of a training step one at a time (`large-products.mjs`, `2026-12-16-large-products.json`), milliseconds for all of them together (TFLOPS):
+
+| | `"vulkan"` | `"cuda"` | PyTorch float32 | TF32 | bfloat16 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| GPT-2 small's 219 products | 199.3 (15.2) | 206.7 (14.7) | 137.9 (22.0) | 96.1 (31.6) | 50.5 (60.1) |
+| ResNet-50's 161 convolutions | 35.7 (10.9) | 40.7 (9.5) | 25.5 (15.3) | 18.3 (21.2) | 9.9 (39.1) |

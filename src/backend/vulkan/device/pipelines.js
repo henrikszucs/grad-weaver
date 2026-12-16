@@ -3,10 +3,10 @@
 // push constants (buffers are reached by their addresses, which the push constants hold). Vulkan
 // compiles a pipeline as it is made, so it is ready at once (compiled() resolves at once).
 
+import { STAGE_COMPUTE } from "../driver/flags.js";
 import { cString } from "../driver/layouts.js";
 import { check } from "../driver/results.js";
 
-const STAGE_COMPUTE = 0x20;
 const ENTRY = cString("main");
 
 export class Pipelines {

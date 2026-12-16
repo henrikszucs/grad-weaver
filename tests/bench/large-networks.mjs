@@ -1,4 +1,5 @@
-// The networks of large.mjs, by name: for each, `create(resource)`, which resolves to its model;
+// The networks of large.mjs, by name: for each, `create(resource, compile)`, which resolves to its
+// model (`compile`: its compile options, if any; large-profile.mjs gives a precision);
 // `sample()`, one made-up sample { x, y } as a dataset's loader returns it; and the batch a
 // step takes on a GPU (`batch`) and on a CPU (`cpuBatch`).
 
@@ -25,7 +26,7 @@ function bottleneck(x, filters, strides, project) {
 }
 
 // ResNet-50 (He et al., 2015) for images of 224 x 224 and 1000 classes: 25.6 million parameters.
-function resnet50(resource) {
+function resnet50(resource, compile = undefined) {
     const input = new L.Input({ "shape": [224, 224, 3] });
     let x = convolution(input, 64, 7, 2);
     x = new L.MaxPooling2D({ "poolSize": 3, "strides": 2, "padding": "same" }).connect(x);
@@ -37,13 +38,13 @@ function resnet50(resource) {
     const scores = new L.Dense({ "units": 1000 }).connect(new L.GlobalAveragePooling2D().connect(x));
     return gw.model.create({
         "inputs": [input], "outputs": [scores], "losses": [new gw.losses.SparseSoftmaxCrossEntropy()],
-        "optimizer": new gw.optimizers.SGD({ "learningRate": 0.01, "momentum": 0.9 }), "resources": [resource]
+        "optimizer": new gw.optimizers.SGD({ "learningRate": 0.01, "momentum": 0.9 }), "resources": [resource], ...(compile ? { compile } : {})
     });
 }
 
 // GPT-2 small (Radford et al., 2019) for 1024 tokens: 12 blocks of width 768 with 12 heads, the
 // scores from the table of the 50,257 tokens (tied): 124.4 million parameters. No dropout.
-function gpt2(resource) {
+function gpt2(resource, compile = undefined) {
     const [context, width, heads, vocabulary] = [1024, 768, 12, 50257];
     const normalized = (x) => new L.LayerNormalization({ "epsilon": 1e-5 }).connect(x);
     const input = new L.Input({ "shape": [context], "dtype": "int32" });
@@ -58,7 +59,7 @@ function gpt2(resource) {
     const scores = new L.Dense({ "units": vocabulary, "tiedTo": tokens, "useBias": false }).connect(normalized(x));
     return gw.model.create({
         "inputs": [input], "outputs": [scores], "losses": [new gw.losses.SparseSoftmaxCrossEntropy()],
-        "optimizer": new gw.optimizers.AdamW({ "learningRate": 0.0001 }), "resources": [resource]
+        "optimizer": new gw.optimizers.AdamW({ "learningRate": 0.0001 }), "resources": [resource], ...(compile ? { compile } : {})
     });
 }
 
