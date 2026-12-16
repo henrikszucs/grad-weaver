@@ -59,13 +59,14 @@ function dispatcherOf(device, pipeline, workgroups) {
  * if there is any, then the result (unless its `result` is false); a pass of no invocations does
  * not run. Each source is compiled for its batch size (WebGPU's general sources, whose sizes are
  * read from parameters, are not used yet).
- * - dtypes: the dtypes it handles (default: those whose result the GPU calculates exactly)
- * - cost:   its cost estimate for a node, for kernel selection
+ * - dtypes:  the dtypes it handles (default: those whose result the GPU calculates exactly)
+ * - cost:    its cost estimate for a node, for kernel selection
+ * - backend: the backend it is for: "vulkan" (default), or "cuda", whose devices take SPIR-V too
  */
-export function passesKernel(op, build, { dtypes = (dtype) => supports(op, dtype), cost } = {}) {
+export function passesKernel(op, build, { dtypes = (dtype) => supports(op, dtype), cost, backend = "vulkan" } = {}) {
     return {
         op,
-        "backend": "vulkan",
+        backend,
         dtypes,
         ...(cost ? { cost } : {}),
         "create": (node, device) => {

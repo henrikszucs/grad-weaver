@@ -13,6 +13,7 @@ import "../js/index.js";
 import { CudaDevice } from "./device/index.js";
 import { gpuFor, listCudaDevices, listGpus } from "./device/instance.js";
 import { openDriver } from "./driver/index.js";
+import "./kernels.js";
 import { requireCapable } from "./probe.js";
 
 // A PTX ISA, as the "ptx" option gives it: "major.minor".

@@ -108,13 +108,14 @@ add("the probe's kernel, PTX written by hand, calculates on the GPU as the backe
         const buffers = [0, 1, 2].map(() => device.allocate(device.byteLength("float32", COUNT)));
         device.write(buffers[0], inputs.a, "float32");
         device.write(buffers[1], inputs.b, "float32");
-        device.launch(device.kernel(PROBE_PTX, "probe"), [COUNT / 256, 1, 1], [256, 1, 1], buffers.map((buffer) => buffer.address));
+        device.launch(PROBE_PTX, "probe", [COUNT / 256, 1, 1], [256, 1, 1], buffers.map((buffer) => buffer.address));
         const read = device.read(buffers[2], "float32", COUNT);
         await device.submit();
         same(shortfallsOf(await read, true), [], "what the probe finds wrong");
         buffers.forEach((buffer) => device.free(buffer));
-        throws(() => device.kernel(PROBE_PTX.replace("mul.rn.f32", "mul.rn.f33"), "probe"), (error) => error.name === "CudaError" && /CUDA_ERROR_INVALID_PTX/.test(error.message) && /f33|syntax/i.test(error.message), "PTX with an error");
-        throws(() => device.kernel(PROBE_PTX, "nothing"), (error) => /CUDA_ERROR_NOT_FOUND/.test(error.message), "a kernel the module lacks");
+        const nowhere = [COUNT / 256, 1, 1];
+        throws(() => device.launch(PROBE_PTX.replace("mul.rn.f32", "mul.rn.f33"), "probe", nowhere, [256, 1, 1], []), (error) => error.name === "CudaError" && /CUDA_ERROR_INVALID_PTX/.test(error.message) && /f33|syntax/i.test(error.message), "PTX with an error");
+        throws(() => device.launch(PROBE_PTX, "nothing", nowhere, [256, 1, 1], []), (error) => /CUDA_ERROR_NOT_FOUND/.test(error.message), "a kernel the module lacks");
     });
 });
 

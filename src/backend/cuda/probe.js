@@ -59,8 +59,7 @@ export const PROBE_PTX = [
 
 // Compiles the probe's kernel on a device and queues its launch (probeOrRefuse()).
 function compute(device, [a, b, results]) {
-    const kernel = device.kernel(PROBE_PTX, "probe");
-    device.launch(kernel, [COUNT / BLOCK, 1, 1], [BLOCK, 1, 1], [a.address, b.address, results.address]);
+    device.launch(PROBE_PTX, "probe", [COUNT / BLOCK, 1, 1], [BLOCK, 1, 1], [a.address, b.address, results.address]);
 }
 
 /**

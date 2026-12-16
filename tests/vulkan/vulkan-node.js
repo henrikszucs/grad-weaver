@@ -42,9 +42,10 @@ async function openDevices() {
 export async function runCases(cases, { shared = false } = {}) {
     const skip = await skipReason();
     requireOnStrict("a Vulkan device, in a Node that has node:ffi", hasFfi() && skip ? skip : null);
+    // Cases written for any backend that runs SPIR-V take the runner's (cases/vulkan/).
+    gpuBackend.name = "vulkan";
     let devices = {};
     if (shared && !skip) {
-        gpuBackend.name = "vulkan";
         devices = await openDevices();
         after(() => devices.close());
     }

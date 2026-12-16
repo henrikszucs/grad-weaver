@@ -14,12 +14,11 @@ import { Context } from "./context.js";
 import { deviceMemory } from "./memory.js";
 import { Modules } from "./modules.js";
 import { Stream } from "./stream.js";
+import { MAX_BINDINGS, targetOf } from "./target.js";
 import { Transfers } from "./transfers.js";
 
 // Device memory in blocks of 64 MiB; a buffer of more than half of one has a block of its own.
 const BLOCK = 64 * 2 ** 20;
-// The buffers one kernel takes: its parameters, of up to 4 KiB, hold their addresses.
-const MAX_BINDINGS = 256;
 
 // Buffer sizes are multiples of 4 bytes, and never 0, as on the other GPUs.
 const paddedSize = (byteLength) => Math.max(4, Math.ceil(byteLength / 4) * 4);
@@ -32,8 +31,7 @@ export class CudaDevice {
     features = new Set(["float64", "float16", "int16", "int8"]);
     maxBindings = MAX_BINDINGS;
     name;
-    // What kernels are made for: { capability, multiprocessors, warpSize, sharedPerBlock,
-    // sharedPerBlockOptIn, maxThreadsPerBlock, maxGridX, isa } (isa: the newest PTX ISA a kernel may use).
+    // What kernels are made for (target.js): a "vulkan" device's target, and the GPU's own.
     target;
     #resource;
     #context;
@@ -47,18 +45,12 @@ export class CudaDevice {
     #destroyed = false;
     #lost = null;
 
-    /**
-     * - driver:   the driver (../driver/index.js)
-     * - gpu:      the GPU (instance.js listGpus())
-     * - resource: the resource's id
-     * - isa:      the newest PTX ISA its kernels may use, the driver's or a lower cap
-     */
+    // Of the driver (../driver/index.js) and a GPU (instance.js), whose kernels may use PTX ISA `isa`.
     constructor({ driver, gpu, resource, isa }) {
         this.#gpu = gpu;
         this.#resource = resource;
         this.name = gpu.name;
-        const { capability, multiprocessors, warpSize, sharedPerBlock, sharedPerBlockOptIn, maxThreadsPerBlock, maxGridX } = gpu;
-        this.target = Object.freeze({ capability, multiprocessors, warpSize, sharedPerBlock, sharedPerBlockOptIn, maxThreadsPerBlock, maxGridX, isa });
+        this.target = targetOf(gpu, isa);
         const lose = (reason) => {
             this.#lost ??= reason;
         };
@@ -159,18 +151,25 @@ export class CudaDevice {
         this.#call(() => this.#stream.check(this.#context.driver.cu.copyOnDevice(target.address + BigInt(targetOffset), source.address + BigInt(sourceOffset), BigInt(size), this.#stream.handle), "cuMemcpyDtoDAsync_v2"));
     }
 
-    // The kernel `name` of a module of PTX, compiled once while the device lives: a handle for
-    // launch(). The driver compiles it as it is asked for, so the device has no compiled().
-    kernel(source, name) {
+    // The kernel of a SPIR-V module (the "vulkan" backend's kernels'), written as PTX: a handle for
+    // dispatch(). The driver compiles it as it is asked for, so the device has no compiled().
+    pipeline(words) {
         this.#requireAlive();
-        return this.#call(() => this.#modules.kernel(source, name));
+        return this.#call(() => this.#modules.pipeline(words, this.target));
     }
 
-    // Queues a launch of a kernel over a grid of blocks of threads, its parameters 64-bit values
-    // (bigints: the buffers' addresses, sizes), and `shared` bytes of dynamic shared memory.
-    launch(kernel, grid, block, parameters, shared = 0) {
+    // Queues a run of a pipeline over a grid of workgroups, with its push constants (bytes);
+    // `access` is a "vulkan" device's, and the one stream orders all work here.
+    dispatch(handle, constants, grid) {
         this.#requireAlive();
-        this.#call(() => this.#modules.launch(this.#stream, kernel, grid, block, parameters, shared));
+        this.#call(() => this.#modules.dispatch(this.#stream, handle, constants, grid));
+    }
+
+    // Queues a launch of kernel `name` of PTX `source` (written by hand, compiled once) over a grid
+    // of blocks of threads, its parameters 64-bit values (bigints: the buffers' addresses, sizes).
+    launch(source, name, grid, block, parameters) {
+        this.#requireAlive();
+        this.#call(() => this.#modules.launch(this.#stream, this.#modules.kernel(source, name), grid, block, parameters, 0));
     }
 
     /**

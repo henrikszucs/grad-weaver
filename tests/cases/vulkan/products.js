@@ -3,11 +3,12 @@
 // 3090's; lavapipe's takes 4 x 4), for products with enough tiles (blockingOf() in
 // src/backend/webgpu/shaders/tiled.js): matmul, dense and a product of transposes, of sizes that
 // are not multiples of a tile, as the interpreter. The conformance sweep's products are too small
-// to take them. Run in Node by tests/vulkan/vulkan-products.test.js.
+// to take them. Run in Node by tests/vulkan/vulkan-products.test.js, and on "cuda" by
+// tests/cuda/cuda-products.test.js.
 
 import { getResource } from "../../../src/backend/resources.js";
 import { matmulShader } from "../../../src/backend/webgpu/shaders/index.js";
-import { caseList, check, compare, newGraph } from "../webgpu/checks.js";
+import { caseList, check, compare, gpuBackend, newGraph } from "../webgpu/checks.js";
 import { onResource } from "../webgpu/tensors.js";
 
 export const { cases, add } = caseList();
@@ -16,7 +17,7 @@ export const { cases, add } = caseList();
 const values = (count, seed) => Array.from({ "length": count }, (_, k) => ((k * 7919 + seed * 104729) % 33 - 16) / 64);
 
 add("products in the largest blocks the device takes, 8 x 8 results an invocation where it can (matmul, dense, a product of transposes), agree with the interpreter", async () => {
-    await onResource({ "backend": "vulkan", "options": {} }, async (resource) => {
+    await onResource({ "backend": gpuBackend.name, "options": {} }, async (resource) => {
         const { device } = getResource(resource);
         const [M, K, N] = [2050, 70, 2060];
         // The shader of the matmul is made of the largest blocks: of 8 x 8, sums of 8 rows and 2
@@ -40,6 +41,6 @@ add("products in the largest blocks the device takes, 8 x 8 results an invocatio
             "b": [values(K * N, 2), [K, N]],
             "bias": [values(N, 3), [N]],
             "at": [values(K * M, 4), [K, M]]
-        }, { "backend": "vulkan", "tolerance": 1e-5 });
+        }, { "backend": gpuBackend.name, "tolerance": 1e-5 });
     });
 });

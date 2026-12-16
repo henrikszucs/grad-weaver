@@ -168,9 +168,15 @@ src/
                            groups.js with softmax.js, max-grad.js and normalize.js: composite ops, attention.js and
                            attention-grad.js; copies.js and pixels.js with sampling.js: the device's own shaders);
                            kernels/ (index.js registers every kernel, helpers.js: kernels of one draw or several)
-        cuda/              index.js (the backend, being built: its device, no kernels yet;
-                           docs/plans/2026-12-15-cuda-backend.md), dtypes.js (each dtype held as "vulkan"
-                           holds it with every feature), probe.js (the probe's kernel, PTX written by hand);
+        cuda/              index.js (the backend, being built: every op;
+                           docs/plans/2026-12-15-cuda-backend.md), kernels.js ("vulkan"'s kernels,
+                           registered for it), dtypes.js (each dtype held as "vulkan" holds it with every
+                           feature), probe.js (the probe's kernel, PTX written by hand); ptx/ (the writer of
+                           PTX from "vulkan"'s SPIR-V: index.js: writePtx() and the ISA of a target,
+                           reader.js: the module, writer.js: registers, lines and values, control.js:
+                           blocks, branches, phis and calls inlined, globals.js: variables and built-ins,
+                           memory.js: loads, stores and access chains, arithmetic.js, conversions.js,
+                           composites.js, glsl.js: GLSL.std.450, instructions.js: which writes each, types.js);
                            driver/ (index.js: NVIDIA's driver through ../gpu/ffi.js, functions.js: the
                            functions by meaning, the CUDA 13 profile of their symbols, versions.js: drivers
                            taken and refused, the PTX ISA of each, results.js: CUresult and CudaError);
@@ -178,7 +184,7 @@ src/
                            for each call, instance.js: the GPUs and the choice of one, memory.js: device
                            and pinned host memory in blocks, stream.js: the stream, submits as events,
                            polled, transfers.js: through pinned staging memory, modules.js: PTX compiled by
-                           the driver, launches)
+                           the driver, launches, target.js: what kernels are made for, as "vulkan"'s)
         vulkan/            index.js (the backend: its device and its kernels, every op;
                            docs/plans/2026-12-15-vulkan-backend.md), dtypes.js (how the device holds each dtype:
                            its own width where it has the feature, and the type it is calculated in),
@@ -200,7 +206,8 @@ src/
                            expressions.js, types.js, constants.js: folding, builder.js: FunctionBuilder and
                            values, evaluate.js, operators.js, conversions.js, builtins.js, access.js: indexing,
                            statements.js: control flow, program.js: the module's declarations, index.js:
-                           compileWgsl()); kernels/ (index.js registers them, WebGPU's list of kernels too,
+                           compileWgsl()); kernels/ (index.js registers them through register.js, which
+                           "cuda" registers them with too, WebGPU's list of kernels among them,
                            helpers.js: a source's pipeline and its kernels of one shader or several, elementwise.js: the emitter's EXPRESSION table and fused groups,
                            shader.js: the Shader, which shares WebGPU's helpers of f32, math64.js with
                            trig64.js and f64.js: the functions of float64)
@@ -371,9 +378,10 @@ tests/
                            training/, model/, api/, tools/
     conformance/           the conformance sweep on the CPU
     gpu/                   the WebGPU cases in Node, a group of cases/webgpu/ a file (webgpu-node.js runs them)
-    cuda/                  the CUDA cases in Node, a group of cases/cuda/ a file (cuda-node.js runs them)
     vulkan/                the Vulkan cases in Node, a group of cases/vulkan/ a file (vulkan-node.js runs them),
                            and in Deno and Bun (vulkan-runtime.mjs)
+    cuda/                  the CUDA cases in Node, a group of cases/cuda/ (or cases/vulkan/) a file
+                           (cuda-node.js runs them)
     browser/               what Playwright opens: browser-pages.js (the server, the engines), pages/ (the pages)
     reference/             comparisons with Keras and PyTorch
     datasets/, package/, website/   the downloaded datasets; the bundles in dist/; the website

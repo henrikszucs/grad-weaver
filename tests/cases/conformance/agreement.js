@@ -47,6 +47,7 @@ export const SUMS = new Set([
 export const PROMISES = {
     "webgpu": { "specials": true, "signedZeros": true },
     "vulkan": { "specials": true, "signedZeros": true },
+    "cuda": { "specials": true, "signedZeros": true },
     "webgl2": { "specials": true, "signedZeros": true },
     "webgl": { "specials": false, "signedZeros": false }
 };

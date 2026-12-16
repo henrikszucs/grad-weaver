@@ -1,0 +1,136 @@
+// Variables in the PTX writer (writer.js): a function's (declareVariable()), and the module's
+// (declareGlobals()): the invocation's built-ins, read in the preamble; the push constants, the
+// kernel's parameter; workgroup variables, arrays in shared memory; private variables as a
+// function's, held for the whole kernel. A variable is held in registers where every use of it
+// is a load, a store, or an access chain of constant indices (inRegisters()), else in local memory.
+
+import { BuiltIn, Decoration, Op, StorageClass } from "../../vulkan/spirv/enums.js";
+import { store } from "./memory.js";
+import { bitType, layoutOf } from "./types.js";
+import { scalarsOf } from "./writer.js";
+
+const U32 = { "kind": "int", "width": 32, "signed": false };
+const U64 = { "kind": "int", "width": 64, "signed": false };
+const AXES = ["x", "y", "z"];
+
+// True if every use of the variable `root` in `functions` is a load, a store into it, or an access
+// chain of constant indices whose uses are the same: then its scalars are registers.
+function inRegisters(module, functions, root) {
+    const instructions = functions.flatMap((fn) => fn.blocks.flatMap((block) => block.instructions));
+    const derived = new Set([root]);
+    for (const { opcode, operands, result } of instructions) {
+        if (opcode === Op.AccessChain && derived.has(operands[0])) {
+            if (!operands.slice(1).every((id) => module.constants.has(id))) {
+                return false;
+            }
+            derived.add(result);
+        }
+    }
+    // The ids each instruction uses but may not be such a pointer (a load's literals are left out).
+    const used = ({ opcode, operands }) => {
+        if (opcode === Op.Load || opcode === Op.AccessChain) {
+            return [];
+        }
+        return opcode === Op.Store ? [operands[1]] : operands;
+    };
+    return instructions.every((each) => !used(each).some((id) => derived.has(id)));
+}
+
+// Runs `write` with the writer's lines being its preamble's, which runs first.
+function inPreamble(w, write) {
+    const lines = w.lines;
+    w.lines = w.preamble;
+    try {
+        write();
+    } finally {
+        w.lines = lines;
+    }
+}
+
+// A variable of `type`, set from the constant `initializer` (or not set): in registers, or an
+// array of `space` ("local", "shared") whose address is set in the preamble.
+function variable(w, { type, typeId, initializer, registers, space }) {
+    if (registers) {
+        const regs = w.regsOf(type);
+        if (initializer !== undefined) {
+            const from = w.constant(initializer).regs;
+            scalarsOf(type).forEach((scalar, k) => w.emit(`mov.${bitType(scalar)} ${regs[k]}, ${from[k]};`));
+        }
+        return { "pointer": "registers", type, regs };
+    }
+    const { size, align } = layoutOf(type);
+    const symbol = w.symbol(space);
+    const aligned = Math.max(align, 16);
+    w.arrays.push(`    .${space} .align ${aligned} .b8 ${symbol}[${Math.max(size, 1)}];`);
+    const address = w.reg(U64);
+    w.preamble.push(`    mov.u64 ${address}, ${symbol};`);
+    const pointer = { "pointer": "memory", space, address, "offset": 0, type, "align": aligned, typeId };
+    if (initializer !== undefined) {
+        store(w, pointer, w.constant(initializer).regs);
+    }
+    return pointer;
+}
+
+/** Declares a variable of a function (an OpVariable of its first block) in its scope. */
+export function declareVariable(w, scope, { type, result, operands }) {
+    const pointee = w.module.types.get(type).pointee;
+    scope.values.set(result, variable(w, { "type": pointee, "typeId": type, "initializer": operands[1], "registers": inRegisters(w.module, [scope.fn], result), "space": "local" }));
+}
+
+// The registers of a built-in input of the invocation, set in the preamble.
+function builtIn(w, which) {
+    const special = (name, axis) => {
+        const reg = w.reg(U32);
+        w.emit(`mov.u32 ${reg}, %${name}.${axis};`);
+        return reg;
+    };
+    switch (which) {
+        case BuiltIn.GlobalInvocationId:
+            return AXES.map((axis) => {
+                const reg = w.reg(U32);
+                w.emit(`mad.lo.u32 ${reg}, ${special("ctaid", axis)}, ${special("ntid", axis)}, ${special("tid", axis)};`);
+                return reg;
+            });
+        case BuiltIn.LocalInvocationId:
+            return AXES.map((axis) => special("tid", axis));
+        case BuiltIn.WorkgroupId:
+            return AXES.map((axis) => special("ctaid", axis));
+        case BuiltIn.NumWorkgroups:
+            return AXES.map((axis) => special("nctaid", axis));
+        case BuiltIn.LocalInvocationIndex: {
+            const [x, y, z] = AXES.map((axis) => special("tid", axis));
+            const [width, height] = ["x", "y"].map((axis) => special("ntid", axis));
+            const plane = w.reg(U32);
+            const index = w.reg(U32);
+            w.emit(`mad.lo.u32 ${plane}, ${z}, ${height}, ${y};`);
+            w.emit(`mad.lo.u32 ${index}, ${plane}, ${width}, ${x};`);
+            return [index];
+        }
+        default:
+            throw new Error(`SPIR-V to PTX: no built-in ${which}.`);
+    }
+}
+
+/** Declares the module's variables (writer.js globals). */
+export function declareGlobals(w) {
+    for (const [id, { type, storageClass, initializer }] of w.module.variables) {
+        const pointee = type.pointee;
+        let value;
+        if (storageClass === StorageClass.Input) {
+            inPreamble(w, () => {
+                value = { "pointer": "builtin", "type": pointee, "regs": builtIn(w, w.module.decorations.get(id).get(Decoration.BuiltIn)[0]) };
+            });
+        } else if (storageClass === StorageClass.PushConstant) {
+            value = { "pointer": "memory", "space": "param", "address": "constants", "offset": 0, "type": pointee, "align": 8, "typeId": type.id };
+        } else if (storageClass === StorageClass.Workgroup) {
+            value = variable(w, { "type": pointee, "typeId": type.id, "registers": false, "space": "shared" });
+        } else if (storageClass === StorageClass.Private) {
+            inPreamble(w, () => {
+                value = variable(w, { "type": pointee, "typeId": type.id, initializer, "registers": inRegisters(w.module, w.module.functions, id), "space": "local" });
+            });
+        } else {
+            throw new Error(`SPIR-V to PTX: no variables of storage class ${storageClass}.`);
+        }
+        w.globals.set(id, value);
+    }
+}

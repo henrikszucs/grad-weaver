@@ -8,7 +8,7 @@
 
 import vulkan from "../../src/backend/vulkan/index.js";
 import { openInstance } from "../../src/backend/vulkan/device/instance.js";
-import { CaseSkipped } from "../cases/webgpu/checks.js";
+import { CaseSkipped, gpuBackend } from "../cases/webgpu/checks.js";
 
 const GROUPS = {
     "compiler": () => import("../cases/vulkan/compiler.js"),
@@ -19,6 +19,8 @@ const GROUPS = {
 };
 
 const argv = globalThis.Deno?.args ?? globalThis.process.argv.slice(2);
+// Cases written for any backend that runs SPIR-V take the runner's (cases/vulkan/).
+gpuBackend.name = "vulkan";
 const summary = { "pass": 0, "skip": 0, "fail": 0, "missing": null };
 if (await vulkan.isAvailable()) {
     for (const group of argv) {

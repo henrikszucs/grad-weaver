@@ -23,7 +23,7 @@ import { isDownloaded } from "../../datasets/index.mjs";
 import { measure } from "./gradweaver.mjs";
 import { BENCHMARKS, describeResult, samplesOf, WARMUP } from "./workloads.mjs";
 
-const BACKENDS = ["js", "wasm", "webgpu", "vulkan"];
+const BACKENDS = ["js", "wasm", "webgpu", "vulkan", "cuda"];
 const CPU = new Set(["js", "wasm"]);
 
 function parseOptions(args) {

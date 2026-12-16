@@ -1,11 +1,14 @@
 // Modules of PTX on a "cuda" device: each compiled by the driver's JIT (cuModuleLoadDataEx) once a
 // source, its error log in the CudaError where the driver refuses it; their kernels by name; and
-// launches of them on the device's stream. The driver keeps compiled PTX on disk itself (its
+// launches of them on the device's stream: of PTX written by hand with 64-bit parameters, or of a
+// "vulkan" kernel's SPIR-V written as PTX (../ptx/), its push constants its one parameter. The driver keeps compiled PTX on disk itself (its
 // ComputeCache), so a second run compiles little. The device's context must be current
 // (context.js).
 
 import { cell } from "../driver/index.js";
 import { CudaError } from "../driver/results.js";
+import { writePtx } from "../ptx/index.js";
+import { PUSH_BYTES } from "./target.js";
 
 // CUjit_option values (cuda.h): where the JIT writes its errors, and how many bytes it may.
 const ERROR_LOG_BUFFER = 5;
@@ -25,11 +28,27 @@ export class Modules {
     #pointerOf;
     // source -> { handle, kernels: Map(name -> CUfunction) }
     #modules = new Map();
+    // The push constants of a launch, copied in for each: the driver reads them as it launches.
+    #constants = cell(Uint8Array, PUSH_BYTES);
+    #parameters = cell(BigUint64Array, 1);
 
     /** `context` is { driver } of the device. */
     constructor({ driver: { cu, pointerOf } }) {
         this.#cu = cu;
         this.#pointerOf = pointerOf;
+        this.#parameters[0] = pointerOf(this.#constants);
+    }
+
+    /** The kernel of a SPIR-V module, written as PTX for `target`: { kernel, block } for dispatch(). */
+    pipeline(words, target) {
+        const { ptx, workgroupSize } = writePtx(words, target);
+        return { "kernel": this.kernel(ptx, "main"), "block": workgroupSize };
+    }
+
+    /** Queues a run of a pipeline over a grid of workgroups on `stream`, its push constants bytes. */
+    dispatch(stream, { kernel, block }, constants, grid) {
+        this.#constants.set(constants);
+        stream.check(this.#cu.launch(kernel, grid[0], grid[1], grid[2], block[0], block[1], block[2], 0, stream.handle, this.#parameters, null), "cuLaunchKernel");
     }
 
     /** The kernel `name` of the module of PTX `source`, compiled once: a CUfunction for launch(). */

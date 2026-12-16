@@ -1,13 +1,13 @@
 // CUDA cases: tensors on a "cuda" resource. Values move to the GPU and back in every dtype, each in
 // its own width (float64, float16 and the 8- and 16-bit integers too), as the "vulkan" backend
 // holds them on a device with every feature; the GPU cases of tensors on any GPU that need no
-// kernel (cases/webgpu/tensors.js, tensor-datasets.js); and a model on the resource, which has no
-// kernels yet: refused without a fallback, and with one predicts as the CPU, its work on the host.
+// kernel (cases/webgpu/tensors.js, tensor-datasets.js); and a model on the resource, which runs its
+// ops there and predicts as the CPU.
 // Run in Node by tests/cuda/cuda-tensors.test.js.
 
 import gw from "../../../src/index.js";
 import { getResource } from "../../../src/backend/resources.js";
-import { agree, caseList, check, rejects, same } from "../webgpu/checks.js";
+import { agree, caseList, check, same } from "../webgpu/checks.js";
 import { datasetCases } from "../webgpu/tensor-datasets.js";
 import { onResource, tensorCases } from "../webgpu/tensors.js";
 
@@ -59,22 +59,29 @@ add("a tensor moves to the resource and back with its values in every dtype, eac
     });
 });
 
-add("a model on the resource, which has no kernels yet, is refused without a fallback, and with one predicts as the CPU", async () => {
+add("a model on the resource runs its ops there, without a fallback, and predicts as the CPU; inputs on the resource give outputs there", async () => {
     const cpu = await gw.backend.addResource({ "backend": "js" });
     await onResource(CUDA, async (resource) => {
-        const build = (resources, compile) => {
+        const build = (resources) => {
             const input = new gw.layers.Input({ "shape": [3] });
             const output = new gw.layers.Dense({ "name": "dense", "units": 2, "activation": "relu" }).connect(input);
-            return gw.model.create({ "inputs": [input], "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.SGD({ "learningRate": 0.1 }), resources, compile });
+            return gw.model.create({ "inputs": [input], "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.SGD({ "learningRate": 0.1 }), resources });
         };
-        await rejects(build([resource]), (error) => /kernel-missing|no kernel/i.test(`${error.code ?? ""} ${error.message}`), "without a fallback");
-        const onGpu = await build([resource], { "fallback": `resource:${cpu}` });
+        const onGpu = await build([resource]);
         const onCpu = await build([cpu]);
         await onGpu.setWeights(await onCpu.getWeights());
+        // The training step's work on the GPU (its small sums on the host), none on another resource.
+        const kernels = onGpu.plan().nodes.map((node) => node.kernel);
+        check(kernels.some((kernel) => kernel.startsWith("cuda.dense.")) && kernels.every((kernel) => kernel.startsWith("cuda.") || kernel.startsWith("js.") || kernel.startsWith("(")), kernels.join(", "));
         const x = new gw.data.Tensor([1, 2, 3, -1, 0.5, 2], [2, 3]);
-        const fromGpu = await onGpu.predict(await x.to(resource));
-        agree(await fromGpu.data(), Array.from(await (await onCpu.predict(x)).data()), "float32", 1e-6, "the CPU's predictions");
-        [x, fromGpu].forEach((tensor) => tensor.dispose());
+        const expected = Array.from(await (await onCpu.predict(x)).data());
+        const fromHost = await onGpu.predict(x);
+        agree(await fromHost.data(), expected, "float32", 1e-6, "the CPU's predictions");
+        const moved = await x.to(resource);
+        const fromGpu = await onGpu.predict(moved);
+        check(fromGpu.resource === resource, "inputs on the resource give outputs there");
+        agree(await fromGpu.data(), expected, "float32", 1e-6, "and the same values");
+        [x, moved, fromHost, fromGpu].forEach((tensor) => tensor.dispose());
         [onGpu, onCpu].forEach((model) => model.dispose());
     });
     await gw.backend.removeResource(cpu);

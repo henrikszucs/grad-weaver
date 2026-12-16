@@ -5,18 +5,18 @@
 // to integers saturated as Dawn's compiler of WGSL does; round() of halves to even (which
 // lavapipe's RoundEven gets wrong for f64); and the float64 functions of kernels/math64.js within
 // float64's precision of JavaScript's Math across float64's range, sin and cos of the largest
-// numbers too. Run in Node by tests/vulkan/vulkan-compiler.test.js.
+// numbers too. Run in Node by tests/vulkan/vulkan-compiler.test.js, and on "cuda", whose writer of
+// PTX they test too, by tests/cuda/cuda-compiler.test.js.
 
 import { getResource } from "../../../src/backend/resources.js";
 import { erf } from "../../../src/ops/reference/functions.js";
 import { compileWgsl } from "../../../src/backend/vulkan/wgsl/index.js";
 import { Shader } from "../../../src/backend/vulkan/kernels/shader.js";
-import { caseList, check, same } from "../webgpu/checks.js";
+import { caseList, check, gpuBackend, same } from "../webgpu/checks.js";
 import { onResource } from "../webgpu/tensors.js";
 
 export const { cases, add } = caseList();
 
-const VULKAN = { "backend": "vulkan", "options": {} };
 
 /**
  * Runs `main` over `count` invocations on a device: `inputs` are [array, storage type] (bound
@@ -39,7 +39,8 @@ async function runKernel(device, { helpers = "", body, count, inputs, outputs })
     return results.map((values) => Array.from(values));
 }
 
-const onDevice = (run) => onResource(VULKAN, (resource) => run(getResource(resource).device));
+// On a device of the backend the runner names: "vulkan", or "cuda", which writes the SPIR-V as PTX.
+const onDevice = (run) => onResource({ "backend": gpuBackend.name, "options": {} }, (resource) => run(getResource(resource).device));
 
 add("functions, loops of every kind, if and switch, and && kept short before an index, as WGSL runs them", () => onDevice(async (device) => {
     const helpers = [

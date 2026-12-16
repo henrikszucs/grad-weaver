@@ -203,10 +203,10 @@ test("a network learns the 8 x 8 digits on the CPU", { "skip": await skipUnless(
     assert.ok(accuracy >= 0.9, `accuracy ${accuracy}`);
 });
 
-// The GPU backends that train here: "webgpu", and "vulkan" (Node 26.9 or later), where this
-// runtime has them.
+// The GPU backends that train here: "webgpu", and "vulkan" and "cuda" (Node 26.9 or later), where
+// this runtime has them.
 const GPU_BACKENDS = [];
-for (const backend of ["webgpu", "vulkan"]) {
+for (const backend of ["webgpu", "vulkan", "cuda"]) {
     if (await gw.backend.isAvailable(backend)) {
         GPU_BACKENDS.push(backend);
     }

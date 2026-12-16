@@ -4,7 +4,7 @@
 // median), and the memory: what the plan says a step needs, and what the resource holds after.
 // The data is made up; nothing is learned. The networks are in large-networks.mjs.
 //
-//   node tests/bench/large.mjs                         every network on "webgpu", "vulkan" and "wasm"
+//   node tests/bench/large.mjs                         every network on "webgpu", "vulkan", "cuda" and "wasm"
 //   node tests/bench/large.mjs --networks resnet50     these networks (comma-separated)
 //   node tests/bench/large.mjs --backends wasm         these backends (comma-separated)
 //   node tests/bench/large.mjs --threads 8             threads of the CPU backends (default 8)
@@ -20,7 +20,7 @@ import gw from "../../src/index.js";
 import { NETWORKS } from "./large-networks.mjs";
 
 function parse(argv) {
-    const options = { "networks": Object.keys(NETWORKS), "backends": ["webgpu", "vulkan", "wasm"], "threads": 8, "batch": null, "runs": 5, "predict": false };
+    const options = { "networks": Object.keys(NETWORKS), "backends": ["webgpu", "vulkan", "cuda", "wasm"], "threads": 8, "batch": null, "runs": 5, "predict": false };
     for (let index = 0; index < argv.length; index++) {
         const name = argv[index];
         if (name === "--predict") {

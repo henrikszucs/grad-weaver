@@ -8,10 +8,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import "../../../src/index.js";
-import { groupOfOne } from "../../../src/backend/gpu/elementwise.js";
-import { createBuilder } from "../../../src/core/graph/builder.js";
-import { Graph } from "../../../src/core/graph/graph.js";
-import { canEmit, elementwiseOps, elementwiseShader } from "../../../src/backend/vulkan/kernels/elementwise.js";
 import { MATH64 } from "../../../src/backend/vulkan/kernels/math64.js";
 import { Shader } from "../../../src/backend/vulkan/kernels/shader.js";
 import { piBits, TWO_OVER_PI_WORDS } from "../../../src/backend/vulkan/kernels/trig64.js";
@@ -23,6 +19,7 @@ import { parse } from "../../../src/backend/vulkan/wgsl/parser.js";
 import { I32, scalar, U32 } from "../../../src/backend/vulkan/wgsl/types.js";
 import { MAX_F32, MIN_F32, QUANTIZE_F32, RELU_F32, SIGMOID_F32, TANH_F32, WRAP_TO_U32 } from "../../../src/backend/webgpu/wgsl/functions.js";
 import { MATH } from "../../../src/backend/webgpu/wgsl/math.js";
+import { elementwiseKernels } from "./elementwise-kernels.js";
 import { invalidModules, spirvValSkip } from "./spirv-val.js";
 
 // A device with every optional feature and every float control.
@@ -111,55 +108,9 @@ test("every helper of WebGPU's and of the float64 math compiles; a kernel asks f
     assert.ok(!instructions(modules.modI32).some(([opcode]) => opcode === Op.SRem || opcode === Op.SMod), "no OpSRem");
 });
 
-// The node an op makes of an input of `dtype` (and float32 where it takes two), as a kernel's
-// node has it; null where the op does not take the dtype.
-function nodeOf(op, dtype) {
-    const graph = new Graph();
-    const ops = createBuilder(graph);
-    const x = ops.input("x", [2, 3], dtype);
-    const calls = {
-        "select": () => ops.select(ops.input("c", [2, 3], "bool"), x, x),
-        "cast": () => ops.cast(x, "int16"),
-        "quantize": () => ops.quantize(x, ops.input("scale", [1], "float32"), "int8")
-    };
-    try {
-        if (calls[op]) {
-            calls[op]();
-        } else if (["logicalAnd", "logicalOr"].includes(op)) {
-            ops[op](x, x);
-        } else {
-            ops[op](...(ops[op].length >= 2 ? [x, ops.input("y", [2, 3], "float32")] : [x]));
-        }
-    } catch {
-        return null;
-    }
-    const node = graph.nodes.at(-1);
-    const value = ({ shape, dtype: each }) => ({ shape, "dtype": each });
-    return { "inputs": node.inputs.map(value), "output": value(node.outputs[0]), "attrs": node.attrs };
-}
-
-// The element-wise emitter's kernel of every op in every dtype the device calculates, compiled:
-// { "op of dtype": words }.
-function elementwiseKernels() {
-    const dtypes = ["float32", "float64", "float16", "bfloat16", "fp8_e4m3", "int8", "uint8", "int16", "uint16", "int32", "uint32", "bool", "int4", "uint3"];
-    const kernels = {};
-    for (const op of elementwiseOps()) {
-        for (const dtype of dtypes) {
-            const node = nodeOf(op, dtype);
-            if (node === null) {
-                continue;
-            }
-            const { group, values, shapes } = groupOfOne(op, node);
-            if (canEmit(group.members[0], { values })) {
-                kernels[`${op} of ${dtype}`] = compileWgsl(elementwiseShader(group, values, shapes, TARGET).source, TARGET).words;
-            }
-        }
-    }
-    return kernels;
-}
 
 test("the element-wise emitter's kernel of every op compiles in every dtype the device calculates", () => {
-    const kernels = elementwiseKernels();
+    const kernels = elementwiseKernels(TARGET);
     for (const [label, words] of Object.entries(kernels)) {
         assert.equal(words[0], MAGIC, label);
     }
@@ -189,7 +140,7 @@ test("spirv-val finds the compiled kernels valid for Vulkan 1.3: the helpers, an
     const modules = {
         "math": compileWgsl(kernel(Object.values(MATH).join("\n"), "expF32(x) + powF32(x, 2.0) + trigF32(x, true) + erfF32(x) + modF32(x, 3.0) + f32(modI32(i32(x), 3i))"), TARGET).words,
         "math64": compileWgsl(kernel(shader.source([]), "expF64(trigF64(powF64(x, 2.0), true)) + erfF64(x) + modF64(x, 3.0) + tanhF64(x)", "f64"), TARGET).words,
-        ...elementwiseKernels()
+        ...elementwiseKernels(TARGET)
     };
     assert.deepEqual(invalidModules(modules), []);
 });

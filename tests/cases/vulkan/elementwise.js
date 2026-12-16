@@ -4,7 +4,8 @@
 // addresses for is split; random graphs agree; and a device opened without its optional features
 // widens them as WebGPU does; and a value of 2.5 GiB, past WebGPU's limit of a binding, is
 // calculated on, where the device holds a buffer that large (not lavapipe). The ops one at a time, in every dtype, are the conformance sweep's
-// (conformance.js). Run in Node by tests/vulkan/vulkan-elementwise.test.js.
+// (conformance.js). Run in Node by tests/vulkan/vulkan-elementwise.test.js, and on "cuda", which
+// writes their SPIR-V as PTX, by tests/cuda/cuda-elementwise.test.js.
 
 import { getResource } from "../../../src/backend/resources.js";
 import { BATCH } from "../../../src/core/graph/batch.js";
@@ -12,7 +13,7 @@ import { Random } from "../../../src/core/random.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";
 import { DeviceVariableStore } from "../../../src/core/runtime/variables/index.js";
 import { Tensor } from "../../../src/core/tensor/index.js";
-import { caseList, check, compare, newGraph, same, skipCase } from "../webgpu/checks.js";
+import { caseList, check, compare, gpuBackend, newGraph, same, skipCase } from "../webgpu/checks.js";
 import { onResource } from "../webgpu/tensors.js";
 
 export const { cases, add } = caseList();
@@ -21,7 +22,7 @@ const options = (backend) => ({ backend, "smallOnHost": false });
 
 // The plan of a step on a device for a batch of 2, small work on the device too.
 function planOf(device, graph, step) {
-    const executable = new Executable(graph, step, { "backend": "vulkan", device, "smallOnHost": false });
+    const executable = new Executable(graph, step, { "backend": gpuBackend.name, device, "smallOnHost": false });
     try {
         return executable.plan(2);
     } finally {
@@ -54,29 +55,32 @@ function chains() {
 }
 
 add("chains of element-wise ops over float32, float64, int8 and float16 run as fused kernels on the GPU, as the interpreter", async () => {
-    await onResource({ "backend": "vulkan", "options": {} }, async (resource) => {
+    await onResource({ "backend": gpuBackend.name, "options": {} }, async (resource) => {
         const { device } = getResource(resource);
         const { graph, fetches, feeds } = chains();
         const plan = planOf(device, graph, { fetches });
         const units = plan.nodes.filter((node) => !["(shares memory)"].includes(node.kernel));
-        check(units.every((node) => node.kernel.startsWith("vulkan.")), `every unit on the GPU: ${units.map((node) => node.kernel).join(", ")}`);
-        check(units.filter((node) => node.kernel === "vulkan.generated").length >= 4, "chains fused");
-        await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-5, ...options("vulkan") });
-        await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-5, "fusion": false, ...options("vulkan") });
+        check(units.every((node) => node.kernel.startsWith(`${gpuBackend.name}.`)), `every unit on the GPU: ${units.map((node) => node.kernel).join(", ")}`);
+        check(units.filter((node) => node.kernel === `${gpuBackend.name}.generated`).length >= 4, "chains fused");
+        await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-5, ...options(gpuBackend.name) });
+        await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-5, "fusion": false, ...options(gpuBackend.name) });
     });
 });
 
 add("a device opened without its optional features widens float16 and the 8-bit integers, and leaves float64 to the host, with the same results", async () => {
+    if (gpuBackend.name !== "vulkan") {
+        skipCase(`"${gpuBackend.name}" has no optional features to open a device without`);
+    }
     await onResource({ "backend": "vulkan", "options": { "features": [] } }, async (resource) => {
         const { device } = getResource(resource);
         same(device.storageDType("int8"), "int32", "int8 held as int32");
         const { graph, fetches, feeds } = chains();
-        await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-5, ...options("vulkan") });
+        await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-5, ...options(gpuBackend.name) });
     });
 });
 
 add("a group with more inputs than a kernel's push constants hold addresses for is split", async () => {
-    await onResource({ "backend": "vulkan", "options": {} }, async (resource) => {
+    await onResource({ "backend": gpuBackend.name, "options": {} }, async (resource) => {
         const { device } = getResource(resource);
         const { graph, ops } = newGraph();
         const count = device.maxBindings + 4;
@@ -84,14 +88,14 @@ add("a group with more inputs than a kernel's push constants hold addresses for 
         const total = inputs.reduce((sum, input) => ops.add(sum, input));
         const fused = planOf(device, graph, { "fetches": [total] }).nodes.filter((node) => node.op.startsWith("fused"));
         check(fused.length >= 2, `${fused.length} fused units`);
-        check(fused.every((node) => node.kernel === "vulkan.generated"), "fused units on the GPU");
+        check(fused.every((node) => node.kernel === `${gpuBackend.name}.generated`), "fused units on the GPU");
         const feeds = Object.fromEntries(inputs.map((_, index) => [`x${index}`, [[index, -index, 0.5], [1, 3]]]));
-        same(await compare(device, graph, { "fetches": [total] }, feeds, options("vulkan")), [[(count * (count - 1)) / 2, -(count * (count - 1)) / 2, count / 2]], "sum");
+        same(await compare(device, graph, { "fetches": [total] }, feeds, options(gpuBackend.name)), [[(count * (count - 1)) / 2, -(count * (count - 1)) / 2, count / 2]], "sum");
     });
 });
 
 add("a value of 2.5 GiB, past WebGPU's 2 GiB a binding, is made, calculated on and summed on the GPU", async () => {
-    await onResource({ "backend": "vulkan", "options": {} }, async (resource) => {
+    await onResource({ "backend": gpuBackend.name, "options": {} }, async (resource) => {
         const { device } = getResource(resource);
         // 671,088,640 floats: 2.5 GiB; every partial sum of whole numbers is exact in float32.
         const count = 5 * 2 ** 27;
@@ -102,11 +106,11 @@ add("a value of 2.5 GiB, past WebGPU's 2 GiB a binding, is made, calculated on a
         const x = ops.input("x", [1]);
         const large = ops.mul(ops.add(ops.broadcastTo(x, [count]), 1), 2);
         const step = { "fetches": [ops.reduceSum(large), ops.slice(large, 0, count - 3, 3)] };
-        const executable = new Executable(graph, step, { "backend": "vulkan", device });
+        const executable = new Executable(graph, step, { "backend": gpuBackend.name, device });
         const variables = new DeviceVariableStore(graph, device);
         try {
             const plan = executable.plan(1);
-            check(plan.nodes.every((node) => node.kernel.startsWith("vulkan.") || node.kernel === "(shares memory)"), plan.nodes.map((node) => node.kernel).join(", "));
+            check(plan.nodes.every((node) => node.kernel.startsWith(`${gpuBackend.name}.`) || node.kernel === "(shares memory)"), plan.nodes.map((node) => node.kernel).join(", "));
             const input = new Tensor([0.5], [1]);
             const [sum, tail] = await executable.run({ "feeds": { "x": input }, variables });
             same(Array.from(await sum.data()), [count * 3], "the sum of 2.5 GiB of threes");
@@ -120,7 +124,7 @@ add("a value of 2.5 GiB, past WebGPU's 2 GiB a binding, is made, calculated on a
 });
 
 add("random element-wise graphs: the GPU agrees with the interpreter", async () => {
-    await onResource({ "backend": "vulkan", "options": {} }, async (resource) => {
+    await onResource({ "backend": gpuBackend.name, "options": {} }, async (resource) => {
         const { device } = getResource(resource);
         const random = new Random(11, "vulkan fuzz");
         const unary = ["neg", "abs", "relu", "tanh", "exp", "sigmoid"];
@@ -143,7 +147,7 @@ add("random element-wise graphs: the GPU agrees with the interpreter", async () 
                 "a": [Array.from({ "length": 12 }, () => random.normal()), [3, 4]],
                 "b": [Array.from({ "length": 4 }, () => random.normal()), [4], "float64"],
                 "c": [[-2, 0, 3], [3, 1], "int32"]
-            }, { "tolerance": 1e-4, ...options("vulkan") });
+            }, { "tolerance": 1e-4, ...options(gpuBackend.name) });
         }
     });
 });

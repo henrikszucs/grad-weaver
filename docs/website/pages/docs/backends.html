@@ -47,7 +47,7 @@ await gw.backend.removeResource(id);</code></pre>
             <tr><td><code>"webgl2"</code></td><td>★★★</td><td>Browsers without WebGPU</td><td>The GPU, through WebGL 2.</td></tr>
             <tr><td><code>"webgpu"</code></td><td>★★★★</td><td>Browsers with WebGPU; Node.js with the <code>webgpu</code> package; Deno</td><td>The GPU, through WebGPU.</td></tr>
             <tr><td><code>"vulkan"</code></td><td>★★★★</td><td>Node.js 26.9 or later, Deno and Bun, on Windows and Linux: GPUs of every vendor</td><td>The GPU, through Vulkan: every op, in every dtype, float64 too; 1.0 to 1.6 times as fast as <code>"webgpu"</code> on an NVIDIA RTX 3090. Node prints an <code>ExperimentalWarning</code> for <code>node:ffi</code>, which it uses; Deno needs <code>--allow-ffi</code>. AMD and Intel GPUs are not tested yet, and <code>"auto"</code> passes over it there.</td></tr>
-            <tr><td><code>"cuda"</code></td><td>★★★★★ (expected)</td><td>Node.js, Deno, Bun: NVIDIA GPUs</td><td>Being built: its device works on Windows, through NVIDIA's driver alone; no kernels yet, and <code>"auto"</code> passes over it.</td></tr>
+            <tr><td><code>"cuda"</code></td><td>★★★★★ (expected)</td><td>Node.js, Deno, Bun: NVIDIA GPUs</td><td>Being built: on Windows, through NVIDIA's driver alone, every op runs on it, as on <code>"vulkan"</code>, whose kernels it runs; its speed comes next, and <code>"auto"</code> passes over it.</td></tr>
         </tbody>
     </table>
 </div>
