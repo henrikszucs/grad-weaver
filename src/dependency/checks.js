@@ -9,8 +9,8 @@ import path from "node:path";
 import { DATASETS, USUAL } from "../../datasets/sources.mjs";
 import { fileBytes, isDownloaded } from "../../datasets/files.mjs";
 import { npmCommand, quiet, ROOT, versionOf } from "./facts.js";
-import { planBrowsers, planGit, planGpu, planNode, planNpm, planPackages, planRuntime } from "./plans.js";
-import { probeBrowsers, probeVulkan, probeWebGpu } from "./probes.js";
+import { planBrowsers, planCuda, planGit, planGpu, planNode, planNpm, planPackages, planRuntime } from "./plans.js";
+import { probeBrowsers, probeCuda, probeVulkan, probeWebGpu } from "./probes.js";
 
 const state = (key, part, title, fields) => ({ key, part, title, "required": false, "detail": null, "commands": [], ...fields });
 
@@ -113,6 +113,19 @@ export function checkVulkan(platform) {
         "software": Boolean(probe.software),
         "adapter": opened ? probe.device.split(" (")[0] : null
     })];
+}
+
+/**
+ * A GPU that the library's "cuda" backend opens a device on: it needs Node 26.9 or later
+ * (node:ffi) and NVIDIA's driver of CUDA 13. A newer driver is suggested only where one of an
+ * older CUDA is there: without an NVIDIA GPU, there is nothing to install.
+ */
+export function checkCuda(platform) {
+    const probe = probeCuda();
+    const opened = typeof probe.device === "string";
+    const why = probe.refused ? `refused: ${probe.refused}` : (probe.missing ?? probe.error ?? "not checked");
+    const commands = /CUDA 12 drivers|is of CUDA/.test(why) ? planCuda(platform) : [];
+    return [state("cuda", "gpu", "CUDA device", { "there": opened, "detail": opened ? probe.device : why, commands })];
 }
 
 // A size for people: 6 KB, 4.2 MB, 162 MB.

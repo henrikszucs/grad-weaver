@@ -8,7 +8,8 @@
 //     summary   what it holds, in a line
 //     needs     what its tests need beyond Node and `npm install`, as keys: "webgpu" (an adapter of
 //               the webgpu package), "vulkan" (a device of the "vulkan" backend: Node 26.9 or later,
-//               for node:ffi, and a GPU with Vulkan 1.3), "browsers" (Playwright's Chromium, Firefox and WebKit),
+//               for node:ffi, and a GPU with Vulkan 1.3), "cuda" (a device of the "cuda" backend:
+//               the same Node, and an NVIDIA GPU with a driver of CUDA 13), "browsers" (Playwright's Chromium, Firefox and WebKit),
 //               "python:pytorch" and "python:tensorflow" (the environments of .venvs/, which
 //               `npm run dependency` makes, or GRADWEAVER_PYTHON), "datasets" (datasets/downloads/),
 //               "dist" (the built library and website); a test whose need is missing skips (fails
@@ -51,6 +52,15 @@ export const CATEGORIES = [
         "summary": "the Vulkan cases (cases/vulkan/) in Node, through node:ffi: the device, its memory and transfers",
         "needs": ["vulkan"],
         "requires": "Node 26.9 or later (node:ffi) and a GPU with Vulkan 1.3 (on Linux, or Mesa's lavapipe)",
+        "default": false,
+        "build": false,
+        "wasm": false
+    },
+    {
+        "name": "cuda",
+        "summary": "the CUDA cases (cases/cuda/) in Node, through node:ffi: the device, its memory and transfers, the probe",
+        "needs": ["cuda"],
+        "requires": "Node 26.9 or later (node:ffi) and an NVIDIA GPU with a driver of CUDA 13 (R580 or later)",
         "default": false,
         "build": false,
         "wasm": false
@@ -111,14 +121,16 @@ export const COVERS = [
     { "prefix": "src/core/", "run": ["unit", "conformance"] },
     { "prefix": "src/ops/", "run": ["unit", "conformance"] },
     { "prefix": "src/dtypes/", "run": ["unit", "conformance"] },
-    { "prefix": "src/backend/", "run": ["unit", "conformance", "gpu", "vulkan"] },
+    { "prefix": "src/backend/", "run": ["unit", "conformance", "gpu", "vulkan", "cuda"] },
     { "prefix": "src/backend/cpu/", "run": ["unit", "conformance"] },
     { "prefix": "src/backend/js/", "run": ["unit", "conformance"] },
     { "prefix": "src/backend/wasm/", "run": ["unit", "conformance", "browser/browser.test.js"] },
-    { "prefix": "src/backend/gpu/", "run": ["gpu", "vulkan", "unit/backends", "unit/api", "browser/browser-webgpu.test.js", "browser/browser-webgl.test.js"] },
+    { "prefix": "src/backend/gpu/", "run": ["gpu", "vulkan", "cuda", "unit/backends", "unit/api", "browser/browser-webgpu.test.js", "browser/browser-webgl.test.js"] },
     // Its shaders, helpers and list of kernels are the "vulkan" backend's too, compiled by its compiler.
     { "prefix": "src/backend/webgpu/", "run": ["gpu", "vulkan", "unit/backends", "unit/api", "browser/browser-webgpu.test.js"] },
-    { "prefix": "src/backend/vulkan/", "run": ["vulkan", "unit/backends", "unit/api"] },
+    // Its dtypes are the "cuda" backend's too.
+    { "prefix": "src/backend/vulkan/", "run": ["vulkan", "cuda", "unit/backends", "unit/api"] },
+    { "prefix": "src/backend/cuda/", "run": ["cuda", "unit/backends", "unit/api"] },
     { "prefix": "src/backend/webgl/", "run": ["unit/backends", "unit/api", "browser/browser-webgl.test.js"] },
     { "prefix": "src/backend/remote/", "run": ["unit/backends", "unit/model", "unit/api", "browser/browser.test.js"] },
     { "prefix": "src/layers/", "run": ["unit/layers", "unit/compiler", "unit/model", "reference"] },

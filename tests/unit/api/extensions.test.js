@@ -316,9 +316,9 @@ test("registerKernel() refuses a kernel written for another backend interface, o
     assert.equal(gw.backend.interfaceVersion, 1);
     assert.throws(() => gw.backend.registerKernel(kernel({ "interfaceVersion": 2 })), /was written for version 2 of the backend interface, but this version of GradWeaver implements version 1/);
     assert.throws(() => gw.backend.registerKernel(kernel({ "interfaceVersion": undefined })), /declares no version of the backend interface/);
-    assert.throws(() => gw.backend.registerKernel(kernel({ "backend": "cuda" })), /there is no backend "cuda" that runs kernels/);
+    assert.throws(() => gw.backend.registerKernel(kernel({ "backend": "metal" })), /there is no backend "metal" that runs kernels/);
     // The other instance compiles a remote resource's steps with kernels of its own.
-    assert.throws(() => gw.backend.registerKernel(kernel({ "backend": "remote" })), /no backend "remote" that runs kernels in this version of GradWeaver; there are "vulkan", "webgpu", "webgl2", "webgl", "wasm", "js"/);
+    assert.throws(() => gw.backend.registerKernel(kernel({ "backend": "remote" })), /no backend "remote" that runs kernels in this version of GradWeaver; there are "cuda", "vulkan", "webgpu", "webgl2", "webgl", "wasm", "js"/);
     assert.throws(() => gw.backend.registerKernel(kernel({ "op": "nothing" })), /Unknown op "nothing"/);
     assert.throws(() => gw.backend.registerKernel(kernel({ "requiresGpu": true })), /unknown field "requiresGpu"/);
     assert.throws(() => gw.backend.registerKernel(kernel({ "dtypes": "float32" })), /"dtypes" must be an array of dtypes and entries \(\{ storage, compute, accumulate \}\), or a function/);

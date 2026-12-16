@@ -59,6 +59,7 @@ export function needsFrom(states) {
     };
     one("webgpu", byKey.gpu, byKey.gpu?.software ? `on a software adapter (${byKey.gpu.adapter})` : null);
     one("vulkan", byKey.vulkan, byKey.vulkan?.software ? `on a software device (${byKey.vulkan.adapter})` : null);
+    one("cuda", byKey.cuda);
     one("python:pytorch", byKey.pytorch);
     one("python:tensorflow", byKey.tensorflow);
     one("datasets", byKey.datasets);

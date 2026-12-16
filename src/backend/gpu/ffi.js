@@ -1,10 +1,11 @@
-// The FFI of each runtime, behind one interface for the driver (index.js): Node's node:ffi (Node
-// 26.9 and later, where it needs no flag), Deno's Deno.dlopen (with --allow-ffi) and Bun's
-// bun:ffi. Each opens a library with the signatures of functions.js and gives
-// { functions, pointerOf, memoryAt }: the functions take handles as bigints and pointers as typed
-// arrays, addresses (bigints) or null, and return 64-bit values as bigints, whatever the runtime
-// takes and gives; pointerOf(view) is a typed array's address, a bigint; memoryAt(address,
-// byteLength) an ArrayBuffer over memory that Vulkan mapped. Node's functions are its own, called
+// The FFI of each runtime, behind one interface for the native GPU backends' drivers ("vulkan",
+// "cuda"): Node's node:ffi (Node 26.9 and later, where it needs no flag), Deno's Deno.dlopen (with
+// --allow-ffi) and Bun's bun:ffi. Each opens a library with signatures as node:ffi writes them
+// ({ name: { arguments: [types], return: type } } of "uint64", "pointer", "uint32", "int32",
+// "void") and gives { functions, pointerOf, memoryAt }: the functions take handles as bigints and
+// pointers as typed arrays, addresses (bigints) or null, and return 64-bit values as bigints,
+// whatever the runtime takes and gives; pointerOf(view) is a typed array's address, a bigint;
+// memoryAt(address, byteLength) an ArrayBuffer over memory that the library mapped or allocated. Node's functions are its own, called
 // directly; Deno's and Bun's are wrapped, to convert what they take. Each is reached through
 // process.getBuiltinModule() or Deno's global, which neither a bundler nor a browser sees.
 
@@ -78,7 +79,7 @@ export function runtimeFfi() {
         // Asked without a prompt, which Deno would show for an FFI it was not allowed, and which
         // "auto", asking every backend, must not bring up.
         if (deno.permissions?.querySync?.({ "name": "ffi" }).state !== "granted") {
-            return { "name": "Deno's FFI", "missing": "Deno reaches Vulkan through its FFI with --allow-ffi (or --allow-all)" };
+            return { "name": "Deno's FFI", "missing": "it needs Deno's FFI, which takes --allow-ffi (or --allow-all)" };
         }
         return { "name": "Deno's FFI", "open": (library, signatures) => openDeno(deno, library, signatures) };
     }

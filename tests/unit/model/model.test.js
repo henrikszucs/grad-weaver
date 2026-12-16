@@ -543,7 +543,7 @@ test("compile.fallback names another resource of this instance", async () => {
 
 test("backend resources", async () => {
     assert.equal(await gw.backend.isAvailable("js"), true);
-    assert.equal(await gw.backend.isAvailable("cuda"), false);
+    assert.equal(await gw.backend.isAvailable("metal"), false);
     // Depends on the machine: a GPU, and in Node the "webgpu" package, or Vulkan (Node 26.9 or
     // later) on a GPU that "auto" takes it on.
     const gpu = await gw.backend.isAvailable("webgpu");
@@ -559,13 +559,13 @@ test("backend resources", async () => {
 
     await assert.rejects(gw.backend.addResource({ "id": "mine", "backend": "js" }), /already exists/);
     // Without asking every backend, which would load the GPU's runtime.
-    await assert.rejects(gw.backend.addResource({ "backend": "cuda" }), /Backend "cuda" is not in this version of GradWeaver, whose backends are vulkan, webgpu, webgl2, webgl, wasm, js, remote\./);
+    await assert.rejects(gw.backend.addResource({ "backend": "metal" }), /Backend "metal" is not in this version of GradWeaver, whose backends are cuda, vulkan, webgpu, webgl2, webgl, wasm, js, remote\./);
     await assert.rejects(gw.backend.addResource({}), /needs a "backend"/);
     await assert.rejects(gw.backend.removeResource("unknown"), /Unknown resource/);
     // GPUs to choose from (the device option): none for a CPU backend or an unknown name; for
     // "webgpu", those of this machine (cases/webgpu/device.js chooses them).
     assert.deepEqual(await gw.backend.listDevices("js"), []);
-    assert.deepEqual(await gw.backend.listDevices("cuda"), []);
+    assert.deepEqual(await gw.backend.listDevices("metal"), []);
     assert.equal((await gw.backend.listDevices("webgpu")).length > 0, gpu);
 
     // A model whose resource was removed can no longer run.

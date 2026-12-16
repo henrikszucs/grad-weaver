@@ -6,7 +6,7 @@ export const PARTS = {
     "tools": { "option": "--tools", "title": "Node, npm and git" },
     "packages": { "option": "--packages", "title": "npm packages" },
     "browsers": { "option": "--browsers", "title": "Playwright's browsers" },
-    "gpu": { "option": "--gpu", "title": "WebGPU and Vulkan in Node" },
+    "gpu": { "option": "--gpu", "title": "WebGPU, Vulkan and CUDA in Node" },
     "python": { "option": "--python", "title": "Python and .venvs/" },
     "datasets": { "option": "--datasets", "title": "Datasets" },
     "runtimes": { "option": "--runtimes", "title": "Bun and Deno" }
@@ -16,6 +16,7 @@ export const PARTS = {
 const NEEDS = {
     "webgpu": ["packages", "gpu"],
     "vulkan": ["gpu"],
+    "cuda": ["gpu"],
     "browsers": ["packages", "browsers"],
     "python:pytorch": ["python"],
     "python:tensorflow": ["python"],
@@ -35,8 +36,8 @@ environments, the datasets) and prints the command for the rest.
                        winget, Playwright's install-deps), each shown before it runs
   --tools, --packages, --browsers, --gpu, --python, --datasets, --runtimes
                        only these parts (Node, npm and git; npm install; Playwright's browsers; a
-                       WebGPU adapter and a Vulkan device; Python and .venvs/; datasets/downloads/;
-                       Bun and Deno)
+                       WebGPU adapter, a Vulkan device and a CUDA device; Python and .venvs/;
+                       datasets/downloads/; Bun and Deno)
   --for <category>     only what a test category needs (npm test -- --list names them)
   mnist iris ...       only these datasets
   pytorch tensorflow   only this framework's environment

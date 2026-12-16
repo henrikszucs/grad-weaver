@@ -5,7 +5,7 @@ For a developer or a user who wants to know, per backend, what works and what do
 ## The backends
 
 - **Implemented**, in `src/backend/`: `"js"` (the CPU in JavaScript: the default and the reference), `"wasm"` (the CPU, with kernels in WebAssembly SIMD), `"webgl"` (a GPU through WebGL 1; in two configurations, texels of floats or, where WebGL 1 cannot render to float textures, of bytes), `"webgl2"` (WebGL 2), `"webgpu"`, `"vulkan"` (a GPU through Vulkan, in Node.js 26.9 or later, on Windows and Linux), and `"remote"` (a resource of another GradWeaver instance, which runs it on one of the six).
-- **Planned, not implemented**: `"cuda"` ([its plan](../plans/2026-12-15-cuda-backend.md)). `gw.backend.isAvailable()` resolves to false for it, and `addResource()` rejects. `"rocm"`, `"oneapi"`, `"directx"` and `"metal"` are not planned ([the GPU backends plan](../plans/2026-11-27-desktop-gpu-acceleration.md#decisions), decision 15).
+- **Being built**: `"cuda"` ([its plan](../plans/2026-12-15-cuda-backend.md)): its device works, without kernels yet; left out of this document's tables until it is offered to users. `"rocm"`, `"oneapi"`, `"directx"` and `"metal"` are not planned ([the GPU backends plan](../plans/2026-11-27-desktop-gpu-acceleration.md#decisions), decision 15).
 
 ## Capabilities by backend
 
@@ -226,9 +226,9 @@ Everything of `"webgl2"`, and:
 - `listResources()` gives its `link` once measured (bytes per second and latency), from the times every answer carries (protocol 3). A channel with a `partSize` sends longer messages in parts, for transports that limit a message's size; they follow each other in order, so a small message still waits behind a large one.
 - Tested between instances on one machine (a loopback channel, a test link of a set bandwidth and latency, a worker thread, a Web Worker, a child process over IPC, TCP); a WebSocket between two machines is not tested.
 
-### The planned backends
+### The backends being built, and those not planned
 
-`"cuda"`: planned ([its plan](../plans/2026-12-15-cuda-backend.md)), nothing implemented. `"rocm"`, `"oneapi"`, `"directx"` and `"metal"` are not planned ([decision 15](../plans/2026-11-27-desktop-gpu-acceleration.md#decisions)).
+`"cuda"`: being built ([its plan](../plans/2026-12-15-cuda-backend.md)): its device, no kernels yet. `"rocm"`, `"oneapi"`, `"directx"` and `"metal"` are not planned ([decision 15](../plans/2026-11-27-desktop-gpu-acceleration.md#decisions)).
 
 ## How this document is kept
 

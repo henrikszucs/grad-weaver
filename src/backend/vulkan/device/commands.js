@@ -11,7 +11,7 @@
 import { owned } from "../driver/layouts.js";
 import { check, VK_ERROR_DEVICE_LOST } from "../driver/results.js";
 import { Hazards } from "./hazards.js";
-import { pollWhile } from "./polls.js";
+import { pollWhile } from "../../gpu/polls.js";
 import { Timestamps } from "./timestamps.js";
 
 const RESET_COMMAND_BUFFER = 0x2;

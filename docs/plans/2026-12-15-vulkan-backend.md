@@ -206,7 +206,7 @@ Done on 2026-12-15, in software: [part A of the Linux plan](2026-12-15-linux-nat
 
 **Deno and Bun**, done on 2026-12-16 on this machine (Deno 2.9.9, Bun 1.4.5):
 
-- **The runtime's FFI** (`driver/ffi.js`): Node's `node:ffi`, called directly as before; Deno's `Deno.dlopen` and Bun's `bun:ffi`, their functions wrapped to take what Node's take (a pointer is a pointer-sized integer to Deno, whose pointer type takes only its own pointer objects, and a number to Bun) and to give 64-bit results as bigints. Nothing else of the backend changed.
+- **The runtime's FFI** (`src/backend/gpu/ffi.js`): Node's `node:ffi`, called directly as before; Deno's `Deno.dlopen` and Bun's `bun:ffi`, their functions wrapped to take what Node's take (a pointer is a pointer-sized integer to Deno, whose pointer type takes only its own pointer objects, and a number to Bun) and to give 64-bit results as bigints. Nothing else of the backend changed.
 - **Deno's permission:** its FFI needs `--allow-ffi`. Without it, Deno would prompt the user when a library is opened, and `"auto"` asks every backend: the backend asks Deno's permission state first (`Deno.permissions.querySync()`, which never prompts) and, where FFI is not granted, is not available, with the flag to add as the reason. The platform example on Deno, run without permissions, still takes `"webgpu"`.
 - **Tests:** the groups of cases of the device, tensors, the compiler, element-wise work and products pass in both (20 cases; `tests/vulkan/vulkan-runtimes.test.js` runs them through `vulkan-runtime.mjs`, a runner without a test runner, and fails in a strict run where a runtime is missing, as CI has both).
 - **Speed** (`train.mjs`, one run): MNIST, the CIFAR-10 CNN and Shakespeare take 0.69, 1.40 and 2.24 ms a step in Deno, as in Node (0.69, 1.39, 2.23); in Bun 0.86, 1.42 and 2.29: the most host-bound, MNIST, 25% slower, from Bun's calls through the wrapper.
@@ -249,6 +249,6 @@ Proposed; each is the owner's to change.
 
 ## Open questions
 
-1. **One kernel description for `"cuda"` and `"vulkan"`?** Both are low-level targets in SSA-like form; a description of kernels (loops, tiles, loads, stores, math, matrix operations) with an emitter for PTX and one for SPIR-V would write each kernel once. Since step 2 that description can be WGSL itself ([decision 12](#decisions)): the compiler's reading, types and folding are the front end, and a writer of PTX would stand beside the writer of SPIR-V; decided when `"cuda"` starts.
+1. **One kernel description for `"cuda"` and `"vulkan"`?** Both are low-level targets in SSA-like form; a description of kernels (loops, tiles, loads, stores, math, matrix operations) with an emitter for PTX and one for SPIR-V would write each kernel once. Since step 2 that description can be WGSL itself ([decision 12](#decisions)): the compiler's reading, types and folding are the front end, and a writer of PTX would stand beside the writer of SPIR-V; decided when `"cuda"` starts. Proposed with its step 1: PTX written from the SPIR-V this compiler makes ([its decision 11](2026-12-15-cuda-backend.md#decisions)).
 2. **AMD and Intel GPUs** for step 7: which are at hand, and when?
 3. **Where `"auto"` puts it:** after `"cuda"` (on NVIDIA) and before `"webgpu"` where step 4 shows it faster; or after `"webgpu"` until then? Decided with step 5: [decision 13](#decisions).

@@ -93,6 +93,33 @@ console.log(JSON.stringify(result));
 process.exit(0);
 `;
 
+// Prints { missing, device, refused, error }: why NVIDIA's driver cannot be reached from this Node
+// (no node:ffi, no driver, one of CUDA 12 or older, no GPU), or the device the "cuda" backend
+// opens on its first GPU.
+const CUDA = `
+const result = { "missing": null, "device": null, "refused": null, "error": null };
+try {
+    const { listGpus } = await import("./src/backend/cuda/device/instance.js");
+    const gpus = await listGpus();
+    if (!Array.isArray(gpus) || gpus.length === 0) {
+        result.missing = gpus.missing ?? "NVIDIA's driver finds no CUDA GPU here";
+    } else {
+        const { "default": backend } = await import("./src/backend/cuda/index.js");
+        try {
+            const device = await backend.createDevice({ "resource": "dependency-check" });
+            result.device = device.name;
+            device.destroy();
+        } catch (error) {
+            result[error.name === "DeviceRefusedError" ? "refused" : "error"] = error.message.split("\\n")[0];
+        }
+    }
+} catch (error) {
+    result.error = error.message.split("\\n")[0];
+}
+console.log(JSON.stringify(result));
+process.exit(0);
+`;
+
 // Runs a probe's source in a Node process of its own, in the repository: its result, or { error }.
 function runProbe(source, timeout) {
     const result = spawnSync(process.execPath, ["--input-type=module", "--eval", source], { "cwd": ROOT, "encoding": "utf8", timeout, "windowsHide": true });
@@ -112,3 +139,6 @@ export const probeWebGpu = () => runProbe(WEBGPU, 120000);
 
 /** Whether the "vulkan" backend opens a device here (see VULKAN). */
 export const probeVulkan = () => runProbe(VULKAN, 120000);
+
+/** Whether the "cuda" backend opens a device here (see CUDA). */
+export const probeCuda = () => runProbe(CUDA, 120000);

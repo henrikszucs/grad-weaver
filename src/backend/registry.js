@@ -1,13 +1,14 @@
 // Public gw.backend: the compute resources that models run on.
 // Backends so far: "js" and "wasm", the CPU; "webgpu", "webgl2" and "webgl", the GPU; "vulkan", the
-// GPU through Vulkan, being built (every op runs on it; "auto" passes over it: vulkan/index.js);
-// and "remote", another GradWeaver instance's resource (remote/). "cuda" comes later (see
-// docs/plans/).
+// GPU through Vulkan ("auto" takes it on NVIDIA's GPUs: vulkan/index.js); "cuda", an NVIDIA GPU
+// through its driver, being built (its device, no kernels yet: cuda/index.js); and "remote",
+// another GradWeaver instance's resource (remote/).
 
 import { listDTypes } from "../core/dtype/index.js";
 import { limitMemory, limitOf } from "../core/memory-limit.js";
 import { setRemoteBytes } from "../core/memory.js";
 import { bytesOf } from "../data/memory-size.js";
+import cuda from "./cuda/index.js";
 import { requireInterfaceVersion } from "./interface.js";
 import js from "./js/index.js";
 import remote from "./remote/index.js";
@@ -23,7 +24,7 @@ export { getResource };
 // The backend modules that exist in this version, by name: the local ones fastest first, then
 // "remote", which "auto" never picks. Each implements the backend interface of this version
 // (interface.js).
-const BACKENDS = new Map([vulkan, webgpu, webgl2, webgl, wasm, js, remote].map((backend) => [backend.name, backend]));
+const BACKENDS = new Map([cuda, vulkan, webgpu, webgl2, webgl, wasm, js, remote].map((backend) => [backend.name, backend]));
 for (const backend of BACKENDS.values()) {
     requireInterfaceVersion(`Backend "${backend.name}"`, backend.interfaceVersion);
 }

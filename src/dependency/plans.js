@@ -103,6 +103,11 @@ export function planBrowsers(platform, { download = [], libraries = [] }) {
     return steps;
 }
 
+/** A newer NVIDIA driver, for the "cuda" backend: CUDA 13's, R580 or later. */
+export function planCuda(platform) {
+    return [manual(platform.os === "windows" ? "NVIDIA's driver of R580 or later (CUDA 13), from nvidia.com or Windows Update" : "NVIDIA's driver of R580 or later (CUDA 13), the distribution's or nvidia.com's")];
+}
+
 /**
  * A WebGPU adapter for the webgpu package (Dawn): Direct3D 12, Metal, or Vulkan on Linux; or with
  * `api` "vulkan", a device for the "vulkan" backend: a GPU driver with Vulkan, on Linux lavapipe too.

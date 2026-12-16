@@ -36,9 +36,13 @@ const DEVICES = {
 };
 const F16 = gpu(WebGpuDevice, { "f16": true });
 
+// Backends being built, left out of the tables until they are offered to users: "cuda", whose
+// rows come with step 6 of docs/plans/2026-12-15-cuda-backend.md.
+const BEING_BUILT = new Set(["cuda"]);
+
 /** The backends that run kernels, slowest first, as the README lists them. */
 export function backends() {
-    const names = kernelBackends().reverse();
+    const names = kernelBackends().reverse().filter((name) => !BEING_BUILT.has(name));
     const unknown = names.filter((name) => !Object.hasOwn(DEVICES, name));
     if (unknown.length > 0) {
         throw new Error(`src/features/collect.js has no device for backend ${unknown.join(", ")}: add it to DEVICES.`);

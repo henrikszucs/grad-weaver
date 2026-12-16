@@ -1,6 +1,6 @@
 // Runs groups of Vulkan cases (cases/vulkan/) in whichever runtime starts it, without a test
 // runner: for Deno and Bun, whose FFIs the "vulkan" backend reaches Vulkan with as it does with
-// Node's (src/backend/vulkan/driver/ffi.js). tests/vulkan/vulkan-runtimes.test.js starts it as
+// Node's (src/backend/gpu/ffi.js). tests/vulkan/vulkan-runtimes.test.js starts it as
 //   deno run --allow-all tests/vulkan/vulkan-runtime.mjs device tensors ...
 //   bun tests/vulkan/vulkan-runtime.mjs device tensors ...
 // It prints a line per case ("pass", "skip" or "fail" and its name, then a fail's error) and last

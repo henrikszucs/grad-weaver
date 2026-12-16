@@ -1,12 +1,12 @@
-// Memory of a Vulkan device in blocks, as AMD's VMA keeps it: each block one VkDeviceMemory with
-// one VkBuffer over all of it, of which the device's buffers are ranges, handed out first-fit and
-// given back merged with their free neighbours. Kernels reach a range by its address (the block's
-// and its offset: buffers by device address, docs/plans/2026-12-15-vulkan-backend.md), copies by
-// its block's VkBuffer and offset; so a buffer costs no Vulkan object, and a device holds many
-// more of them than it may allocate memory (maxMemoryAllocationCount). A range larger than half a
-// block gets a block of its own. A block of host-visible memory is mapped once, for transfers.
+// Memory of a Vulkan device in blocks (../../gpu/blocks.js, as AMD's VMA keeps it): each block one
+// VkDeviceMemory with one VkBuffer over all of it, of which the device's buffers are ranges.
+// Kernels reach a range by its address (the block's and its offset: buffers by device address,
+// docs/plans/2026-12-15-vulkan-backend.md), copies by its block's VkBuffer and offset; so a
+// device holds many more buffers than it may allocate memory (maxMemoryAllocationCount). A block
+// of host-visible memory is mapped once, for transfers.
 
 import { OutOfMemoryError } from "../../../errors.js";
+import { BlockRanges } from "../../gpu/blocks.js";
 import { check, VK_ERROR_OUT_OF_DEVICE_MEMORY, VK_ERROR_OUT_OF_HOST_MEMORY } from "../driver/results.js";
 
 // Memory property flags (VkMemoryPropertyFlagBits) and buffer usage flags (VkBufferUsageFlagBits).
@@ -19,10 +19,6 @@ const NEVER = 0x10 | 0x20 | 0x40 | 0x80;
 const USAGE = 0x1 | 0x2 | 0x20 | 0x20000;   // transfer source and target, storage, device address
 const MEMORY_ALLOCATE_DEVICE_ADDRESS = 0x2;
 const WHOLE_SIZE = 0xffffffffffffffffn;
-
-// Ranges start at multiples of this, for any element type and vector loads.
-export const ALIGNMENT = 256;
-const aligned = (bytes) => Math.ceil(bytes / ALIGNMENT) * ALIGNMENT;
 
 /**
  * The index of the memory type of a device (physical: properties.js) for a block: one that has
@@ -48,108 +44,48 @@ export function memoryTypeFor(memoryTypes, allowed, { required, preferred = 0, a
 export class Blocks {
     #context;
     #kind;
-    #blockSize;
-    #blocks = [];
-    // A dedicated block let go of and kept for the next range it fits (`spare` of the kind).
-    #spare = null;
+    #ranges;
 
     /**
      * - context:   { driver, device, physical, resource } of the device
      * - kind:      the memory, as memoryTypeFor() takes it ({ required, preferred, avoided }),
      *              `mapped`: true to map each block for the host, and `spare`: true to keep the
-     *              last dedicated block let go of for the next large range it fits (staging
-     *              memory: a transfer of 823 MB allocated and freed its block in 50 ms more)
+     *              largest dedicated block let go of for the next large range it fits
      * - blockSize: the bytes of a shared block
      */
     constructor(context, kind, blockSize) {
         this.#context = context;
         this.#kind = kind;
-        this.#blockSize = blockSize;
+        this.#ranges = new BlockRanges({ blockSize, "spare": Boolean(kind.spare), "make": (size) => this.#newBlock(size), "unmake": (block) => this.#destroyBlock(block) });
     }
 
     /**
-     * A range of at least `bytes`: { block, offset, size, address, mapped, range } (mapped: an
-     * ArrayBuffer over the range, for a mapped kind; range: hazards.js's). Throws OutOfMemoryError
+     * A range of at least `bytes`: { block, offset, size, address, mapped, range } (mapped: a
+     * Uint8Array over the range, for a mapped kind; range: hazards.js's). Throws OutOfMemoryError
      * where the device has no memory for it.
      */
     allocate(bytes) {
-        const size = aligned(Math.max(bytes, 1));
-        if (size > this.#blockSize / 2) {
-            const spare = this.#spare;
-            if (spare !== null && spare.size >= size && spare.size <= 2 * size) {
-                this.#spare = null;
-                return this.#take(spare, size);
-            }
-            return this.#take(this.#newBlock(size, true), size);
-        }
-        for (const block of this.#blocks) {
-            const range = !block.dedicated && this.#take(block, size);
-            if (range) {
-                return range;
-            }
-        }
-        return this.#take(this.#newBlock(this.#blockSize, false), size);
+        const taken = this.#ranges.allocate(bytes);
+        // `range`: the bytes it takes, as the barriers between commands see them (hazards.js).
+        taken.range = { "buffer": taken.block.buffer, "start": taken.offset, "end": taken.offset + taken.size };
+        return taken;
     }
 
-    // Gives a range back; a block left empty is freed, but the last shared one. A range of a
-    // block freed already (by destroy()) is left alone.
-    release({ block, offset, size }) {
-        if (!this.#blocks.includes(block)) {
-            return;
-        }
-        const free = block.free;
-        let at = free.findIndex((range) => range.offset > offset);
-        at = at === -1 ? free.length : at;
-        free.splice(at, 0, { offset, size });
-        // Merged with the range after it, then with the one before.
-        if (at + 1 < free.length && free[at].offset + free[at].size === free[at + 1].offset) {
-            free[at].size += free[at + 1].size;
-            free.splice(at + 1, 1);
-        }
-        if (at > 0 && free[at - 1].offset + free[at - 1].size === free[at].offset) {
-            free[at - 1].size += free[at].size;
-            free.splice(at, 1);
-        }
-        const empty = free.length === 1 && free[0].size === block.size;
-        if (empty && block.dedicated && this.#kind.spare && (this.#spare === null || this.#spare.size <= block.size)) {
-            if (this.#spare !== null) {
-                this.#destroyBlock(this.#spare);
-            }
-            this.#spare = block;
-        } else if (empty && (block.dedicated || this.#blocks.filter((each) => !each.dedicated).length > 1)) {
-            this.#destroyBlock(block);
-        }
+    // Gives a range back (../../gpu/blocks.js).
+    release(range) {
+        this.#ranges.release(range);
     }
 
     // The bytes of device memory the blocks hold.
     get bytes() {
-        return this.#blocks.reduce((sum, block) => sum + block.size, 0);
+        return this.#ranges.bytes;
     }
 
     destroy() {
-        [...this.#blocks].forEach((block) => this.#destroyBlock(block));
-        this.#spare = null;
+        this.#ranges.destroy();
     }
 
-    #take(block, size) {
-        const at = block.free.findIndex((range) => range.size >= size);
-        if (at === -1) {
-            return null;
-        }
-        const free = block.free[at];
-        const offset = free.offset;
-        free.offset += size;
-        free.size -= size;
-        if (free.size === 0) {
-            block.free.splice(at, 1);
-        }
-        const mapped = block.mapped === null ? null : new Uint8Array(block.mapped, offset, size);
-        // `range`: the bytes it takes, as the barriers between commands see them (hazards.js).
-        const range = { "buffer": block.buffer, "start": offset, "end": offset + size };
-        return { block, offset, size, "address": block.address + BigInt(offset), mapped, range };
-    }
-
-    #newBlock(size, dedicated) {
+    #newBlock(size) {
         const { driver: { vk, structure }, device, physical, resource } = this.#context;
         const handle = new BigUint64Array(1);
         check(vk.vkCreateBuffer(device, structure("VkBufferCreateInfo", { size, "usage": USAGE }).bytes, null, handle), "vkCreateBuffer");
@@ -170,7 +106,7 @@ export class Blocks {
             }
             check(result, "vkAllocateMemory");
             const [memory] = handle;
-            const block = { buffer, memory, size, dedicated, "address": 0n, "mapped": null, "free": [{ "offset": 0, size }] };
+            const block = { buffer, memory, size, "address": 0n, "mapped": null };
             try {
                 check(vk.vkBindBufferMemory(device, buffer, memory, 0n), "vkBindBufferMemory");
                 block.address = vk.vkGetBufferDeviceAddress(device, structure("VkBufferDeviceAddressInfo", { buffer }).bytes);
@@ -182,7 +118,6 @@ export class Blocks {
                 vk.vkFreeMemory(device, memory, null);
                 throw error;
             }
-            this.#blocks.push(block);
             return block;
         } catch (error) {
             destroyBuffer();
@@ -192,10 +127,8 @@ export class Blocks {
 
     #destroyBlock(block) {
         const { driver: { vk }, device } = this.#context;
-        this.#blocks.splice(this.#blocks.indexOf(block), 1);
         vk.vkDestroyBuffer(device, block.buffer, null);
         // Freeing the memory unmaps it.
         vk.vkFreeMemory(device, block.memory, null);
-        block.mapped = null;
     }
 }

@@ -1,10 +1,11 @@
 // The "vulkan" backend's way to Vulkan, with no addon: the runtime's FFI opens the Vulkan loader
 // (the library LIBRARIES names for this system) and calls its functions (functions.js) with
-// structures written into memory of their own (layouts.js). The FFI is the runtime's (ffi.js):
-// Node's node:ffi (Node 26.9 and later), Deno's (with --allow-ffi) or Bun's, reached so that
-// neither a bundler nor a browser sees it, and the library loads where there is none.
+// structures written into memory of their own (layouts.js). The FFI is the runtime's
+// (../../gpu/ffi.js): Node's node:ffi (Node 26.9 and later), Deno's (with --allow-ffi) or Bun's,
+// reached so that neither a bundler nor a browser sees it, and the library loads where there is
+// none.
 
-import { runtimeFfi } from "./ffi.js";
+import { runtimeFfi } from "../../gpu/ffi.js";
 import { FUNCTIONS } from "./functions.js";
 import { Structure } from "./layouts.js";
 
@@ -27,7 +28,7 @@ export function openDriver() {
     return opening;
 }
 
-/** True where this runtime has an FFI the backend reaches Vulkan with (ffi.js). */
+/** True where this runtime has an FFI the backend reaches Vulkan with (../../gpu/ffi.js). */
 export function hasFfi() {
     const ffi = runtimeFfi();
     return ffi !== null && ffi.missing === undefined;

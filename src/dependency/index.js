@@ -23,7 +23,7 @@ import path from "node:path";
 import { CATEGORIES } from "../../tests/categories.js";
 import { DATASETS } from "../../datasets/sources.mjs";
 import { parseArgs, USAGE } from "./args.js";
-import { checkBrowsers, checkDatasets, checkGpu, checkPackages, checkRuntimes, checkTools, checkVulkan } from "./checks.js";
+import { checkBrowsers, checkCuda, checkDatasets, checkGpu, checkPackages, checkRuntimes, checkTools, checkVulkan } from "./checks.js";
 import { readFacts } from "./facts.js";
 import { getPart } from "./get.js";
 import { describePlatform, detectPlatform } from "./platform.js";
@@ -37,7 +37,7 @@ export async function checkPart(part, options, platform) {
         case "tools": return checkTools(platform);
         case "packages": return checkPackages();
         case "browsers": return checkBrowsers(platform);
-        case "gpu": return [...checkGpu(platform), ...checkVulkan(platform)];
+        case "gpu": return [...checkGpu(platform), ...checkVulkan(platform), ...checkCuda(platform)];
         case "python": return pythonStates({ "frameworks": options.frameworks.length > 0 ? options.frameworks : Object.keys(FRAMEWORKS), "cpu": options.cpu, "python": options.pythonPath }, platform);
         case "datasets": return checkDatasets(options.datasets, { "hashes": options.check });
         case "runtimes": return checkRuntimes(platform);
