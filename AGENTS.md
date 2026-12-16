@@ -120,7 +120,7 @@ npm run website     # serves docs/website/ at https://localhost:8443/ (self-sign
     | `conformance/` | The conformance sweep on the CPU | Node | yes |
     | `gpu/` | The WebGPU cases in Node | a WebGPU adapter | no |
     | `vulkan/` | The Vulkan cases in Node (`cases/vulkan/`): the `"vulkan"` device, its compiler of WGSL, its kernels, the conformance sweep, and the training cases of `cases/webgpu/training.js` | Node 26.9 or later, a Vulkan device (Mesa's lavapipe, in software, serves); Deno and Bun for their run | no |
-    | `cuda/` | The CUDA cases in Node (`cases/cuda/`): the `"cuda"` device, its memory and transfers, the probe, the conformance sweep, the training cases of `cases/webgpu/training.js`, and `cases/vulkan/`'s cases of the compiler, element-wise work and products, run on it | Node 26.9 or later, an NVIDIA GPU with a driver of CUDA 13 | no |
+    | `cuda/` | The CUDA cases in Node (`cases/cuda/`): the `"cuda"` device, its memory and transfers, its launches as graphs, the probe, the conformance sweep, the training cases of `cases/webgpu/training.js`, and `cases/vulkan/`'s cases of the compiler, element-wise work and products, run on it; the groups but the sweep and training in Deno and Bun too | Node 26.9 or later, an NVIDIA GPU with a driver of CUDA 13; Deno and Bun for their run | no |
     | `browser/` | The pages Playwright opens (in `browser/pages/`), the built website in each engine | the browsers, `dist/` | no |
     | `reference/` | Comparisons with Keras and PyTorch | `.venvs/` | no |
     | `datasets/` | The downloaded datasets, and training on them | `datasets/downloads/` | no |
