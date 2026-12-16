@@ -48,6 +48,14 @@ export function accumulate(graph, ops, names, gradients, weight) {
     }).assigns);
 }
 
+/** The "assign" nodes that set the sums of the variables `names`, and of the weights, to zero. */
+export function restartSums(graph, ops, names) {
+    const variables = [...names.map((name) => declared(graph, sumOf(name))), declared(graph, WEIGHT_SUM)];
+    return withScope(graph, "optimizer", () => assignsOf(graph, () => {
+        variables.forEach((variable) => ops.assign(variable, ops.broadcastTo(ops.constant(0, [], variable.dtype), variable.shape)));
+    }).assigns);
+}
+
 /**
  * The step "apply": the optimizer's update of the variables `names` by the mean of their sums
  * (each sum over the sum of weights; the sum itself where that is 0, as all of a group's weights
@@ -62,8 +70,5 @@ export function applyAccumulated(graph, ops, optimizer, names, learningRateInput
         return sums.map((sum) => ops.div(ops.read(sum), inDType(ops, divisor, sum.dtype)));
     });
     const update = optimizerUpdate(graph, ops, optimizer, names, means, learningRateInput);
-    const zeroed = withScope(graph, "optimizer", () => assignsOf(graph, () => {
-        [...sums, total].forEach((variable) => ops.assign(variable, ops.broadcastTo(ops.constant(0, [], variable.dtype), variable.shape)));
-    }).assigns);
-    return { "fetches": [], "assigns": [...update, ...zeroed] };
+    return { "fetches": [], "assigns": [...update, ...restartSums(graph, ops, names)] };
 }

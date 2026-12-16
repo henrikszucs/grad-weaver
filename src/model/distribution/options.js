@@ -103,11 +103,12 @@ export function dividedWhereAccumulating(distribution, accumulation) {
 /** True where training on several resources trains each batch on all of them in rounds. */
 export const inRounds = (resources, distribution) => resources.length > 1 && distribution?.mode === "replicas" && distribution.syncEvery !== 1;
 
-/** True where a model's training step is split in two (model/build/split.js): on several
- * resources, but in rounds; in sections, with microbatches. */
+/** Where a model's training step is split in two (model/build/split.js): on several resources,
+ * but in rounds; in sections, with microbatches, whose parts add their gradients up on their
+ * sections ({ inParts }). False, true, or the split's options. */
 export function isParallel(resources, distribution) {
     if (distribution?.mode === "sections") {
-        return resources.length > 1 && distribution.microbatches !== 1;
+        return resources.length > 1 && distribution.microbatches !== 1 ? { "inParts": true } : false;
     }
     if (resources.length < 2 || inRounds(resources, distribution)) {
         return false;

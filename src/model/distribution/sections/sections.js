@@ -44,6 +44,8 @@ export class Sections {
     #parts = [];
     // The parts a batch is cut into (microbatches.js): the option's, or the one chosen for "auto".
     #microbatches = 1;
+    // The steps whose sums of gradients a batch in parts that failed left (microbatches.js).
+    #stale = new Set();
     #owners = new Map();
     // Generation's states kept on their sections: the generator's stand-in tensor -> { section,
     // kept }, and the latest of each state input.
@@ -106,7 +108,7 @@ export class Sections {
             const run = (stepName, given, at, size, randomStep) => this.#run(stepName, given, at, size, randomStep);
             // In parts: the split step's stages, of a model with phases each phase's in turn.
             if (learningRate !== null && (this.#built.split || this.#built.phases?.[0].split)) {
-                return await trainInParts(run, this.#built, batch, stores, { "parts": this.#microbatches, step, learningRate, runs });
+                return await trainInParts(run, this.#built, batch, stores, { "parts": this.#microbatches, step, learningRate, runs, "stale": this.#stale });
             }
             // Of a model with phases (build/phases.js): each phase's step in turn, a rate each.
             if (learningRate !== null && this.#built.phases) {

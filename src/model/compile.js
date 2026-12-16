@@ -129,7 +129,7 @@ export function stepsOf(built, names) {
     // A model with phases (build/phases.js): its training steps per phase, "train:0", "train:1",
     // ...; on several resources "gradients:0", "update:0", ...; with accumulation "apply:0", ...
     (built.phases ?? []).forEach((phase, index) => {
-        Object.assign(all, { [`train:${index}`]: phase.train, [`apply:${index}`]: phase.apply, [`gradients:${index}`]: phase.split?.gradients, [`update:${index}`]: phase.split?.update });
+        Object.assign(all, { [`train:${index}`]: phase.train, [`apply:${index}`]: phase.apply, [`gradients:${index}`]: phase.split?.gradients, [`update:${index}`]: phase.split?.update, [`reset:${index}`]: phase.split?.reset });
     });
     // The phases' samples have the same weights: one step gives what their means are divided by.
     all.divisors = built.phases?.[0].split?.divisors;
@@ -139,6 +139,10 @@ export function stepsOf(built, names) {
     if (built.split) {
         all.gradients = built.split.gradients;
         all.update = built.split.update;
+        // In sections whose batches are cut into parts: the sums of gradients started again.
+        if (built.split.reset) {
+            all.reset = built.split.reset;
+        }
         if (built.split.divisors) {
             all.divisors = built.split.divisors;
         }

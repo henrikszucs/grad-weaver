@@ -6,6 +6,12 @@
 #   ... --devices cuda,cpu       these devices (default: cuda where there is one, and cpu)
 #   ... --threads 8              threads on the CPU (default 8)
 #   ... --runs 5                 steps and predictions timed (default 5)
+#   ... --precision default      on CUDA: "default", PyTorch's own (TF32 in cuDNN's convolutions, not in
+#                                its products); "float32", TF32 off, the arithmetic of GradWeaver's
+#                                backends; "tf32", TF32 everywhere; "bf16", mixed precision
+#                                (autocast to bfloat16, on tensor cores) with TF32 beside it, as large
+#                                trainings run. tf32 and bf16 also let cuDNN try its algorithms
+#                                (cudnn.benchmark), as training scripts of fixed shapes do
 
 import argparse
 import statistics
@@ -109,7 +115,15 @@ def timed(run, device):
     return (time.perf_counter() - start) * 1000
 
 
-def measure(name, device, runs):
+def configure(precision):
+    """The arithmetic of --precision (see the top of the file)."""
+    if precision != "default":
+        torch.backends.cuda.matmul.allow_tf32 = precision != "float32"
+        torch.backends.cudnn.allow_tf32 = precision != "float32"
+        torch.backends.cudnn.benchmark = precision in ("tf32", "bf16")
+
+
+def measure(name, device, runs, precision="default"):
     network = NETWORKS[name]
     count = network["sizes"][device]
     model = network["create"]().to(device)
@@ -118,13 +132,18 @@ def measure(name, device, runs):
     # Scores of several positions per sample ([batch, steps, classes]) count one by one.
     loss = lambda scores, targets: nn.functional.cross_entropy(scores.flatten(0, -2), targets.flatten())
 
+    # Mixed precision: the forward pass in bfloat16 where autocast takes it, the weights float32.
+    mixed = lambda: torch.autocast(device_type=device, dtype=torch.bfloat16, enabled=precision == "bf16")
+
     def step():
         optimizer.zero_grad()
-        loss(model(x), y).backward()
+        with mixed():
+            value = loss(model(x), y)
+        value.backward()
         optimizer.step()
 
     def predict():
-        with torch.no_grad():
+        with torch.no_grad(), mixed():
             model(x)
 
     model.train()
@@ -134,7 +153,7 @@ def measure(name, device, runs):
     timed(predict, device)
     predictions = statistics.median(timed(predict, device) for _ in range(runs))
     parameters = sum(p.numel() for p in model.parameters()) / 1e6
-    print(f"{name} in PyTorch on {device}: {parameters:.1f} M parameters, batch {count}; "
+    print(f"{name} in PyTorch on {device} ({precision}): {parameters:.1f} M parameters, batch {count}; "
           f"{steps:.1f} ms a step ({steps / count:.1f} ms a sample), "
           f"{predictions:.1f} ms a batch predicted ({predictions / count:.1f} ms a sample)")
 
@@ -144,8 +163,10 @@ parser.add_argument("--networks", default=",".join(NETWORKS))
 parser.add_argument("--devices", default="cuda,cpu" if torch.cuda.is_available() else "cpu")
 parser.add_argument("--threads", type=int, default=8)
 parser.add_argument("--runs", type=int, default=5)
+parser.add_argument("--precision", default="default", choices=["default", "float32", "tf32", "bf16"])
 arguments = parser.parse_args()
 torch.set_num_threads(arguments.threads)
+configure(arguments.precision)
 for device in arguments.devices.split(","):
     for name in arguments.networks.split(","):
-        measure(name, device, arguments.runs)
+        measure(name, device, arguments.runs, arguments.precision)

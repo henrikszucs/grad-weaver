@@ -209,7 +209,7 @@ export function emitPhases(graph, ops, parts, optimizers, { sumOf, learningRateI
         graph.variableName = stateName(phase.name);
         try {
             if (parallel) {
-                step.split = splitTraining(graph, ops, { "parts": taken, optimizer, losses, "divisors": divisor === null ? [] : [divisor], byVariable, learningRateInput, accumulated, "gradientDType": parallel?.gradientDType ?? null });
+                step.split = splitTraining(graph, ops, { "parts": taken, optimizer, losses, "divisors": divisor === null ? [] : [divisor], byVariable, learningRateInput, accumulated, "gradientDType": parallel?.gradientDType ?? null, "inParts": parallel?.inParts ?? false });
                 step.apply = step.split.apply;
             } else {
                 const gradients = trained.map((name) => byVariable.get(name));

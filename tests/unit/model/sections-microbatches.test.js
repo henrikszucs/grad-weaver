@@ -57,9 +57,14 @@ test("two sections in parts train at least 1.5 times as fast as one machine that
         const model = await chain(resources, distribution);
         const data = arrayDataset(waveSamples(64), { "batch": 32 });
         await model.fit(data, { "epochs": 1 });
-        const start = performance.now();
-        await model.fit(data, { "epochs": 1 });
-        const took = performance.now() - start;
+        // The fastest of three epochs: the other test files running beside this one load the CPU
+        // unevenly, and an epoch they slow down says nothing of the parts.
+        let took = Infinity;
+        for (let epoch = 0; epoch < 3; epoch++) {
+            const start = performance.now();
+            await model.fit(data, { "epochs": 1 });
+            took = Math.min(took, performance.now() - start);
+        }
         await model.dispose();
         return took;
     };

@@ -18,6 +18,17 @@ export async function runStage(replica, name, { feeds, variables, batch, stays, 
     if (replica.runKept) {
         return replica.runKept(name, { feeds, variables, batch, stays, leaves, samples }, randomStep);
     }
+    const now = (turns.get(replica) ?? Promise.resolve()).catch(() => {}).then(() => runHere(replica, name, { feeds, variables, batch, stays, leaves }, randomStep));
+    turns.set(replica, now);
+    return now;
+}
+
+// Local replicas run one stage at a time: two parts' stages of a section could otherwise interleave on
+// a device whose step waits midway (threads, a GPU's reads), and the gradient steps of a batch in
+// parts add to sums there (microbatches.js). Another instance answers in order itself.
+const turns = new WeakMap();
+
+async function runHere(replica, name, { feeds, variables, batch, stays, leaves }, randomStep) {
     const keep = replica.onDevice && stays.some(Boolean);
     const results = await replica.run(name, { feeds, variables, batch, keep }, randomStep);
     if (!keep) {

@@ -26,6 +26,7 @@ How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and Tenso
 | `optimizers.mjs` | the time of a training step of each benchmark with SGD (with momentum), RMSprop and Adagrad beside its own optimizer (Adam), on `"js"`, `"wasm"` and WebGPU |
 | `generation.mjs` | the time of writing a token with shakespeare's network at contexts of 64 and 256: by `predict()` on the whole context, and by a step of the decoding pass (`generation: true`); and a prompt of the whole context fed at once and token by token; on `"js"`, `"wasm"` and WebGPU |
 | `distributed.mjs` | training on two GradWeaver instances, over a test link of a set bandwidth and latency to a worker thread (`tests/helpers/links.js`) or between two computers over TCP: the other instance's resource alone, both with equal shares and with `distribution: "replicas"`, each beside the distribution plan's cost formula |
+| `distributed-compare.mjs` | GradWeaver's distribution beside PyTorch's on two processes of one computer, one CPU thread each by default, joined over TCP on localhost (`distributed_reference.py`): one process; the batch divided, gradients exchanged at every step (PyTorch's DistributedDataParallel); rounds of averaged weights (PyTorch's local SGD); sections in parts (PyTorch's pipelining, GPipe) |
 | `rounds-accuracy.mjs` | the accuracy of each benchmark trained in rounds (`syncEvery`) on two resources beside one resource's, from the same starting weights |
 | `gradient-accuracy.mjs` | the accuracy of each benchmark trained on two replicas whose gradients are rounded to a smaller dtype (`gradientDType`) beside one resource's, from the same starting weights (`accuracy.mjs` holds what the two share) |
 | `wasm-memory.mjs` | `"wasm"` beyond one WebAssembly memory (4 GiB): a made-up network of 5 GiB of weights predicts, its values in several memories, and what the copies between a device's memories cost a training step |
@@ -693,3 +694,16 @@ The large networks (`large.mjs --backends cuda,vulkan,webgpu --runs 5`; PyTorch'
 ### The first release, 2026-12-16
 
 `2026-12-16-release-gpu.json` (`compare.mjs --devices gpu --runs 5`), `2026-12-16-release-cpu.json` (`compare.mjs --devices cpu --steps 30 --runs 3 --threads 8`) and `2026-12-16-release-inference.json` (`inference.mjs --threads 8`): every framework on the machine above (NVIDIA's driver 621.01, Node 26.13; PyTorch 2.14.1, TensorFlow 2.22.0 with Keras 3.16, TensorFlow.js 4.22.0, ONNX Runtime 1.32.0), at the commit of the CUDA plan's step 8 with the release's changes (no change to `src/` beyond it), the machine otherwise idle. The website's speed comparison (`docs/website/pages/docs/comparison.html`) shows them, generated from these files. TensorFlow has no GPU on native Windows; TensorFlow.js's CPU backend does not run the convolutional networks, and its layers not the Transformer.
+
+### Large networks beside PyTorch's precisions, 2026-12-16
+
+`large.mjs --networks resnet50,gpt2 --backends cuda,vulkan,webgpu --runs 5`, and `large_reference.py --devices cuda --runs 10` with each `--precision`, one after another on the machine above, otherwise idle (NVIDIA's driver 621.01, Node 26.13, PyTorch 2.14.1 with CUDA 13.0; at the commit of the CUDA plan's step 8). Milliseconds per training step and per prediction of the batch; PyTorch's eager, without `torch.compile` (no Triton on this Windows). `float32` is TF32 off, the arithmetic of GradWeaver's backends; `default` PyTorch's own (TF32 in cuDNN's convolutions); `tf32` TF32 everywhere; `bf16` mixed precision (autocast to bfloat16, on tensor cores), as large trainings run; the last two with `cudnn.benchmark`.
+
+| | `"cuda"` | `"vulkan"` | `"webgpu"` | PyTorch `float32` | `default` | `tf32` | `bf16` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| ResNet-50, batch 16, a training step | 82.2 | 85.1 | 86.7 | 42.0 | 34.5 | 33.6 | 23.7 |
+| ResNet-50, a prediction | 15.4 | 16.2 | 17.1 | 13.3 | 11.2 | 10.8 | 7.2 |
+| GPT-2 small, batch 4 of 1,024 tokens, a training step | 338.8 | 317.2 | 325.5 | 195.5 | 196.5 | 161.1 | 89.6 |
+| GPT-2 small, a prediction | 240.8 | 238.8 | 283.0 | 59.7 | 59.8 | 44.1 | 23.0 |
+
+Against the same arithmetic (`float32`), GradWeaver's fastest backend takes 1.96 times PyTorch's training step on ResNet-50 and 1.62 times on GPT-2 small; against mixed precision, as such networks are trained, 3.5 times on both. The first part is the float32 kernels' speed (cuBLAS and cuDNN beside ours); the second is the tensor cores, which no GradWeaver backend uses yet. A GPT-2 prediction of GradWeaver's brings the 823 MB of scores to the host, which PyTorch's leaves on the GPU (the GPU's work of it was 78 ms on `"vulkan"`, `webgpu-profile.mjs`).

@@ -94,7 +94,7 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
             "apply": (names) => applyAccumulated(graph, ops, optimizer, names, learningRateInput)
         };
         if (parallel) {
-            split = splitTraining(graph, ops, { parts, optimizer, "losses": sumsOf("training"), "divisors": [...divisors.values()], byVariable, learningRateInput, accumulated, "gradientDType": parallel?.gradientDType ?? null });
+            split = splitTraining(graph, ops, { parts, optimizer, "losses": sumsOf("training"), "divisors": [...divisors.values()], byVariable, learningRateInput, accumulated, "gradientDType": parallel?.gradientDType ?? null, "inParts": parallel?.inParts ?? false });
             apply = split.apply;
         } else if (accumulated) {
             const trained = [...byVariable.keys()];

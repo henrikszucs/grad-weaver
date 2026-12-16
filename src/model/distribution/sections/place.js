@@ -8,6 +8,7 @@ import { originOf } from "../../../core/compiler/autodiff.js";
 import { getDType } from "../../../core/dtype/index.js";
 import { resolveShape, sizeOf } from "../../../core/graph/shape.js";
 import { neededNodes } from "../../../core/runtime/step.js";
+import { ASSIGNED, GRADIENT } from "../../build/split.js";
 
 // The place of a node that depends on nothing but constants and what is fed: it has no section of
 // its own, and is calculated in each stage that uses it.
@@ -42,12 +43,21 @@ function sectionByLayer(node, sectionOf) {
     return undefined;
 }
 
-// The section nearest to an "assign" node among what its value depends on: a node of a layer, or
-// the read of a variable that has a section. Undefined where there is none.
+// The variable whose value a graph input of a split training step is (build/split.js: a gradient,
+// or an assigned value), or undefined.
+function variableFed(input) {
+    const name = input.attrs.name;
+    return [GRADIENT, ASSIGNED].map((prefix) => (name.startsWith(prefix) ? name.slice(prefix.length) : undefined)).find(Boolean);
+}
+
+// The section nearest to an "assign" node among what its value depends on: a node of a layer, the
+// read of a variable that has a section, or the input of such a variable's gradient (so that the
+// optimizer's state of a split step stays beside its weight). Undefined where there is none.
 function nearestSection(assign, sectionOf, owners) {
     const seen = new Set([assign]);
     for (const node of seen) {
-        const section = node.op === "read" ? owners.get(node.attrs.variable) : sectionByLayer(node, sectionOf);
+        const variable = node.op === "read" ? node.attrs.variable : node.op === "input" ? variableFed(node) : undefined;
+        const section = variable !== undefined ? owners.get(variable) : sectionByLayer(node, sectionOf);
         if (section !== undefined) {
             return section;
         }
