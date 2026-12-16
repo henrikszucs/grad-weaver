@@ -32,6 +32,20 @@ export function splitting(M, N, K, products, { workgroups, shortest }) {
 }
 
 /**
+ * The buffers of a split product's passes, { declarations, uses }: the kernel's inputs, its
+ * scratch memory (of `type`) and its result, and the lines (usesOf()) that name every one in
+ * main(), so that each pass has the same bindings; for other passes of a kernel of such passes.
+ */
+export function splitBuffers(shader, inputs, dtype, type, packed = new Map()) {
+    const declarations = [
+        ...inputs.map((input, index) => `@group(0) @binding(${index}) var<storage, read> input${index}: array<${packed.has(index) ? "u32" : shader.layout(input).storage}>;`),
+        `@group(0) @binding(${inputs.length}) var<storage, read_write> scratch: array<${type}>;`,
+        `@group(0) @binding(${inputs.length + 1}) var<storage, read_write> output0: array<${shader.layout(dtype).storage}>;`
+    ];
+    return { declarations, "uses": usesOf([...inputs.map((_, index) => `input${index}`), "scratch", "output0"]) };
+}
+
+/**
  * The passes of a split product, for passesKernel(): { passes, scratch }. Both passes bind the
  * kernel's inputs, its scratch memory (the partial sums, in `product.type`), then its result. A
  * product of one chunk stores its results itself, in one pass, and its scratch memory is a token.
@@ -46,13 +60,7 @@ export function splitting(M, N, K, products, { workgroups, shortest }) {
 export function splitProduct(shader, inputs, dtype, product, store, packed = new Map()) {
     const { M, N, type, products = 1, chunks } = product;
     const count = products * M * N;
-    const declarations = [
-        ...inputs.map((input, index) => `@group(0) @binding(${index}) var<storage, read> input${index}: array<${packed.has(index) ? "u32" : shader.layout(input).storage}>;`),
-        `@group(0) @binding(${inputs.length}) var<storage, read_write> scratch: array<${type}>;`,
-        `@group(0) @binding(${inputs.length + 1}) var<storage, read_write> output0: array<${shader.layout(dtype).storage}>;`
-    ];
-    // Every buffer is named in both passes, so that both have the same bindings.
-    const uses = usesOf([...inputs.map((_, index) => `input${index}`), "scratch", "output0"]);
+    const { declarations, uses } = splitBuffers(shader, inputs, dtype, type, packed);
     const pass = (stores) => {
         const { lines, workgroups } = tiledProduct({ ...product, "store": stores, "maxWorkgroups": shader.maxWorkgroups });
         const source = [...declarations, "", ...lines];

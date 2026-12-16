@@ -62,6 +62,10 @@ export const PRODUCT_CASES = [
     ["conv2dTranspose", [
         { "name": "valid", "inputs": [x([2, 3, 4, 4]), x([3, 3, 3, 4])], "attrs": { "size": [5, 6] } },
         { "name": "strides", "inputs": [x([2, 3, 3, 4]), x([3, 2, 3, 4])], "attrs": { "size": [5, 6], "strides": [2, 2], "padding": "same" } },
+        // Channels enough for the GPUs' products, which take a strided one a phase at a time
+        // (conv-phases.js); a 1 x 1 kernel's phases between the strides are zeros.
+        { "name": "strides, by phases", "inputs": [x([2, 3, 4, 8]), x([3, 3, 8, 8])], "attrs": { "size": [6, 7], "strides": [2, 2], "padding": "same" } },
+        { "name": "strides, 1 x 1", "inputs": [x([2, 3, 3, 8]), x([1, 1, 8, 8])], "attrs": { "size": [6, 6], "strides": [2, 2], "padding": "same" } },
         { "name": "groups", "inputs": [x([2, 3, 4, 6]), x([3, 3, 1, 6])], "attrs": { "size": [5, 6], "groups": 3 } }
     ]],
     ["conv2dKernelGradient", [

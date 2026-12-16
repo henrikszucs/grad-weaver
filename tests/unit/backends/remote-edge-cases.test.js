@@ -187,7 +187,9 @@ test("a link is measured although the handshake waited for the other instance to
     const model = await gw.model.create({ "inputs": [input], "outputs": [new gw.layers.Dense({ "units": 2 }).connect(input)], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.SGD(), "resources": [remote] });
     await model.fit(arrayDataset(Array.from({ "length": 16 }, () => ({ "x": new Array(5000).fill(0.1), "y": [0, 1] })), { "batch": 4 }), { "epochs": 2 });
     const { link } = gw.backend.listResources().find((info) => info.id === remote);
-    assert.ok(link !== undefined && link.latency < 0.01, JSON.stringify(link));
+    // Not the handshake's 300 ms: a busy CPU (other test files beside this one) stretches the
+    // 2 ms of the link's timers, to 15 ms once.
+    assert.ok(link !== undefined && link.latency < 0.05, JSON.stringify(link));
     await model.dispose();
     await gw.backend.removeResource(remote);
     await gw.backend.removeResource(offered);

@@ -10,6 +10,7 @@
 // once at the end, as on the host.
 
 export { conv2dKernelGradientTiledPasses, convSplitPasses, convSplitPays, convTiledShader } from "./conv-tiled.js";
+export { convPhasesPasses, convPhasesTake } from "./conv-phases.js";
 export { attentionPasses } from "./attention.js";
 export { attentionGradPasses } from "./attention-grad.js";
 export { conv2dKernelGradientShader, conv2dShader, conv2dTransposeShader } from "./conv.js";

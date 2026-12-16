@@ -4,7 +4,7 @@
 // passesKernel(op, build, options) and shaderKernel(op, shader, options), as helpers.js's are,
 // and its name before theirs ("webgpu.matmul.tiled"). Their order is the order of registration.
 
-import { argMaxPasses, attentionGradPasses, attentionPasses, broadcastShader, concatPasses, conv2dKernelGradientShader, conv2dKernelGradientTiledPasses, conv2dShader, conv2dTransposeShader, convSplitPasses, convSplitPays, convTiledShader, cumulativeSumPasses, gatherRowsShader, indexAddListedPasses, indexAddListsPay, indexAddShader, indexSelectShader, matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays, maxPoolGradPasses, maxPoolShader, normalizeGradPasses, normalizePasses, randomUniformShader, reduceMaxGradShader, reducePasses, reduceSplitPasses, resampleShader, scatterAddListedPasses, scatterAddListsPay, scatterAddShader, sliceShader, softmaxRowsPasses, softmaxSharedPays, softmaxSharedShader, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
+import { argMaxPasses, attentionGradPasses, attentionPasses, broadcastShader, concatPasses, conv2dKernelGradientShader, conv2dKernelGradientTiledPasses, conv2dShader, conv2dTransposeShader, convPhasesPasses, convPhasesTake, convSplitPasses, convSplitPays, convTiledShader, cumulativeSumPasses, gatherRowsShader, indexAddListedPasses, indexAddListsPay, indexAddShader, indexSelectShader, matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays, maxPoolGradPasses, maxPoolShader, normalizeGradPasses, normalizePasses, randomUniformShader, reduceMaxGradShader, reducePasses, reduceSplitPasses, resampleShader, scatterAddListedPasses, scatterAddListsPay, scatterAddShader, sliceShader, softmaxRowsPasses, softmaxSharedPays, softmaxSharedShader, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
 
 /** The kernels of the shaders of ../shaders/ for `backend`, made with its kernel helpers. */
 export function shaderKernels({ backend, passesKernel, shaderKernel }) {
@@ -47,6 +47,14 @@ export function shaderKernels({ backend, passesKernel, shaderKernel }) {
         "name": `${backend}.conv2dTranspose.split`,
         ...passesKernel("conv2dTranspose", convSplitPasses, { "cost": (node, device) => (node.output.shape[3] < FEW_CHANNELS ? 2 : convSplitCost(node, device)) }),
         "supports": oneGroup
+    });
+    // The transpose of a strided convolution as a product a phase of its result, each with its own
+    // taps (shaders/conv-phases.js), where the others read every tap and find mostly zeros: before
+    // the tiled and split kernels.
+    add({
+        "name": `${backend}.conv2dTranspose.phases`,
+        ...passesKernel("conv2dTranspose", convPhasesPasses, { "cost": (node) => (node.output.shape[3] < FEW_CHANNELS ? 2 : 0.2) }),
+        "supports": convPhasesTake
     });
     add({ "name": `${backend}.conv2d.direct`, ...shaderKernel("conv2d", conv2dShader) });
     add({ "name": `${backend}.conv2dTranspose.direct`, ...shaderKernel("conv2dTranspose", conv2dTransposeShader) });

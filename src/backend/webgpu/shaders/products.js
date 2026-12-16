@@ -15,6 +15,20 @@ const SHORTEST_CHUNK = 64;
 const LONG_SUM = 512;
 const SPLIT_WORK = 2 ** 21;
 
+// The split of the sums of `products` products of M x N x K for a device, as many workgroups as a
+// product in one pass aims at (its splitWorkgroups, where it has them: the "vulkan" backend's
+// tiles aim at fewer): splitting()'s { blocks, chunks, chunk }.
+const splitFor = (M, N, K, products, target) => splitting(M, N, K, products, { "workgroups": target.splitWorkgroups ?? target.parallelWorkgroups, "shortest": SHORTEST_CHUNK });
+
+/**
+ * The split of a product's sums where splitting pays (long sums, in more than one chunk), or
+ * null: for kernels of several products of their own sizes (conv-phases.js).
+ */
+export function paidSplit(M, N, K, products, target) {
+    const split = splitFor(M, N, K, products, target);
+    return K >= LONG_SUM && M * N * K * products >= SPLIT_WORK && split.chunks > 1 ? split : null;
+}
+
 /**
  * The shaders of a family of products, of a node whose `packed` (position -> bits), where it has
  * one, names inputs held packed into 32-bit words (device/packed.js), which loadA and loadB unpack. `productOf(shader, node)` returns { product, store }: the
@@ -30,11 +44,9 @@ const SPLIT_WORK = 2 ** 21;
  * - fewRows(node):           true if rows() takes the node: at most MOST_ROWS rows a product
  */
 export function productShaders(productOf, sizesOf) {
-    // The split of a node's sums for a device: as many workgroups as a product in one pass aims at
-    // (its splitWorkgroups, where it has them: the "vulkan" backend's tiles aim at fewer).
     const splitOf = (node, target) => {
         const { M, N, K, products = 1 } = sizesOf(node);
-        return splitting(M, N, K, products, { "workgroups": target.splitWorkgroups ?? target.parallelWorkgroups, "shortest": SHORTEST_CHUNK });
+        return splitFor(M, N, K, products, target);
     };
     return {
         "tiled": (node, target) => {
@@ -59,7 +71,7 @@ export function productShaders(productOf, sizesOf) {
         "fewRows": (node) => sizesOf(node).M <= MOST_ROWS,
         "splitPays": (node, target) => {
             const { M, N, K, products = 1 } = sizesOf(node);
-            return K >= LONG_SUM && M * N * K * products >= SPLIT_WORK && splitOf(node, target).chunks > 1;
+            return paidSplit(M, N, K, products, target) !== null;
         }
     };
 }

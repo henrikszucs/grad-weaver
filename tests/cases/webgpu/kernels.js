@@ -347,14 +347,22 @@ add("convolutions: conv2d, its transpose and its kernel gradient, over strides, 
         // The kernel gradient's sum over 3 x 24 x 20 positions: two chunks of the tiled kernel.
         [24, 20, 3, 3, 3, 5, [1, 1], "same"],
         // Sums of 288 and of 360 terms: chunks of the split kernels, forward and transposed.
-        [6, 6, 3, 3, 32, 8, [1, 1], "same"], [5, 5, 3, 3, 8, 40, [2, 2], "same"]
+        [6, 6, 3, 3, 32, 8, [1, 1], "same"], [5, 5, 3, 3, 8, 40, [2, 2], "same"],
+        // The transpose's phases: a 1 x 1 kernel's rows and columns between the strides, zeros; a
+        // stride of 3 and a kernel of 2, phases without taps; sums of 640 terms a phase, split.
+        [7, 7, 1, 1, 4, 8, [2, 2], "same"], [8, 7, 2, 3, 4, 4, [3, 3], "valid"], [12, 12, 3, 3, 32, 160, [2, 2], "same"]
     ];
-    // Every kernel, forced, and those that kernel selection prefers (with 32-bit storage).
+    // Every kernel, forced, and those that kernel selection prefers (with 32-bit storage). The
+    // transpose's phases take strides above 1 alone.
     const tiled = { "conv2d": "webgpu.conv2d.tiled", "conv2dTranspose": "webgpu.conv2dTranspose.tiled", "conv2dKernelGradient": "webgpu.conv2dKernelGradient.tiled" };
     const direct = { "conv2d": "webgpu.conv2d.direct", "conv2dTranspose": "webgpu.conv2dTranspose.direct", "conv2dKernelGradient": "webgpu.conv2dKernelGradient.direct" };
     const split = { "conv2d": "webgpu.conv2d.split", "conv2dTranspose": "webgpu.conv2dTranspose.split" };
-    for (const [target, kernels] of [[device, tiled], [device, direct], [device, split], [plain, {}]]) {
+    const phases = { "conv2dTranspose": "webgpu.conv2dTranspose.phases" };
+    for (const [target, kernels] of [[device, tiled], [device, direct], [device, split], [device, phases], [plain, {}]]) {
         for (const [height, width, kernelHeight, kernelWidth, inChannels, outChannels, strides, padding] of geometries) {
+            if (kernels === phases && strides.every((step) => step === 1)) {
+                continue;
+            }
             const { graph, ops } = newGraph();
             const x = ops.input("x", [BATCH, height, width, inChannels]);
             const kernel = ops.input("kernel", [kernelHeight, kernelWidth, inChannels, outChannels]);
