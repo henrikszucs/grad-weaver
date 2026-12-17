@@ -5,7 +5,8 @@
 // the input is never written out and read back. Where the reduction is not split at a batch size
 // (splitPays()), the plan runs the group and the reduction apart. The split's partial sums go to a
 // buffer that the plan keeps as the kernel's constant (written once, with zeros), since generated
-// kernels have no scratch memory of their own.
+// kernels have no scratch memory of their own; so do the counters of a split sum in one pass
+// (../../webgpu/shaders/last-workgroup.js).
 
 import { getDType } from "../../../core/dtype/index.js";
 import { sameShape, sizeOf } from "../../../core/graph/shape.js";
@@ -20,13 +21,14 @@ const REDUCTIONS = new Set(["reduceSum", "reduceMean"]);
  * The generator's canStart(reduction, unit, program, device): whether `device` can run a
  * reduction of the value that the fused group `unit` computes, working the group out as it loads:
  * a sum or mean of float32, its group reading no variable of integers (which a plan may hold
- * packed), within the device's bindings (the group's inputs, the partial sums and the result).
+ * packed), within the device's bindings (the group's inputs, the counters, the partial sums and
+ * the result).
  */
 export function canStart(reduction, unit, { values }, device) {
     const [input] = reduction.inputs;
     return REDUCTIONS.has(reduction.op) && values[reduction.output].dtype === "float32" && values[input].dtype === "float32"
         && unit.inputs.every((index) => values[index].kind !== "variable" || getDType(values[index].dtype).kind === "float")
-        && unit.inputs.length + 2 <= device.maxBindings;
+        && unit.inputs.length + 3 <= device.maxBindings;
 }
 
 // The node of a unit's reduction, for its kernel: concrete shapes.
@@ -71,15 +73,18 @@ function prologueOf(unit, values, shapes) {
  */
 export function emitStarted(unit, values, shapes, device) {
     const node = reductionNode(unit.reduction, values, shapes);
-    const { passes, scratch } = reduceSplitPasses(node, device.target, prologueOf(unit, values, shapes));
+    const { passes, scratch, constants } = reduceSplitPasses(node, device.target, prologueOf(unit, values, shapes));
     const dispatches = passes.filter((pass) => pass.count > 0).map((pass) => dispatcherOf(device, pipelineOf(device, pass.source), pass.workgroups));
+    // The kernel's constants, which it writes: the counters of a sum in one pass, then the partial
+    // sums, as the passes bind them after the group's inputs.
+    const own = [...constants, ...(scratch > 0 ? [{ "values": new Float32Array(scratch / 4), "dtype": "float32" }] : [])];
     return {
         "run": (inputs, outputs, kept) => {
             for (const dispatch of dispatches) {
-                dispatch(inputs, [kept[0].data, outputs[0]], 1);
+                dispatch(inputs, [...kept.map((constant) => constant.data), outputs[0]], kept.length);
             }
         },
         "source": passes.map((pass) => pass.source).join("\n"),
-        "constants": [{ "values": new Float32Array(scratch / 4), "dtype": "float32" }]
+        "constants": own
     };
 }

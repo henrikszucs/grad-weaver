@@ -59,6 +59,7 @@ Single kernels and ops at given shapes, and where a step's time goes on WebGPU.
 | `kernels/kernels.mjs` | the GPU time of single kernels, at the shapes of `cifar10-cnn` |
 | `kernels/large-kernels.mjs` | the GPU time of single WebGPU kernels at the shapes of the large networks: `scatterAdd` into GPT-2 small's table of tokens, `softmax` over the scores of Stable Diffusion's largest attention for one sample and more, `logSoftmax` over GPT-2's scores, `indexAdd` as the gradient of a pad and of a roll |
 | `kernels/long-rows.mjs` | the GPU time of the WebGPU kernels that take an invocation per row (softmax, argMax, cumulativeSum, the reductions, variance, normalize) at many long rows, whole and as parts of 16,384 rows in dispatches of their own |
+| `kernels/split-sums.mjs` | split sums in one pass (the last workgroup of a block of results adding up the others' sums, where the device has a fence of its scope) against two: the variance and the mean of each of ResNet-50's batch normalizations at batch 16, x of bfloat16, their passes dispatched back to back, by the clock, on `"vulkan"` and `"cuda"` |
 | `kernels/cpu-attention.mjs` | the CPU time of attention and of attention with its gradient on `"js"` and `"wasm"`, at the shapes of `shakespeare` and others |
 | `kernels/attention-dropout.mjs` | the time of attention with dropout and its gradient on `"js"` and `"wasm"` (and with `--backends webgpu`, the GPU's): as its parts, as the fused op, and without dropout, with the draws alone, at the shapes of `shakespeare` and others |
 | `kernels/depthwise.mjs` | the time of depthwise convolutions, their input and kernel gradients, and the pointwise convolution after each, at the sizes of MobileNet's layers, on `"js"`, `"wasm"` and WebGPU |
@@ -803,3 +804,22 @@ Square products on the matrix units (`matrix-products.mjs`, 2026-12-16; step 4 o
 | PyTorch float32 | 0.109 (19.6) | 0.735 (23.4) | 5.262 (26.1) | 40.238 (27.3) |
 | PyTorch TF32 | 0.080 (26.8) | 0.572 (30.0) | 3.908 (35.2) | 27.564 (39.9) |
 | PyTorch bfloat16 | 0.039 (54.9) | 0.254 (67.6) | 1.959 (70.2) | 14.075 (78.1) |
+
+### Split sums in one pass, 2026-12-17
+
+`kernels/split-sums.mjs` on the RTX 3090 (µs a kernel, its passes dispatched back to back, by the clock; [the plan's record](../../docs/plans/2026-12-17-rest-of-the-gap.md#step-1-split-sums-in-one-pass-what-was-found-2026-12-17)): the statistics of ResNet-50's batch normalizations at batch 16, x of bfloat16, in two passes (the variance three) and in one, the last workgroup adding up in one level or two.
+
+| x | variance, `"vulkan"` | variance, `"cuda"` | mean, `"vulkan"` | mean, `"cuda"` |
+| --- | ---: | ---: | ---: | ---: |
+| 16 × 112 × 112 × 64 | 43.0, 39.4 | 46.7, 47.5 | 39.2, 36.3 | 35.4, 35.9 |
+| 16 × 56 × 56 × 64 | 19.3, 15.5 | 17.6, 18.6 | 14.6, 11.7 | 10.2, 9.4 |
+| 16 × 56 × 56 × 256 | 42.8, 38.3 | 43.5, 42.6 | 38.0, 35.9 | 33.7, 35.6 |
+| 16 × 28 × 28 × 128 | 15.1, 11.5 | 10.8, 11.0 | 10.3, 8.5 | 5.4, 5.6 |
+| 16 × 28 × 28 × 512 | 29.5, 23.7 | 28.4, 24.6 | 23.2, 21.7 | 19.2, 19.1 |
+| 16 × 14 × 14 × 256 | 13.8, 9.5 | 9.4, 8.2 | 9.3, 7.8 | 4.2, 4.9 |
+| 16 × 14 × 14 × 1024 | 21.8, 13.2 | 24.0, 14.5 | 12.4, 10.1 | 7.3, 7.2 |
+| 16 × 7 × 7 × 512 | 14.3, 8.7 | 10.4, 6.6 | 8.4, 7.2 | 3.4, 4.5 |
+| 16 × 7 × 7 × 2048 | 20.3, 8.8 | 26.5, 8.5 | 9.2, 7.0 | 3.9, 4.9 |
+| every shape | 219.9, 168.5 | 217.4, 182.2 | 164.6, 146.3 | 122.8, 127.0 |
+
+On `"cuda"`, whose launches in a CUDA graph cost about 1 µs, the sums of one pass do not pay, and its target takes one pass for the variance alone (`onePassSaves`). The steps by the clock (`large/large-clock.mjs`), two passes against one, three rounds alternated: ResNet-50 21.67 ms to 21.14 on `"vulkan"`, 21.36 to 21.15 on `"cuda"`; GPT-2 88.18 to 87.95 on `"vulkan"`, 85.62 to 85.87 on `"cuda"` with its sums in one pass too.

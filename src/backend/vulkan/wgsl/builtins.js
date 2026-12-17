@@ -2,9 +2,11 @@
 // instructions of GLSL.std.450 or of SPIR-V itself. Arguments meet at one type first, as WGSL's
 // overloads take them (an abstract literal becomes the other arguments' type). GLSL.std.450
 // calculates exp, log, pow, the trigonometric functions and the like only in 16 and 32 bits: of
-// f64 they are refused, and the backend's own float64 functions stand in (kernels/math64.js).
+// f64 they are refused, and the backend's own float64 functions stand in (kernels/math64.js). The
+// atomics and the fence of the device's scope are atomics.js's.
 
 import { Glsl, MemorySemantics, Op, Scope } from "../spirv/enums.js";
+import { ATOMICS } from "./atomics.js";
 import { coerce, materialize, meet, typeOf, valueOf } from "./builder.js";
 import { WgslError } from "./lexer.js";
 import { boolsLike, splat } from "./operators.js";
@@ -157,7 +159,8 @@ const BUILTINS = {
         const id = context.f.result(Op.GroupNonUniformShuffleXor, typeOf(context, read.type), m.constant(typeOf(context, U32), Scope.Subgroup), materialize(context, read), materialize(context, coerce(context, mask, U32)));
         return { "type": read.type, id };
     },
-    "storageBarrier": (context) => barrier(context, MemorySemantics.UniformMemory)
+    "storageBarrier": (context) => barrier(context, MemorySemantics.UniformMemory),
+    ...ATOMICS
 };
 
 function reduceBools(context, x, opcode) {

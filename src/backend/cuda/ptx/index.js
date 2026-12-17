@@ -36,7 +36,7 @@ export function isaFor([major, minor], newest) {
  */
 export function writePtx(words, target) {
     const module = readModule(words);
-    const w = new Writer(module);
+    const w = new Writer(module, target.capability);
     declareGlobals(w);
     const entry = module.functions.find((fn) => fn.id === module.entry);
     inline(w, entry, []);

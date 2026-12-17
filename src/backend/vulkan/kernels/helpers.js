@@ -55,7 +55,8 @@ export function dispatcherOf(device, pipeline, workgroups) {
  * A kernel of `op` that runs one compute shader or several in turn, as WebGPU's passesKernel()
  * (../../webgpu/kernels/helpers.js), whose shaders it compiles: `build(node, target)` returns
  * { passes: [{ source, workgroups, count, inputs, result }], scratch, constants }. A pass binds
- * the node's inputs (those of its `inputs`, if it has them), the constants, the scratch memory
+ * the node's inputs (those of its `inputs`, if it has them), the constants, those it writes last
+ * (`written`: a split sum's counters, ../../webgpu/shaders/last-workgroup.js), the scratch memory
  * if there is any, then the result (unless its `result` is false); a pass of no invocations does
  * not run. Each source is compiled for its batch size (WebGPU's general sources, whose sizes are
  * read from parameters, are not used yet).
@@ -80,9 +81,10 @@ export function passesKernel(op, build, { dtypes = (dtype) => supports(op, dtype
             return {
                 "run": (inputs, output, own, kept = []) => {
                     const values = kept.slice(0, constants.length).map((constant) => constant.data);
+                    const read = values.filter((_, k) => !constants[k].written);
+                    const both = [...values.filter((_, k) => constants[k].written), ...(scratch > 0 ? [own] : [])];
                     for (const pass of prepared) {
-                        const written = [...(scratch > 0 ? [own] : []), ...(pass.result ? [output.data] : [])];
-                        pass.dispatch([...pass.inputs.map((index) => inputs[index].data), ...values], written, scratch > 0 ? 1 : 0);
+                        pass.dispatch([...pass.inputs.map((index) => inputs[index].data), ...read], [...both, ...(pass.result ? [output.data] : [])], both.length);
                     }
                 },
                 scratch,

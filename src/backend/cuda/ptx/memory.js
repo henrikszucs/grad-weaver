@@ -182,9 +182,6 @@ export function memoryInstruction(w, scope, { opcode, type, result, operands }) 
             // The workgroup's barrier, or a subgroup's (the compiler's subgroupBarrier), a warp's.
             w.emit(Number(w.module.constants.get(operands[0]).value) === Scope.Subgroup ? "bar.warp.sync -1;" : "bar.sync 0;");
             return true;
-        case Op.MemoryBarrier:
-            w.emit("membar.cta;");
-            return true;
         default:
             return false;
     }

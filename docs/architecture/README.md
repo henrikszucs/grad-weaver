@@ -168,6 +168,7 @@ src/
                            and trig.js (as the WGSL ones), numbers.js, values.js
                            and rounding.js: values of every dtype, indexing.js, elementwise.js: the emitter);
                            shaders/ (products.js, products-packed.js, products-blocked.js, reduce.js, reduce-split.js,
+                           last-workgroup.js: split sums in one pass, where the device has a fence of its scope,
                            shape.js, conv.js, conv-packed.js, conv-blocked.js, kernel-gradient.js,
                            kernel-gradient-packed.js, kernel-gradient-blocked.js, packing.js: what the packed, blocked
                            and split kernels share, gather.js, pick.js, random.js, scan.js: argMax and cumulativeSum,
@@ -183,7 +184,8 @@ src/
                            blocks, branches, phis and calls inlined, globals.js: variables and built-ins,
                            memory.js: loads, stores and access chains, arithmetic.js, conversions.js,
                            composites.js, glsl.js: GLSL.std.450, matrices.js: cooperative matrices as
-                           ldmatrix and mma.sync, instructions.js: which writes each, types.js;
+                           ldmatrix and mma.sync, atomics.js: atomics and fences, instructions.js: which
+                           writes each, types.js;
                            then over the written kernel: blocks.js: its lines as blocks and back,
                            predicate.js: small branches as instructions under their predicates, speculate.js:
                            which of them run whatever the predicate, loads from a fallback address);
@@ -217,7 +219,8 @@ src/
                            backends write into SPIR-V, with f64, i64, u64 and the 8- and 16-bit integers, buffers
                            by their addresses in push constants: lexer.js, parser.js with statement-parser.js and
                            expressions.js, types.js, constants.js: folding, builder.js: FunctionBuilder and
-                           values, evaluate.js, operators.js, conversions.js, builtins.js, access.js: indexing,
+                           values, evaluate.js, operators.js, conversions.js, builtins.js with atomics.js:
+                           atomics and deviceFence(), access.js: indexing,
                            matrices.js: subgroup matrices as cooperative matrices, statements.js: control flow, program.js: the module's declarations, index.js:
                            compileWgsl()); kernels/ (index.js registers them through register.js, which
                            "cuda" registers them with too, WebGPU's list of kernels among them,

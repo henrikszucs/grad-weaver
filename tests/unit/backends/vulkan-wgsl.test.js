@@ -2,8 +2,9 @@
 // WGSL (src/backend/vulkan/kernels/), without a GPU: the lexer's literals, the parser's trees,
 // constants folded with WGSL's rules, every helper of WebGPU's and of the float64 math compiled,
 // the element-wise emitter's kernel of every op in many dtypes compiled, the capabilities and
-// float controls asked for (and float arithmetic kept unfused), and the errors a source gets (checked by spirv-val too where it is
-// on the PATH). The GPU runs them in tests/vulkan/.
+// float controls asked for (and float arithmetic kept unfused), atomics and the fence of the
+// device's scope, and the errors a source gets (checked by spirv-val too where it is on the PATH,
+// with the split sums in one pass). The GPU runs them in tests/vulkan/.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -11,12 +12,14 @@ import "../../../src/index.js";
 import { MATH64 } from "../../../src/backend/vulkan/kernels/math64.js";
 import { Shader } from "../../../src/backend/vulkan/kernels/shader.js";
 import { piBits, TWO_OVER_PI_WORDS } from "../../../src/backend/vulkan/kernels/trig64.js";
-import { Capability, Decoration, ExecutionMode, MAGIC, Op } from "../../../src/backend/vulkan/spirv/enums.js";
+import { Capability, Decoration, ExecutionMode, MAGIC, MemorySemantics, Op, Scope } from "../../../src/backend/vulkan/spirv/enums.js";
 import { foldBinary, convertConstant } from "../../../src/backend/vulkan/wgsl/constants.js";
 import { compileWgsl, WgslError } from "../../../src/backend/vulkan/wgsl/index.js";
 import { tokenize } from "../../../src/backend/vulkan/wgsl/lexer.js";
 import { parse } from "../../../src/backend/vulkan/wgsl/parser.js";
 import { I32, scalar, U32 } from "../../../src/backend/vulkan/wgsl/types.js";
+import { variancePasses } from "../../../src/backend/webgpu/shaders/normalize.js";
+import { reduceSplitPasses } from "../../../src/backend/webgpu/shaders/reduce-split.js";
 import { MAX_F32, MIN_F32, QUANTIZE_F32, RELU_F32, SIGMOID_F32, TANH_F32, WRAP_TO_U32 } from "../../../src/backend/webgpu/wgsl/functions.js";
 import { MATH } from "../../../src/backend/webgpu/wgsl/math.js";
 import { elementwiseKernels } from "./elementwise-kernels.js";
@@ -127,6 +130,56 @@ test("a source gets WgslErrors with lines: unknown names, a missing entry point,
     assert.deepEqual([pushBytes, workgroupSize], [8, [64, 1, 1]], "8 bytes of push constants a binding");
 });
 
+// The one-pass kernels of split sums (src/backend/webgpu/shaders/last-workgroup.js) on a device with
+// the fence: sums of columns and of rows in two levels, a variance of bfloat16 in one; by label.
+function onePassKernels(target) {
+    const node = (op, shape, axes, dtype = "float32") => ({ op, "attrs": { axes }, "inputs": [{ shape, dtype }], "output": { "shape": [], "dtype": "float32" } });
+    const built = {
+        "sum of columns": reduceSplitPasses(node("reduceSum", [128, 128, 16], [0, 1]), target),
+        "largest of rows": reduceSplitPasses(node("reduceMax", [2, 4300000], [1]), target),
+        "variance of columns": variancePasses(node("variance", [16, 7, 7, 2048], [0, 1, 2], "bfloat16"), target),
+        "variance of rows": variancePasses(node("variance", [2, 4300000], [1]), target)
+    };
+    return Object.fromEntries(Object.entries(built).map(([label, { passes }]) => [label, passes.map((pass) => compileWgsl(pass.source, target).words)]));
+}
+
+test("atomics are SPIR-V's of the device's scope (or the workgroup's), relaxed, deviceFence() a memory barrier of the device's, and refused without the target's fence; split sums take one pass where the target says", () => {
+    const source = [
+        "@group(0) @binding(0) var<storage, read_write> counts: array<atomic<u32>>;",
+        "@group(0) @binding(1) var<storage, read_write> plain: array<u32>;",
+        "var<workgroup> local: atomic<i32>;",
+        "@compute @workgroup_size(64)",
+        "fn main(@builtin(global_invocation_id) id: vec3u) {",
+        "    atomicStore(&counts[id.x], atomicLoad(&counts[0]) + 1u);",
+        "    deviceFence();",
+        "    let before = atomicAdd(&counts[1], 2u) + u32(atomicAdd(&local, -1i));",
+        "    atomicStore(&counts[2], before + plain[0]);",
+        "}"
+    ].join("\n");
+    const target = { ...TARGET, Shader, "deviceFence": true };
+    const { words } = compileWgsl(source, target);
+    const found = instructions(words);
+    const constants = new Map(found.filter(([opcode]) => opcode === Op.Constant).map(([, [, id, value]]) => [id, value]));
+    const scopes = (opcode) => found.filter(([each]) => each === opcode).map(([, operands]) => {
+        const [scope, semantics] = opcode === Op.AtomicStore ? operands.slice(1, 3) : operands.slice(3, 5);
+        return [constants.get(scope), constants.get(semantics)];
+    });
+    assert.deepEqual(scopes(Op.AtomicLoad), [[Scope.Device, MemorySemantics.None]]);
+    assert.deepEqual(scopes(Op.AtomicStore), [[Scope.Device, MemorySemantics.None], [Scope.Device, MemorySemantics.None]]);
+    assert.deepEqual(scopes(Op.AtomicIAdd), [[Scope.Device, MemorySemantics.None], [Scope.Workgroup, MemorySemantics.None]]);
+    const [[, [scope, semantics]]] = found.filter(([opcode]) => opcode === Op.MemoryBarrier);
+    assert.deepEqual([constants.get(scope), constants.get(semantics)], [Scope.Device, MemorySemantics.AcquireRelease | MemorySemantics.UniformMemory]);
+    assert.throws(() => compileWgsl(source, TARGET), /deviceFence\(\) needs a device whose target has the fence/);
+    assert.throws(() => compileWgsl(source.replace("atomicLoad(&counts[0])", "atomicLoad(&plain[0])"), target), /atomicLoad\(\) takes a pointer to an atomic/);
+    // Without the fence (WebGPU's), two passes; with it, one.
+    for (const [label, passes] of Object.entries(onePassKernels(target))) {
+        assert.equal(passes.length, 1, label);
+    }
+    assert.ok(Object.values(onePassKernels({ ...TARGET, Shader })).every((passes) => passes.length > 1), "two passes or more without the fence");
+    const saving = Object.values(onePassKernels({ ...target, "onePassSaves": 2 })).map((passes) => passes.length);
+    assert.deepEqual(saving, [2, 2, 1, 1], "where one pass must save two dispatches (\"cuda\"), the variances alone");
+});
+
 test("2/pi and pi for the reduction of float64's sines: from Machin's formula, as gpu/trig.js and Math.PI have them", () => {
     const hex = TWO_OVER_PI_WORDS.slice(2).map((word) => word.toString(16).padStart(8, "0")).join("").toUpperCase();
     assert.ok(hex.startsWith("A2F9836E4E441529FC2757D1F534DDC0DB6295993C439041FE5163ABDEBBC561B7"), "2/pi's first 264 bits");
@@ -134,12 +187,13 @@ test("2/pi and pi for the reduction of float64's sines: from Machin's formula, a
     assert.equal(Number(piBits(60)) / 2 ** 60, Math.PI);
 });
 
-test("spirv-val finds the compiled kernels valid for Vulkan 1.3: the helpers, and the element-wise kernel of every op in every dtype", { "skip": spirvValSkip }, () => {
+test("spirv-val finds the compiled kernels valid for Vulkan 1.3: the helpers, the split sums in one pass, and the element-wise kernel of every op in every dtype", { "skip": spirvValSkip }, () => {
     const shader = new Shader(TARGET);
     Object.keys(MATH64).forEach((name) => shader.math64(name));
     const modules = {
         "math": compileWgsl(kernel(Object.values(MATH).join("\n"), "expF32(x) + powF32(x, 2.0) + trigF32(x, true) + erfF32(x) + modF32(x, 3.0) + f32(modI32(i32(x), 3i))"), TARGET).words,
         "math64": compileWgsl(kernel(shader.source([]), "expF64(trigF64(powF64(x, 2.0), true)) + erfF64(x) + modF64(x, 3.0) + tanhF64(x)", "f64"), TARGET).words,
+        ...Object.fromEntries(Object.entries(onePassKernels({ ...TARGET, Shader, "deviceFence": true })).map(([label, [words]]) => [label, words])),
         ...elementwiseKernels(TARGET)
     };
     assert.deepEqual(invalidModules(modules), []);

@@ -6,7 +6,8 @@
 import { sizeOf } from "../../../core/graph/shape.js";
 import { broadcastSteps, exactF32, gridFor, offsetExpression, shaderFor, usesOf } from "../wgsl/index.js";
 import { F32_INPUT, groupLayout, groupPass, groupSums, namesOf, perItem } from "./groups.js";
-import { momentsPasses } from "./moments.js";
+import { onePass } from "./last-workgroup.js";
+import { momentsOnePass, momentsPasses } from "./moments.js";
 
 // The sums for the mean and the variance of each group of input0: of x into scratch[0 ...], and
 // of the squared distances from the mean into scratch[groups ...]; partial sums after them. Groups
@@ -91,6 +92,11 @@ export function variancePasses(node, target) {
     const input0 = x.dtype === "float32" ? F32_INPUT : { "storage": shader.layout(x.dtype).storage, "read": (at) => shader.load(`input0[${at}]`, x.dtype) };
     if (layout.chunks === 1 && layout.columns === null && layout.size > 0) {
         return { "passes": [smallGroupPass(layout, 1, ["output0[g] = variance;"], target.maxWorkgroups, false, input0)], "scratch": 4 };
+    }
+    // Groups of a workgroup or more in one pass where the device can (moments.js): the variance
+    // written by the workgroup that merges a group's moments.
+    if (onePass(target, "f32", 2)) {
+        return momentsOnePass(layout, 1, { input0, "finish": (from, g) => [`output0[${g}] = ${from.m2} / ${layout.size}.0;`] }, target.maxWorkgroups);
     }
     return {
         "passes": [

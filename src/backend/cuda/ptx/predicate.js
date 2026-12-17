@@ -17,8 +17,8 @@ const BOOL = { "kind": "bool" };
 const LIMIT = 96;
 const GUARD = /^@(!?)(%p\d+) (.*)$/;
 
-// Barriers, fences and traps keep their branches.
-const predicable = (line) => !/^(?:bar\.|membar|trap)/.test(line.replace(GUARD, "$3"));
+// Barriers, fences, atomics and traps keep their branches.
+const predicable = (line) => !/^(?:bar\.|membar|fence|atom|trap)/.test(line.replace(GUARD, "$3"));
 
 // Writes the branch that ends `head` as its sides' instructions under its predicate where they
 // are small blocks that join again; true if it did.

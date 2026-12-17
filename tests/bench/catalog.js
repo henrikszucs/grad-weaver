@@ -42,6 +42,7 @@ const ENTRIES = [
     ["kernels/kernels", "GPU time of single WebGPU kernels at cifar10-cnn's shapes", ["gpu"], 3, ["--runs", "3"]],
     ["kernels/large-kernels", "single WebGPU kernels at the large networks' shapes", ["gpu"], 5, ["--runs", "3"]],
     ["kernels/long-rows", "WebGPU kernels of an invocation per row at many long rows", ["gpu"], 3, ["--runs", "3"]],
+    ["kernels/split-sums", "split sums in one pass against two: ResNet-50's batch normalizations' statistics, one kernel at a time (\"vulkan\", \"cuda\")", ["gpu"], 2, ["--runs", "1", "--kinds", "variance"]],
     ["kernels/webgpu-profile", "where a prediction's or training step's time goes on WebGPU (or \"vulkan\", or a CPU backend)", ["gpu", "datasets"], 2, ["--calls", "5"], ["cifar10"]],
     ["kernels/cpu-attention", "attention and its gradient on \"js\" and \"wasm\"", [], 5, ["--runs", "3"]],
     ["kernels/attention-dropout", "attention with dropout: as its parts, fused, without", [], 5, ["--runs", "3"]],

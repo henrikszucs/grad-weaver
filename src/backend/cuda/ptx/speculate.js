@@ -18,7 +18,7 @@ const GUARD = /^@(!?)(%p\d+) (.*)$/;
 const SETS = /^(?:@!?%p\d+ )?[a-z][\w.]* (\{[^}]*\}|%\w+)[,;]/;
 const setsOf = (line) => SETS.exec(line)?.[1].replace(/[{}\s]/g, "").split(",") ?? [];
 // Instructions that do nothing but set their register: all but memory's (a parameter's aside).
-const PURE = /^(?!ld\.(?!param)|st\.|atom|red\.|bar|membar|trap|call)/;
+const PURE = /^(?!ld\.(?!param)|st\.|atom|red\.|bar|membar|fence|trap|call)/;
 // True for an instruction that does nothing but set its registers, under no predicate.
 const pure = (line) => !GUARD.test(line) && PURE.test(line);
 // A load of global memory: its registers (one, or a vector's), its address and offset.

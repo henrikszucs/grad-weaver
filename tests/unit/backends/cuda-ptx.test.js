@@ -1,7 +1,8 @@
 // The "cuda" backend's writer of PTX from SPIR-V (src/backend/cuda/ptx/), without a GPU: the
 // element-wise kernel of every op in every dtype is written as one kernel of one parameter, its
 // functions inlined, its float arithmetic IEEE's; cooperative matrices as the tensor cores'
-// ldmatrix and mma.sync; and the ISA a kernel is written at. That the
+// ldmatrix and mma.sync; atomics and fences of PTX's memory model (or volatile ones before
+// it); and the ISA a kernel is written at. That the
 // driver compiles and runs what it writes, as "vulkan" runs the SPIR-V, is the GPU cases'
 // (tests/cuda/: the conformance sweep, the compiler's and the element-wise cases).
 
@@ -150,4 +151,27 @@ test("a subgroup's barrier is a warp's, and its shuffle shfl.sync.bfly", () => {
     const { ptx } = writePtx(compileWgsl(source, TARGET).words, RTX_3090);
     assert.match(ptx, /bar\.warp\.sync -1;[\s\S]*bar\.sync 0;/);
     assert.match(ptx, /shfl\.sync\.bfly\.b32 %f\d+, %f\d+, 1, 31, -1;/);
+});
+
+test("atomics are relaxed loads, stores and atom of the GPU's scope (or the block's), deviceFence() fence.acq_rel.gpu; before compute capability 7.0 volatile ones and membar.gl; a branch around either stays a branch", () => {
+    const source = [
+        "@group(0) @binding(0) var<storage, read_write> counts: array<atomic<u32>>;",
+        "var<workgroup> local: atomic<i32>;",
+        "@compute @workgroup_size(64)",
+        "fn main(@builtin(local_invocation_index) lane: u32) {",
+        "    atomicAdd(&local, 1i);",
+        "    if (lane == 0u) {",
+        "        atomicStore(&counts[1], atomicLoad(&counts[2]));",
+        "        deviceFence();",
+        "        atomicAdd(&counts[0], 1u);",
+        "    }",
+        "}"
+    ].join("\n");
+    const { words } = compileWgsl(source, { ...TARGET, "deviceFence": true });
+    const { ptx } = writePtx(words, RTX_3090);
+    assert.match(ptx, /atom\.relaxed\.cta\.shared\.add\.s32 %r\d+, \[[^\]]+\], 1;/);
+    assert.match(ptx, /@%p\d+ bra \$L\d+;[\s\S]*ld\.relaxed\.gpu\.global\.u32 %r\d+, \[%rd\d+\+8\];\n    st\.relaxed\.gpu\.global\.u32 \[%rd\d+\+4\], %r\d+;\n    fence\.acq_rel\.gpu;\n    atom\.relaxed\.gpu\.global\.add\.u32 %r\d+, \[%rd\d+\], 1;/, "the branch kept, its atomics and fence in order");
+    assert.doesNotMatch(ptx, /@!?%p\d+ (ld|st|atom|fence)/, "none under a predicate");
+    const { ptx: older } = writePtx(words, { "capability": [6, 1], "isa": "9.5" });
+    assert.match(older, /atom\.shared\.add\.s32[\s\S]*ld\.volatile\.global\.u32[\s\S]*st\.volatile\.global\.u32[\s\S]*membar\.gl;[\s\S]*atom\.global\.add\.u32/);
 });

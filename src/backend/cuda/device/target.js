@@ -45,6 +45,10 @@ export function targetOf(gpu, isa) {
         "largestBlock": gpu.sharedPerBlock >= LARGE_TILES_BYTES ? 8 : 4,
         "signedZeroInfNanPreserve": EVERY_WIDTH,
         "denormPreserve": EVERY_WIDTH,
+        "deviceFence": true,
+        // Split sums take one pass only where it saves two dispatches (the variance's):
+        // ../../webgpu/shaders/last-workgroup.js.
+        "onePassSaves": 2,
         Shader,
         "capability": gpu.capability,
         "multiprocessors": gpu.multiprocessors,

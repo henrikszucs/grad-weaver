@@ -34,6 +34,8 @@ export function scalarsOf(type) {
 
 export class Writer {
     module;
+    // The GPU's compute capability, [major, minor]: what of PTX's memory model it has (atomics.js).
+    capability;
     lines = [];
     preamble = [];
     // Declarations of the kernel's arrays in shared and local memory.
@@ -50,8 +52,9 @@ export class Writer {
     #labels = 0;
     #symbols = 0;
 
-    constructor(module) {
+    constructor(module, capability) {
         this.module = module;
+        this.capability = capability;
     }
 
     /** A new register of a scalar's class. */

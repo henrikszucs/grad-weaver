@@ -5,6 +5,7 @@
 import { normalizeAxes } from "../../../core/graph/shape.js";
 import { keptSteps } from "../../../ops/reference/util.js";
 import { offsetExpression, perElement, usesOf, WORKGROUP } from "../wgsl/index.js";
+import { lastBindings } from "./last-workgroup.js";
 import { reductionGeometry } from "./reduce.js";
 
 // Groups of a reduction over some axes of x: the elements that share their index along the
@@ -78,15 +79,17 @@ export const F32_INPUT = Object.freeze({ "storage": "f32", "read": (at) => `inpu
 
 /**
  * One dispatch of a group kernel. Every dispatch of a kernel binds the same buffers: its float32
- * inputs (the first as `input0` says), the kernel's scratch memory, then its result. Each is named
- * once in every shader (usesOf()), so that the layout WebGPU derives from the shader has them all:
- * `head` holds the lines that open main(), with those names, and `body` the rest of it.
+ * inputs (the first as `input0` says), the kernel's scratch memory, then its result; with `last`,
+ * a sum in one pass (last-workgroup.js), the counters before the scratch memory, which holds the
+ * partial sums as atomics. Each is named once in every shader (usesOf()), so that the layout
+ * WebGPU derives from the shader has them all: `head` holds the lines that open main(), with those
+ * names, and `body` the rest of it.
  */
-export function groupPass(inputCount, declarations, head, body, workgroups, count, input0 = F32_INPUT) {
+export function groupPass(inputCount, declarations, head, body, workgroups, count, input0 = F32_INPUT, last = false) {
     const lines = [
         ...Array.from({ "length": inputCount }, (_, index) => `@group(0) @binding(${index}) var<storage, read> input${index}: array<${index === 0 ? input0.storage : "f32"}>;`),
-        `@group(0) @binding(${inputCount}) var<storage, read_write> scratch: array<f32>;`,
-        `@group(0) @binding(${inputCount + 1}) var<storage, read_write> output0: array<f32>;`,
+        ...(last ? lastBindings(inputCount) : [`@group(0) @binding(${inputCount}) var<storage, read_write> scratch: array<f32>;`]),
+        `@group(0) @binding(${inputCount + (last ? 2 : 1)}) var<storage, read_write> output0: array<f32>;`,
         ...declarations,
         "",
         ...head,

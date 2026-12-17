@@ -43,6 +43,7 @@ node tests/bench/browser/browser-inference.mjs   # (after npm run build) predict
 node tests/bench/kernels/kernels.mjs   # GPU time of single kernels at the shapes of cifar10-cnn; --kernels op=kernel compares variants
 node tests/bench/kernels/large-kernels.mjs   # GPU time of single WebGPU kernels at the shapes of the large networks (GPT-2's scatterAdd, Stable Diffusion's softmax, indexAdd); --kernels op=kernel compares variants
 node tests/bench/kernels/long-rows.mjs   # GPU time of the WebGPU kernels of an invocation per row at many long rows, whole and as parts of 16,384 rows; --kernels
+node tests/bench/kernels/split-sums.mjs   # split sums in one pass against two on "vulkan" and "cuda": ResNet-50's batch normalizations' statistics, kernel by kernel, by the clock; --backends, --kinds variance,mean
 node tests/bench/kernels/cpu-attention.mjs   # CPU time of attention and its gradient on "js" and "wasm" at shakespeare's shapes and others; --threads 1,8, --backends
 node tests/bench/kernels/attention-dropout.mjs   # the same with dropout: as its parts, fused (attentionDropout), without; --threads 1,8, --backends
 node tests/bench/browser/browser.mjs   # training speed in a browser (after npm run build): webgl2, webgl, webgl:bytes, webgpu, wasm

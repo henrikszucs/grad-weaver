@@ -2,8 +2,9 @@
 // opened with, how many bytes of push constants a kernel takes, the GPU's subgroup size, the
 // grids of workgroups and how many keep it busy, the largest block of a product's results an
 // invocation takes, the float controls by width (NaN, the infinities and -0 kept; subnormal
-// numbers kept), and the Shader that the shaders of the "webgpu" backend are built with for it
-// (shaderFor(), ../../webgpu/wgsl/shader.js).
+// numbers kept), that it has a fence of the device's scope (the compiler's deviceFence(): a split
+// sum's last workgroup adds up the others' sums, in one pass), and the Shader that the shaders of
+// the "webgpu" backend are built with for it (shaderFor(), ../../webgpu/wgsl/shader.js).
 
 import { Shader } from "../kernels/shader.js";
 
@@ -38,6 +39,7 @@ export function targetOf(physical, features) {
         "largestBlock": physical.limits.maxComputeSharedMemorySize >= LARGE_TILES_BYTES ? 8 : 4,
         "signedZeroInfNanPreserve": physical.signedZeroInfNanPreserve,
         "denormPreserve": physical.denormPreserve,
+        "deviceFence": true,
         Shader
     });
 }
