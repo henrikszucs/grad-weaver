@@ -46,3 +46,14 @@ test("an op that reads a value of its own shape, a broadcast one, or a scalar of
     const after = step.filter((unit) => unit.fused && unit.members.some((member) => member.op !== "exp"));
     assert.ok(after.every((unit) => !unit.members.some((member) => member.op === "exp")), "none of them joins the exp before the reshape");
 });
+
+test("an update from a reshaped reduction stays one group with the update (an optimizer's of a bias)", () => {
+    // Before, the learning rate's product went before the reshape, a kernel of its own for each
+    // variable: 107 more dispatches in ResNet-50's step.
+    const { graph, ops: o } = newGraph();
+    const gradient = o.reshape(o.reduceSum(o.input("dy", [4, 1, 6]), [0], true), [6]);
+    const rate = o.cast(o.input("rate", [], "float64"), "float32");
+    const updated = o.sub(o.input("bias", [6]), o.mul(gradient, rate));
+    const step = units(graph, [updated]);
+    assert.ok(step.some((unit) => unit.fused && unit.members.map((member) => member.op).join(" ") === "mul sub"), step.map(ops).join(" | "));
+});
