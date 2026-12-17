@@ -55,7 +55,8 @@ src/
                            batch.js; serialize.js with encoding.js and codebooks.js; decomposition.js (a
                            composite op's decomposition, as a graph of its own)
         compiler/          autodiff.js, fusion.js with fusion-order.js (the groups, and which needs which),
-                           epilogues.js (products finished by the fused work after them),
+                           epilogues.js (products finished by the fused work after them), prologues.js
+                           (reductions that read through the fused work before them),
                            placement.js, rewrite.js, diagnostics.js; program/: a graph
                            as a program (build-program.js, program-builder.js, simplify.js: the exact
                            simplifications, fold.js: constant folding, lower.js: composite ops lowered, reshapes.js:
@@ -222,7 +223,8 @@ src/
                            helpers.js: a source's pipeline and its kernels of one shader or several, elementwise.js: the emitter's EXPRESSION table and fused groups,
                            matrix-template.js: the products on the matrix units, matrix-results.js: their
                            results written out, finished-products.js: products finished by the
-                           element-wise work after them, matrix-product.js and
+                           element-wise work after them, reduction-prologues.js: split sums that work
+                           out the element-wise work before them, matrix-product.js and
                            conv-matrices.js: matmul and the convolutions on it, attention-matrices.js,
                            attention-grad-matrices.js, attention-keys-matrices.js and attention-parts.js: attention
                            and its gradient on them,

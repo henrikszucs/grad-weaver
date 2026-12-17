@@ -6,7 +6,8 @@
 // target); and matmul, matmulTransposed, the convolutions and attention of 16-bit floats on the
 // matrix units, where the device has them (matrix-product.js, conv-matrices.js, attention-matrices.js),
 // whose products the generator finishes with the element-wise work after them where it can
-// (finished-products.js). A helper file: it registers nothing as it loads. The ops must exist
+// (finished-products.js), as it works out the element-wise work before a split sum or mean
+// (reduction-prologues.js). A helper file: it registers nothing as it loads. The ops must exist
 // before kernels can be registered for them.
 
 import "../../../ops/definitions/index.js";
@@ -20,6 +21,7 @@ import { attentionGradMatricesPasses } from "./attention-grad-matrices.js";
 import { attentionMatricesPasses } from "./attention-matrices.js";
 import { convMatricesPasses, convMatricesTake } from "./conv-matrices.js";
 import { canFinish, emitFinished, finishes } from "./finished-products.js";
+import { canStart, emitStarted, starts } from "./reduction-prologues.js";
 import { matricesTake, matrixProductPasses } from "./matrix-product.js";
 
 /** Registers the kernels for `backend`, whose devices take SPIR-V (pipeline()) and dispatch it. */
@@ -28,9 +30,19 @@ export function registerShaderKernels(backend) {
         // SPIR-V is compiled by the driver: nothing in the runtime stands in the way.
         "canGenerate": () => true,
         canEmit,
-        "emit": (group, values, shapes, device) => (group.product ? { ...emitFinished(group, values, shapes, device), "name": `${backend}.${group.product.op}.finished` } : emitElementwise(group, values, shapes, device)),
+        "emit": (group, values, shapes, device) => {
+            if (group.product) {
+                return { ...emitFinished(group, values, shapes, device), "name": `${backend}.${group.product.op}.finished` };
+            }
+            if (group.reduction) {
+                return { ...emitStarted(group, values, shapes, device), "name": `${backend}.${group.reduction.op}.ofFused` };
+            }
+            return emitElementwise(group, values, shapes, device);
+        },
         canFinish,
         finishes,
+        canStart,
+        starts,
         "computeDType": computeDTypeOf
     });
     // Every element-wise op the emitter knows also has a kernel of its own: a group of one. (One that

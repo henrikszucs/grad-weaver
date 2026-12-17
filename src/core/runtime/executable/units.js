@@ -31,16 +31,22 @@ export function outputsOf(unit) {
 
 /**
  * The units a device plan runs for a unit of a step, at its batch size: a product finished by the
- * work of a group (compiler/epilogues.js) as one unit where the side's generator finishes it at
- * these shapes (finishes()), else the product and the group apart; any other unit as it is.
- * `shapeOf` resolves a value's shape into `shapes`, which the generator reads.
+ * work of a group (compiler/epilogues.js), or a reduction of the work of one
+ * (compiler/prologues.js), as one unit where the side's generator takes it at these shapes (its
+ * finishes() or starts()), else the two apart, in order; any other unit as it is. `shapeOf`
+ * resolves a value's shape into `shapes`, which the generator reads.
  */
 export function unitsAt(unit, { generator, device }, values, shapeOf, shapes) {
-    if (!unit.product) {
-        return [unit];
+    if (unit.product) {
+        [...unit.product.inputs, unit.product.output].forEach(shapeOf);
+        return generator.finishes(unit, values, shapes, device) ? [unit] : [unit.product, unit.group];
     }
-    [...unit.product.inputs, unit.product.output].forEach(shapeOf);
-    return generator.finishes(unit, values, shapes, device) ? [unit] : [unit.product, unit.group];
+    if (unit.reduction) {
+        [...unit.reduction.inputs, unit.reduction.output].forEach(shapeOf);
+        unit.members.forEach((member) => shapeOf(member.output));
+        return generator.starts(unit, values, shapes, device) ? [unit] : [unit.group, unit.reduction];
+    }
+    return [unit];
 }
 
 // The node that a unit's kernel is chosen and created for: its op, with concrete shapes, and the
@@ -100,7 +106,7 @@ export function passthroughStep(unit, records) {
 
 // A unit's line in plan().
 export function describe(unit, layer, kernel, dtype, computeDType = dtype, accumulateDType = computeDType) {
-    const op = unit.fused ? `fused(${[...(unit.product ? [unit.product] : []), ...unit.members].map((member) => member.op).join(", ")})` : unit.op;
+    const op = unit.fused ? `fused(${[unit.product, ...unit.members, unit.reduction].filter(Boolean).map((member) => member.op).join(", ")})` : unit.op;
     return { op, layer, kernel, dtype, computeDType, accumulateDType, "layout": "canonical" };
 }
 

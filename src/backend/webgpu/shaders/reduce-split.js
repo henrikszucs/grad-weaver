@@ -30,8 +30,12 @@ export function splitPays(node) {
 
 // reduceSum, reduceMean and reduceMax, split (see above). Returns { passes, scratch }; every pass
 // binds the input, the scratch memory (the partial results, in the type they are calculated in),
-// then the result.
-export function reduceSplitPasses(node, target) {
+// then the result. With `prologue`, the input is worked out as it is read, from other inputs
+// (the "vulkan" generator's reductions of element-wise work: ../../vulkan/kernels/
+// reduction-prologues.js): prologue(shader) gives { declarations, helpers }, the bindings of
+// those inputs from 0 on, and the functions with value0(index: u32), element `index` of the
+// input as the type its dtype is calculated in; the scratch memory and the result follow them.
+export function reduceSplitPasses(node, target, prologue = null) {
     const shader = shaderFor(target);
     const [x] = node.inputs;
     const { dtype } = node.output;
@@ -52,15 +56,20 @@ export function reduceSplitPasses(node, target) {
     // The workgroups of the first pass: one per result and chunk, or per block of columns and chunk.
     const groups = columns === null ? items : columns.blocks * chunks;
     const gridX = Math.max(1, Math.min(groups, shader.maxWorkgroups));
+    const given = prologue === null ? null : prologue(shader);
+    const inputs = given === null ? [`@group(0) @binding(0) var<storage, read> input0: array<${shader.layout(x.dtype).storage}>;`] : given.declarations;
     const declarations = [
-        `@group(0) @binding(0) var<storage, read> input0: array<${shader.layout(x.dtype).storage}>;`,
-        `@group(0) @binding(1) var<storage, read_write> scratch: array<${type}>;`,
-        `@group(0) @binding(2) var<storage, read_write> output0: array<${shader.layout(dtype).storage}>;`
+        ...inputs,
+        `@group(0) @binding(${inputs.length}) var<storage, read_write> scratch: array<${type}>;`,
+        `@group(0) @binding(${inputs.length + 1}) var<storage, read_write> output0: array<${shader.layout(dtype).storage}>;`,
+        ...(given?.helpers ?? [])
     ];
-    const uses = usesOf(["input0", "scratch", "output0"]);
+    const uses = usesOf(given === null ? ["input0", "scratch", "output0"] : ["scratch", "output0"]);
+    // Element `index` of the input, as the type its dtype is calculated in.
+    const element = (index) => (given === null ? shader.load(`input0[${index}]`, x.dtype) : `value0(${index})`);
     const load = (lines) => [
         ...lines,
-        `        let x = ${shader.load(`input0[base + ${offset}]`, x.dtype)};`,
+        `        let x = ${element(`base + ${offset}`)};`,
         `        sum = ${combine("sum", shader.widen("x", x.dtype, type))};`
     ];
     const partial = columns !== null ? columnPass(columns, { declarations, uses, type, empty, combine, base, gridX, results, count, groups, "element": load([]) }) : [
@@ -80,7 +89,7 @@ export function reduceSplitPasses(node, target) {
         `        let base = ${base};`,
         `        let end = min((k + 1u) * ${SPLIT_CHUNK}u, ${count}u);`,
         `        for (var r = k * ${SPLIT_CHUNK}u + local.x; r < end; r += ${WORKGROUP}u) {`,
-        `            let x = ${shader.load(`input0[base + ${offset}]`, x.dtype)};`,
+        `            let x = ${element(`base + ${offset}`)};`,
         `            sum = ${combine("sum", shader.widen("x", x.dtype, type))};`,
         "        }",
         "    }",

@@ -115,7 +115,9 @@ function stepWork(step, batch) {
 // The kind of a step of the plan, from its description (the timing's label): a product finished
 // by the work after it (src/core/compiler/epilogues.js), "fused(matmul, ...)", is a product's.
 const finishedProduct = (op) => [...PRODUCTS].some((product) => op.startsWith(`fused(${product},`));
-const kindOfLabel = (label) => (label.op.startsWith("fused(") && !finishedProduct(label.op) ? "element-wise and copies" : finishedProduct(label.op) ? "products" : kindOf(label.op));
+// A reduction of the work before it (src/core/compiler/prologues.js), "fused(..., reduceSum)", is a reduction's.
+const fusedReduction = (op) => /, reduce\w+\)$/.test(op);
+const kindOfLabel = (label) => (finishedProduct(label.op) ? "products" : fusedReduction(label.op) ? "reductions" : label.op.startsWith("fused(") ? "element-wise and copies" : kindOf(label.op));
 
 function report(title, dispatches, runs, work, options) {
     const total = dispatches.reduce((sum, { ms }) => sum + ms, 0) / runs;

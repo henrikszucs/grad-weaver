@@ -24,11 +24,13 @@ export function findNotes(program, sides, overrides) {
         const location = sides.locationOf(unit);
         const side = sides.of(location);
         const onHost = !sides.hostMemory && location === HOST;
-        // A finished product (compiler/epilogues.js) is noted as its kernel alone would be.
-        for (const member of unit.fused ? [...(unit.product ? [unit.product] : []), ...unit.members] : [unit]) {
+        // A finished product (compiler/epilogues.js), or a reduction of a group's work
+        // (compiler/prologues.js), is noted as its kernel alone would be.
+        const alone = unit.product ?? unit.reduction;
+        for (const member of unit.fused ? [unit.product, ...unit.members, unit.reduction].filter(Boolean) : [unit]) {
             const dtype = values[member.output].dtype;
             const note = { "op": member.op, "scope": member.scopes[0] ?? null };
-            const calculated = unit.fused && member !== unit.product ? (side.generator.computeDType?.(dtype) ?? dtype) : computeDTypeOf(side, member.op, dtype);
+            const calculated = unit.fused && member !== alone ? (side.generator.computeDType?.(dtype) ?? dtype) : computeDTypeOf(side, member.op, dtype);
             if (calculated !== dtype) {
                 const storageDType = onHost ? undefined : device.storageDType?.(dtype);
                 notes.push({ ...note, "code": "dtype-widened", dtype, "computeDType": calculated, storageDType, onHost });

@@ -121,6 +121,7 @@ export const COVERS = [
     { "prefix": "src/core/", "run": ["unit", "conformance"] },
     // Products finished by the work after them run on "vulkan" and "cuda" alone.
     { "prefix": "src/core/compiler/epilogues.js", "run": ["unit/compiler", "vulkan/vulkan-finished.test.js", "cuda/cuda-finished.test.js"] },
+    { "prefix": "src/core/compiler/prologues.js", "run": ["unit/compiler", "vulkan/vulkan-fused-reductions.test.js", "cuda/cuda-fused-reductions.test.js"] },
     { "prefix": "src/ops/", "run": ["unit", "conformance"] },
     { "prefix": "src/dtypes/", "run": ["unit", "conformance"] },
     { "prefix": "src/backend/", "run": ["unit", "conformance", "gpu", "vulkan", "cuda"] },
