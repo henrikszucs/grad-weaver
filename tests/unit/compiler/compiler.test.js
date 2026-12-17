@@ -8,6 +8,7 @@ import { test } from "node:test";
 import gw from "../../../src/index.js";
 import "../../../src/backend/js/index.js";
 import { canGenerate } from "../../../src/backend/js/emit.js";
+import { gradients } from "../../../src/core/compiler/autodiff.js";
 import { fuse } from "../../../src/core/compiler/fusion.js";
 import { DEVICE, HOST, place } from "../../../src/core/compiler/placement.js";
 import { buildProgram } from "../../../src/core/compiler/program/index.js";
@@ -182,6 +183,32 @@ test("chains that start apart and meet become one unit, unless that makes a cycl
     assertValidOrder(separate);
     assert.equal(separate.instructions.length, 3);
     runBoth(graph, { "fetches": [merged, apart] }, { "x": [[0.5, -1, 2, NaN, -0, 3], [2, 3]], "y": [[1, -0, 4, 2, NaN, -2], [2, 3]] });
+});
+
+test("on a GPU, an element-wise composite op is worked out again for its gradient: its forward kernel keeps nothing of its inside", () => {
+    // gelu's decomposition (tanh, cubes, ...) between two products, as in a transformer's MLP: its
+    // values are emitted again for the gradient, and that copy joins the backward pass's kernel,
+    // where the forward kernel kept them for it.
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 4]);
+    const first = ops.read(graph.addVariable("first", [4, 4]));
+    const hidden = ops.matmul(x, first);
+    const out = ops.matmul(ops.gelu(hidden), ops.read(graph.addVariable("second", [4, 2])));
+    const loss = ops.reduceSum(ops.mul(out, out));
+    const [gradient] = gradients(graph, ops, loss, [first]);
+    const step = { "fetches": [loss, gradient] };
+    const program = fuse(buildProgram(graph, step, { "lower": () => true, "recompute": true }), () => true);
+    const groups = program.instructions.filter((unit) => unit.fused);
+    const forward = groups.find((group) => group.members.some((member) => member.op === "tanh" && !member.recomputed));
+    const backward = groups.find((group) => group.members.some((member) => member.op === "tanh" && member.recomputed));
+    assert.ok(forward && backward && forward !== backward, "gelu's tanh in a forward kernel and again in a backward one");
+    // The forward kernel gives gelu's result alone, nothing of what is between.
+    assert.equal(forward.outputs.length, 1);
+    // On the CPU, where it costs more than it saves, the forward pass's values are kept.
+    const kept = fuse(buildProgram(graph, step, { "lower": () => true }), () => true);
+    assert.equal(kept.instructions.filter((unit) => unit.fused && unit.members.some((member) => member.op === "tanh")).length, 1);
+    // Worked out twice, the values are the same: the compiled step is the interpreter's.
+    runBoth(graph, step, { "x": [[0.5, -1, 2, -0, NaN, 3, -4, 0.25], [2, 4]] });
 });
 
 test("an element-wise op takes a broadcast input as it was, where its result keeps its shape", () => {

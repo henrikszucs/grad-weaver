@@ -1,7 +1,8 @@
 // The program while buildProgram() builds it: its values and instructions, and which instruction
 // computes each value. Equal work is merged as it is added: a graph input or a variable is one
 // value however often the graph uses it, small constants with equal contents are one value, and
-// two instructions with the same op, version, attributes and inputs are one instruction.
+// two instructions with the same op, version, attributes and inputs are one instruction (but work
+// that autodiff emitted again for a gradient, which is one only with work like it).
 
 import { getOp } from "../../../ops/registry.js";
 import { batchFactor, isBatch } from "../../graph/batch.js";
@@ -90,9 +91,10 @@ export class ProgramBuilder {
 
     // Adds an instruction for the work { op, attrs, inputs } (of op version `version`) whose
     // result is `output` ({ shape, dtype }), unless equal work is there already. Returns the
-    // index of the value that holds the result.
-    addInstruction({ op, attrs, inputs }, version, output, scope) {
-        const key = `${op}@${version}(${inputs.join(",")}){${attributeKey(attrs)}}`;
+    // index of the value that holds the result. Work `recomputed` (an element-wise op worked out
+    // again for its gradient: autodiff.js) is equal only to other such work.
+    addInstruction({ op, attrs, inputs }, version, output, scope, recomputed = false) {
+        const key = `${recomputed ? "again:" : ""}${op}@${version}(${inputs.join(",")}){${attributeKey(attrs)}}`;
         if (this.#known.has(key)) {
             return this.#known.get(key);
         }
@@ -105,6 +107,7 @@ export class ProgramBuilder {
             "output": index,
             "passthrough": getOp(op, version).passthrough,
             "elementwise": getOp(op, version).elementwise,
+            recomputed,
             "scopes": scope === null ? [] : [scope]
         };
         this.instructions.push(instruction);

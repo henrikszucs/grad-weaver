@@ -65,6 +65,10 @@ export class Graph {
     // Recorded on every node added while it is set: the name of the layer (or other part of
     // a model) that emits the nodes. Lets tools show which layer a node belongs to.
     scope = null;
+    // Recorded on every node added while it is set: true for the ops that autodiff emits again to
+    // work out an element-wise op's values for its gradient (core/compiler/autodiff.js), which
+    // buildProgram() keeps apart from the forward pass's.
+    recomputing = false;
     // What the float sums of products made here without an `accumulate` of their own are added up
     // in (ops/definitions/linalg.js ACCUMULATE): null for the op's default, or "float32" (the
     // compile option `accumulate`, set where a model is built).
@@ -127,6 +131,7 @@ export class Graph {
             "inputs": Object.freeze([...inputs]),
             "attrs": resolved,
             "scope": this.scope,
+            "recomputed": this.recomputing,
             "outputs": null
         };
         node.outputs = Object.freeze(op.outputs.map((_, index) => new SymbolicTensor(

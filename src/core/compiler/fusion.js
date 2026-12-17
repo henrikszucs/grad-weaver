@@ -6,7 +6,10 @@
 // also needed outside the group become outputs of the group; the rest never leave it. An
 // instruction joins the groups of its inputs, and merges them where that makes no cycle: chains
 // that start apart and meet (the updates of an optimizer, from a gradient and from variables)
-// become one group.
+// become one group. An instruction that autodiff emitted again for a gradient (`recomputed`:
+// core/compiler/autodiff.js) joins only groups of such instructions, which the instructions that
+// read it may join: it works its value out again in the backward pass's kernel, where the forward
+// pass's would have kept it for that kernel to read.
 
 import { sameShape } from "../graph/shape.js";
 import { FusionGroups } from "./fusion-order.js";
@@ -46,6 +49,8 @@ export function fuse(program, canFuse, { keyOf = () => null, limitOf = () => Inf
     // Where each instruction is in the program: the order of the members of merged groups.
     const position = new Map(instructions.map((instruction, index) => [instruction, index]));
     const groupsOf = (instruction) => [...new Set(instruction.inputs.map((input) => groupOf.get(input)).filter(Boolean))];
+    // The groups that hold an instruction that is not recomputed.
+    const plain = new Set();
 
     for (const instruction of instructions) {
         const fusable = instruction.elementwise && canFuse(instruction, program);
@@ -56,7 +61,7 @@ export function fuse(program, canFuse, { keyOf = () => null, limitOf = () => Inf
             // as one group, as long as that cannot create a cycle. A group runs as one unit, so it
             // would be a cycle if it came to need a result of a group that needs it.
             for (const candidate of groupsOf(instruction)) {
-                if (!candidate.fusable || candidate.key !== key || !sameShape(candidate.shape, values[instruction.output].shape)) {
+                if (!candidate.fusable || candidate.key !== key || !sameShape(candidate.shape, values[instruction.output].shape) || (instruction.recomputed && plain.has(candidate))) {
                     continue;
                 }
                 // The input groups as they are now: merging changes them.
@@ -65,6 +70,9 @@ export function fuse(program, canFuse, { keyOf = () => null, limitOf = () => Inf
                         group = candidate;
                     } else {
                         groups.merge(group, candidate, groupOf);
+                        if (plain.has(candidate)) {
+                            plain.add(group);
+                        }
                     }
                 }
             }
@@ -74,6 +82,9 @@ export function fuse(program, canFuse, { keyOf = () => null, limitOf = () => Inf
             group = groups.create(fusable, key, values[instruction.output].shape);
         }
         group.members.push(instruction);
+        if (!instruction.recomputed) {
+            plain.add(group);
+        }
         inputGroups.filter((other) => other !== group).forEach((other) => groups.link(group, other));
         groupOf.set(instruction.output, group);
     }

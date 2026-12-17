@@ -17,6 +17,9 @@ The functions a layer applies to its output. All but relu give floats: float32 f
 <tr><td><code>hardSigmoid(x)</code> <span class="op-kind">composite</span></td><td>(x + 3) / 6, kept between 0 and 1</td></tr>
 <tr><td><code>hardSilu(x)</code> <span class="op-kind">composite</span></td><td>x × hardSigmoid(x), also called hard swish</td></tr>
 <tr><td><code>mish(x)</code> <span class="op-kind">composite</span></td><td>x × tanh(softplus(x))</td></tr>
+<tr><td><code>gelu(x)</code> <span class="op-kind">composite</span></td><td>GELU as GPT-2 has it: 0.5 x (1 + tanh(√(2/π) (x + 0.044715 x³))), PyTorch's with <code>approximate="tanh"</code></td></tr>
+<tr><td><code>geluExact(x)</code> <span class="op-kind">composite</span></td><td>The exact GELU, 0.5 x (1 + erf(x / √2))</td></tr>
+<tr><td><code>silu(x)</code> <span class="op-kind">composite</span></td><td>x × sigmoid(x), also called swish</td></tr>
 </tbody>
 </table>
 </div>

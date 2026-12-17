@@ -199,7 +199,18 @@ function inputGradientsOf(graph, ops, node, outputGradients, relevant) {
 export function decompositionGradients(graph, ops, node, outputGradients, relevant) {
     const op = getOp(node.op, node.version);
     const start = graph.nodes.length;
-    const produced = op.decompose(ops, node.inputs, node.attrs);
+    // An element-wise op's values are worked out again where its gradient needs them, not kept
+    // from the forward pass: its copy is no work of the forward pass's (buildProgram() keeps it
+    // apart), so it joins the backward pass's element-wise kernel (GELU's: GPT-2's forward kernel
+    // wrote five float32 values of [4096, 3072] for it, 0.36 ms where its result takes 0.09).
+    const recomputing = graph.recomputing;
+    graph.recomputing = recomputing || op.elementwise;
+    let produced;
+    try {
+        produced = op.decompose(ops, node.inputs, node.attrs);
+    } finally {
+        graph.recomputing = recomputing;
+    }
     const results = Array.isArray(produced) ? produced : [produced];
     const emitted = graph.nodes.slice(start);
     const arrived = new Map();

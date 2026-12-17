@@ -1,7 +1,7 @@
 // Public gw.activations: activation functions by name.
 // An activation is a function (x, ops) => value that emits ops, like everything else a layer does.
 
-import { leakyRelu, onFloats } from "./shared.js";
+import { leakyRelu } from "./shared.js";
 
 const registry = new Map();
 
@@ -52,20 +52,19 @@ define("softmax", (x, ops) => ops.softmax(x));
 define("tanh", (x, ops) => ops.tanh(x));
 // GELU as GPT-2 and BERT's original code calculate it, the tanh approximation
 // 0.5 x (1 + tanh(sqrt(2 / pi) (x + 0.044715 x^3))) (PyTorch's gelu with approximate="tanh"),
-// not the exact x Phi(x) with the normal distribution's Phi.
-define("gelu", onFloats((x, ops) => {
-    const inner = ops.mul(ops.add(x, ops.mul(ops.mul(ops.mul(x, x), x), 0.044715)), Math.sqrt(2 / Math.PI));
-    return ops.mul(ops.mul(x, 0.5), ops.add(ops.tanh(inner), 1));
-}));
-// SiLU, also called swish: x times its sigmoid.
-define("silu", onFloats((x, ops) => ops.mul(x, ops.sigmoid(x))));
+// not the exact x Phi(x) with the normal distribution's Phi; and SiLU, also called swish, x times
+// its sigmoid: composite ops (ops/definitions/composite/activations.js), whose backward pass works
+// them out again from x.
+define("gelu", (x, ops) => ops.gelu(x));
+define("silu", (x, ops) => ops.silu(x));
 // x where it is above 0, and 0.2 x elsewhere: the default slope of keras.activations.leaky_relu
 // and tf.nn.leaky_relu (PyTorch's is 0.01). A select, so that the gradient is the incoming one or
 // 0.2 times it.
 define("leakyRelu", leakyRelu(0.2));
 // The exact GELU, x Phi(x) with the normal distribution's Phi: 0.5 x (1 + erf(x / sqrt(2))), as
-// PyTorch's gelu (approximate="none") and Keras's gelu (approximate=False) calculate it.
-define("geluExact", onFloats((x, ops) => ops.mul(ops.mul(x, 0.5), ops.add(ops.erf(ops.mul(x, Math.SQRT1_2)), 1))));
+// PyTorch's gelu (approximate="none") and Keras's gelu (approximate=False) calculate it (a
+// composite op too).
+define("geluExact", (x, ops) => ops.geluExact(x));
 // The composite ops of activations (ops/definitions/composite/activations.js), each in floats.
 define("elu", (x, ops) => ops.elu(x));
 define("selu", (x, ops) => ops.selu(x));

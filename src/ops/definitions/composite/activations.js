@@ -1,8 +1,11 @@
 // Composite ops of the activation functions that are not primitives: softplus, softsign, elu,
-// selu, hardSigmoid, hardSilu, mish and logSigmoid (gw.activations names them). Each calculates in
-// floats: an integer or bool input is cast to float32 first, and a float keeps its dtype, a packed
-// one by a cast at the end (next to it, the constants are float32, and so are the results). They
-// are differentiated through their decompositions.
+// selu, hardSigmoid, hardSilu, mish, logSigmoid, gelu, geluExact and silu (gw.activations names
+// them). Each calculates in floats: an integer or bool input is cast to float32 first, and a float
+// keeps its dtype, a packed one by a cast at the end (next to it, the constants are float32, and so
+// are the results). They are differentiated through their decompositions, which the backward pass
+// works out again from x: written in the graph as their ops, every value between them was kept for
+// it (GPT-2's MLP: five float32 values of [4096, 3072] a layer, written by the forward kernel and
+// read back, which took 0.36 ms where its result alone takes 0.09).
 
 import { defineOp } from "../../registry.js";
 import { asReal, inDType, inputShape, real, realOf } from "../rules.js";
@@ -44,6 +47,16 @@ activation("selu", (ops, x) => ops.mul(elu(ops, x, SELU_ALPHA), SELU_SCALE));
 activation("hardSigmoid", hardSigmoid);
 // x hardSigmoid(x), also called hard swish.
 activation("hardSilu", (ops, x) => ops.mul(x, hardSigmoid(ops, x)));
+// GELU as GPT-2 and BERT's original code calculate it, the tanh approximation
+// 0.5 x (1 + tanh(sqrt(2 / pi) (x + 0.044715 x^3))) (PyTorch's gelu with approximate="tanh").
+activation("gelu", (ops, x) => {
+    const inner = ops.mul(ops.add(x, ops.mul(ops.mul(ops.mul(x, x), x), 0.044715)), Math.sqrt(2 / Math.PI));
+    return ops.mul(ops.mul(x, 0.5), ops.add(ops.tanh(inner), 1));
+});
+// The exact GELU, x Phi(x) with the normal distribution's Phi: 0.5 x (1 + erf(x / sqrt(2))).
+activation("geluExact", (ops, x) => ops.mul(ops.mul(x, 0.5), ops.add(ops.erf(ops.mul(x, Math.SQRT1_2)), 1)));
+// SiLU, also called swish: x sigmoid(x).
+activation("silu", (ops, x) => ops.mul(x, ops.sigmoid(x)));
 // x tanh(softplus(x)) (Misra, 2019).
 activation("mish", (ops, x) => ops.mul(x, ops.tanh(softplus(ops, x))));
 // log(sigmoid(x)) = -softplus(-x), which cannot overflow.

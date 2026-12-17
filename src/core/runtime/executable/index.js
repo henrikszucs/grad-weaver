@@ -95,7 +95,7 @@ export class Executable {
         };
         const sides = new Sides({ backend, device, "overrides": kernels, fusion, smallOnHost, "fallback": onFallback });
         this.#sides = sides;
-        let program = buildProgram(graph, { fetches, "assigns": assignNodes(graph, assigns) }, { "lower": (description) => !sides.keepsComposite(description) });
+        let program = buildProgram(graph, { fetches, "assigns": assignNodes(graph, assigns) }, { "lower": (description) => !sides.keepsComposite(description), "recompute": !sides.hostMemory });
         // Patterns that the backend runs as one op (ops/rewrites.js), not where a kernel is forced.
         if (rewrites) {
             program = rewriteProgram(program, { "canRun": (description) => sides.keepsComposite(description), "keep": (op) => Object.hasOwn(kernels, op) });

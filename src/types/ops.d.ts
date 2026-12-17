@@ -104,7 +104,8 @@ export namespace ops {
      * attentionDropout, attentionDropoutGrad, dense, conv2dBias, matmulTransposed, dequantize,
      * quantizedMatmul, dequantizedMatmul and dequantizedDense; the comparisons less, lessEqual,
      * greaterEqual and notEqual, logicalXor, trunc, square, reciprocal, rsqrt and clip; the
-     * activations softplus, softsign, elu, selu, hardSigmoid, hardSilu, mish and logSigmoid; flip,
+     * activations softplus, softsign, elu, selu, hardSigmoid, hardSilu, mish, logSigmoid, gelu,
+     * geluExact and silu; flip,
      * roll, pad, tile, repeat, stack and oneHot;
      * reduceMin, argMin, logSumExp, reduceAny and reduceAll; randomNormal; conv3d,
      * conv3dTranspose and conv3dKernelGradient; maxPool, maxPoolGrad and avgPool; and resize, spaceToDepth
@@ -271,7 +272,10 @@ export namespace ops {
          * overflow; softsign x / (1 + |x|); elu x above 0 and alpha (exp(x) - 1) elsewhere
          * (`alpha` defaults to 1); selu the scaled elu of Klambauer et al. (2017); hardSigmoid
          * relu6(x + 3) / 6; hardSilu x hardSigmoid(x) (hard swish); mish x tanh(softplus(x));
-         * logSigmoid log(sigmoid(x)), which cannot overflow.
+         * logSigmoid log(sigmoid(x)), which cannot overflow; gelu GPT-2's tanh approximation
+         * 0.5 x (1 + tanh(sqrt(2 / pi) (x + 0.044715 x^3))) (PyTorch's gelu with approximate="tanh");
+         * geluExact 0.5 x (1 + erf(x / sqrt(2))); silu x sigmoid(x) (swish). Their gradients work
+         * the values between out again from x, so a training step keeps none of them.
          */
         softplus(x: SymbolicTensor): SymbolicTensor;
         softsign(x: SymbolicTensor): SymbolicTensor;
@@ -281,6 +285,9 @@ export namespace ops {
         hardSilu(x: SymbolicTensor): SymbolicTensor;
         mish(x: SymbolicTensor): SymbolicTensor;
         logSigmoid(x: SymbolicTensor): SymbolicTensor;
+        gelu(x: SymbolicTensor): SymbolicTensor;
+        geluExact(x: SymbolicTensor): SymbolicTensor;
+        silu(x: SymbolicTensor): SymbolicTensor;
         reduceSum(x: SymbolicTensor, axes?: number[], keepDims?: boolean): SymbolicTensor;
         reduceMean(x: SymbolicTensor, axes?: number[], keepDims?: boolean): SymbolicTensor;
         /**

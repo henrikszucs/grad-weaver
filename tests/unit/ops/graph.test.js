@@ -284,7 +284,7 @@ test("the math ops: real functions give floats, rounding and the remainder keep 
     const small = ops.input("small", [4], "int8");
     const bytes = ops.input("bytes", [4], "uint8");
     const flags = ops.input("flags", [BATCH, 1], "bool");
-    for (const name of ["sin", "cos", "erf", "log1p", "expm1", "reciprocal", "rsqrt", "softplus", "softsign", "elu", "selu", "hardSigmoid", "hardSilu", "mish", "logSigmoid"]) {
+    for (const name of ["sin", "cos", "erf", "log1p", "expm1", "reciprocal", "rsqrt", "softplus", "softsign", "elu", "selu", "hardSigmoid", "hardSilu", "mish", "logSigmoid", "gelu", "geluExact", "silu"]) {
         assert.deepEqual(ops[name](x).shape, [BATCH, 4], name);
         assert.equal(ops[name](x).dtype, "float32", name);
         assert.equal(ops[name](half).dtype, "float16", name);

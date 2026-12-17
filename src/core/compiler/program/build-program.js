@@ -15,6 +15,11 @@ import { simplify } from "./simplify.js";
  * - lower(description): true if a composite op must be lowered, because the backend has no
  *   kernel for it. `description` is { op, attrs, inputs: [{ shape, dtype }], output: { shape,
  *   dtype } }; shapes may hold BATCH. By default nothing is lowered.
+ * - recompute: true where the work that autodiff emitted again for an element-wise op's gradient
+ *   (a node's `recomputed`) is kept apart from the forward pass's, so that the backward pass works
+ *   it out again (a GPU, where memory is what takes the time); else it is merged with it, and the
+ *   forward pass's values are kept (the CPU: shakespeare's step took 10% longer on "js" and
+ *   "wasm" recomputed, and 4% less on the GPUs). Default false.
  */
 // What a device needs to know of a variable to hold it packed: whether it is trained, its master dtype.
 function variableFacts(graph, name) {
@@ -22,27 +27,28 @@ function variableFacts(graph, name) {
     return variable === undefined ? {} : { "trainable": variable.trainable, "masterDType": variable.masterDType };
 }
 
-export function buildProgram(graph, { fetches = [], assigns = [] }, { lower = () => false } = {}) {
+export function buildProgram(graph, { fetches = [], assigns = [] }, { lower = () => false, recompute = false } = {}) {
     const needed = neededNodes(fetches, assigns);
     needed.forEach(requireCurrentVersion);
     const program = new ProgramBuilder();
 
     // Adds the work of an op on program values: simplified, computed now if its inputs are
     // constants, merged with equal work, or lowered if it is a composite op the backend cannot
-    // run. Returns the index of the value that holds its result.
-    const add = (op, version, attrs, inputs, output, scope) => {
+    // run. Returns the index of the value that holds its result. Work that autodiff emitted again
+    // (`recomputed`) merges only with other such work.
+    const add = (op, version, attrs, inputs, output, scope, recomputed = false) => {
         const definition = getOp(op, version);
         if (definition.decompose !== null) {
             const description = { op, attrs, "inputs": inputs.map((index) => ({ "shape": program.values[index].shape, "dtype": program.values[index].dtype })), "output": { "shape": output.shape, "dtype": output.dtype } };
             if (foldable(program, inputs, output) || lower(description)) {
-                return lowerComposite(program, definition, attrs, inputs, output, scope, add);
+                return lowerComposite(program, definition, attrs, inputs, output, scope, (...work) => add(...work, recomputed));
             }
         }
         const simplest = simplify(program, { op, attrs, inputs }, output);
         if (typeof simplest === "number") {
             return simplest;
         }
-        return fold(program, simplest, output) ?? program.addInstruction(simplest, version, output, scope);
+        return fold(program, simplest, output) ?? program.addInstruction(simplest, version, output, scope, recomputed);
     };
 
     // Graph value -> program value index.
@@ -69,7 +75,7 @@ export function buildProgram(graph, { fetches = [], assigns = [] }, { lower = ()
             default:
         }
 
-        indexOf.set(output, add(node.op, node.version, node.attrs, node.inputs.map((input) => indexOf.get(input)), output, node.scope));
+        indexOf.set(output, add(node.op, node.version, node.attrs, node.inputs.map((input) => indexOf.get(input)), output, node.scope, recompute && node.recomputed));
     }
 
     const built = {

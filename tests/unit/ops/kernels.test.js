@@ -331,6 +331,20 @@ test("square, reciprocal, rsqrt, clip and the activations' ops calculate their d
     assert.deepEqual(await of("mish"), points.map((value) => value * Math.tanh(softplus(value))));
     assert.deepEqual(await of("hardSigmoid"), points.map((value) => Math.min(Math.max(value + 3, 0), 6) / 6));
     assert.deepEqual((await compute([[points, [5], "float64"]], (ops, v) => ops.elu(v, 0.5))).values, points.map((value) => (value > 0 ? value : Math.expm1(value) * 0.5)));
+    // gelu, geluExact and silu give what their activations, written in these ops before, gave.
+    const written = {
+        "gelu": (ops, v) => ops.mul(ops.mul(v, 0.5), ops.add(ops.tanh(ops.mul(ops.add(v, ops.mul(ops.mul(ops.mul(v, v), v), 0.044715)), Math.sqrt(2 / Math.PI))), 1)),
+        "geluExact": (ops, v) => ops.mul(ops.mul(v, 0.5), ops.add(ops.erf(ops.mul(v, Math.SQRT1_2)), 1)),
+        "silu": (ops, v) => ops.mul(v, ops.sigmoid(v))
+    };
+    for (const [name, calculate] of Object.entries(written)) {
+        for (const dtype of ["float64", "float32", "bfloat16"]) {
+            const given = [[-1000, -3, -1, -0, 0.5, 2, 1000, NaN], [8], dtype];
+            const asOp = await compute([given], (ops, v) => ops[name](v));
+            const asWritten = await compute([given], (ops, v) => (dtype === "bfloat16" ? ops.cast(calculate(ops, v), dtype) : calculate(ops, v)));
+            assert.deepEqual(asOp, asWritten, `${name} of ${dtype}`);
+        }
+    }
     // A packed float: calculated in float32, rounded to its values once (elu(-1) = -0.63 is -0.625).
     assert.deepEqual((await compute([[[-1, 2], [2], "fp8_e4m3"]], (ops, v) => ops.elu(v))).values, [-0.625, 2]);
 });
