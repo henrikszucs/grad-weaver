@@ -7,12 +7,13 @@
 // - conv2d: [positions (b, oh, ow), (i, j, c) of a patch] x the kernel as [(i, j, c), out]
 // - conv2dTranspose, conv2d's gradient with respect to its image: [positions (b, h, w) of the
 //   result, (i, j, o)] x the kernel [i, j, c, o] read as [(i, j, o), c], each tap's out channels
-//   side by side
+//   side by side; of a stride above 1, by phases (conv-phases-matrices.js)
 // - conv2dKernelGradient: [(i, j, c), positions (b, oh, ow)], the image read a position a line,
 //   x the gradient as [positions, out]: few results with a sum over the batch and every position,
 //   which the template splits into chunks (matrix-passes.js)
 
 import { convolutionGeometry } from "../../gpu/geometry.js";
+import { convPhasesMatricesPass, convPhasesMatricesTake } from "./conv-phases-matrices.js";
 import { layoutOf } from "../dtypes.js";
 import { operandOf } from "./matrix-product.js";
 import { matricesPasses } from "./matrix-passes.js";
@@ -151,6 +152,9 @@ export function convMatricesPasses(node, target) {
     if (node.op === "conv2dKernelGradient") {
         const gradient = operandOf("b", { M, K, N, "aT": false, "bT": false, "batched": false });
         return matricesPasses(target, { "dtype": node.output.dtype, M, N, K, "count": 1, "operands": [positionsOperand(node, sizes), gradient], "byRows": M < N, "pipelined": target.capability !== undefined });
+    }
+    if (convPhasesMatricesTake(node)) {
+        return { "passes": [convPhasesMatricesPass(node, target, target.capability !== undefined)], "scratch": 0 };
     }
     const kernel = transposed ? kernelTransposedOperand(sizes) : operandOf("b", { M, K, N, "aT": false, "bT": false, "batched": false });
     // The image is mostly the larger: workgroups go along the kernel first, sharing a tile of the

@@ -227,7 +227,8 @@ src/
                            results written out, finished-products.js: products finished by the
                            element-wise work after them, reduction-prologues.js: split sums that work
                            out the element-wise work before them, matrix-product.js and
-                           conv-matrices.js: matmul and the convolutions on it, attention-matrices.js,
+                           conv-matrices.js: matmul and the convolutions on it, conv-phases-matrices.js:
+                           strided transposed convolutions by phases, attention-matrices.js,
                            attention-grad-matrices.js, attention-keys-matrices.js and attention-parts.js: attention
                            and its gradient on them,
                            shader.js: the Shader, which shares WebGPU's helpers of f32, math64.js with

@@ -124,8 +124,10 @@ function multiplyLines(type, a, b) {
  *   (finished-products.js): finish(shader) gives { bindings, helpers } in the pass's shader, the
  *   lines that bind what it reads besides the operands and what it writes, from binding 2 on, and
  *   those of its functions (resultsOf()); or null
+ * - kEnd: with no chunk, WGSL of where the workgroup's sum ends (of its `product`), or null: K
+ * - rows: the result's row of each of the product's (resultsOf()), or null: the same
  */
-export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], prelude = [], byRows, pipelined, chunk = 0, finish = null }) {
+export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], prelude = [], byRows, pipelined, chunk = 0, finish = null, kEnd = null, rows = null }) {
     const shader = shaderFor(target);
     const indent = (lines) => lines.map((line) => `    ${line}`);
     const shape = tileShapeOf(N);
@@ -136,7 +138,7 @@ export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], 
         }
     }
     const finished = finish === null ? null : finish(shader);
-    const results = resultsOf(shader, { dtype, M, N, chunk, T, SUBGROUP, sums }, finished?.helpers ?? null);
+    const results = resultsOf(shader, { dtype, M, N, chunk, T, SUBGROUP, sums, rows }, finished?.helpers ?? null);
     // The places of an invocation's loads in the tiles, then the operand's own.
     const places = (operand) => Array.from({ "length": operand.loads }, (_, l) => [
         `    let ${operand.name}Line${l} = (lane + ${l * LANES}u) / ${operand.values / 8}u;`,
@@ -164,7 +166,7 @@ export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], 
         // all of it, or its chunk.
         `    let product = ${chunk > 0 ? "0u" : "group.z"};`,
         `    let kStart = ${chunk > 0 ? `group.z * ${chunk}u` : "0u"};`,
-        `    let kEnd = ${chunk > 0 ? `min(kStart + ${chunk}u, ${K}u)` : `${K}u`};`,
+        `    let kEnd = ${chunk > 0 ? `min(kStart + ${chunk}u, ${K}u)` : kEnd ?? `${K}u`};`,
         `    let warp = lane / ${SUBGROUP}u;`,
         `    let warpRow = (warp / ${shape.BN / WN}u) * ${WM}u;`,
         `    let warpCol = (warp % ${shape.BN / WN}u) * ${WN}u;`,
@@ -196,7 +198,7 @@ export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], 
         ...results.lines,
         "}"
     ];
-    const [rows, columns] = [Math.ceil(M / shape.BM), Math.ceil(N / shape.BN)];
+    const [tilesDown, tilesAcross] = [Math.ceil(M / shape.BM), Math.ceil(N / shape.BN)];
     const z = chunk > 0 ? Math.ceil(K / chunk) : count;
-    return { "source": shader.source(lines), "workgroups": byRows ? [rows, columns, z] : [columns, rows, z], "count": z * M * N };
+    return { "source": shader.source(lines), "workgroups": byRows ? [tilesDown, tilesAcross, z] : [tilesAcross, tilesDown, z], "count": z * M * N };
 }

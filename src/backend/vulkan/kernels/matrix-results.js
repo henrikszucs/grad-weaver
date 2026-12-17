@@ -11,14 +11,16 @@
 // `finish` writing the work's results where the product's would have gone.
 
 /**
- * The results of a pass ({ dtype, M, N, chunk, T, SUBGROUP, sums }: the template's, `sums` its
- * matrices [i, j] of WM / T x WN / T, sum{i}_{j}): { binding, helpers, lines }, the element type
+ * The results of a pass ({ dtype, M, N, chunk, T, SUBGROUP, sums, rows }: the template's, `sums` its
+ * matrices [i, j] of WM / T x WN / T, sum{i}_{j}; `rows`, where a row of the product is not the
+ * result's row of its number (a phase of a convolution: conv-phases-matrices.js), { index(row),
+ * inside(row) }, WGSL of the result's row and of whether there is one): { binding, helpers, lines }, the element type
  * of output0, the functions the lines call, and the lines at the end of main(). With `finish`
  * (of a pass whose sum is whole), the lines of the functions that take the sums in place of their
  * writing: finish8(at: u32, low: vec4f, high: vec4f), of 8 neighbouring values from `at` on in the
  * result, where its rows are of a multiple of 8, else finish1(at: u32, sum: f32).
  */
-export function resultsOf(shader, { dtype, M, N, chunk, T, SUBGROUP, sums }, finish = null) {
+export function resultsOf(shader, { dtype, M, N, chunk, T, SUBGROUP, sums, rows = null }, finish = null) {
     const per = (T * T) / SUBGROUP;
     const vectors = N % per === 0 ? per : 1;
     const element = chunk > 0 ? "f32" : shader.layout(dtype).storage;
@@ -28,7 +30,8 @@ export function resultsOf(shader, { dtype, M, N, chunk, T, SUBGROUP, sums }, fin
     const helpers = finish ?? (vectors > 1 && chunk === 0
         ? [`fn pack(a: f32, b: f32) -> u32 { ${element === "f16" ? `return bitcast<u32>(vec2<f16>(${stored("a")}, ${stored("b")}));` : `return u32(${stored("a")}) | (u32(${stored("b")}) << 16u);`} }`]
         : []);
-    const at = `group.z * ${M * N}u + row * ${N}u + column`;
+    const at = rows === null ? `group.z * ${M * N}u + row * ${N}u + column` : `(${rows.index("row")}) * ${N}u + column`;
+    const inside = rows === null ? `row < ${M}u` : rows.inside("row");
     // The lines of matrix [i, j]: stored, then written by the subgroup's invocations.
     const written = ([i, j]) => {
         const place = (rowOf, columnOf) => [`        let row = row0 + warpRow + ${i * T}u + ${rowOf};`, `        let column = col0 + warpCol + ${j * T}u + ${columnOf};`];
@@ -36,7 +39,7 @@ export function resultsOf(shader, { dtype, M, N, chunk, T, SUBGROUP, sums }, fin
             ? [
                 `    for (var e = lane % ${SUBGROUP}u; e < ${T * T}u; e += ${SUBGROUP}u) {`,
                 ...place(`e / ${T}u`, `e % ${T}u`),
-                `        if (row < ${M}u && column < ${N}u) {`,
+                `        if (${inside} && column < ${N}u) {`,
                 ...(finish === null
                     ? [`            output0[${at}] = ${stored("bitcast<f32>(tileA[staged + e / 4u][e % 4u])")};`]
                     : [`            finish1(${at}, bitcast<f32>(tileA[staged + e / 4u][e % 4u]));`]),
@@ -48,7 +51,7 @@ export function resultsOf(shader, { dtype, M, N, chunk, T, SUBGROUP, sums }, fin
                 `        let low = bitcast<vec4f>(tileA[staged + ${per / 4}u * (lane % ${SUBGROUP}u)]);`,
                 `        let high = bitcast<vec4f>(tileA[staged + ${per / 4}u * (lane % ${SUBGROUP}u) + 1u]);`,
                 ...place(`(lane % ${SUBGROUP}u) / ${T / per}u`, `(lane % ${T / per}u) * ${per}u`),
-                `        if (row < ${M}u && column < ${N}u) {`,
+                `        if (${inside} && column < ${N}u) {`,
                 ...(chunk > 0
                     ? [`            output0[(${at}) / 4u] = low;`, `            output0[(${at}) / 4u + 1u] = high;`]
                     : finish === null
