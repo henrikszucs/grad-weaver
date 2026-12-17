@@ -5,9 +5,14 @@
 import { perElement, shaderFor } from "../../webgpu/wgsl/index.js";
 import { BK, matricesPass, tileShapeOf } from "./matrix-template.js";
 
-// Results' tiles that fill the GPU (two workgroups of each of an RTX 3090's 82 multiprocessors);
-// a chunk of a split sum is 8 tiles along it at least; its sums take at most SCRATCH bytes.
-const FILLED = 160;
+// A product of fewer results' tiles than FILLED is split, into parts that make 2 * FILLED tiles; a
+// chunk of a split sum is 8 tiles along it at least; its sums take at most SCRATCH bytes. FILLED
+// was 160 (two workgroups of each of an RTX 3090's 82 multiprocessors), measured on float32's
+// products; of 16-bit ones on the matrix units, whose partial sums cost more beside their faster
+// products, 80 pays (2026-12-17: ResNet-50's convolutions one at a time 12.9 ms to 11.2 on "cuda",
+// 9.2 to 8.4 on "vulkan", its kernels' gradients 4.6 to 3.4; GPT-2's split weights' gradient
+// 0.099 to 0.090; 40, 60 and 100 between them, none better).
+const FILLED = 80;
 const SHORTEST = 8 * BK;
 const SCRATCH = 64 * 2 ** 20;
 
