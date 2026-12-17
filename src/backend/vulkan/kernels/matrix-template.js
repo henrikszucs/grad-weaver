@@ -40,18 +40,36 @@ export function tileOf(name, kLines) {
     return { name, kLines, lines, values, "stride": values / 8 + 1, "loads": (lines * values) / 8 / LANES };
 }
 
+// Whether load l of an operand needs its bounds checked (fetch()'s `inside` is not "true"), and
+// whether that check waits for the store (`late`: a `safe` operand's loads, whose index stays
+// inside its buffer, on "cuda": a value chosen right after its load made the warp wait there,
+// ptxas putting the choice, a SEL, next to the load; GPT-2's fc dW stalled half its time on them).
+const checked = (operand, l) => operand.fetch(l, "0u").inside !== "true";
+const late = (operand, l, deferred) => deferred && operand.safe && checked(operand, l);
+
 // Lines that load an invocation's share of an operand's tile at `k` along the sum into registers
-// (`prefix`): zeros where its fetch() is outside the matrix; declared, or set where `declared`.
-function loadLines(operand, k, prefix, declared = false) {
+// (`prefix`): zeros where its fetch() is outside the matrix (with `deferred`, chosen at the store);
+// declared, or set where `declared`.
+function loadLines(operand, k, prefix, declared = false, deferred = false) {
     const register = `${prefix}${operand.name.toUpperCase()}`;
+    const set = declared ? "" : "var ";
     return Array.from({ "length": operand.loads }, (_, l) => {
         const { inside, value } = operand.fetch(l, k);
-        return [`    ${declared ? "" : "var "}${register}${l} = vec4<u32>(0u);`, `    if (${inside}) { ${register}${l} = ${value}; }`];
+        if (!checked(operand, l)) {
+            return [`    ${set}${register}${l} = ${value};`];
+        }
+        if (late(operand, l, deferred)) {
+            return [`    ${set}${register}${l} = ${value};`, `    ${set}${register}${l}Inside = ${inside};`];
+        }
+        return [`    ${set}${register}${l} = vec4<u32>(0u);`, `    if (${inside}) { ${register}${l} = ${value}; }`];
     }).flat();
 }
 
 // Lines that store the registers (`prefix`) into the stage at `offset` of an operand's tile.
-const storeLines = (operand, prefix, offset) => Array.from({ "length": operand.loads }, (_, l) => `    tile${operand.name.toUpperCase()}[${offset}${operand.name}To${l}] = ${prefix}${operand.name.toUpperCase()}${l};`);
+const storeLines = (operand, prefix, offset, deferred = false) => Array.from({ "length": operand.loads }, (_, l) => {
+    const register = `${prefix}${operand.name.toUpperCase()}${l}`;
+    return `    tile${operand.name.toUpperCase()}[${offset}${operand.name}To${l}] = ${late(operand, l, deferred) ? `select(vec4<u32>(0u), ${register}, ${register}Inside)` : register};`;
+});
 
 // Lines that multiply the stage's tiles into the sums: a subgroup's 2 x 4 matrices, for each 16 of
 // the tile's 32 along the sum. A matrix starts at its first line and vec4 in the tile.
@@ -82,7 +100,8 @@ function multiplyLines(type, a, b) {
  *   `helpers` (lines before main()), `places(l)` (lines run once for an invocation's load l, which
  *   know its line and vec4 in the tile, `${name}Line${l}` and `${name}Vector${l}`, and the
  *   workgroup's `product` of `count`), and `fetch(l,
- *   k)`, the { inside, value } of that load at `k` along the sum (a WGSL condition and vec4<u32>)
+ *   k)`, the { inside, value } of that load at `k` along the sum (a WGSL condition, "true" where the
+ *   sizes need none, and vec4<u32>); `safe` where `value` may be read outside the matrix too
  * - prelude: lines at the start of main() (after row0, col0: the tile's first row and column)
  * - byRows: whether workgroups go along M first (along N where not)
  * - pipelined: whether the next tile is loaded at the end of the iteration before (else at the top)
@@ -154,7 +173,7 @@ export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], 
         ...loadLines(b, "kStart", "first"),
         ...storeLines(a, "first", ""),
         ...storeLines(b, "first", ""),
-        ...(pipelined ? [...loadLines(a, `kStart + ${BK}u`, "next"), ...loadLines(b, `kStart + ${BK}u`, "next")] : []),
+        ...(pipelined ? [...loadLines(a, `kStart + ${BK}u`, "next", false, true), ...loadLines(b, `kStart + ${BK}u`, "next", false, true)] : []),
         "    workgroupBarrier();",
         `    for (var k = kStart; k < kEnd; k += ${BK}u) {`,
         `        let stage = ((k - kStart) / ${BK}u) % 2u;`,
@@ -164,9 +183,9 @@ export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], 
         ...indent(multiplyLines(dtype === "bfloat16" ? "bf16" : "f16", a, b)),
         `        let toA = (1u - stage) * ${a.lines * a.stride}u;`,
         `        let toB = (1u - stage) * ${b.lines * b.stride}u;`,
-        ...indent([...storeLines(a, "next", "toA + "), ...storeLines(b, "next", "toB + ")]),
+        ...indent([...storeLines(a, "next", "toA + ", pipelined), ...storeLines(b, "next", "toB + ", pipelined)]),
         "        workgroupBarrier();",
-        ...(pipelined ? indent([...loadLines(a, `k + ${2 * BK}u`, "next", true), ...loadLines(b, `k + ${2 * BK}u`, "next", true)]) : []),
+        ...(pipelined ? indent([...loadLines(a, `k + ${2 * BK}u`, "next", true, true), ...loadLines(b, `k + ${2 * BK}u`, "next", true, true)]) : []),
         "    }",
         ...sums.flatMap(written),
         "}"

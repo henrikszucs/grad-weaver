@@ -11,7 +11,7 @@
 import { productLayout } from "../../../ops/definitions/linalg.js";
 import { transposeAxes } from "../../../ops/definitions/shape.js";
 import { layoutOf } from "../dtypes.js";
-import { BM, BN, matricesPasses, MAX_WORKGROUPS, SUBGROUP, tileOf } from "./matrix-template.js";
+import { BK, BM, BN, matricesPasses, MAX_WORKGROUPS, SUBGROUP, tileOf } from "./matrix-template.js";
 
 // Whether `axes` (null: none) transposes a stored operand of `rank` dimensions as a product reads
 // it: true where it swaps its matrices' two axes, false for none, null for another order.
@@ -52,7 +52,7 @@ function wordsOf(input) {
 // matrix's lines (`linesTotal`) and values a line (`valuesTotal`), where a tile starts across the
 // sum (`start`), and the values an index of its buffer takes (8, a vec4's, where its rows are
 // aligned to them; else 1).
-export function operandOf(name, { M, K, N, aT, bT, batched }) {
+export function operandOf(name, { M, K, N, aT, bT, batched, count = 1 }) {
     // A stored as [M, K] has the sum along its lines' values; B as [K, N] along its lines.
     const [total, kLines] = name === "a" ? [M, aT] : [N, !bT];
     const tile = tileOf(name, kLines);
@@ -61,19 +61,25 @@ export function operandOf(name, { M, K, N, aT, bT, batched }) {
     const input = name === "a" ? 0 : 1;
     const start = name === "a" ? "row0" : "col0";
     const base = name === "a" || batched ? `product * ${(linesTotal * valuesTotal) / unit}u` : "0u";
+    // The bounds checked only where the sizes are not of the tiles: a load past the end of the sum,
+    // where it is a multiple of BK, is never used, and reads inside the buffer (its last vec4 `last`).
+    const [lineChecked, valueChecked] = kLines ? [K % BK !== 0, total % tile.values !== 0] : [total % tile.lines !== 0, K % BK !== 0];
+    const last = ((name === "a" || batched ? count : 1) * linesTotal * valuesTotal) / unit - 1;
     return {
         ...tile, unit,
         "binding": unit === 8 ? "vec4<u32>" : "u16",
         "helpers": unit === 8 ? [] : wordsOf(input),
+        "safe": unit === 8,
         "places": (l) => [`    let ${name}At${l} = ${base} + (${kLines ? "" : `${start} + `}${name}Line${l}) * ${valuesTotal / unit}u + (${kLines ? `${start} + ` : ""}${name}Vector${l} * 8u) / ${unit}u;`],
         "fetch": (l, k) => {
             const line = kLines ? `${k} + ${name}Line${l}` : `${start} + ${name}Line${l}`;
             const value = kLines ? `${start} + ${name}Vector${l} * 8u` : `${k} + ${name}Vector${l} * 8u`;
             const at = kLines ? `${name}At${l} + (${k}) * ${valuesTotal / unit}u` : `${name}At${l} + (${k}) / ${unit}u`;
-            return {
-                "inside": `${line} < ${linesTotal}u && ${value} < ${valuesTotal}u`,
-                "value": unit === 8 ? `input${input}[${at}]` : `vectorOf${input}(${at}, min(${valuesTotal}u - (${value}), 8u))`
-            };
+            if (unit !== 8) {
+                return { "inside": `${line} < ${linesTotal}u && ${value} < ${valuesTotal}u`, "value": `vectorOf${input}(${at}, min(${valuesTotal}u - (${value}), 8u))` };
+            }
+            const conditions = [lineChecked && `${line} < ${linesTotal}u`, valueChecked && `${value} < ${valuesTotal}u`].filter(Boolean);
+            return { "inside": conditions.join(" && ") || "true", "value": `input${input}[min(${at}, ${last}u)]` };
         }
     };
 }
