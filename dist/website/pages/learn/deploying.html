@@ -190,9 +190,9 @@ console.log(`weights: ${baseline.fileBytes.toLocaleString("en-US")} bytes, plann
 await loaded.dispose();
 await model.dispose();</code></pre>
 <pre class="output"><code>trained: validation accuracy 0.980
-model.gw: 90,524 bytes; loaded back, the same predictions: true
-int8 file: 39,967 bytes, validation accuracy 0.980
-int4 file: 31,067 bytes, validation accuracy 0.970
+model.gw: 88,724 bytes; loaded back, the same predictions: true
+int8 file: 38,169 bytes, validation accuracy 0.980
+int4 file: 29,269 bytes, validation accuracy 0.970
 suggested dtypes:
   more/kernel: int4
   hidden/kernel: fp8_e5m2
@@ -203,14 +203,14 @@ suggested dtypes:
 weights: 72,204 bytes, planned 10,062; validation accuracy 0.973</code></pre>
 <ol>
 <li>
-<strong>Saving and loading.</strong> The file is 90,524 bytes, and the loaded model gives
+<strong>Saving and loading.</strong> The file is 88,724 bytes, and the loaded model gives
 exactly the predictions of the trained one, bit for bit: the file holds every weight as it
 was. <code>new Blob(chunks)</code> joins the chunks; in Node.js they could go to a file as
 above.
 </li>
 <li>
 <strong>Quantized files.</strong> The <code>int8</code> file keeps the accuracy, 0.980, and
-the <code>int4</code> file loses 0.010 of it. Of the 90,524 bytes, the weights take 72,204;
+the <code>int4</code> file loses 0.010 of it. Of the 88,724 bytes, the weights take 72,204;
 the rest is the model's description, which quantizing does not shrink. In a model of
 millions of weights that rest is a small part, and an <code>int8</code> file is about 4
 times smaller, an <code>int4</code> one about 8.

@@ -1,4 +1,5 @@
-// The conformance cases of gathering and scattering, one-hot rows, random numbers and quantization
+// The conformance cases of gathering and scattering, one-hot rows, the value of a named class,
+// random numbers and quantization
 // (with the products of a quantized weight):
 // indices that name nothing (-1, and one past the end) among the others, codes at their limits,
 // and scales per tensor and per channel. Free of Node.
@@ -41,6 +42,11 @@ export const INDEXING_CASES = [
     ["oneHot", ["float32", "int8", "bool"].map((dtype) => ({
         "name": `as ${dtype}`, "inputs": [x([6], { "values": "indices", "below": 4 })], "attrs": { "depth": 4, dtype }
     }))],
+    ["classValue", [
+        { "name": "rows", "inputs": [x([6, 5], { "values": "edges" }), indices([6], 5)] },
+        { "name": "a sequence's", "inputs": [x([2, 3, 4]), indices([2, 3], 4)] },
+        { "name": "targets of every dtype", "pairs": true, "inputs": [x([7, 3]), anyIndices([7], 3)] }
+    ]],
     ["randomUniform", [
         { "name": "a matrix", "inputs": [{ "shape": [], "dtype": "uint32", "values": [7] }], "attrs": { "shape": [3, 40], "seed": 5, "stream": "conformance" } }
     ]],

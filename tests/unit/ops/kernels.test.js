@@ -1001,6 +1001,17 @@ test("oneHot: 1 at each index's class, zeros for an index that names none", asyn
     assert.deepEqual([wide.values.indexOf(1), wide.values.lastIndexOf(1)], [255, 255]);
 });
 
+test("classValue: the value of each target's class, 0 for a target that names none, -0 as 0", async () => {
+    // Rows of 3 classes; NaN and infinity elsewhere in a row do not count.
+    const values = [[1, -0, NaN, Infinity, 2, -3, 4, 5, 6, 7, 8, 9], [4, 3], "float32"];
+    const picked = await compute([values, [[1, 1, 3, -1], [4], "int32"]], (ops, v, t) => ops.classValue(v, t));
+    assert.deepEqual(picked, { "shape": [4], "dtype": "float32", "values": [0, 2, 0, 0] });
+    assert.ok(Object.is(picked.values[0], 0), "-0 at the named class gives 0, as the sum of the row does");
+    // Targets of an unsigned dtype, and a bfloat16 value, which the sum gives back exactly.
+    const unsigned = await compute([[[0.5, 1.5, 2.5, 3.5], [2, 2], "bfloat16"], [[1, 255], [2], "uint8"]], (ops, v, t) => ops.classValue(v, t));
+    assert.deepEqual(unsigned, { "shape": [2], "dtype": "bfloat16", "values": [1.5, 0] });
+});
+
 test("concat and slice: along any axis but the batch, and back", async () => {
     const a = [[1, 2, 3, 4, 5, 6], [2, 3]];
     const b = [[7, 8, 9, 10], [2, 2]];

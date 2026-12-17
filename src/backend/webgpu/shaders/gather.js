@@ -41,6 +41,34 @@ export function gatherRowsShader(node, target) {
     return { "source": shader.source(lines), "workgroups": main.workgroups, count };
 }
 
+/**
+ * classValue of float values and integer targets (ops/definitions/composite/class-value.js): one
+ * invocation per target, which reads its class's value, plus 0 as the decomposition's sum adds
+ * the other classes' zeros (-0 becomes 0); 0 where the target names no class.
+ */
+export function classValueShader(node, target) {
+    const shader = shaderFor(target);
+    const [values, targets] = node.inputs;
+    const { dtype } = node.output;
+    const classes = values.shape.at(-1);
+    const main = perElement(sizeOf(node.output.shape), shader.maxWorkgroups);
+    const index = rowOf(shader, targets.dtype, classes);
+    const type = shader.computeOf(dtype);
+    const lines = [
+        ...shader.buffers([values.dtype, targets.dtype], [dtype]),
+        "",
+        ...main.lines,
+        `    let named = ${shader.load("input1[i]", targets.dtype)};`,
+        `    var value = ${ZERO[type]};`,
+        `    if (${index.valid("named")}) {`,
+        `        value = ${shader.widen(shader.load(`input0[i * ${classes}u + ${index.row("named")}]`, values.dtype), values.dtype, type)} + ${ZERO[type]};`,
+        "    }",
+        `    output0[i] = ${shader.store(shader.round("value", dtype), dtype)};`,
+        "}"
+    ];
+    return { "source": shader.source(lines), "workgroups": main.workgroups, "count": sizeOf(node.output.shape) };
+}
+
 // One invocation per result element, which looks at every index in order and adds the values of
 // those that name its row. Simple, and exact for integers, but its work grows with the result's
 // elements times the indices: fine for small tables, slow for large vocabularies, which

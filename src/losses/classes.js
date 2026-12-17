@@ -5,6 +5,7 @@
 // Everything is an exact comparison of integers, with no arithmetic: any class number is matched,
 // and nothing is rounded.
 
+import { sameShape } from "../core/graph/shape.js";
 import { differsFrom } from "../layers/mask.js";
 
 // An output of scores or probabilities needs an axis of classes, its last, beside the batch.
@@ -40,8 +41,12 @@ export function otherClasses(ops, targets, classes) {
 }
 
 // The value of the class each target names, [batch, ...], from `values` [batch, ..., classes]
-// (log-probabilities): every other class's set to 0, and added up; 0 where none is named.
-export const ofNamedClass = (ops, targets, values) => ops.reduceSum(ops.select(otherClasses(ops, targets, values.shape.at(-1)), 0, values), [-1]);
+// (log-probabilities): every other class's set to 0, and added up; 0 where none is named. The op
+// classValue where `values` are the targets' shape and the classes (a GPU reads the one value);
+// the same arithmetic where they broadcast (a constant of each class's weight).
+export const ofNamedClass = (ops, targets, values) => (sameShape(values.shape.slice(0, -1), targets.shape)
+    ? ops.classValue(values, targets)
+    : ops.reduceSum(ops.select(otherClasses(ops, targets, values.shape.at(-1)), 0, values), [-1]));
 
 // The losses of positions [batch, ...], with those whose target is `ignoreClass` set to 0 (none
 // with an ignoreClass of null).

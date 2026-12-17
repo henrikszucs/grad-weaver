@@ -87,7 +87,7 @@ What a device holds a tensor of each dtype in: as it is, in a wider dtype (each 
 
 ### Ops by backend
 
-The 123 ops of the registry, in its order; ops that every backend runs alike share a row. ° marks a composite op (63 of them). A cell says:
+The 124 ops of the registry, in its order; ops that every backend runs alike share a row. ° marks a composite op (64 of them). A cell says:
 
 - `—`: a value of the graph (an input, a constant, a variable read or assigned): no work of its own.
 - `shares memory`: the result is its input's memory; nothing runs.
@@ -132,6 +132,7 @@ The 123 ops of the registry, in its order; ops that every backend runs alike sha
 | `reduceMaxGrad`° | kernel: groups; for float32, float64, else parts | kernel: simd*; for float32, float64, else parts | kernel: groups; for float32, else parts | kernel: groups; for float32, else parts | kernel: groups; for float32, else parts | kernel: groups; for float32, else parts | kernel: groups; for float32, else parts |
 | `attention`°, `attentionGrad`° | kernel: heads; for float32, float64, else parts | kernel: heads*; for float32, float64, else parts | parts | kernel: rows; for float32, else parts | kernel: rows; for float32, else parts | kernel: rows, bfloat16Matrices, float16Matrices; for float32, else parts | kernel: rows, bfloat16Matrices, float16Matrices; for float32, else parts |
 | `attentionDropout`°, `attentionDropoutGrad`° | kernel: heads; for float32, float64, else parts | kernel: heads*; for float32, float64, else parts | parts | parts | kernel: rows; for float32, else parts | kernel: rows; for float32, else parts | kernel: rows; for float32, else parts |
+| `classValue`° | parts | parts | parts | parts | kernel: rows; for float16, float32, bfloat16, else parts | kernel: rows; for float16, float32, bfloat16, else parts | kernel: rows; for float16, float32, bfloat16, else parts |
 | `logSumExp`° | parts | parts | kernel: groups; for float32, else parts | kernel: groups; for float32, else parts | kernel: rows, shared; for float32, else parts | kernel: rows, shared; for float32, else parts | kernel: rows, shared; for float32, else parts |
 | `maxPool`°, `maxPoolGrad`° | parts | parts | parts | parts | kernel: windows; for float32, else parts | kernel: windows; for float32, else parts | kernel: windows; for float32, else parts |
 | `quantizedMatmul`° | kernel: rows; for float32, float64, else parts | `"js"` kernel; for float32, float64, else parts | parts | parts | kernel: tiled, split, rows*; for float32, else parts | kernel: tiled, split, rows*; for float32, else parts | kernel: tiled, split, rows*; for float32, else parts |
@@ -141,10 +142,10 @@ The 123 ops of the registry, in its order; ops that every backend runs alike sha
 
 Composite ops that another backend has a kernel for and this one runs as their parts, and ops that none of its kernels takes, which run on the host (the labels of the website's Ops pages):
 
-- `"js"`: as its parts: `logSumExp`, `maxPool`, `maxPoolGrad`
-- `"wasm"`: as its parts: `logSumExp`, `maxPool`, `maxPoolGrad`; on the `"js"` kernel where `"js"` has a faster one than its reference: `resample`, `softmax`, `logSoftmax`, `quantizedMatmul`
-- `"webgl"`: as its parts: `attention`, `attentionGrad`, `attentionDropout`, `attentionDropoutGrad`, `maxPool`, `maxPoolGrad`, `quantizedMatmul`, `dequantizedMatmul`, `dequantizedDense`; on the host: `isNaN`, `isFinite`, `randomUniform`
-- `"webgl2"`: as its parts: `attentionDropout`, `attentionDropoutGrad`, `maxPool`, `maxPoolGrad`, `quantizedMatmul`, `dequantizedMatmul`, `dequantizedDense`
+- `"js"`: as its parts: `classValue`, `logSumExp`, `maxPool`, `maxPoolGrad`
+- `"wasm"`: as its parts: `classValue`, `logSumExp`, `maxPool`, `maxPoolGrad`; on the `"js"` kernel where `"js"` has a faster one than its reference: `resample`, `softmax`, `logSoftmax`, `quantizedMatmul`
+- `"webgl"`: as its parts: `attention`, `attentionGrad`, `attentionDropout`, `attentionDropoutGrad`, `classValue`, `maxPool`, `maxPoolGrad`, `quantizedMatmul`, `dequantizedMatmul`, `dequantizedDense`; on the host: `isNaN`, `isFinite`, `randomUniform`
+- `"webgl2"`: as its parts: `attentionDropout`, `attentionDropoutGrad`, `classValue`, `maxPool`, `maxPoolGrad`, `quantizedMatmul`, `dequantizedMatmul`, `dequantizedDense`
 - `"webgpu"`: nothing
 - `"vulkan"`: nothing
 - `"cuda"`: nothing

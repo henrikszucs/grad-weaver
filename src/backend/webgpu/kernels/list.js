@@ -4,7 +4,7 @@
 // passesKernel(op, build, options) and shaderKernel(op, shader, options), as helpers.js's are,
 // and its name before theirs ("webgpu.matmul.tiled"). Their order is the order of registration.
 
-import { argMaxPasses, attentionGradPasses, attentionPasses, broadcastShader, concatPasses, conv2dKernelGradientShader, conv2dKernelGradientTiledPasses, conv2dShader, conv2dTransposeShader, convPhasesPasses, convPhasesTake, convSplitPasses, convSplitPays, convTiledShader, cumulativeSumPasses, gatherRowsShader, indexAddListedPasses, indexAddListsPay, indexAddShader, indexSelectShader, logSumExpRowsShader, logSumExpSharedPays, logSumExpSharedShader, matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays, maxPoolGradPasses, maxPoolShader, normalizeGradPasses, normalizePasses, randomUniformShader, reduceMaxGradShader, reducePasses, reduceSplitPasses, resampleShader, scatterAddListedPasses, scatterAddListsPay, scatterAddShader, sliceShader, softmaxRowsPasses, softmaxSharedPays, softmaxSharedShader, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
+import { argMaxPasses, attentionGradPasses, attentionPasses, broadcastShader, classValueShader, concatPasses, conv2dKernelGradientShader, conv2dKernelGradientTiledPasses, conv2dShader, conv2dTransposeShader, convPhasesPasses, convPhasesTake, convSplitPasses, convSplitPays, convTiledShader, cumulativeSumPasses, gatherRowsShader, indexAddListedPasses, indexAddListsPay, indexAddShader, indexSelectShader, logSumExpRowsShader, logSumExpSharedPays, logSumExpSharedShader, matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays, maxPoolGradPasses, maxPoolShader, normalizeGradPasses, normalizePasses, randomUniformShader, reduceMaxGradShader, reducePasses, reduceSplitPasses, resampleShader, scatterAddListedPasses, scatterAddListsPay, scatterAddShader, sliceShader, softmaxRowsPasses, softmaxSharedPays, softmaxSharedShader, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
 
 /** The kernels of the shaders of ../shaders/ for `backend`, made with its kernel helpers. */
 export function shaderKernels({ backend, passesKernel, shaderKernel }) {
@@ -62,6 +62,8 @@ export function shaderKernels({ backend, passesKernel, shaderKernel }) {
     add({ "name": `${backend}.transpose.generated`, ...shaderKernel("transpose", transposeShader) });
     add({ "name": `${backend}.broadcastTo.generated`, ...shaderKernel("broadcastTo", broadcastShader) });
     add({ "name": `${backend}.gather.rows`, ...shaderKernel("gather", gatherRowsShader) });
+    // Float values, and integer targets (the op's kernelInputs); other dtypes run the decomposition.
+    add({ "name": `${backend}.classValue.rows`, ...shaderKernel("classValue", classValueShader), "dtypes": ["float32", "float16", "bfloat16"] });
     add({ "name": `${backend}.scatterAdd.direct`, ...shaderKernel("scatterAdd", scatterAddShader) });
     // Along lists of each row's indices (shaders/gather.js): chosen by cost for all but small tables.
     add({ "name": `${backend}.scatterAdd.listed`, ...passesKernel("scatterAdd", scatterAddListedPasses, { "cost": (node) => (scatterAddListsPay(node) ? 0.5 : 2) }) });

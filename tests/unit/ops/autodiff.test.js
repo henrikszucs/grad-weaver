@@ -128,6 +128,8 @@ test("rounding, comparisons, the logical ops and the tests pass no gradient", ()
 test("the composite ops are differentiated through their decompositions", async () => {
     // Away from the kinks: clip's bounds, 0 for elu and selu, -3 and 3 for hardSigmoid and hardSilu.
     await checkGradients([A], (ops, a) => ops.reduceSum(ops.mul(ops.clip(a, -1, 1.8), a)));
+    // classValue: the incoming gradient at each target's class (the second names none).
+    await checkGradients([A], (ops, a) => ops.reduceSum(ops.mul(ops.classValue(a, ops.constant([2, 5], [2], "int32")), ops.constant([1.5, -2], [2]))));
     for (const name of ["softplus", "softsign", "elu", "selu", "hardSigmoid", "hardSilu", "mish", "logSigmoid", "gelu", "geluExact", "silu", "square"]) {
         await checkGradients([A, B], (ops, a, b) => ops.reduceSum(ops.mul(ops[name](a), b)));
     }

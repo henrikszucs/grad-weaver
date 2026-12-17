@@ -15,7 +15,7 @@ export { logSumExpRowsShader, logSumExpSharedPays, logSumExpSharedShader } from 
 export { attentionPasses } from "./attention.js";
 export { attentionGradPasses } from "./attention-grad.js";
 export { conv2dKernelGradientShader, conv2dShader, conv2dTransposeShader } from "./conv.js";
-export { gatherRowsShader, scatterAddListedPasses, scatterAddListsPay, scatterAddShader } from "./gather.js";
+export { classValueShader, gatherRowsShader, scatterAddListedPasses, scatterAddListsPay, scatterAddShader } from "./gather.js";
 export { matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays } from "./matmul.js";
 export { reduceMaxGradShader } from "./max-grad.js";
 export { normalizeGradPasses, normalizePasses, variancePasses } from "./normalize.js";

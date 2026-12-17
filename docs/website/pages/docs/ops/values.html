@@ -41,6 +41,7 @@
             <tr><td><code>stack(values, axis)</code> <span class="op-kind">composite</span></td><td>Joins tensors of one shape along a new axis</td></tr>
             <tr><td><code>split(x, sizes, axis)</code></td><td>Cuts x into parts along an axis, of the sizes given or into a number of equal parts; made of <code>slice</code>s</td></tr>
             <tr><td><code>oneHot(indices, depth, dtype)</code> <span class="op-kind">composite</span></td><td>Turns class numbers into vectors with a 1 at the class and 0 elsewhere; an index out of range gives zeros</td></tr>
+            <tr><td><code>classValue(values, targets)</code> <span class="op-kind">composite</span></td><td>The value of the class each target names, along the last axis of values; 0 where a target names none (what the losses of classes pick)<div class="backends"><span class="backend parts">js · as its parts</span><span class="backend parts">wasm · as its parts</span><span class="backend parts">webgl2 · as its parts</span><span class="backend parts">webgl · as its parts</span></div></td></tr>
         </tbody>
     </table>
 </div>

@@ -106,7 +106,7 @@ export namespace ops {
      * greaterEqual and notEqual, logicalXor, trunc, square, reciprocal, rsqrt and clip; the
      * activations softplus, softsign, elu, selu, hardSigmoid, hardSilu, mish, logSigmoid, gelu,
      * geluExact and silu; flip,
-     * roll, pad, tile, repeat, stack and oneHot;
+     * roll, pad, tile, repeat, stack, oneHot and classValue;
      * reduceMin, argMin, logSumExp, reduceAny and reduceAll; randomNormal; conv3d,
      * conv3dTranspose and conv3dKernelGradient; maxPool, maxPoolGrad and avgPool; and resize, spaceToDepth
      * and depthToSpace.
@@ -538,6 +538,14 @@ export namespace ops {
          * `depth`) gives zeros, as in TensorFlow. Composite.
          */
         oneHot(indices: SymbolicTensor, depth: number, dtype?: DTypeLike): SymbolicTensor;
+        /**
+         * The value of the class each target names: of `values` [..., classes] and `targets` [...]
+         * (class numbers), [...], in the dtype reduceSum gives `values`. A target that names no
+         * class (negative, or not below `classes`) gives 0, and so does -0 at the class: the
+         * decomposition sets every other class to 0 and adds the row up. Its gradient is the
+         * incoming one at the named class. Composite; a GPU reads the one value.
+         */
+        classValue(values: SymbolicTensor, targets: SymbolicTensor): SymbolicTensor;
         /**
          * Numbers uniform in [0, 1) as float32, of `shape` (which may hold BATCH): multiples of
          * 2^-24 from the counter-based generator Philox4x32-10. They are a pure function of the

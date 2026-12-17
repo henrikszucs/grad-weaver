@@ -551,7 +551,7 @@ test("indexSelect and indexAdd: shapes, dtypes, and what they refuse", () => {
     assert.throws(() => ops.indexAdd(ops.input("batchFirst", [4, BATCH]), indices, 1, 5), /indexAdd cannot pick along the batch dimension/);
 });
 
-test("flip, roll, pad, tile, repeat, stack, split and oneHot: shapes, dtypes, and what they refuse", () => {
+test("flip, roll, pad, tile, repeat, stack, split, oneHot and classValue: shapes, dtypes, and what they refuse", () => {
     const { ops } = newGraph();
     const x = ops.input("x", [BATCH, 2, 3], "int8");
     assert.deepEqual(ops.flip(x, [1, -1]).shape, [BATCH, 2, 3]);
@@ -575,6 +575,10 @@ test("flip, roll, pad, tile, repeat, stack, split and oneHot: shapes, dtypes, an
     assert.equal(classes.dtype, "float32");
     assert.equal(ops.oneHot(ops.input("label", [], "int32"), 3, "bool").dtype, "bool");
     assert.deepEqual(ops.oneHot(ops.input("scalarLabel", [], "int4"), 3, "int8").shape, [3]);
+    const scores = ops.input("scores", [BATCH, 4, 10], "bfloat16");
+    const picked = ops.classValue(scores, ops.input("targets", [BATCH, 4], "int32"));
+    assert.deepEqual([picked.shape, picked.dtype], [[BATCH, 4], "bfloat16"]);
+    assert.throws(() => ops.classValue(scores, ops.input("few", [BATCH, 3], "int32")), /classValue takes values \[\.\.\., classes\] and targets of their shape without the classes, not \[batch, 4, 10\] and \[batch, 3\]/);
 
     assert.throws(() => ops.flip(x, [0]), /flip cannot work along the batch dimension \(axis 0 of \[batch, 2, 3\]\)/);
     assert.throws(() => ops.flip(x, [1, -2]), /flip needs each axis once, but got \[1, -2\]/);
