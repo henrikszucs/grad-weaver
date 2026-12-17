@@ -1,14 +1,14 @@
 // Opening a Vulkan device on a physical device (properties.js): one queue of its compute family,
 // and the features the backend needs (REQUIRED) with the optional ones that are asked for and
 // that it has: float64, float16, 8- and 16-bit integers in buffers, and the matrix units (cooperative
-// matrices of float16 and bfloat16, through their extensions).
+// matrices of float16 and bfloat16, and work on their elements, through their extensions).
 
 import { cString, owned } from "../driver/layouts.js";
 import { check, resultName, VK_ERROR_INITIALIZATION_FAILED } from "../driver/results.js";
 import { EXTENSIONS } from "./properties.js";
 
 // The optional features of the backend, by their names in a resource's `options.features`.
-export const OPTIONAL_FEATURES = ["float64", "float16", "int16", "int8", "cooperativeMatrix", "bfloat16", "bfloat16Matrix"];
+export const OPTIONAL_FEATURES = ["float64", "float16", "int16", "int8", "cooperativeMatrix", "bfloat16", "bfloat16Matrix", "matrixElements"];
 
 /**
  * Opens a device of `physical` with those of the `wanted` optional features it has. Resolves to
@@ -23,11 +23,12 @@ export function openDevice(driver, physical, wanted) {
     }
     const features = OPTIONAL_FEATURES.filter((name) => wanted.includes(name) && physical.features[name]);
     const has = (name) => (features.includes(name) ? 1 : 0);
-    const matrices = has("cooperativeMatrix") | has("bfloat16Matrix");
+    const matrices = has("cooperativeMatrix") | has("bfloat16Matrix") | has("matrixElements");
     const matrix = matrices ? structure("VkPhysicalDeviceCooperativeMatrixFeaturesKHR", { "cooperativeMatrix": 1 }) : null;
-    const bfloat16 = has("bfloat16") | has("bfloat16Matrix") ? structure("VkPhysicalDeviceShaderBfloat16FeaturesKHR", { "pNext": matrix, "shaderBFloat16Type": 1, "shaderBFloat16CooperativeMatrix": has("bfloat16Matrix") }) : null;
+    const matrix2 = has("matrixElements") ? structure("VkPhysicalDeviceCooperativeMatrix2FeaturesNV", { "pNext": matrix, "cooperativeMatrixConversions": 1, "cooperativeMatrixPerElementOperations": 1 }) : null;
+    const bfloat16 = has("bfloat16") | has("bfloat16Matrix") ? structure("VkPhysicalDeviceShaderBfloat16FeaturesKHR", { "pNext": matrix2 ?? matrix, "shaderBFloat16Type": 1, "shaderBFloat16CooperativeMatrix": has("bfloat16Matrix") }) : null;
     const v12 = structure("VkPhysicalDeviceVulkan12Features", {
-        "pNext": bfloat16 ?? matrix,
+        "pNext": bfloat16 ?? matrix2 ?? matrix,
         "bufferDeviceAddress": 1,
         "timelineSemaphore": 1,
         "storageBuffer8BitAccess": has("int8"),

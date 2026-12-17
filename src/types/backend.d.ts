@@ -75,7 +75,7 @@ export namespace backend {
          * `{ features }`, the optional features to use (default: each one the GPU has, of
          * "float64", "float16", "int16" and "int8", without one of which its dtypes are held
          * widened, as "webgpu" holds them; and of the matrix units, "cooperativeMatrix",
-         * "bfloat16" and "bfloat16Matrix"). For "webgl2" and "webgl": `{ drawBuffers }`, the most outputs one draw writes (default: as
+         * "bfloat16", "bfloat16Matrix" and "matrixElements", work on each element of a matrix). For "webgl2" and "webgl": `{ drawBuffers }`, the most outputs one draw writes (default: as
          * many as the context can; tests lower it); for "webgl" also `{ texels }`, "floats" or
          * "bytes": whether its textures hold float32 values, or their four bytes (default:
          * floats where WebGL 1 can render to float textures, else bytes; tests force bytes). For

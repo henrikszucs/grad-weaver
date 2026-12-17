@@ -27,7 +27,7 @@ const LARGE_TILES_BYTES = 2 * 16 * 33 * 32;
 const EVERY_WIDTH = Object.freeze({ 16: true, 32: true, 64: true });
 
 /** The features of the matrix units, as a "vulkan" device names them (../../vulkan/device/open.js). */
-export const MATRIX_FEATURES = ["cooperativeMatrix", "bfloat16", "bfloat16Matrix"];
+export const MATRIX_FEATURES = ["cooperativeMatrix", "bfloat16", "bfloat16Matrix", "matrixElements"];
 
 /** The target of a device of `gpu` (instance.js) whose kernels may use PTX ISA `isa`. */
 export function targetOf(gpu, isa) {

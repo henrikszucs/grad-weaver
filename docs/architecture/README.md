@@ -185,7 +185,8 @@ src/
                            blocks, branches, phis and calls inlined, globals.js: variables and built-ins,
                            memory.js: loads, stores and access chains, arithmetic.js, conversions.js,
                            composites.js, glsl.js: GLSL.std.450, matrices.js: cooperative matrices as
-                           ldmatrix and mma.sync, atomics.js: atomics and fences, instructions.js: which
+                           ldmatrix and mma.sync, matrix-elements.js: work on each element of them,
+                           atomics.js: atomics and fences, instructions.js: which
                            writes each, types.js;
                            then over the written kernel: blocks.js: its lines as blocks and back,
                            predicate.js: small branches as instructions under their predicates, speculate.js:

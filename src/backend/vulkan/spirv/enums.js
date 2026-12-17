@@ -34,7 +34,7 @@ export const Op = Object.freeze({
     "GroupNonUniformShuffleXor": 346,
     // SPV_KHR_cooperative_matrix.
     "TypeCooperativeMatrixKHR": 4456, "CooperativeMatrixLoadKHR": 4457, "CooperativeMatrixStoreKHR": 4458,
-    "CooperativeMatrixMulAddKHR": 4459, "CooperativeMatrixLengthKHR": 4460
+    "CooperativeMatrixMulAddKHR": 4459, "CooperativeMatrixLengthKHR": 4460, "CooperativeMatrixPerElementOpNV": 5369
 });
 
 export const Capability = Object.freeze({
@@ -42,7 +42,7 @@ export const Capability = Object.freeze({
     "GroupNonUniformShuffle": 65, "StorageBuffer16BitAccess": 4433,
     "StorageBuffer8BitAccess": 4448, "DenormPreserve": 4464, "SignedZeroInfNanPreserve": 4466, "RoundingModeRTE": 4467,
     "PhysicalStorageBufferAddresses": 5347, "BFloat16TypeKHR": 5116, "BFloat16CooperativeMatrixKHR": 5118,
-    "CooperativeMatrixKHR": 6022
+    "CooperativeMatrixKHR": 6022, "CooperativeMatrixConversionsNV": 5431, "CooperativeMatrixPerElementOperationsNV": 5432
 });
 
 // SPV_KHR_bfloat16: the encoding of OpTypeFloat's 16 bits as bfloat16.

@@ -6,13 +6,15 @@
 // key's and the value's). With them, a weight is exp(score - largest) / sum, and a score's
 // gradient w (g . v - g . o), 0 where the pair is hidden. A subgroup's scores, and its gradients
 // times the values, go through workgroup memory, where two invocations a step find the weights and
-// the scores' gradients, which they write in 16 bits for the matrix units: dq = sum of dS k. The
-// result holds each sample's gradients of the query, the key and the value one after the other, in
-// the sequences' dtype, as attentionGrad's decomposition lays them out.
+// the scores' gradients, which they write in 16 bits for the matrix units: dq = sum of dS k; where
+// the device works on each element of a matrix (its `matrixElements`), the scores' gradients stay
+// in the matrix units' registers instead. The result holds each sample's gradients of the query,
+// the key and the value one after the other, in the sequences' dtype, as attentionGrad's
+// decomposition lays them out.
 
 import { attentionGeometry } from "../../gpu/geometry.js";
 import { shaderFor } from "../../webgpu/wgsl/index.js";
-import { all, BLOCK, bindings, GRADIENT, KEY, largestOf, load, MASK, maskOf, matrixType, OUTPUT, prologue, QUERY, sampleOf, scoreLines, strideOf, T, tileLines, VALUE, WARPS, wordFunctions, writtenLines } from "./attention-parts.js";
+import { all, BLOCK, bindings, GRADIENT, KEY, largestOf, load, MASK, maskOf, matrixType, OUTPUT, prologue, QUERY, sampleOf, scoreLines, strideOf, sumLines, T, tileLines, VALUE, WARPS, wordFunctions, writtenLines } from "./attention-parts.js";
 import { keysPass } from "./attention-keys-matrices.js";
 
 const HALF = BLOCK / 2;
@@ -87,6 +89,34 @@ function statsPass(node, target) {
     return { "source": shader.source(lines), "workgroups": start.workgroups, "count": batch * steps * heads, "inputs": [QUERY, KEY, MASK, OUTPUT, GRADIENT], "result": false };
 }
 
+// The query pass's function of an element of the products g v in registers: the score's gradient,
+// from the score (an extra matrix), the row's statistics (the subgroup's, in workgroup memory) and
+// whether its pair is hidden; of the element's row and column in the tile, and `b`, `h`, the
+// subgroup's first step and its rows' statistics, and the tile's first position.
+function gradientFunction({ steps, positions, causal }, mask) {
+    const allowed = all(positions % BLOCK !== 0 && `position < ${positions}u`, causal && "position <= r", mask.allows("r", "position"));
+    return [
+        "fn gradientOf(row: u32, column: u32, value: f32, score: f32, b: u32, h: u32, rows0: u32, statistics0: u32, columns0: u32) -> f32 {",
+        `    let r = min(rows0 + row, ${steps - 1}u);`,
+        "    let position = columns0 + column;",
+        ...mask.lines,
+        "    let s = rowStatistics[statistics0 + row];",
+        `    return select(0.0, exp(score - s.x), ${allowed}) * (value - s.z);`,
+        "}"
+    ];
+}
+
+// The query pass's lines of a block of positions in registers: for each tile of 16, the scores
+// and the products g v, the scores' gradients (rounded into a left matrix), dq.
+function queryRegisterLines(type, { keyDim, valueDim }, [SK, SV]) {
+    return Array.from({ "length": BLOCK / T }, (_, jj) => [
+        ...sumLines(`score${jj}`, Array.from({ "length": keyDim / T }, (_, kk) => [`query${kk}`, load("right", type, "tileA", jj * T * SK + kk * 2, SK, true)])),
+        ...sumLines(`product${jj}`, Array.from({ "length": valueDim / T }, (_, dd) => [`gradient${dd}`, load("right", type, "tileB", jj * T * SV + dd * 2, SV, true)])),
+        `let scoreGradient${jj} = subgroupMatrixConvert<subgroup_matrix_left<${type}, ${T}, ${T}> >(subgroupMatrixElementwise(product${jj}, gradientOf, score${jj}, b, h, first + warp * ${T}u, warp * ${T}u, start + ${jj * T}u));`,
+        ...Array.from({ "length": keyDim / T }, (_, kk) => `dq${kk} = subgroupMatrixMultiplyAccumulate(scoreGradient${jj}, ${load("right", type, "tileA", jj * T * SK + kk * 2, SK)}, dq${kk});`)
+    ]).flat().map((line) => `        ${line}`);
+}
+
 // The second pass: the query's gradient, dq = sum over the positions of dS k.
 function queryPass(node, target) {
     const shader = shaderFor(target);
@@ -100,13 +130,28 @@ function queryPass(node, target) {
     const mask = maskOf(geometry, "input3");
     const allowed = (c) => all(positions % BLOCK !== 0 && `${column(c)} < end`, causal && `${column(c)} <= r`, mask.allows("r", column(c)));
     const columns = Array.from({ "length": HALF }, (_, c) => c);
+    const registers = target.matrixElements === true;
+    // A block in the subgroup's rows of workgroup memory: the scores and the products stored, read
+    // back for the scores' gradients, which are stored and loaded as matrices.
+    const blockLines = () => [
+        ...scoreLines("score", type, "query", "tileA", SK, keyDim, SS),
+        "        subgroupBarrier();",
+        ...columns.map((c) => `        let w${c} = select(0.0, exp(scores[at + side * ${HALF}u + ${c}u] - statistics.x), ${allowed(c)});`),
+        "        subgroupBarrier();",
+        ...scoreLines("product", type, "gradient", "tileB", SV, valueDim, SS),
+        "        subgroupBarrier();",
+        ...Array.from({ "length": HALF / 8 }, (_, g) => `        weights[warp * ${T * SP}u + local * ${SP}u + side * ${HALF / 8}u + ${g}u] = vec4<u32>(${[0, 2, 4, 6].map((k) => `pack(${[k, k + 1].map((e) => `w${8 * g + e} * (scores[at + side * ${HALF}u + ${8 * g + e}u] - statistics.z)`).join(", ")})`).join(", ")});`),
+        "        subgroupBarrier();",
+        ...Array.from({ "length": keyDim / T }, (_, kk) => Array.from({ "length": BLOCK / T }, (_, jj) => `        dq${kk} = subgroupMatrixMultiplyAccumulate(${load("left", type, "weights", `warp * ${T * SP}u + ${jj * 2}`, SP)}, ${load("right", type, "tileA", jj * T * SK + kk * 2, SK)}, dq${kk});`)).flat()
+    ];
     const lines = [
         ...bindings(shader, [QUERY, KEY, VALUE, MASK, GRADIENT], "read"),
         `var<workgroup> tileA: array<vec4<u32>, ${BLOCK * Math.max(SQ, SK)}>;`,
         `var<workgroup> tileB: array<vec4<u32>, ${BLOCK * Math.max(SG, SV)}>;`,
         `var<workgroup> scores: array<f32, ${WARPS * T * SS}>;`,
-        `var<workgroup> weights: array<vec4<u32>, ${WARPS * T * SP}>;`,
+        ...(registers ? [`var<workgroup> rowStatistics: array<vec4f, ${BLOCK}>;`] : [`var<workgroup> weights: array<vec4<u32>, ${WARPS * T * SP}>;`]),
         ...wordFunctions(shader, node.inputs[QUERY].dtype),
+        ...(registers ? gradientFunction(geometry, mask) : []),
         ...start.lines,
         `    let r = min(row, ${steps - 1}u);`,
         ...mask.lines,
@@ -118,22 +163,15 @@ function queryPass(node, target) {
         ...Array.from({ "length": keyDim / T }, (_, kk) => `    let query${kk} = ${load("left", type, "tileA", `warp * ${T * SQ}u + ${kk * 2}`, SQ)};`),
         ...Array.from({ "length": valueDim / T }, (_, dd) => `    let gradient${dd} = ${load("left", type, "tileB", `warp * ${T * SG}u + ${dd * 2}`, SG)};`),
         `    let statistics = stats[(b * ${steps}u + r) * ${heads}u + h];`,
+        ...(registers ? ["    if (side == 0u) {", `        rowStatistics[warp * ${T}u + local] = statistics;`, "    }"] : []),
         ...Array.from({ "length": keyDim / T }, (_, kk) => `    var dq${kk} = subgroup_matrix_result<f32, ${T}, ${T}>(0.0);`),
         `    let end = ${causal ? `min(${positions}u, first + ${BLOCK}u)` : `${positions}u`};`,
         `    for (var start = 0u; start < end; start += ${BLOCK}u) {`,
         "        workgroupBarrier();",
         ...[...tileLines("tileA", "input1", "start", positions, heads, keyDim), ...tileLines("tileB", "input2", "start", positions, heads, valueDim)].map((line) => `    ${line}`),
         "        workgroupBarrier();",
-        // The rest is the subgroup's own, in its rows of workgroup memory.
-        ...scoreLines("score", type, "query", "tileA", SK, keyDim, SS),
-        "        subgroupBarrier();",
-        ...columns.map((c) => `        let w${c} = select(0.0, exp(scores[at + side * ${HALF}u + ${c}u] - statistics.x), ${allowed(c)});`),
-        "        subgroupBarrier();",
-        ...scoreLines("product", type, "gradient", "tileB", SV, valueDim, SS),
-        "        subgroupBarrier();",
-        ...Array.from({ "length": HALF / 8 }, (_, g) => `        weights[warp * ${T * SP}u + local * ${SP}u + side * ${HALF / 8}u + ${g}u] = vec4<u32>(${[0, 2, 4, 6].map((k) => `pack(${[k, k + 1].map((e) => `w${8 * g + e} * (scores[at + side * ${HALF}u + ${8 * g + e}u] - statistics.z)`).join(", ")})`).join(", ")});`),
-        "        subgroupBarrier();",
-        ...Array.from({ "length": keyDim / T }, (_, kk) => Array.from({ "length": BLOCK / T }, (_, jj) => `        dq${kk} = subgroupMatrixMultiplyAccumulate(${load("left", type, "weights", `warp * ${T * SP}u + ${jj * 2}`, SP)}, ${load("right", type, "tileA", jj * T * SK + kk * 2, SK)}, dq${kk});`)).flat(),
+        // The rest is the subgroup's own: in registers, or in its rows of workgroup memory.
+        ...(registers ? queryRegisterLines(type, geometry, [SK, SV]) : blockLines()),
         "    }",
         "    subgroupBarrier();",
         ...writtenLines(Array.from({ "length": keyDim / T }, (_, kk) => `dq${kk}`), keyDim, SS, "result", `(b * ${sampleOf(geometry)}u + (row * ${heads}u + h) * ${keyDim}u) / 8u`, `row < ${steps}u`),

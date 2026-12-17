@@ -1,9 +1,9 @@
 // The "cuda" backend's writer of PTX from SPIR-V (src/backend/cuda/ptx/), without a GPU: the
 // element-wise kernel of every op in every dtype is written as one kernel of one parameter, its
 // functions inlined, its float arithmetic IEEE's; cooperative matrices as the tensor cores'
-// ldmatrix and mma.sync; atomics and fences of PTX's memory model (or volatile ones before
-// it); and the ISA a kernel is written at. That the
-// driver compiles and runs what it writes, as "vulkan" runs the SPIR-V, is the GPU cases'
+// ldmatrix and mma.sync, work on their elements in their registers; atomics and fences of PTX's
+// memory model (or volatile ones before it); and the ISA a kernel is written at. That the driver
+// compiles and runs what it writes, as "vulkan" runs the SPIR-V, is the GPU cases'
 // (tests/cuda/: the conformance sweep, the compiler's and the element-wise cases).
 
 import assert from "node:assert/strict";
@@ -174,4 +174,27 @@ test("atomics are relaxed loads, stores and atom of the GPU's scope (or the bloc
     assert.doesNotMatch(ptx, /@!?%p\d+ (ld|st|atom|fence)/, "none under a predicate");
     const { ptx: older } = writePtx(words, { "capability": [6, 1], "isa": "9.5" });
     assert.match(older, /atom\.shared\.add\.s32[\s\S]*ld\.volatile\.global\.u32[\s\S]*st\.volatile\.global\.u32[\s\S]*membar\.gl;[\s\S]*atom\.global\.add\.u32/);
+});
+
+test("work on each element of a matrix of sums is its function inlined for each of a lane's 8 registers, and sums made a left matrix 4 cvt.rn of pairs, without shared memory", () => {
+    const source = [
+        "@group(0) @binding(0) var<storage, read_write> data: array<f32>;",
+        "@group(0) @binding(1) var<storage, read> halves: array<u16>;",
+        "fn weight(row: u32, column: u32, value: f32, other: f32, by: f32) -> f32 { return select(0.0, exp(value - by) * other, row <= column); }",
+        "@compute @workgroup_size(32)",
+        "fn main(@builtin(local_invocation_index) lane: u32) {",
+        "    let a = subgroupMatrixLoad<subgroup_matrix_result<f32, 16, 16> >(&data, 0u, false, 16u);",
+        "    let b = subgroupMatrixLoad<subgroup_matrix_result<f32, 16, 16> >(&data, 256u, false, 16u);",
+        "    let made = subgroupMatrixConvert<subgroup_matrix_left<bf16, 16, 16> >(subgroupMatrixElementwise(a, weight, b, data[512]));",
+        "    let right = subgroupMatrixLoad<subgroup_matrix_right<bf16, 16, 16> >(&halves, 0u, false, 16u);",
+        "    subgroupMatrixStore(&data, 768u, subgroupMatrixMultiply<subgroup_matrix_result<f32, 16, 16> >(made, right), false, 16u);",
+        "}"
+    ].join("\n");
+    const target = { ...TARGET, "cooperativeMatrix": true, "bfloat16": true, "bfloat16Matrix": true, "matrixElements": true };
+    const { ptx } = writePtx(compileWgsl(source, target).words, RTX_3090);
+    assert.equal((ptx.match(/ex2\.approx/g) ?? []).length, 8, "the function inlined for each of the 8 registers");
+    const converted = ptx.match(/cvt\.rn\.bf16x2\.f32 %r\d+, %f\d+, %f\d+;/g) ?? [];
+    assert.equal(converted.length, 4, "a register of two values for each pair");
+    assert.match(ptx, /(cvt\.rn\.bf16x2\.f32 [^\n]+\n[\s\S]*){4}mma\.sync\.aligned\.m16n8k16\.row\.col\.f32\.bf16\.bf16\.f32 \{[^}]+\}, \{%r\d+, %r\d+, %r\d+, %r\d+\}/, "the left matrix's registers into mma.sync");
+    assert.doesNotMatch(ptx, /\.shared|bar\.sync/, "no shared memory, no barrier");
 });

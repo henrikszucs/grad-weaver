@@ -20,7 +20,7 @@ import { layoutOf } from "./types.js";
 const U32 = { "kind": "int", "width": 32, "signed": false };
 const U64 = { "kind": "int", "width": 64, "signed": false };
 const F32 = { "kind": "float", "width": 32 };
-const USE = { "left": 0, "right": 1, "result": 2 };
+export const USE = { "left": 0, "right": 1, "result": 2 };
 const SIZE = 16;
 
 /** The registers of a matrix type a lane holds (writer.js scalarsOf()): see the file's comment. */
@@ -43,7 +43,7 @@ export function matrixScalars(type) {
 // The lane's registers, made once in the preamble: its index, g, t, and its line and block bits
 // for ldmatrix (a lane gives line lane % 8 of sub-matrix lane / 8).
 const lanes = new WeakMap();
-function laneOf(w) {
+export function laneOf(w) {
     if (!lanes.has(w)) {
         const lane = w.reg(U32);
         const made = { lane, "g": w.reg(U32), "t": w.reg(U32), "line": w.reg(U32), "low": w.reg(U32), "high": w.reg(U32) };
@@ -99,7 +99,7 @@ function layoutIn(w, pointer, type, layoutId, strideId) {
 
 // Value p (0 or 1) of register q of a lane's fragment of a matrix of `use`, as [row, column]
 // offsets from the lane's own [g, t] terms: { row: [gFactor, tFactor, constant], column: ... }.
-function placeOf(use, q, p) {
+export function placeOf(use, q, p) {
     if (use === USE.left) {
         return { "row": [1, 0, 8 * (q & 1)], "column": [0, 2, 8 * (q >> 1) + p] };
     }

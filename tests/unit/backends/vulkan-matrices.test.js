@@ -2,9 +2,10 @@
 // matrices.js), without a GPU: each builtin written as SPIR-V's cooperative matrices (their types
 // by use and shape, bf16's encoding, loads and stores with their layouts and strides, Aligned
 // through a buffer's address and not in workgroup memory, the multiply-add), the capabilities and
-// extensions asked for, and the errors of a source that misuses them or of a device without them.
+// extensions asked for, and the errors of a source that misuses them or of a device without them;
+// and the compiler's own work on each element and conversion (SPV_NV_cooperative_matrix2).
 // spirv-val checks the float16 kernels where it is on the PATH (bfloat16 needs a newer spirv-tools
-// than 2025.1's). The GPU runs them in tests/cases/vulkan/matrices.js.
+// than 2025.1's). The GPU runs them in tests/cases/vulkan/matrices.js and matrix-elements.js.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -12,9 +13,9 @@ import { Capability, CooperativeMatrixLayout, CooperativeMatrixUse, FPEncoding, 
 import { compileWgsl } from "../../../src/backend/vulkan/wgsl/index.js";
 import { invalidModules, spirvValSkip } from "./spirv-val.js";
 
-// A device with matrices of both 16-bit floats.
+// A device with matrices of both 16-bit floats, and work on their elements.
 const TARGET = Object.freeze({
-    "float64": true, "float16": true, "int16": true, "int8": true, "cooperativeMatrix": true, "bfloat16": true, "bfloat16Matrix": true,
+    "float64": true, "float16": true, "int16": true, "int8": true, "cooperativeMatrix": true, "bfloat16": true, "bfloat16Matrix": true, "matrixElements": true,
     "maxWorkgroups": 65535, "signedZeroInfNanPreserve": { "16": true, "32": true, "64": true }, "denormPreserve": { "16": true }
 });
 
@@ -113,8 +114,39 @@ test("a source that misuses subgroup matrices, or a device without them, gets Wg
     assert.throws(() => compileWgsl(kernel("f16", "    let m = subgroup_matrix_result<f32, 16, 16>(0.0, 1.0);"), TARGET), /takes one value, which fills it/);
 });
 
-test("spirv-val finds the float16 matrix kernels valid for Vulkan 1.3", { "skip": spirvValSkip }, () => {
-    assert.deepEqual(invalidModules({ "f16": compileWgsl(everything("f16"), TARGET).words }), []);
+// Work on each element of sums with another matrix and a scalar, and the sums made a left matrix.
+const ELEMENTS = "fn scaled(row: u32, column: u32, value: f32, other: f32, by: f32) -> f32 { return select(0.0, value * other + by, row <= column); }";
+const elements = (type) => kernel(type, [
+    `    let left = subgroupMatrixLoad<subgroup_matrix_left<${type}, 16, 16> >(&a, 0u, false, 16u);`,
+    `    let right = subgroupMatrixLoad<subgroup_matrix_right<${type}, 16, 16> >(&a, 256u, false, 16u);`,
+    "    let sum = subgroupMatrixMultiply<subgroup_matrix_result<f32, 16, 16> >(left, right);",
+    "    let worked = subgroupMatrixElementwise(sum, scaled, sum, 0.5);",
+    `    let made = subgroupMatrixConvert<subgroup_matrix_left<${type}, 16, 16> >(worked);`,
+    "    subgroupMatrixStore(&c, 0u, subgroupMatrixMultiply<subgroup_matrix_result<f32, 16, 16> >(made, right), false, 16u);"
+].join("\n"), ELEMENTS);
+
+test("spirv-val finds the float16 matrix kernels valid for Vulkan 1.3, work on their elements too", { "skip": spirvValSkip }, () => {
+    assert.deepEqual(invalidModules({ "f16": compileWgsl(everything("f16"), TARGET).words, "f16 elements": compileWgsl(elements("f16"), TARGET).words }), []);
+});
+
+test("work on each element is OpCooperativeMatrixPerElementOpNV of a function and its extras, a conversion OpFConvert to a left matrix, with SPV_NV_cooperative_matrix2's capabilities; misused, or without the feature, WgslErrors", () => {
+    const found = instructions(compileWgsl(elements("bf16"), TARGET).words);
+    const [[, [, , matrix, fn, ...extras]]] = found.filter(([opcode]) => opcode === Op.CooperativeMatrixPerElementOpNV);
+    assert.ok(found.some(([opcode, [, id]]) => opcode === Op.Function && id === fn), "a function of the module");
+    assert.equal(extras.length, 2, "the other matrix and the scalar");
+    assert.equal(extras[0], matrix, "the same matrix, given by its elements");
+    const types = new Map(found.filter(([opcode]) => opcode === Op.TypeCooperativeMatrixKHR).map(([, [id, , , , , use]]) => [id, constants(found).get(use)]));
+    const [[, [convertedType]]] = found.filter(([opcode, [type]]) => opcode === Op.FConvert && types.has(type));
+    assert.equal(types.get(convertedType), CooperativeMatrixUse.MatrixAKHR, "sums converted to a left matrix");
+    const capabilities = found.filter(([opcode]) => opcode === Op.Capability).map(([, [capability]]) => capability);
+    assert.ok(capabilities.includes(Capability.CooperativeMatrixPerElementOperationsNV) && capabilities.includes(Capability.CooperativeMatrixConversionsNV));
+    const extensions = found.filter(([opcode]) => opcode === Op.Extension).map(([, operands]) => new TextDecoder().decode(new Uint8Array(Uint32Array.from(operands).buffer)).replaceAll("\0", ""));
+    assert.ok(extensions.includes("SPV_NV_cooperative_matrix2"));
+    assert.throws(() => compileWgsl(elements("f16"), { ...TARGET, "matrixElements": false }), /works on each element of a subgroup matrix, which this device was not opened with \(its feature "matrixElements"\)/);
+    const wrong = (body) => kernel("f16", ["    let sum = subgroup_matrix_result<f32, 16, 16>(1.0);", body].join("\n"), ELEMENTS);
+    assert.throws(() => compileWgsl(wrong("    let m = subgroupMatrixElementwise(sum, missing);"), TARGET), /the name of a function of the module/);
+    assert.throws(() => compileWgsl(wrong("    let m = subgroupMatrixElementwise(sum, scaled, 1.0);"), TARGET), /returning that component/);
+    assert.throws(() => compileWgsl(wrong("    let m = subgroupMatrixConvert<subgroup_matrix_right<f16, 16, 16> >(sum);"), TARGET), /the subgroup_matrix_left T of 16-bit floats/);
 });
 
 test("subgroupBarrier and subgroupShuffleXor: a control barrier of the subgroup, and the non-uniform shuffle with its capabilities", () => {

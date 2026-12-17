@@ -8,6 +8,14 @@
 // - subgroupMatrixStore(&array, offset, value, colMajor, stride): the same, into the array;
 // - subgroupMatrixMultiplyAccumulate(left, right, result): left x right + result, its sums in the
 //   result's type; subgroupMatrixMultiply<R>(left, right) of a zero result.
+// The compiler's own, after SPV_NV_cooperative_matrix2 (a device's `matrixElements`), so that
+// work on each element of a matrix of sums stays in the matrix units' registers (attention's
+// weights: docs/plans/2026-12-17-rest-of-the-gap.md, Part 2):
+// - subgroupMatrixElementwise(m, f, extra...): a matrix of sums like m, each element
+//   f(row, column, value, extra...) of m's, f a function of the module (fn f(row: u32, column: u32,
+//   value: f32, ...) -> f32); an extra matrix of m's type gives f its element at the same place;
+// - subgroupMatrixConvert<T>(m): a matrix of sums as the left matrix T of 16-bit floats, each
+//   value rounded to it.
 // The whole subgroup takes part in each, as SPIR-V asks; `colMajor` is a constant. A matrix's
 // components are floats here (f16, bf16, f32); the GPU backends multiply 16-bit floats into f32.
 
@@ -17,7 +25,7 @@ import { coerce, materialize, typeOf, valueOf } from "./builder.js";
 import { WgslError } from "./lexer.js";
 import { U32 } from "./types.js";
 
-export const MATRIX_BUILTINS = new Set(["subgroupMatrixLoad", "subgroupMatrixStore", "subgroupMatrixMultiplyAccumulate", "subgroupMatrixMultiply"]);
+export const MATRIX_BUILTINS = new Set(["subgroupMatrixLoad", "subgroupMatrixStore", "subgroupMatrixMultiplyAccumulate", "subgroupMatrixMultiply", "subgroupMatrixConvert"]);
 
 /** A matrix of `type` filled with one value, which becomes its component's type. */
 export function fillMatrix(context, type, args) {
@@ -93,6 +101,15 @@ export function callMatrix(context, name, template, args, typeIn) {
             context.f.emit(Op.CooperativeMatrixStoreKHR, pointer, materialize(context, value), layoutOf(context, args[3]), u32Of(context, args[4]), ...memory);
             return { "type": null };
         }
+        case "subgroupMatrixConvert": {
+            const type = template?.length === 1 ? typeIn(template[0]) : null;
+            const from = args.length === 1 ? valueOf(context, args[0]) : null;
+            if (type?.kind !== "matrix" || type.use !== "left" || type.component.width !== 16 || from?.type?.kind !== "matrix" || from.type.use !== "result" || from.type.rows !== type.rows || from.type.columns !== type.columns) {
+                throw new WgslError("subgroupMatrixConvert<T>(m) makes a subgroup_matrix_result m the subgroup_matrix_left T of 16-bit floats, of its rows and columns.");
+            }
+            context.module.used.add("matrix-elements");
+            return { type, "id": context.f.result(Op.FConvert, typeOf(context, type), materialize(context, from)) };
+        }
         case "subgroupMatrixMultiplyAccumulate":
             if (args.length !== 3) {
                 throw new WgslError("subgroupMatrixMultiplyAccumulate(left, right, result) takes three matrices.");
@@ -106,4 +123,30 @@ export function callMatrix(context, name, template, args, typeIn) {
             return multiplyAdd(context, args[0], args[1], fillMatrix(context, type, [{ "type": type.component, "constant": 0 }]), name);
         }
     }
+}
+
+/**
+ * subgroupMatrixElementwise(m, f, extra...), from the call's trees (`f` names a function of the
+ * module): see the file's comment. `evaluate(tree)` gives an argument's value.
+ */
+export function elementwiseMatrix(context, [matrixTree, fnTree, ...extraTrees], evaluate) {
+    const usage = "subgroupMatrixElementwise(m, f, extra...) takes a subgroup_matrix_result m and the name of a function of the module, fn f(row: u32, column: u32, value, extra...), of m's component";
+    const matrix = matrixTree === undefined ? null : valueOf(context, evaluate(matrixTree));
+    const fn = fnTree?.kind === "identifier" ? context.module.functionNamed(fnTree.name) : undefined;
+    if (matrix?.type?.kind !== "matrix" || matrix.type.use !== "result" || fn === undefined) {
+        throw new WgslError(`${usage}.`);
+    }
+    const { id, params, returns } = context.module.declared(fn);
+    const extras = extraTrees.map((tree) => valueOf(context, evaluate(tree)));
+    const { component } = matrix.type;
+    // Each extra as its parameter takes it: a matrix of m's type by its elements.
+    const takes = extras.map((extra) => (extra.type?.kind === "matrix" ? extra.type : null));
+    const fits = params.length === 3 + extras.length && params[0] === U32 && params[1] === U32 && params[2] === component && returns === component
+        && takes.every((type, k) => type === null || (type === matrix.type && params[3 + k] === component));
+    if (!fits) {
+        throw new WgslError(`${usage}, returning that component; an extra matrix of m's type is given by its elements.`);
+    }
+    context.module.used.add("matrix-elements");
+    const ids = extras.map((extra, k) => materialize(context, takes[k] === null ? coerce(context, extra, params[3 + k]) : extra));
+    return { "type": matrix.type, "id": context.f.result(Op.CooperativeMatrixPerElementOpNV, typeOf(context, matrix.type), materialize(context, matrix), id, ...ids) };
 }

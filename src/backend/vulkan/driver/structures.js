@@ -23,6 +23,8 @@ export const STRUCTURES = {
     // VK_KHR_cooperative_matrix's and VK_KHR_shader_bfloat16's features.
     "VkPhysicalDeviceCooperativeMatrixFeaturesKHR": [1000506000, "u32 cooperativeMatrix, u32 cooperativeMatrixRobustBufferAccess"],
     "VkPhysicalDeviceShaderBfloat16FeaturesKHR": [1000141000, "u32 shaderBFloat16Type, u32 shaderBFloat16DotProduct, u32 shaderBFloat16CooperativeMatrix"],
+    // VK_NV_cooperative_matrix2's: per-element work on matrices, and conversions between their uses.
+    "VkPhysicalDeviceCooperativeMatrix2FeaturesNV": [1000593000, "u32 cooperativeMatrixWorkgroupScope, u32 cooperativeMatrixFlexibleDimensions, u32 cooperativeMatrixReductions, u32 cooperativeMatrixConversions, u32 cooperativeMatrixPerElementOperations, u32 cooperativeMatrixTensorAddressing, u32 cooperativeMatrixBlockLoads"],
     "VkPhysicalDeviceVulkan11Features": [49, `u32 storageBuffer16BitAccess, u32 uniformAndStorageBuffer16BitAccess, u32 storagePushConstant16,
         u32 storageInputOutput16, u32 multiview, u32 multiviewGeometryShader, u32 multiviewTessellationShader, u32 variablePointersStorageBuffer,
         u32 variablePointers, u32 protectedMemory, u32 samplerYcbcrConversion, u32 shaderDrawParameters`],

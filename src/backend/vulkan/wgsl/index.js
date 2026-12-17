@@ -26,18 +26,22 @@ const CAPABILITIES = {
     "i8": [Capability.Int8, Capability.StorageBuffer8BitAccess], "u8": [Capability.Int8, Capability.StorageBuffer8BitAccess],
     "bf16": [Capability.BFloat16TypeKHR], "matrix": [Capability.CooperativeMatrixKHR],
     "bf16-matrix": [Capability.CooperativeMatrixKHR, Capability.BFloat16CooperativeMatrixKHR],
-    "shuffle": [Capability.GroupNonUniform, Capability.GroupNonUniformShuffle]
+    "shuffle": [Capability.GroupNonUniform, Capability.GroupNonUniformShuffle],
+    "matrix-elements": [Capability.CooperativeMatrixKHR, Capability.CooperativeMatrixConversionsNV, Capability.CooperativeMatrixPerElementOperationsNV]
 };
 
 // The extensions of SPIR-V that each needs.
-const EXTENSIONS = { "bf16": ["SPV_KHR_bfloat16"], "matrix": ["SPV_KHR_cooperative_matrix"], "bf16-matrix": ["SPV_KHR_cooperative_matrix", "SPV_KHR_bfloat16"] };
+const EXTENSIONS = {
+    "bf16": ["SPV_KHR_bfloat16"], "matrix": ["SPV_KHR_cooperative_matrix"], "bf16-matrix": ["SPV_KHR_cooperative_matrix", "SPV_KHR_bfloat16"],
+    "matrix-elements": ["SPV_KHR_cooperative_matrix", "SPV_NV_cooperative_matrix2"]
+};
 
 // The optional feature of a device (its target) that each scalar type needs.
 const FEATURES = {
     "f64": "float64", "f16": "float16", "i16": "int16", "u16": "int16", "i8": "int8", "u8": "int8",
-    "bf16": "bfloat16", "matrix": "cooperativeMatrix", "bf16-matrix": "bfloat16Matrix"
+    "bf16": "bfloat16", "matrix": "cooperativeMatrix", "bf16-matrix": "bfloat16Matrix", "matrix-elements": "matrixElements"
 };
-const USES = { "matrix": "multiplies subgroup matrices", "bf16-matrix": "multiplies subgroup matrices of bf16" };
+const USES = { "matrix": "multiplies subgroup matrices", "bf16-matrix": "multiplies subgroup matrices of bf16", "matrix-elements": "works on each element of a subgroup matrix" };
 
 // The float controls, by the target's properties: [its name there, capability, execution mode].
 // Not RoundingModeRTE, which GPUs round by anyway, and which made NVIDIA's driver (621.01) take a
