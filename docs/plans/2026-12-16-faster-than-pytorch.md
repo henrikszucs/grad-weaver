@@ -13,11 +13,11 @@ On a desktop GPU, training and evaluation are where PyTorch rules, and where Gra
 | The eight benchmarks of `compare.mjs`, a training step | 0.28 to 2.20 ms (`"cuda"` 0.24 to 2.08) | 1.08 to 4.41 ms (CUDA) | stay faster ([today](../../tests/bench/README.md#the-first-release-2026-12-16): 1.2 to 5.2 times) |
 | Their predictions (`inference.mjs`) | 0.10 to 1.02 ms (`"cuda"` 0.062 to 0.95) | 0.089 to 1.17 ms | stay faster than PyTorch, and reach ONNX Runtime |
 | ResNet-50, batch 16, 224 × 224, a training step, float32 | 72.6 ms (GPU; 89.3 by the clock, with the samples loaded) | 42.1 ms (TF32 off) | under 42 ms |
-| the same in mixed precision (bfloat16 values, float32 sums and masters) | 74.0 ms (no matrix units yet) | 19.9 ms (autocast, TF32, `cudnn.benchmark`, channels last, fused SGD) | under 19.9 ms |
-| ResNet-50, an evaluation of a batch | 14.9 ms (GPU; a prediction 14.0) | 13.8 ms; 6.4 ms in bfloat16 | under each |
+| the same in mixed precision (bfloat16 values, float32 sums and masters) | 74.0 ms (no matrix units yet); 25.1 by the clock on `"cuda"`, 25.2 on `"vulkan"` on 2026-12-17 ([closing the gap](2026-12-17-closing-the-gap.md), step 9) | 19.9 ms (autocast, TF32, `cudnn.benchmark`, channels last, fused SGD) | under 19.9 ms |
+| ResNet-50, an evaluation of a batch | 14.9 ms (GPU; a prediction 14.0); a prediction in bfloat16 6.05 on `"cuda"` (2026-12-17) | 13.8 ms; 6.4 ms in bfloat16 | under each |
 | GPT-2 small, batch 4 of 1,024 tokens, a training step, float32 | 321.5 ms (GPU) | 190.5 ms (TF32 off, fused AdamW) | under 190 ms |
-| the same in mixed precision | 329.3 ms (no matrix units yet) | 81.5 ms | under 81.5 ms |
-| GPT-2 small, an evaluation of a batch | 86.8 ms (GPU; a prediction, its scores left on the device, 80.0) | 63.5 ms; 26.5 ms in bfloat16 | under each |
+| the same in mixed precision | 329.3 ms (no matrix units yet); 89.9 by the clock on `"cuda"`, 92.2 on `"vulkan"` on 2026-12-17 (closing the gap, step 9) | 81.5 ms | under 81.5 ms |
+| GPT-2 small, an evaluation of a batch | 86.8 ms (GPU; a prediction, its scores left on the device, 80.0); a prediction in bfloat16 25.8 on `"cuda"` (2026-12-17) | 63.5 ms; 26.5 ms in bfloat16 | under each |
 
 (`large-profile.mjs`, `large_reference.py --precision` with and without `--guide`, after two seconds of each run so that the GPU has its clocks, 2026-12-16, [step 1](#steps).) The opponent is PyTorch's eager mode as its tuning guide tells users to run it: mixed precision through autocast, TF32, `cudnn.benchmark`, channels-last images, a fused optimizer; each row takes the faster of PyTorch's defaults and those settings (the guide's settings make float32 ResNet-50 five times slower). `torch.compile` (TorchInductor) is the stretch: it is not on this Windows (no Triton), and is measured in WSL, where it is: bfloat16 ResNet-50 trains in 17.7 ms there and evaluates in 4.5, GPT-2 small in 81.9 and 23.7 (PyTorch 2.15).
 
