@@ -1,13 +1,15 @@
 // buildProgram(): the program of a step (index.js says what a program is). It walks the graph's
 // nodes that the step needs, in order, and adds the work of each to the program: simplified
-// (simplify.js), folded (fold.js), merged with equal work (program-builder.js) or lowered
-// (lower.js). usedInstructions() then drops what simplification left without a use.
+// (simplify.js), folded (fold.js), merged with equal work (program-builder.js), lowered
+// (lower.js), or moved before a reshape (reshapes.js). usedInstructions() then drops what
+// simplification left without a use.
 
 import { getOp, requireCurrentVersion } from "../../../ops/registry.js";
 import { neededNodes } from "../../runtime/step.js";
 import { fold, foldable } from "./fold.js";
 import { lowerComposite } from "./lower.js";
 import { ProgramBuilder } from "./program-builder.js";
+import { beforeReshape } from "./reshapes.js";
 import { simplify } from "./simplify.js";
 
 /**
@@ -35,7 +37,8 @@ export function buildProgram(graph, { fetches = [], assigns = [] }, { lower = ()
     // Adds the work of an op on program values: simplified, computed now if its inputs are
     // constants, merged with equal work, or lowered if it is a composite op the backend cannot
     // run. Returns the index of the value that holds its result. Work that autodiff emitted again
-    // (`recomputed`) merges only with other such work.
+    // (`recomputed`) merges only with other such work. Element-wise work on reshaped values works
+    // before the reshape (beforeReshape()).
     const add = (op, version, attrs, inputs, output, scope, recomputed = false) => {
         const definition = getOp(op, version);
         if (definition.decompose !== null) {
@@ -43,6 +46,11 @@ export function buildProgram(graph, { fetches = [], assigns = [] }, { lower = ()
             if (foldable(program, inputs, output) || lower(description)) {
                 return lowerComposite(program, definition, attrs, inputs, output, scope, (...work) => add(...work, recomputed));
             }
+        }
+        const before = beforeReshape(program, op, attrs, inputs, output);
+        if (before !== null) {
+            const inner = add(op, version, attrs, before.inputs, { "shape": before.shape, "dtype": output.dtype }, scope, recomputed);
+            return add("reshape", getOp("reshape").version, { "shape": output.shape }, [inner], output, scope, recomputed);
         }
         const simplest = simplify(program, { op, attrs, inputs }, output);
         if (typeof simplest === "number") {

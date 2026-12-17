@@ -12,7 +12,7 @@ import { aliasesOf, inPlaceAssigns } from "./in-place.js";
 import { BufferPool, lastUses } from "./memory.js";
 import { fallbackStep } from "./fallback.js";
 import { packedReads } from "./packed-reads.js";
-import { castAround, describe, generatedStep, hostArrayKey, hostConstants, hostStep, kernelOfUnit, outputsOf, passthroughStep, unitKernel, valueRecords } from "./units.js";
+import { castAround, describe, generatedStep, hostArrayKey, hostConstants, hostStep, kernelOfUnit, outputsOf, passthroughStep, unitKernel, unitsAt, valueRecords } from "./units.js";
 
 /**
  * Prepares a step for one batch size (undefined for a step without a batch dimension).
@@ -75,7 +75,7 @@ export function buildDevicePlan(program, batch, sides, overrides, { buffers, fal
             origin[unit.output] = "constant";
             description.push(describe(unit, unit.scopes.join(", "), "(from shapes)", values[unit.output].dtype));
         } else {
-            units.push(unit);
+            units.push(...unitsAt(unit, sides.onDevice, values, shapeOf, shapes));
         }
     }
     units.forEach((unit) => outputsOf(unit).forEach((output) => {
@@ -182,7 +182,7 @@ export function buildDevicePlan(program, batch, sides, overrides, { buffers, fal
             const kept = location === HOST ? hostConstants(kernel.constants ?? []) : keepConstants(kernel.constants ?? []);
             steps.push(generatedStep(kernel, unit.inputs.map((input) => records[input]), unit.outputs.map((output) => records[output]), kept));
             const dtype = values[unit.members.at(-1).output].dtype;
-            description.push(describe(unit, layer, `${generator.backend}.generated`, dtype, generator.computeDType?.(dtype) ?? dtype));
+            description.push(describe(unit, layer, kernel.name ?? `${generator.backend}.generated`, dtype, generator.computeDType?.(dtype) ?? dtype));
         } else {
             const output = unit.output;
             pool.take(output);

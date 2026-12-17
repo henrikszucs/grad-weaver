@@ -4,8 +4,10 @@
 // and the kernels of the other ops that the "webgpu" backend registers
 // (../../webgpu/kernels/list.js), whose shaders are built with the device's Shader (through its
 // target); and matmul, matmulTransposed, the convolutions and attention of 16-bit floats on the
-// matrix units, where the device has them (matrix-product.js, conv-matrices.js, attention-matrices.js). A helper file: it registers nothing as it loads. The ops must exist before kernels can
-// be registered for them.
+// matrix units, where the device has them (matrix-product.js, conv-matrices.js, attention-matrices.js),
+// whose products the generator finishes with the element-wise work after them where it can
+// (finished-products.js). A helper file: it registers nothing as it loads. The ops must exist
+// before kernels can be registered for them.
 
 import "../../../ops/definitions/index.js";
 import { groupOfOne } from "../../gpu/elementwise.js";
@@ -17,6 +19,7 @@ import { emitElementwise, passesKernel, shaderKernel } from "./helpers.js";
 import { attentionGradMatricesPasses } from "./attention-grad-matrices.js";
 import { attentionMatricesPasses } from "./attention-matrices.js";
 import { convMatricesPasses, convMatricesTake } from "./conv-matrices.js";
+import { canFinish, emitFinished, finishes } from "./finished-products.js";
 import { matricesTake, matrixProductPasses } from "./matrix-product.js";
 
 /** Registers the kernels for `backend`, whose devices take SPIR-V (pipeline()) and dispatch it. */
@@ -25,7 +28,9 @@ export function registerShaderKernels(backend) {
         // SPIR-V is compiled by the driver: nothing in the runtime stands in the way.
         "canGenerate": () => true,
         canEmit,
-        "emit": emitElementwise,
+        "emit": (group, values, shapes, device) => (group.product ? { ...emitFinished(group, values, shapes, device), "name": `${backend}.${group.product.op}.finished` } : emitElementwise(group, values, shapes, device)),
+        canFinish,
+        finishes,
         "computeDType": computeDTypeOf
     });
     // Every element-wise op the emitter knows also has a kernel of its own: a group of one. (One that

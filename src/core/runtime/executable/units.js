@@ -1,5 +1,6 @@
 // What the plans on both kinds of devices (host-plan.js, device-plan.js) share: the records of
-// values, the key of host arrays in a pool, the values a unit computes, a unit's kernel and the
+// values, the key of host arrays in a pool, the values a unit computes, a finished product's units
+// at a batch size, a unit's kernel and the
 // rounding of one cast around on a device, the steps of passthrough units, host kernels and
 // generated kernels, a unit's line in plan(), and the checks of the variable store a run is given.
 
@@ -26,6 +27,20 @@ export function hostArrayKey(dtype, length) {
 // The values a unit computes: a fused group's outputs, or an instruction's output.
 export function outputsOf(unit) {
     return unit.fused ? unit.outputs : [unit.output];
+}
+
+/**
+ * The units a device plan runs for a unit of a step, at its batch size: a product finished by the
+ * work of a group (compiler/epilogues.js) as one unit where the side's generator finishes it at
+ * these shapes (finishes()), else the product and the group apart; any other unit as it is.
+ * `shapeOf` resolves a value's shape into `shapes`, which the generator reads.
+ */
+export function unitsAt(unit, { generator, device }, values, shapeOf, shapes) {
+    if (!unit.product) {
+        return [unit];
+    }
+    [...unit.product.inputs, unit.product.output].forEach(shapeOf);
+    return generator.finishes(unit, values, shapes, device) ? [unit] : [unit.product, unit.group];
 }
 
 // The node that a unit's kernel is chosen and created for: its op, with concrete shapes, and the
@@ -85,7 +100,7 @@ export function passthroughStep(unit, records) {
 
 // A unit's line in plan().
 export function describe(unit, layer, kernel, dtype, computeDType = dtype, accumulateDType = computeDType) {
-    const op = unit.fused ? `fused(${unit.members.map((member) => member.op).join(", ")})` : unit.op;
+    const op = unit.fused ? `fused(${[...(unit.product ? [unit.product] : []), ...unit.members].map((member) => member.op).join(", ")})` : unit.op;
     return { op, layer, kernel, dtype, computeDType, accumulateDType, "layout": "canonical" };
 }
 

@@ -201,13 +201,23 @@ export function elementwiseShader(group, values, shapes, target) {
         lines.push(`    let r${position} = ${packed.has(input) ? shader.unpacked(array, index, packed.get(input), dtype) : shader.load(`${array}[${index}]`, dtype)};`);
         operands.set(input, { "name": `r${position}`, dtype });
     });
-    group.members.forEach((member, position) => {
-        const dtype = values[member.output].dtype;
-        const expression = EXPRESSION[member.op](member.inputs.map((input) => operands.get(input)), dtype, shader);
-        lines.push(`    let v${position} = ${ROUNDED.has(member.op) ? expression : shader.round(expression, dtype)};`);
-        operands.set(member.output, { "name": `v${position}`, dtype });
-    });
+    lines.push(...memberLines(shader, group.members, values, operands));
     group.outputs.forEach((output, position) => lines.push(`    output${position}[i] = ${shader.store(operands.get(output).name, values[output].dtype)};`));
     lines.push("}");
     return { "source": shader.source(lines), "workgroups": main.workgroups, count };
+}
+
+/**
+ * The lines that calculate a group's members, `let v<position><suffix> = ...;`, from `operands`
+ * (value -> { name, dtype }: the group's inputs as loaded), to which each member's value is added.
+ * A product's kernel that finishes its results with a group's work (finished-products.js) runs
+ * them once for each value it stores, a suffix each.
+ */
+export function memberLines(shader, members, values, operands, suffix = "") {
+    return members.map((member, position) => {
+        const dtype = values[member.output].dtype;
+        const expression = EXPRESSION[member.op](member.inputs.map((input) => operands.get(input)), dtype, shader);
+        operands.set(member.output, { "name": `v${position}${suffix}`, dtype });
+        return `    let v${position}${suffix} = ${ROUNDED.has(member.op) ? expression : shader.round(expression, dtype)};`;
+    });
 }

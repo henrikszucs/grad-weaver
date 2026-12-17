@@ -31,7 +31,7 @@ export function pipelineOf(device, source) {
  * push constants (in an ArrayBuffer of their own) and what it touches (the buffers' ranges) are
  * made again only when a buffer changes, which a plan's runs seldom do.
  */
-function dispatcherOf(device, pipeline, workgroups) {
+export function dispatcherOf(device, pipeline, workgroups) {
     let bound = [];
     let constants = null;
     let access = null;

@@ -55,9 +55,11 @@ src/
                            batch.js; serialize.js with encoding.js and codebooks.js; decomposition.js (a
                            composite op's decomposition, as a graph of its own)
         compiler/          autodiff.js, fusion.js with fusion-order.js (the groups, and which needs which),
+                           epilogues.js (products finished by the fused work after them),
                            placement.js, rewrite.js, diagnostics.js; program/: a graph
                            as a program (build-program.js, program-builder.js, simplify.js: the exact
-                           simplifications, fold.js: constant folding, lower.js: composite ops lowered)
+                           simplifications, fold.js: constant folding, lower.js: composite ops lowered, reshapes.js:
+                           element-wise work before a reshape)
         runtime/           interpreter.js (the reference), step.js (what a step needs and is fed), turns.js
                            (the turns of a device's work)
             executable/    index.js (Executable: compile, run, plan), sides.js (where work runs: device or host),
@@ -219,7 +221,8 @@ src/
                            "cuda" registers them with too, WebGPU's list of kernels among them,
                            helpers.js: a source's pipeline and its kernels of one shader or several, elementwise.js: the emitter's EXPRESSION table and fused groups,
                            matrix-template.js: the products on the matrix units, matrix-results.js: their
-                           results written out, matrix-product.js and
+                           results written out, finished-products.js: products finished by the
+                           element-wise work after them, matrix-product.js and
                            conv-matrices.js: matmul and the convolutions on it, attention-matrices.js,
                            attention-grad-matrices.js, attention-keys-matrices.js and attention-parts.js: attention
                            and its gradient on them,

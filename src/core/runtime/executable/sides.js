@@ -1,10 +1,12 @@
 // Where the work of a step runs: on the device, and on a device with memory of its own (a GPU)
 // also on the host, with the "js" kernels, and on the fallback resource (fallback.js). Decides
-// which composite ops a step keeps, where each instruction runs (compiler/placement.js), and which
-// element-wise work each side fuses (compiler/fusion.js).
+// which composite ops a step keeps, where each instruction runs (compiler/placement.js), which
+// element-wise work each side fuses (compiler/fusion.js), and which products the device finishes
+// with the work after them (compiler/epilogues.js).
 
 import { generalKernels, getGenerator, listKernels } from "../../../backend/kernels.js";
 import { getOp } from "../../../ops/registry.js";
+import { finishProducts } from "../../compiler/epilogues.js";
 import { fuse } from "../../compiler/fusion.js";
 import { DEVICE, HOST, place } from "../../compiler/placement.js";
 
@@ -149,8 +151,10 @@ export class Sides {
     /**
      * The program with its element-wise instructions fused into units, where the side that runs
      * them can generate code for them. A forced kernel keeps its op out of fusion. On a device
-     * with memory of its own, each side's work is grouped on its own (after placeOnDevice()), and
-     * a group on the device is split to the device's binding limit.
+     * with memory of its own, each side's work is grouped on its own (after placeOnDevice()), a
+     * group on the device is split to the device's binding limit, and a product on the device
+     * whose result only a group on it reads is joined with it where the device's generator can
+     * finish the product with that work (its canFinish(); not a product of a forced kernel).
      */
     fuseProgram(program) {
         const forced = (instruction) => Object.hasOwn(this.#overrides, instruction.op);
@@ -160,10 +164,16 @@ export class Sides {
                 const { generator } = this.of(where.get(instruction));
                 return generator !== null && generator.canEmit(instruction, program) && !forced(instruction) && !this.onFallback(instruction, program.values);
             };
-            return fuse(program, canFuse, {
+            const fused = fuse(program, canFuse, {
                 "keyOf": (instruction) => where.get(instruction),
                 "limitOf": (key) => (key === DEVICE ? this.onDevice.device.maxBindings : Infinity)
             });
+            const { generator, device } = this.onDevice;
+            if (typeof generator?.canFinish !== "function") {
+                return fused;
+            }
+            return finishProducts(fused, (product, unit) => where.get(product) === DEVICE && this.locationOf(unit) === DEVICE && !forced(product)
+                && !this.onFallback(product, program.values) && generator.canFinish(product, unit, fused, device));
         }
         const { generator } = this.onDevice;
         const canFuse = (instruction) => generator.canEmit(instruction, program) && !forced(instruction);

@@ -11,7 +11,7 @@
 import { productLayout } from "../../../ops/definitions/linalg.js";
 import { transposeAxes } from "../../../ops/definitions/shape.js";
 import { layoutOf } from "../dtypes.js";
-import { BK, BM, BN, matricesPasses, MAX_WORKGROUPS, SUBGROUP, tileOf } from "./matrix-template.js";
+import { BK, BM, BN, matricesPasses, MAX_WORKGROUPS, partsOf, SUBGROUP, tileOf } from "./matrix-template.js";
 
 // Whether `axes` (null: none) transposes a stored operand of `rank` dimensions as a product reads
 // it: true where it swaps its matrices' two axes, false for none, null for another order.
@@ -105,13 +105,22 @@ export function matricesTake(node, device) {
         && count <= MAX_WORKGROUPS && Math.ceil(M / BM) <= MAX_WORKGROUPS && Math.ceil(N / BN) <= MAX_WORKGROUPS;
 }
 
-/** The passes of a matmul or matmulTransposed node of 16-bit floats (see the file's comment). */
-export function matrixProductPasses(node, target) {
+/** Whether the sum of a product node that matricesTake() is whole, not split (partsOf()). */
+export function matrixProductWhole(node) {
+    const { count, M, K, N } = sizesOf(node);
+    return partsOf({ count, M, K, N }) < 2;
+}
+
+/**
+ * The passes of a matmul or matmulTransposed node of 16-bit floats (see the file's comment); with
+ * `finish`, of one whose sum is whole, finished by element-wise work (matricesPass()).
+ */
+export function matrixProductPasses(node, target, finish = null) {
     const sizes = sizesOf(node);
     const { count, M, K, N } = sizes;
     const operands = [operandOf("a", sizes), operandOf("b", sizes)];
     // "cuda" loads the next tile ahead (matrix-template.js), a value at a time too since those
     // loads go out together (GPT-2's scores' gradient: 6.0 ms to 5.8).
     const pipelined = target.capability !== undefined;
-    return matricesPasses(target, { "dtype": node.output.dtype, M, N, K, count, operands, "byRows": M * K < K * N, pipelined });
+    return matricesPasses(target, { "dtype": node.output.dtype, M, N, K, count, operands, "byRows": M * K < K * N, pipelined, finish });
 }

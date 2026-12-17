@@ -6,23 +6,28 @@
 // 3090, not three (CUDA keeps 1 KB a workgroup besides), where GPT-2's products of a transposed B
 // took 14% longer on "cuda". Where the result's rows are of a multiple of 8 values, an invocation
 // writes 8 neighbouring ones with 16-byte stores (one of 16-bit values, two of a chunk of a split
-// sum's f32s); else values one by one, the subgroup's 32 at a time along the rows.
+// sum's f32s); else values one by one, the subgroup's 32 at a time along the rows. A product
+// finished by element-wise work (finished-products.js) does that work on the values instead, its
+// `finish` writing the work's results where the product's would have gone.
 
 /**
  * The results of a pass ({ dtype, M, N, chunk, T, SUBGROUP, sums }: the template's, `sums` its
  * matrices [i, j] of WM / T x WN / T, sum{i}_{j}): { binding, helpers, lines }, the element type
- * of output0, the functions the lines call, and the lines at the end of main().
+ * of output0, the functions the lines call, and the lines at the end of main(). With `finish`
+ * (of a pass whose sum is whole), the lines of the functions that take the sums in place of their
+ * writing: finish8(at: u32, low: vec4f, high: vec4f), of 8 neighbouring values from `at` on in the
+ * result, where its rows are of a multiple of 8, else finish1(at: u32, sum: f32).
  */
-export function resultsOf(shader, { dtype, M, N, chunk, T, SUBGROUP, sums }) {
+export function resultsOf(shader, { dtype, M, N, chunk, T, SUBGROUP, sums }, finish = null) {
     const per = (T * T) / SUBGROUP;
     const vectors = N % per === 0 ? per : 1;
     const element = chunk > 0 ? "f32" : shader.layout(dtype).storage;
     const binding = vectors === 1 ? element : chunk > 0 ? "vec4f" : "vec4<u32>";
     // A value rounded to the result's dtype as its buffer holds it, and two of them as a word.
     const stored = (value) => (chunk > 0 ? value : shader.store(shader.round(value, dtype), dtype));
-    const helpers = vectors > 1 && chunk === 0
+    const helpers = finish ?? (vectors > 1 && chunk === 0
         ? [`fn pack(a: f32, b: f32) -> u32 { ${element === "f16" ? `return bitcast<u32>(vec2<f16>(${stored("a")}, ${stored("b")}));` : `return u32(${stored("a")}) | (u32(${stored("b")}) << 16u);`} }`]
-        : [];
+        : []);
     const at = `group.z * ${M * N}u + row * ${N}u + column`;
     // The lines of matrix [i, j]: stored, then written by the subgroup's invocations.
     const written = ([i, j]) => {
@@ -32,7 +37,9 @@ export function resultsOf(shader, { dtype, M, N, chunk, T, SUBGROUP, sums }) {
                 `    for (var e = lane % ${SUBGROUP}u; e < ${T * T}u; e += ${SUBGROUP}u) {`,
                 ...place(`e / ${T}u`, `e % ${T}u`),
                 `        if (row < ${M}u && column < ${N}u) {`,
-                `            output0[${at}] = ${stored("bitcast<f32>(tileA[staged + e / 4u][e % 4u])")};`,
+                ...(finish === null
+                    ? [`            output0[${at}] = ${stored("bitcast<f32>(tileA[staged + e / 4u][e % 4u])")};`]
+                    : [`            finish1(${at}, bitcast<f32>(tileA[staged + e / 4u][e % 4u]));`]),
                 "        }",
                 "    }"
             ]
@@ -44,7 +51,9 @@ export function resultsOf(shader, { dtype, M, N, chunk, T, SUBGROUP, sums }) {
                 `        if (row < ${M}u && column < ${N}u) {`,
                 ...(chunk > 0
                     ? [`            output0[(${at}) / 4u] = low;`, `            output0[(${at}) / 4u + 1u] = high;`]
-                    : [`            output0[(${at}) / 8u] = vec4<u32>(pack(low.x, low.y), pack(low.z, low.w), pack(high.x, high.y), pack(high.z, high.w));`]),
+                    : finish === null
+                        ? [`            output0[(${at}) / 8u] = vec4<u32>(pack(low.x, low.y), pack(low.z, low.w), pack(high.x, high.y), pack(high.z, high.w));`]
+                        : [`            finish8(${at}, low, high);`]),
                 "        }",
                 "    }"
             ];
@@ -55,5 +64,5 @@ export function resultsOf(shader, { dtype, M, N, chunk, T, SUBGROUP, sums }) {
             "    subgroupBarrier();"
         ];
     };
-    return { binding, helpers, "lines": [`    let staged = warp * ${(T * T) / 4}u;`, ...sums.flatMap(written)] };
+    return { binding, helpers, vectors, "lines": [`    let staged = warp * ${(T * T) / 4}u;`, ...sums.flatMap(written)] };
 }

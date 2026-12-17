@@ -870,8 +870,10 @@ async function trainNarrow(dtype) {
 
 add("a float16 layer trains on the GPU, widened", async () => {
     const { cpu, gpu, plan } = await trainNarrow("float16");
-    // The tiled kernel, or on a device with matrix units their kernel (vulkan/kernels/matrix-product.js).
-    check(plan.nodes.some((node) => node.op === "matmul" && node.dtype === "float16" && node.kernel?.startsWith(`${gpuBackend.name}.matmul.`)), "float16 matmul on the GPU");
+    // The tiled kernel, or on a device with matrix units their kernel (vulkan/kernels/matrix-product.js),
+    // which may finish the product with the work after it (finished-products.js; float16's only).
+    const product = (node) => (node.op === "matmul" && node.dtype === "float16") || node.op.startsWith("fused(matmul,");
+    check(plan.nodes.some((node) => product(node) && node.kernel?.startsWith(`${gpuBackend.name}.matmul.`)), "float16 matmul on the GPU");
     // A float32 difference on the GPU can move a float16 value by a step.
     agree(gpu, cpu, "float64", 1e-2, "losses");
 });

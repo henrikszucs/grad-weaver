@@ -108,8 +108,12 @@ function multiplyLines(type, a, b) {
  * - pipelined: whether the next tile is loaded at the end of the iteration before (else at the top)
  * - chunk: with `count` 1, the length of a workgroup's part of the sum (a multiple of BK), whose
  *   sums go to scratch memory, the workgroups' z its parts; or 0
+ * - finish: with no chunk, the work that finishes the results in place of their writing
+ *   (finished-products.js): finish(shader) gives { bindings, helpers } in the pass's shader, the
+ *   lines that bind what it reads besides the operands and what it writes, from binding 2 on, and
+ *   those of its functions (resultsOf()); or null
  */
-export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], prelude = [], byRows, pipelined, chunk = 0 }) {
+export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], prelude = [], byRows, pipelined, chunk = 0, finish = null }) {
     const shader = shaderFor(target);
     const indent = (lines) => lines.map((line) => `    ${line}`);
     const sums = [];
@@ -118,7 +122,8 @@ export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], 
             sums.push([i, j]);
         }
     }
-    const results = resultsOf(shader, { dtype, M, N, chunk, T, SUBGROUP, sums });
+    const finished = finish === null ? null : finish(shader);
+    const results = resultsOf(shader, { dtype, M, N, chunk, T, SUBGROUP, sums }, finished?.helpers ?? null);
     // The places of an invocation's loads in the tiles, then the operand's own.
     const places = (operand) => Array.from({ "length": operand.loads }, (_, l) => [
         `    let ${operand.name}Line${l} = (lane + ${l * LANES}u) / ${operand.values / 8}u;`,
@@ -129,7 +134,7 @@ export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], 
     const lines = [
         `@group(0) @binding(0) var<storage, read> input0: array<${a.binding}>;`,
         `@group(0) @binding(1) var<storage, read> input1: array<${b.binding}>;`,
-        `@group(0) @binding(2) var<storage, read_write> output0: array<${results.binding}>;`,
+        ...(finished === null ? [`@group(0) @binding(2) var<storage, read_write> output0: array<${results.binding}>;`] : finished.bindings),
         "",
         `var<workgroup> tileA: array<vec4<u32>, ${2 * a.lines * a.stride}>;`,
         `var<workgroup> tileB: array<vec4<u32>, ${2 * b.lines * b.stride}>;`,
@@ -190,15 +195,24 @@ const SHORTEST = 8 * BK;
 const SCRATCH = 64 * 2 ** 20;
 
 /**
+ * The parts that a product's sum is split into ({ M, N, K, count }), where the results' tiles are
+ * too few to fill the GPU and the sum is long; under 2 where it is not split.
+ */
+export function partsOf({ M, N, K, count }) {
+    const tiles = count * Math.ceil(M / BM) * Math.ceil(N / BN);
+    return count === 1 && tiles < FILLED ? Math.min(Math.ceil((2 * FILLED) / tiles), Math.floor(K / SHORTEST), Math.floor(SCRATCH / (4 * M * N))) : 1;
+}
+
+/**
  * The passes of a product kernel on the matrix units (see matricesPass()), for passesKernel():
- * one, or where the results' tiles are few and the sum long, the split sum and the pass that adds
- * its chunks' sums up and rounds them into the result.
+ * one, or where the results' tiles are few and the sum long (partsOf()), the split sum and the pass
+ * that adds its chunks' sums up and rounds them into the result.
  */
 export function matricesPasses(target, options) {
-    const { dtype, M, N, K, count } = options;
-    const tiles = count * Math.ceil(M / BM) * Math.ceil(N / BN);
-    const parts = count === 1 && tiles < FILLED ? Math.min(Math.ceil((2 * FILLED) / tiles), Math.floor(K / SHORTEST), Math.floor(SCRATCH / (4 * M * N))) : 1;
-    if (parts < 2) {
+    const { dtype, M, N, K } = options;
+    const parts = partsOf(options);
+    // A finished product's work is done as its results are stored: in one pass.
+    if (parts < 2 || options.finish) {
         return { "passes": [matricesPass(target, options)], "scratch": 0 };
     }
     const chunk = Math.ceil(K / parts / BK) * BK;
