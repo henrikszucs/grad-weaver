@@ -2,7 +2,7 @@
 
 **Status:** done (2026-12-13): every step done or measured, and what was left recorded under [Results](#results) with its reason (Safari, which needs a Mac to measure; GELU's tanh, a decision for the owner; the rest measured as not worth it). Decided 2026-12-13 (see [Decisions](#decisions)): float32 sums as an opt-in compile option, no relaxed SIMD, overlapping predictions by default. Done: steps 1, 2 (measured; (b) found done, (d) the reads' nudges in browsers), 3, 5 in part, 6, 7 with decision 1, 8 and 9; step 4 measured, unchanged; step 10 found to be the WebKit port's.
 **Date:** 2026-12-12
-**Related:** `tests/bench/inference.mjs` (the comparison this plan is measured by), `tests/bench/compare.mjs` and its baselines (training, which shares every kernel), [the WebAssembly backend plan](2026-11-30-webassembly-backend.md) (the CPU kernels' design), [webgpu.md](../../architecture/webgpu.md) and [cpu-backends.md](../../architecture/cpu-backends.md).
+**Related:** `tests/bench/inference/inference.mjs` (the comparison this plan is measured by), `tests/bench/training/compare.mjs` and its baselines (training, which shares every kernel), [the WebAssembly backend plan](2026-11-30-webassembly-backend.md) (the CPU kernels' design), [webgpu.md](../../architecture/webgpu.md) and [cpu-backends.md](../../architecture/cpu-backends.md).
 
 ## Goal
 
@@ -16,7 +16,7 @@ Most of what follows also speeds up training: the same products, convolutions an
 
 ## What was measured
 
-On the development machine (i7-12700KF, RTX 3090, D3D12 driver 32.0.16.2101, Node 26.13, Dawn through the `webgpu` package 0.6.2), with `tests/bench/inference.mjs` at commit `7db5612`. A call is a whole prediction: the batch from host memory, the model, the scores back in host memory. Milliseconds per call; the GPU rows are from runs of GradWeaver and ONNX Runtime alone (see [Measuring](#step-1-measure-it-right) for why).
+On the development machine (i7-12700KF, RTX 3090, D3D12 driver 32.0.16.2101, Node 26.13, Dawn through the `webgpu` package 0.6.2), with `tests/bench/inference/inference.mjs` at commit `7db5612`. A call is a whole prediction: the batch from host memory, the model, the scores back in host memory. Milliseconds per call; the GPU rows are from runs of GradWeaver and ONNX Runtime alone (see [Measuring](#step-1-measure-it-right) for why).
 
 | Benchmark | Batch | GradWeaver (WebGPU) | PyTorch (CUDA) | ONNX Runtime (CUDA) |
 | --- | ---: | ---: | ---: | ---: |
@@ -67,11 +67,11 @@ Each step is measured with `inference.mjs` before and after, and its gain record
 Before anything is optimized, the measurements have to be trusted and attributable.
 
 - **(a) GradWeaver in a process of its own** in `inference.mjs`, as the other frameworks run, so that the loaded datasets and their garbage do not land in its timings; and the GPU warmed (calls until two passes in a row agree within 5%) before the timed passes, for every framework alike. `inference.mjs` has no baselines yet, so it can still change; afterwards its first results go into `tests/bench/baselines/2026-12-xx-inference-gpu.json` and `-cpu.json`, and from then on it stays as it is.
-- **(b) GPU time per kernel of a step**, through WebGPU's `timestamp-query` (Dawn has it; Chrome behind a flag): a development tool, `tests/bench/webgpu-profile.mjs`, like `browser-profile.mjs` for WebGL, that runs a model's prediction step and prints each dispatch's op, kernel and GPU time. Every later GPU step starts from what it shows.
+- **(b) GPU time per kernel of a step**, through WebGPU's `timestamp-query` (Dawn has it; Chrome behind a flag): a development tool, `tests/bench/kernels/webgpu-profile.mjs`, like `browser-profile.mjs` for WebGL, that runs a model's prediction step and prints each dispatch's op, kernel and GPU time. Every later GPU step starts from what it shows.
 - **(c) CPU time per node** of a step on `"js"` and `"wasm"`, in the same tool's CPU mode: the interpreter of a plan, timing each node.
-- **(d) In browsers:** a new benchmark, `tests/bench/browser-inference.mjs`, that times `predict()` as `inference.mjs` does, on each backend of Chromium (or Edge), Firefox and WebKit (Firefox with a window where headless has no WebGPU adapter).
+- **(d) In browsers:** a new benchmark, `tests/bench/browser/browser-inference.mjs`, that times `predict()` as `inference.mjs` does, on each backend of Chromium (or Edge), Firefox and WebKit (Firefox with a window where headless has no WebGPU adapter).
 
-Done (2026-12-13). (a) GradWeaver runs in `inference.mjs --worker`, and every framework (`inference_reference.py`, `inference-tfjs.mjs` too) warms up until two passes agree within 5%, at most 10. (b) and (c) are `tests/bench/webgpu-profile.mjs`: the device's `timing` (set by the tool; `device/commands.js` gives each dispatch a pass of its own with timestamp writes, `device-plan.js` labels each step), and on a CPU backend each step's time on the host (`host-plan.js`). (d) as planned. The baselines, at commit 25ea956 (after step 2 (d) and step 9, before the kernels): `tests/bench/baselines/2026-12-13-inference-gpu.json` and `-cpu.json` (30 calls a pass). What the profiles show, per call (Dawn's timestamps come in steps of about 2 µs):
+Done (2026-12-13). (a) GradWeaver runs in `inference.mjs --worker`, and every framework (`inference_reference.py`, `inference-tfjs.mjs` too) warms up until two passes agree within 5%, at most 10. (b) and (c) are `tests/bench/kernels/webgpu-profile.mjs`: the device's `timing` (set by the tool; `device/commands.js` gives each dispatch a pass of its own with timestamp writes, `device-plan.js` labels each step), and on a CPU backend each step's time on the host (`host-plan.js`). (d) as planned. The baselines, at commit 25ea956 (after step 2 (d) and step 9, before the kernels): `tests/bench/baselines/2026-12-13-inference-gpu.json` and `-cpu.json` (30 calls a pass). What the profiles show, per call (Dawn's timestamps come in steps of about 2 µs):
 
 - `cifar10` at batch 1: 0.17 ms of GPU time in a call of 0.49; the 3072 × 512 product of one row takes 0.131 of it, on the tiled kernel (step 3). At batch 128: 0.13 ms of GPU time in 0.67, the split kernel.
 - `mnist-cnn` at batch 1: the 3136 × 64 product of one row 0.103 of 0.125 ms. At batch 128: the second convolution 0.142, the first 0.042, of 0.242 ms (step 4).

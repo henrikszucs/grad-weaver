@@ -27,7 +27,7 @@ import { multiply } from "./products.js";
 
 // The rows of a head that one call computes where the causal mask or zeros bound its products:
 // 8, two of the functions' blocks of 4; with 4, the calls cost 5% on 8 threads at shakespeare's
-// shapes, and 16 was no faster (tests/bench/cpu-attention.mjs).
+// shapes, and 16 was no faster (tests/bench/kernels/cpu-attention.mjs).
 const ROWS = 8;
 
 // The parts of a thread's scratch memory: [name, elements].

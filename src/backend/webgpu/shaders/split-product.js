@@ -18,12 +18,12 @@ const MOST_PARTIAL_SUMS = 2 ** 21;
  * convolutions 45% slower there), and the chunks as many as make `workgroups` workgroups with
  * them, as long as each chunk has at least `shortest` terms and the partial sums stay within
  * MOST_PARTIAL_SUMS. Large blocks and more chunks measure faster than smaller blocks with longer
- * sums (tests/bench/kernels.mjs). With `longest`, a sum longer than that is cut into chunks of at
+ * sums (tests/bench/kernels/kernels.mjs). With `longest`, a sum longer than that is cut into chunks of at
  * most that many terms however many workgroups its tiles make, its partial sums then allowed up
  * to an eighth of the first operand (products x M x K): workgroups that walk long sums drift
  * apart and share less of what the GPU's cache holds (GPT-2's scores' gradient into its last
  * layer's input, a sum of 50,257 terms, ran at 10 TFLOPS in one pass and 15.4 in chunks of 7,180
- * on "vulkan"; tests/bench/large-products.mjs).
+ * on "vulkan"; tests/bench/large/large-products.mjs).
  */
 export function splitting(M, N, K, products, { workgroups, shortest, longest = Infinity }) {
     const [blocks] = blockSizes(M, N);

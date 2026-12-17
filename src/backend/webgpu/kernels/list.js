@@ -20,7 +20,7 @@ export function shaderKernels({ backend, passesKernel, shaderKernel }) {
     // resample: a table of taps, which the plan puts on the GPU once (shaders/resample.js).
     add({ "name": `${backend}.resample.taps`, ...shaderKernel("resample", resampleShader) });
     // The convolutions as tiled products (shaders/conv-tiled.js) or directly (shaders/conv.js), the
-    // faster preferred by cost (tests/bench/kernels.mjs measures them): as products, up to 3 times
+    // faster preferred by cost (tests/bench/kernels/kernels.mjs measures them): as products, up to 3 times
     // faster forward and up to 200 times for the gradients of wide layers; directly only the gradient
     // with respect to an image of fewer than 8 channels, whose tiles would be mostly padding. Both
     // stay, to compare with (compile.kernels) and for the tests. The products are of one group: a

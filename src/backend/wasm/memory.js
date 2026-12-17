@@ -20,7 +20,7 @@ let pageLimit = MAX_PAGES;
 /**
  * Makes the memories made from now on end at `pages` pages (MAX_PAGES, 4 GiB, without an
  * argument). Not public: tests give a device small memories with it, so that it needs several
- * (tests/unit/backends/wasm-memories.test.js), and so does tests/bench/wasm-memory.mjs.
+ * (tests/unit/backends/wasm-memories.test.js), and so does tests/bench/memory/wasm-memory.mjs.
  */
 export function setMemoryPages(pages = MAX_PAGES) {
     pageLimit = pages;

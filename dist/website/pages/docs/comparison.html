@@ -171,7 +171,7 @@ npm install
 npm run dependency -- --datasets --python   # the datasets, and PyTorch and TensorFlow in .venvs/
 npm install --no-save @tensorflow/tfjs @tensorflow/tfjs-backend-webgpu
 npm run bench:compare -- --runs 5           # training, every task, framework and device
-node tests/bench/inference.mjs              # prediction (after npm run build)</code></pre>
+node tests/bench/inference/inference.mjs              # prediction (after npm run build)</code></pre>
 <p>
 <code>--devices gpu</code> or <code>cpu</code>, <code>--frameworks gradweaver,pytorch</code>
 and <code>--threads 8</code> narrow a run, and a task's name runs that task alone. ONNX

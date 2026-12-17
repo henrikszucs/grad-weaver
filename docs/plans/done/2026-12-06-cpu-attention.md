@@ -18,7 +18,7 @@ Make them as fast as JavaScript allows, with the results unchanged: bit for bit 
 
 ## Where the time goes
 
-Before any change, in WSL on a 12th Gen Intel Core i7-12700KF (20 threads), Node 26.13: a `shakespeare` training step from `npm run bench:compare -- shakespeare --devices cpu --frameworks gradweaver --steps 30 --runs 3 --threads <n>`, and one layer's attention and its gradient from `tests/bench/cpu-attention.mjs` (step 1). Both layers' together:
+Before any change, in WSL on a 12th Gen Intel Core i7-12700KF (20 threads), Node 26.13: a `shakespeare` training step from `npm run bench:compare -- shakespeare --devices cpu --frameworks gradweaver --steps 30 --runs 3 --threads <n>`, and one layer's attention and its gradient from `tests/bench/kernels/cpu-attention.mjs` (step 1). Both layers' together:
 
 | Threads | Backend | A step | Attention, and with its gradient (a layer) | Of a step |
 | ---: | --- | ---: | ---: | ---: |
@@ -91,7 +91,7 @@ Unchanged: a unit is a head of a sample (256 at `shakespeare`'s shapes). A singl
 
 All done, 2026-12-07, after lint, `npm test` and `npm run test:wasm`.
 
-1. **Measure** (done): `tests/bench/cpu-attention.mjs`, the `"js"` and `"wasm"` kernels of attention and of attention with its gradient at `shakespeare`'s shapes, without the causal mask, at 256 steps and with heads of 32, on given numbers of threads (`--threads 1,8`), median ms per call, the time of a step that only sums an operand taken off. [Where the time goes](#where-the-time-goes).
+1. **Measure** (done): `tests/bench/kernels/cpu-attention.mjs`, the `"js"` and `"wasm"` kernels of attention and of attention with its gradient at `shakespeare`'s shapes, without the causal mask, at 256 steps and with heads of 32, on given numbers of threads (`--threads 1,8`), median ms per call, the time of a step that only sums an operand taken off. [Where the time goes](#where-the-time-goes).
 2. **The products in blocks** (done, `"js"`): `multiplyBlocks()` with `stride`; the six products of `attention-heads.js` through it, the scores and g · v by blocks of 4 steps (`Heads.pairs()`); the keys' copy as columns removed.
 3. **Zeros skipped** (done, `"js"`): `attention-bounds.js` (`finiteRows()`, `termsOf()`), and `productOf()` in `attention-heads.js`, which multiplies a block of 4 rows over its bounds.
 4. **Softmax** (done): `attention-softmax.js`, a softmax per dtype, and `allowedPairs()`, which both backends use. One exponential per step for the hidden pairs was tried (3%) and not kept.
@@ -101,7 +101,7 @@ All done, 2026-12-07, after lint, `npm test` and `npm run test:wasm`.
 
 ## Results
 
-One layer's attention, and attention with its gradient, ms, `tests/bench/cpu-attention.mjs` (the median of 15 runs, both backends in one process), before and after:
+One layer's attention, and attention with its gradient, ms, `tests/bench/kernels/cpu-attention.mjs` (the median of 15 runs, both backends in one process), before and after:
 
 | Case | `"js"`, 1 thread | `"wasm"`, 1 thread | `"js"`, 8 threads | `"wasm"`, 8 threads |
 | --- | ---: | ---: | ---: | ---: |

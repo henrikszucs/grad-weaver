@@ -1,5 +1,5 @@
 // Finds a Python for what runs in PyTorch or TensorFlow: the tests of tests/reference/ and the speed
-// comparison (tests/bench/compare.mjs), through tests/helpers/python.js, and npm run dependency,
+// comparison (tests/bench/training/compare.mjs), through tests/helpers/python.js, and npm run dependency,
 // which says whether the tests will find one. Each framework has an environment of its own in
 // .venvs/ (pytorch, tensorflow), which npm run dependency makes (setup.js). The Python is
 // GRADWEAVER_PYTHON where it is set; otherwise the first that can import the modules asked for of

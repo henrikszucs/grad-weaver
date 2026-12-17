@@ -1,6 +1,6 @@
 # Plan: Closing the gap to PyTorch, and the benchmarks by kind
 
-**Status:** proposed; the owner asked for it on 2026-12-17 ("PyTorch is clearly faster: summarise what did not work, plan the next techniques, restructure the benchmarks to be better categorized and faster to run"). It continues [the faster-than-PyTorch plan](2026-12-16-faster-than-pytorch.md) (its steps 2, 5 to 8), whose measuring tools and decisions it keeps. Done: nothing yet.
+**Status:** proposed; the owner asked for it on 2026-12-17 ("PyTorch is clearly faster: summarise what did not work, plan the next techniques, restructure the benchmarks to be better categorized and faster to run"). It continues [the faster-than-PyTorch plan](2026-12-16-faster-than-pytorch.md) (its steps 2, 5 to 8), whose measuring tools and decisions it keeps. Done: step 1 (2026-12-17: the benchmarks in folders by kind, their catalog and runner). Next: step 2.
 **Date:** 2026-12-17
 **Related:** [faster than PyTorch](2026-12-16-faster-than-pytorch.md) (the goal, decision 6: a 16-bit layer's products, convolutions and attention calculate in that dtype), [the CUDA backend](2026-12-15-cuda-backend.md), [the Vulkan backend](2026-12-15-vulkan-backend.md), `tests/bench/README.md`.
 
@@ -87,7 +87,7 @@ Together, if each gives what is guessed: ResNet-50 28 → 19 to 21 ms, GPT-2 95.
 
 ## Steps
 
-1. **The benchmarks by kind.** **Done when** every benchmark is in the folder of its kind, `npm run bench -- --list` lists them, a kind runs with `--quick` in minutes, and no reference names an old path.
+1. **The benchmarks by kind.** **Done when** every benchmark is in the folder of its kind, `npm run bench -- --list` lists them, a kind runs with `--quick` in minutes, and no reference names an old path. *Done (2026-12-17):* 69 files moved into `training/`, `inference/`, `large/`, `kernels/`, `browser/`, `memory/`, `distributed/` and `shared/`, their relative imports, page addresses, the browser server's root and the Python references' search path rewritten with them (231 references, each checked to resolve), and the 56 documents, comments and tests that named an old path; `catalog.js` lists the 35 entry points, `run.mjs` runs them (`npm run bench` without a name is still the training benchmark), and `tests/unit/tools/bench-catalog.test.js` checks the catalog against the folders. A benchmark of each kind ran from its new place (`generation`, `long-rows`, `browser-kernels` in Chromium, `large-profile`, the Python references).
 2. **Batch normalization's statistics** (techniques 2 and 4 for `variance` and `reduceMean`): one pass over the 16-bit input. **Done when** ResNet-50's casts of its normalizations' inputs and its separate means are gone, with the step measured.
 3. **Reductions through element-wise work** (technique 1).
 4. **Fewer kernels** (technique 3).

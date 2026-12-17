@@ -30,10 +30,10 @@ What is missing: a rounding to scaled integers that a gradient passes through (`
 
 ## What int8 and int4 cost now (step 1)
 
-`tests/bench/quantized.mjs` trains a model in float32 on its whole training set, exports it with `quantize: "int8"` and `"int4"`, loads each file again, and measures all three on the whole test set (the tutorial's: its 512 validation samples). "Changed" counts the test samples a file gives another class than the float32 model: a cost that accuracy can hide, since some change for the better. Three models of each, from seeds 0, 1 and 2 (their kernels and the order of their samples), on the CPU (`"wasm"`, 16 threads, WSL), at commit `20a655d`:
+`tests/bench/inference/quantized.mjs` trains a model in float32 on its whole training set, exports it with `quantize: "int8"` and `"int4"`, loads each file again, and measures all three on the whole test set (the tutorial's: its 512 validation samples). "Changed" counts the test samples a file gives another class than the float32 model: a cost that accuracy can hide, since some change for the better. Three models of each, from seeds 0, 1 and 2 (their kernels and the order of their samples), on the CPU (`"wasm"`, 16 threads, WSL), at commit `20a655d`:
 
 ```sh
-node tests/bench/quantized.mjs --seeds 3 --threads 16
+node tests/bench/inference/quantized.mjs --seeds 3 --threads 16
 ```
 
 | Model | Epochs | float32 | int8: points lost | Changed | int4: points lost | Changed | File (kB): float32, int8, int4 |
@@ -68,10 +68,10 @@ What it shows:
 
 ## Trained through the rounding (step 5)
 
-`tests/bench/quantized.mjs --finetune 2` takes each trained model of step 1 (the same seeds give the same models: their accuracies repeat step 1's to the digit), applies a plan to it with a new Adam at a tenth of the training's learning rate, fine-tunes it for 2 epochs on its training set, and measures its file, saved and loaded. Four plans: every kernel in int8; every kernel in int4; "mixed", the first kernel in int8 and the others in int4, which step 1 found best without training; and none, `float32`, the control. The control is needed because two more epochs help these models anyway: `cifar10-cnn` gains 2.6 points in float32 alone, so against the trained model int4 would seem to gain 1.5 points. Before fine-tuning, the int8 and int4 plans give exactly the exports' accuracies. On the CPU (`"wasm"`, 16 threads, WSL), at commit `1008e23`:
+`tests/bench/inference/quantized.mjs --finetune 2` takes each trained model of step 1 (the same seeds give the same models: their accuracies repeat step 1's to the digit), applies a plan to it with a new Adam at a tenth of the training's learning rate, fine-tunes it for 2 epochs on its training set, and measures its file, saved and loaded. Four plans: every kernel in int8; every kernel in int4; "mixed", the first kernel in int8 and the others in int4, which step 1 found best without training; and none, `float32`, the control. The control is needed because two more epochs help these models anyway: `cifar10-cnn` gains 2.6 points in float32 alone, so against the trained model int4 would seem to gain 1.5 points. Before fine-tuning, the int8 and int4 plans give exactly the exports' accuracies. On the CPU (`"wasm"`, 16 threads, WSL), at commit `1008e23`:
 
 ```sh
-node tests/bench/quantized.mjs --seeds 3 --threads 16 --finetune 2 --json tests/bench/baselines/2026-12-06-wsl-quantized-finetuned.json
+node tests/bench/inference/quantized.mjs --seeds 3 --threads 16 --finetune 2 --json tests/bench/baselines/2026-12-06-wsl-quantized-finetuned.json
 ```
 
 | Model | Trained | Fine-tuned in float32 (the control) | int8: points under the control | int4: points under the control | Mixed: points under the control | Time of an epoch: float32, int8, int4 |
@@ -146,7 +146,7 @@ Fine-tuning is `fit()` on the new model: the optimizer updates the masters, and 
 
 Each step is committed on its own, after lint, `npm test` and `npm run test:wasm`.
 
-1. **Measure first** (done, 2026-12-06: [the results](#what-int8-and-int4-cost-now-step-1), and `tests/bench/quantized.mjs`, which step 5 runs again). On the tutorial classifier of `examples/getting-started/08-smaller-models.mjs` and the `mnist`, `mnist-cnn` and `cifar10-cnn` benchmark models, record the accuracy of the trained model, and of its export with `quantize: "int8"` and `"int4"` after training. The numbers go into this plan, as the baseline that step 5 measures against. If int8 costs nothing measurable, say so: then the case for this plan is int4.
+1. **Measure first** (done, 2026-12-06: [the results](#what-int8-and-int4-cost-now-step-1), and `tests/bench/inference/quantized.mjs`, which step 5 runs again). On the tutorial classifier of `examples/getting-started/08-smaller-models.mjs` and the `mnist`, `mnist-cnn` and `cifar10-cnn` benchmark models, record the accuracy of the trained model, and of its export with `quantize: "int8"` and `"int4"` after training. The numbers go into this plan, as the baseline that step 5 measures against. If int8 costs nothing measurable, say so: then the case for this plan is int4.
 2. **The op and scaled weights** (done, 2026-12-06): `fakeQuantize` with its tests; scaled weights in the builder, the variable stores, saving and loading, checkpoints, and graph format 5; `quantizableWeights()`; and `applyPlan()`'s rounding of an int8 or int4 weight with `fakeQuantize` (`edit.js`, `masterFor()`), which no public plan reaches yet, so that the tests make scaled weights as plans will.
     - Tests: a graph with a scaled weight trains (its master moves, through the straight-through gradient), saves and loads, and the loaded file predicts what the trained model predicted, bit for bit on `"js"` and `"wasm"`.
     - A checkpoint resumes exactly; a file of graph format 4 still loads; a GPU case trains within tolerance.

@@ -13,7 +13,7 @@ export class Commands {
     #doomed = [];
     // The work sent so far: a count of submits (nudges.js).
     submits = 0;
-    // The device's `timing`: a tool's timing of the dispatches (tests/bench/webgpu-profile.mjs), or
+    // The device's `timing`: a tool's timing of the dispatches (tests/bench/kernels/webgpu-profile.mjs), or
     // null: { writes(), the timestampWrites of a pass; resolve(encoder), before it is finished }.
     #timing;
 

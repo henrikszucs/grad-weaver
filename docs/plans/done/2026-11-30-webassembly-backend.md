@@ -114,7 +114,7 @@ End to end, on the same machine as the experiments, every benchmark trains 2.1 t
 
 **Threads** (the `threads` option, later the same day): the products and convolutions share their units with worker threads on shared memory, each result element computed by one thread in the reference's order. With 8 threads, the benchmarks train 1.8 to 4.1× faster than on one, with the same accuracy: `mnist` 11.2 to 3.9 ms per step, `cifar10` 202 to 51.5, `cifar10-cnn` 1,345 to 330, `shakespeare` 861 to 484; `california-housing`'s products are too small for threads. Then the rest of the kernels that took time: the reductions, max pooling's gradient and normalization share the slices of their first axis (or a reduction's columns), and attention and its gradient their heads. With 8 threads, `shakespeare` went from 484 to 246 ms per step (attention's gradient 157 to 27 ms, attention 71 to 14, `normalizeGrad` 44 to 16), `cifar10-cnn` from 330 to 221 (max pooling's gradient 69 to 7.5 ms, its forward 31 to 4.6) and `mnist-cnn` from 204 to 130, each with the same results; the others did not change (`tests/bench/baselines/2026-11-30-wsl-cpu-8-threads-all.json`). What is left on the CPU is the products and convolutions themselves.
 
-`"webgpu"` is out of reach of these measurements (WSL has no WebGPU adapter); its next steps are measured on a machine with one, with `tests/bench/kernels.mjs`.
+`"webgpu"` is out of reach of these measurements (WSL has no WebGPU adapter); its next steps are measured on a machine with one, with `tests/bench/kernels/kernels.mjs`.
 
 ## Phases
 
@@ -180,7 +180,7 @@ Each phase ends with `npm run bench:compare` on the CPU, its results added to `t
 - **Bit for bit, as `"js"`:** each kernel against the interpreter, in float32 and float64, on shapes with full blocks, leftover rows and columns, empty dimensions, strides and both paddings, with NaN, infinities and -0, and an infinity at a tap that the border skips. Models train exactly as the interpreter (the tests of `tests/compiler.test.js` that use the `"js"` backend run on `"wasm"` too).
 - **Threads:** the same tests with 1, 2 and an odd number of threads, and a test that the results do not depend on the number.
 - **Browsers:** a page for `tests/browser.test.js` that runs the cases in Chromium, with and without cross-origin isolation (one thread without it).
-- **Speed:** `"wasm"` in `npm run bench` and `npm run bench:compare`, and a CPU counterpart of `tests/bench/kernels.mjs` that times single kernels (the experiments' scripts are its start).
+- **Speed:** `"wasm"` in `npm run bench` and `npm run bench:compare`, and a CPU counterpart of `tests/bench/kernels/kernels.mjs` that times single kernels (the experiments' scripts are its start).
 
 ## Risks
 

@@ -103,7 +103,7 @@ export function scatterAddShader(node, target) {
 }
 
 // From this many looks at an index on (the result's elements times the indices), the lists pay
-// for their pass (tests/bench/large-kernels.mjs).
+// for their pass (tests/bench/kernels/large-kernels.mjs).
 const LISTS_PAY = 2 ** 20;
 const NONE = "0xffffffffu";
 

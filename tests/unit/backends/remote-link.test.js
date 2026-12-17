@@ -1,5 +1,5 @@
 // The test link of tests/helpers/links.js, a network of a set bandwidth and latency in this process,
-// which tests/bench/distributed.mjs measures the cost formula of distribution on: a message takes
+// which tests/bench/distributed/distributed.mjs measures the cost formula of distribution on: a message takes
 // its bytes / bandwidth to send and arrives `latency` later, messages queue behind each other and
 // keep their order, and a model on a local and a remote resource over a slow link trains to the
 // same weights as over no delay at all.

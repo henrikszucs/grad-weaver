@@ -1,5 +1,5 @@
 // A network of a set bandwidth and latency between two GradWeaver instances, for the tests and
-// benchmarks of distribution (tests/bench/distributed.mjs): each direction carries one message at a
+// benchmarks of distribution (tests/bench/distributed/distributed.mjs): each direction carries one message at a
 // time, which takes its bytes / bandwidth to send, and arrives `latency` seconds after its last byte
 // left, as on a full-duplex connection. The receiving side holds a message back, from the time it
 // was sent: a sender whose thread then computes (a CPU step) has sent it all the same, as a socket

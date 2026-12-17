@@ -1,6 +1,6 @@
 // Bugs found in models in sections, each with its test: with microbatches, the optimizer's state of a
 // section's weights went to the first section, and every part's gradients went through the host to
-// be averaged there (2026-12-16, found beside PyTorch's pipeline by tests/bench/distributed-compare.mjs);
+// be averaged there (2026-12-16, found beside PyTorch's pipeline by tests/bench/distributed/distributed-compare.mjs);
 // the parts now add their gradients up on their sections, which a batch that failed midway must not
 // leave half added.
 

@@ -11,8 +11,8 @@ Close as much as WebGL allows of the gap to WebGPU on the same GPU. On a laptop'
 
 Two tools, from the sources (`src/`), in Chromium or Edge, whose WebGL has timer queries (Firefox and WebKit have none):
 
-- `tests/bench/browser-profile.mjs <benchmark>` trains a benchmark and times each draw on the GPU: the step's time, the GPU's time over all draws, the CPU's time making them, and the GPU time per program (each kernel labels its programs: op, result shape, pass) and per op. `--kernels op=kernel` forces kernels, `--sequence` lists a step's draws in order, `--serial` waits for each draw.
-- `tests/bench/browser-kernels.mjs` times single kernels at `mnist-cnn`'s shapes, as `kernels.mjs` does for WebGPU in Node.
+- `tests/bench/browser/browser-profile.mjs <benchmark>` trains a benchmark and times each draw on the GPU: the step's time, the GPU's time over all draws, the CPU's time making them, and the GPU time per program (each kernel labels its programs: op, result shape, pass) and per op. `--kernels op=kernel` forces kernels, `--sequence` lists a step's draws in order, `--serial` waits for each draw.
+- `tests/bench/browser/browser-kernels.mjs` times single kernels at `mnist-cnn`'s shapes, as `kernels.mjs` does for WebGPU in Node.
 
 Two findings about measuring, each of which misled a first reading:
 
@@ -75,7 +75,7 @@ Step 2, alone (`browser-kernels.mjs`, GPU ms, the pack included):
 | `[128, 3136] x [3136, 64]` (`mnist-cnn`'s Dense layer, 2 chunks) | 3.2 | 2.1 |
 | `[3136, 128] x [128, 64]` | 2.8 | 2.0 |
 
-`tests/bench/browser.mjs` after step 2, the median of three passes (ms a step; peak memory of the training step):
+`tests/bench/browser/browser.mjs` after step 2, the median of three passes (ms a step; peak memory of the training step):
 
 | Benchmark | `"webgl2"` | `"webgl"` | `"webgpu"` |
 | --- | ---: | ---: | ---: |

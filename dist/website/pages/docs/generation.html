@@ -109,7 +109,7 @@ Shakespeare's network (two Transformer blocks of width 64) with a context of 256
 <code>"wasm"</code> with one thread: a token by <code>predict()</code> on the whole context
 took 14.6 ms, a step of the decoding pass 0.40 ms. A prompt of the whole context fed at once
 takes about what one <code>predict()</code> does, a quarter of the time token by token
-(<code>tests/bench/generation.mjs</code>).
+(<code>tests/bench/inference/generation.mjs</code>).
 </p>
 <p>
 On a GPU, a step is little work, and the model waits for each token's scores before it can

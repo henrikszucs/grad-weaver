@@ -197,7 +197,7 @@ add("listDevices() names every GPU, and the device option chooses one by index o
     await rejects(gw.backend.addResource({ "backend": "webgpu", "device": "no such gpu here" }), (error) => /has no GPU named "no such gpu here"/.test(error.message), "a name of no GPU");
 });
 
-// A tool may time each dispatch (the device's `timing`: tests/bench/webgpu-profile.mjs): each then
+// A tool may time each dispatch (the device's `timing`: tests/bench/kernels/webgpu-profile.mjs): each then
 // has a compute pass of its own, which the timing gives its timestamp writes, and the plan tells
 // the timing which step of its description each dispatch belongs to. Results stay the same.
 add("a timing of the dispatches gets a pass a dispatch, labelled with its step, and changes no result", async ({ device }) => {

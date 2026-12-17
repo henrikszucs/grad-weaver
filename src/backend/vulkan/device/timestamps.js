@@ -1,5 +1,5 @@
 // A tool's timing of a Vulkan device's dispatches (the device's `timing`, which
-// tests/bench/webgpu-profile.mjs sets): the GPU's timestamps before and after each dispatch of a
+// tests/bench/kernels/webgpu-profile.mjs sets): the GPU's timestamps before and after each dispatch of a
 // submit, in a query pool of the submit's own, read once the submit has run and handed to the
 // tool, each with its step's label (the line of the plan's description that the plan sets as
 // `timing.label`), as timing.record(label, ms). A barrier comes before every dispatch

@@ -1,5 +1,5 @@
 // A tool's timing of a "cuda" device's dispatches (the device's `timing`, which
-// tests/bench/webgpu-profile.mjs sets): an event that records the time, on the stream before and
+// tests/bench/kernels/webgpu-profile.mjs sets): an event that records the time, on the stream before and
 // after each dispatch, read once the submit after them has run (the stream's held work) and
 // handed to the tool as timing.record(label, ms), with its step's label (`timing.label`, which
 // the plan sets). Timed events cost more than the stream's own, so they exist only while a tool

@@ -16,7 +16,7 @@
 /**
  * What kernels' operands were moved for, since the process started: `calls` of kernels whose
  * operands were in several memories, and the `bytes` copied for them, in and back. Not public:
- * tests and tests/bench/wasm-memory.mjs read it.
+ * tests and tests/bench/memory/wasm-memory.mjs read it.
  */
 export const MOVED = { "calls": 0, "bytes": 0, "apart": 0 };
 

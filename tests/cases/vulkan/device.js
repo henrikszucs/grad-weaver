@@ -21,7 +21,7 @@ const VULKAN = { "backend": "vulkan", "options": {} };
 
 // A prediction that leaves its outputs on the device returns before the GPU has run it; the block
 // of its large output (one of its own), freed at once, was destroyed while the work that writes it
-// was still to run, and Vulkan lost the device (found by tests/bench/large-profile.mjs, GPT-2's
+// was still to run, and Vulkan lost the device (found by tests/bench/large/large-profile.mjs, GPT-2's
 // 823 MB of scores, 2026-12-16).
 add("a large result freed before the work that writes it has run keeps the device: its own block goes once that work has run", async () => {
     await onResource(VULKAN, async (resource) => {

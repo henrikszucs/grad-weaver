@@ -10,7 +10,7 @@ import { tiledProduct } from "./tiled.js";
 
 // A split product's chunks each add up at least SHORTEST_CHUNK terms. Splitting pays for sums of
 // at least LONG_SUM terms in products of at least SPLIT_WORK multiplications: below those, the
-// second pass costs about what the chunks gain (tests/bench/kernels.mjs).
+// second pass costs about what the chunks gain (tests/bench/kernels/kernels.mjs).
 const SHORTEST_CHUNK = 64;
 const LONG_SUM = 512;
 const SPLIT_WORK = 2 ** 21;

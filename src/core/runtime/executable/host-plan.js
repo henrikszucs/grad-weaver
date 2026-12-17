@@ -101,7 +101,7 @@ export function buildHostPlan(program, batch, { backend, device, generator }, ov
             steps.push(hostStep(run, unit.inputs.map((input) => data[input]), data[unit.output], size > 0 ? shared : null, hostConstants(constants)));
             description.push(line);
         }
-        // A tool that times each step (its device's `timing`: tests/bench/webgpu-profile.mjs) is
+        // A tool that times each step (its device's `timing`: tests/bench/kernels/webgpu-profile.mjs) is
         // given the step's line of the description and its time on the host.
         if (device.timing) {
             steps.push(timedStep(steps.pop(), description.at(-1), device.timing));

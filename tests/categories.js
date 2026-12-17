@@ -183,5 +183,5 @@ export const COVERS = [
     { "prefix": "eslint.config.mjs", "run": [], "note": "npm run lint" },
     { "prefix": ".github/", "run": [], "note": "CI's workflow" },
     { "prefix": "tests/run.js", "run": ["unit/tools/runner.test.js"], "note": "and try it: npm test -- --list" },
-    { "prefix": "tests/bench/", "run": [], "note": "benchmarks, not tests" }
+    { "prefix": "tests/bench/", "run": ["unit/tools/bench-catalog.test.js"], "note": "benchmarks, not tests: their catalog's test (and npm run bench -- --list)" }
 ];

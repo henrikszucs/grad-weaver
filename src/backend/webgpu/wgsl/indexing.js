@@ -66,7 +66,7 @@ export function perElement(count, maxWorkgroups, name = "i", uses = [], first = 
 // Rows walked at once slow each other, where each lies apart from the next: an invocation per row
 // of neighbouring elements, each along its own, takes the longer per row the more rows a dispatch
 // has, from about 16,384 rows on (4 times as long at 65,536 rows of 4,096 floats on an RTX 3090,
-// whatever the buffer's size and the workgroups'; tests/bench/long-rows.mjs). Invocations that
+// whatever the buffer's size and the workgroups'; tests/bench/kernels/long-rows.mjs). Invocations that
 // read beside their neighbours (rows along an inner axis) do not. So many long rows of neighbours
 // go in bands, a dispatch each. At most MOST_BANDS, since each is a shader of its own.
 const BAND = 16384;

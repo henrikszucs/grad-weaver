@@ -20,7 +20,7 @@ import { stored } from "./stored.js";
 // The kernel gradient's chunks each add up at least SHORTEST_CHUNK terms, whose loads unfold the
 // image, and make up to WORKGROUP_FACTOR times the device's parallelWorkgroups: its sums over the
 // batch and every position are long, and more chunks of them measure faster
-// (tests/bench/kernels.mjs).
+// (tests/bench/kernels/kernels.mjs).
 const SHORTEST_CHUNK = 512;
 const WORKGROUP_FACTOR = 4;
 

@@ -1,4 +1,4 @@
-// Step 11 of the distribution plan: every benchmark model (tests/bench/workloads.mjs) gives the same
+// Step 11 of the distribution plan: every benchmark model (tests/bench/shared/workloads.mjs) gives the same
 // results bit for bit on 1, 2 and 3 CPU sections as on one resource, checkpoints included. The
 // benchmarks' layers, losses and optimizers, made small (images of 8 x 8, a context of 8) and fed
 // made-up samples: the networks of Dense layers (mnist, fashion-mnist, cifar10, cifar100), the

@@ -2,46 +2,106 @@
 
 How fast GradWeaver trains, on its own and against PyTorch, TensorFlow and TensorFlow.js, how fast it predicts against those and ONNX Runtime, and what quantized files cost in accuracy. `npm test` does not run these: they take minutes, and their numbers depend on the machine.
 
+They are in a folder per kind, with what several kinds use in `shared/` (the benchmarks' models, GradWeaver's side of them, the other frameworks' runners) and the baselines in `baselines/`. `catalog.js` lists every entry point with what it needs and about how long it runs, and `run.mjs` runs them (`npm run bench`):
+
+```sh
+npm run bench                                   # the training benchmark (training/train.mjs), as ever
+npm run bench -- --list                         # the kinds and benchmarks, what each needs and takes
+npm run bench -- large                          # every benchmark of a kind
+npm run bench -- large-profile kernels/long-rows   # these, by name
+npm run bench -- kernels --quick                # with the catalog's quick arguments: fewer runs and sizes
+npm run bench -- large-profile -- gpt2 --backend cuda   # after a second --, arguments for each
+```
+
+A quick run checks that a change did not break or grossly slow a benchmark; its numbers are never a baseline. The runner builds `dist/` once first where a benchmark needs it, and passes over one whose datasets, Python or browsers are missing. Moving the benchmarks into these folders (2026-12-17, [the plan](../../docs/plans/2026-12-17-closing-the-gap.md)) changed no measurement.
+
+### training/
+
+How fast the benchmarks' models train, alone and beside PyTorch, TensorFlow and TensorFlow.js; optimizers; what distribution's options cost in accuracy.
+
 | Script | What it measures |
 | --- | --- |
-| `train.mjs` (`npm run bench`) | GradWeaver's training speed on every backend this machine has (`"vulkan"` in Node 26.9 or later) |
-| `compare.mjs` (`npm run bench:compare`) | the same models trained in GradWeaver (`"webgpu"`, `"vulkan"`, the CPU's), PyTorch, TensorFlow and TensorFlow.js |
-| `inference.mjs` | the same models predicting in GradWeaver, PyTorch, ONNX Runtime, TensorFlow and TensorFlow.js (`inference_reference.py`, `inference-tfjs.mjs`), at batch sizes of 1 and the benchmark's |
-| `webgpu-profile.mjs` | where a prediction's (or training step's) time goes on WebGPU in Node: the GPU time of each dispatch, by `timestamp-query`, per step of the plan and per kernel; with `--backend vulkan`, the same on `"vulkan"` (its timestamps); with `--backend wasm` or `js`, each step's time on the CPU |
-| `kernels.mjs` | the GPU time of single kernels, at the shapes of `cifar10-cnn` |
-| `large-kernels.mjs` | the GPU time of single WebGPU kernels at the shapes of the large networks: `scatterAdd` into GPT-2 small's table of tokens, `softmax` over the scores of Stable Diffusion's largest attention for one sample and more, `logSoftmax` over GPT-2's scores, `indexAdd` as the gradient of a pad and of a roll |
-| `long-rows.mjs` | the GPU time of the WebGPU kernels that take an invocation per row (softmax, argMax, cumulativeSum, the reductions, variance, normalize) at many long rows, whole and as parts of 16,384 rows in dispatches of their own |
-| `cpu-attention.mjs` | the CPU time of attention and of attention with its gradient on `"js"` and `"wasm"`, at the shapes of `shakespeare` and others |
-| `attention-dropout.mjs` | the time of attention with dropout and its gradient on `"js"` and `"wasm"` (and with `--backends webgpu`, the GPU's): as its parts, as the fused op, and without dropout, with the draws alone, at the shapes of `shakespeare` and others |
-| `depthwise.mjs` | the time of depthwise convolutions, their input and kernel gradients, and the pointwise convolution after each, at the sizes of MobileNet's layers, on `"js"`, `"wasm"` and WebGPU |
-| `conv3d.mjs` | the time of conv3d, its input and kernel gradients (composite: a conv2d per depth tap), the 2-D work alone, and a direct loop, at the sizes of video networks' layers, on `"js"`, `"wasm"` and WebGPU |
-| `pooling.mjs` | the time of maxPool and avgPool (composite: windows of slices and reshapes, then a reduction), alone and with their gradients, and a direct loop of max pooling, at the sizes of pooling layers in 1-D to 3-D networks, on `"js"`, `"wasm"` and WebGPU |
-| `resample.mjs` | the time of resizing a 1024 × 1024 image to half its size and to double with each filter, with and without antialiasing, alone and with its gradient, on `"js"`, `"wasm"` and WebGPU, and with `--browser` on WebGL and WebGPU in a browser |
-| `browser.mjs` | GradWeaver's training speed in a browser: `"webgl2"`, `"webgl"` (also on bytes), `"webgpu"` and `"wasm"`, in headless Chromium or Edge through Playwright |
-| `browser-inference.mjs` | GradWeaver's prediction speed in browsers, as `inference.mjs` times it: `"webgpu"`, `"webgl2"`, `"webgl"` and `"wasm"` in Chromium (or Edge), Firefox and WebKit through Playwright |
-| `browser-profile.mjs` | where a training step's time goes on WebGL: the GPU time of each program a step draws, by timer queries |
-| `browser-kernels.mjs` | the GPU time of single kernels on WebGL, at the shapes of `mnist-cnn` and of `shakespeare`'s products |
-| `browser-large.mjs` | the networks of `large.mjs` (ResNet-50, GPT-2 small) in a browser, on `"webgl2"`, `"webgl"` and `"webgpu"`: build, first and later training step and prediction, planned peak, what the resource holds; a network that fails is reported with the stage and the error |
-| `browser-large-kernels.mjs` | single WebGL kernels at those networks' shapes, by the clock: GPT-2's embedding and its gradient (`gather`, `scatterAdd`), `indexAdd`, softmax and logSoftmax of long rows, `cumulativeSum` of long rows, the reductions and `argMax` of GPT-2's scores, a layer normalization |
-| `optimizers.mjs` | the time of a training step of each benchmark with SGD (with momentum), RMSprop and Adagrad beside its own optimizer (Adam), on `"js"`, `"wasm"` and WebGPU |
-| `generation.mjs` | the time of writing a token with shakespeare's network at contexts of 64 and 256: by `predict()` on the whole context, and by a step of the decoding pass (`generation: true`); and a prompt of the whole context fed at once and token by token; on `"js"`, `"wasm"` and WebGPU |
-| `distributed.mjs` | training on two GradWeaver instances, over a test link of a set bandwidth and latency to a worker thread (`tests/helpers/links.js`) or between two computers over TCP: the other instance's resource alone, both with equal shares and with `distribution: "replicas"`, each beside the distribution plan's cost formula |
-| `distributed-compare.mjs` | GradWeaver's distribution beside PyTorch's on two processes of one computer, one CPU thread each by default, joined over TCP on localhost (`distributed_reference.py`): one process; the batch divided, gradients exchanged at every step (PyTorch's DistributedDataParallel); rounds of averaged weights (PyTorch's local SGD); sections in parts (PyTorch's pipelining, GPipe) |
-| `large-profile.mjs` | where the large networks' training step, evaluation and prediction spend their GPU time on `"vulkan"` or `"cuda"`: each dispatch timed by the device, summed by kind of work (products, convolutions, attention, normalization, reductions, the rest) with the TFLOPS or GB/s that the graph's work gives, and by kernel; `large_profile_reference.py` profiles PyTorch's the same way (`torch.profiler`, each kernel given to its aten op) |
-| `large-products.mjs` | every product and convolution of the large networks' training steps one at a time, taken from the model's graph, on `"vulkan"` and `"cuda"` and in PyTorch (`large_products_reference.py`) in float32, TF32 and bfloat16, each repeated for about 40 ms of work so that the GPU keeps its clocks; the step's products and convolutions together |
-| `matrix-products.mjs` | square products of n × n matrices (1,024 to 8,192) on `"vulkan"` and `"cuda"` in bfloat16, float16 and float32, with the kernel that ran each, beside `torch.matmul` in float32, TF32 and bfloat16 (`large_products_reference.py`), timed as `large-products.mjs` times them |
-| `rounds-accuracy.mjs` | the accuracy of each benchmark trained in rounds (`syncEvery`) on two resources beside one resource's, from the same starting weights |
-| `gradient-accuracy.mjs` | the accuracy of each benchmark trained on two replicas whose gradients are rounded to a smaller dtype (`gradientDType`) beside one resource's, from the same starting weights (`accuracy.mjs` holds what the two share) |
-| `wasm-memory.mjs` | `"wasm"` beyond one WebAssembly memory (4 GiB): a made-up network of 5 GiB of weights predicts, its values in several memories, and what the copies between a device's memories cost a training step |
-| `wasm-value.mjs` | `"wasm"` with one value larger than a WebAssembly memory: a made-up network with a Dense kernel of 4.4 GiB predicts and trains a step, the kernels that touch the weight computed in JavaScript; beside `"js"`, whose results must be the same |
-| `browser-wasm-memory.mjs` | those two in Chromium (or Edge), Firefox and WebKit through Playwright, from the sources, with memories of their real size: what each engine gives as one buffer, 5 GiB of weights in two memories, one weight of 4.4 GiB |
-| `quantized.mjs` | the accuracy of models trained in float32 and of their files with int8 and int4 weights (`export({ quantize })`), and with `--finetune` of the same models fine-tuned through int8 and int4 plans, on the CPU |
+| `training/train.mjs` (`npm run bench`) | GradWeaver's training speed on every backend this machine has (`"vulkan"` in Node 26.9 or later) |
+| `training/compare.mjs` (`npm run bench:compare`) | the same models trained in GradWeaver (`"webgpu"`, `"vulkan"`, the CPU's), PyTorch, TensorFlow and TensorFlow.js |
+| `training/optimizers.mjs` | the time of a training step of each benchmark with SGD (with momentum), RMSprop and Adagrad beside its own optimizer (Adam), on `"js"`, `"wasm"` and WebGPU |
+| `training/rounds-accuracy.mjs` | the accuracy of each benchmark trained in rounds (`syncEvery`) on two resources beside one resource's, from the same starting weights |
+| `training/gradient-accuracy.mjs` | the accuracy of each benchmark trained on two replicas whose gradients are rounded to a smaller dtype (`gradientDType`) beside one resource's, from the same starting weights (`accuracy.mjs` holds what the two share) |
+
+### inference/
+
+How fast they predict, beside PyTorch, ONNX Runtime, TensorFlow and TensorFlow.js; writing tokens; quantized files.
+
+| Script | What it measures |
+| --- | --- |
+| `inference/inference.mjs` | the same models predicting in GradWeaver, PyTorch, ONNX Runtime, TensorFlow and TensorFlow.js (`inference_reference.py`, `inference-tfjs.mjs`), at batch sizes of 1 and the benchmark's |
+| `inference/generation.mjs` | the time of writing a token with shakespeare's network at contexts of 64 and 256: by `predict()` on the whole context, and by a step of the decoding pass (`generation: true`); and a prompt of the whole context fed at once and token by token; on `"js"`, `"wasm"` and WebGPU |
+| `inference/quantized.mjs` | the accuracy of models trained in float32 and of their files with int8 and int4 weights (`export({ quantize })`), and with `--finetune` of the same models fine-tuned through int8 and int4 plans, on the CPU |
+
+### large/
+
+ResNet-50 and GPT-2 small: steps, profiles by kind of work, single products and convolutions, PyTorch's side.
+
+| Script | What it measures |
+| --- | --- |
+| `large/large-profile.mjs` | where the large networks' training step, evaluation and prediction spend their GPU time on `"vulkan"` or `"cuda"`: each dispatch timed by the device, summed by kind of work (products, convolutions, attention, normalization, reductions, the rest) with the TFLOPS or GB/s that the graph's work gives, and by kernel; `large_profile_reference.py` profiles PyTorch's the same way (`torch.profiler`, each kernel given to its aten op) |
+| `large/large-products.mjs` | every product and convolution of the large networks' training steps one at a time, taken from the model's graph, on `"vulkan"` and `"cuda"` and in PyTorch (`large_products_reference.py`) in float32, TF32 and bfloat16, each repeated for about 40 ms of work so that the GPU keeps its clocks; the step's products and convolutions together |
+| `large/matrix-products.mjs` | square products of n × n matrices (1,024 to 8,192) on `"vulkan"` and `"cuda"` in bfloat16, float16 and float32, with the kernel that ran each, beside `torch.matmul` in float32, TF32 and bfloat16 (`large_products_reference.py`), timed as `large-products.mjs` times them |
+
+### kernels/
+
+Single kernels and ops at given shapes, and where a step's time goes on WebGPU.
+
+| Script | What it measures |
+| --- | --- |
+| `kernels/webgpu-profile.mjs` | where a prediction's (or training step's) time goes on WebGPU in Node: the GPU time of each dispatch, by `timestamp-query`, per step of the plan and per kernel; with `--backend vulkan`, the same on `"vulkan"` (its timestamps); with `--backend wasm` or `js`, each step's time on the CPU |
+| `kernels/kernels.mjs` | the GPU time of single kernels, at the shapes of `cifar10-cnn` |
+| `kernels/large-kernels.mjs` | the GPU time of single WebGPU kernels at the shapes of the large networks: `scatterAdd` into GPT-2 small's table of tokens, `softmax` over the scores of Stable Diffusion's largest attention for one sample and more, `logSoftmax` over GPT-2's scores, `indexAdd` as the gradient of a pad and of a roll |
+| `kernels/long-rows.mjs` | the GPU time of the WebGPU kernels that take an invocation per row (softmax, argMax, cumulativeSum, the reductions, variance, normalize) at many long rows, whole and as parts of 16,384 rows in dispatches of their own |
+| `kernels/cpu-attention.mjs` | the CPU time of attention and of attention with its gradient on `"js"` and `"wasm"`, at the shapes of `shakespeare` and others |
+| `kernels/attention-dropout.mjs` | the time of attention with dropout and its gradient on `"js"` and `"wasm"` (and with `--backends webgpu`, the GPU's): as its parts, as the fused op, and without dropout, with the draws alone, at the shapes of `shakespeare` and others |
+| `kernels/depthwise.mjs` | the time of depthwise convolutions, their input and kernel gradients, and the pointwise convolution after each, at the sizes of MobileNet's layers, on `"js"`, `"wasm"` and WebGPU |
+| `kernels/conv3d.mjs` | the time of conv3d, its input and kernel gradients (composite: a conv2d per depth tap), the 2-D work alone, and a direct loop, at the sizes of video networks' layers, on `"js"`, `"wasm"` and WebGPU |
+| `kernels/pooling.mjs` | the time of maxPool and avgPool (composite: windows of slices and reshapes, then a reduction), alone and with their gradients, and a direct loop of max pooling, at the sizes of pooling layers in 1-D to 3-D networks, on `"js"`, `"wasm"` and WebGPU |
+| `kernels/resample.mjs` | the time of resizing a 1024 × 1024 image to half its size and to double with each filter, with and without antialiasing, alone and with its gradient, on `"js"`, `"wasm"` and WebGPU, and with `--browser` on WebGL and WebGPU in a browser |
+
+### browser/
+
+The same in Chromium, Firefox and WebKit, on WebGL, WebGPU and "wasm".
+
+| Script | What it measures |
+| --- | --- |
+| `browser/browser.mjs` | GradWeaver's training speed in a browser: `"webgl2"`, `"webgl"` (also on bytes), `"webgpu"` and `"wasm"`, in headless Chromium or Edge through Playwright |
+| `browser/browser-inference.mjs` | GradWeaver's prediction speed in browsers, as `inference.mjs` times it: `"webgpu"`, `"webgl2"`, `"webgl"` and `"wasm"` in Chromium (or Edge), Firefox and WebKit through Playwright |
+| `browser/browser-profile.mjs` | where a training step's time goes on WebGL: the GPU time of each program a step draws, by timer queries |
+| `browser/browser-kernels.mjs` | the GPU time of single kernels on WebGL, at the shapes of `mnist-cnn` and of `shakespeare`'s products |
+| `browser/browser-large.mjs` | the networks of `large.mjs` (ResNet-50, GPT-2 small) in a browser, on `"webgl2"`, `"webgl"` and `"webgpu"`: build, first and later training step and prediction, planned peak, what the resource holds; a network that fails is reported with the stage and the error |
+| `browser/browser-large-kernels.mjs` | single WebGL kernels at those networks' shapes, by the clock: GPT-2's embedding and its gradient (`gather`, `scatterAdd`), `indexAdd`, softmax and logSoftmax of long rows, `cumulativeSum` of long rows, the reductions and `argMax` of GPT-2's scores, a layer normalization |
+| `browser/browser-wasm-memory.mjs` | those two in Chromium (or Edge), Firefox and WebKit through Playwright, from the sources, with memories of their real size: what each engine gives as one buffer, 5 GiB of weights in two memories, one weight of 4.4 GiB |
+
+### memory/
+
+"wasm" beyond one WebAssembly memory of 4 GiB.
+
+| Script | What it measures |
+| --- | --- |
+| `memory/wasm-memory.mjs` | `"wasm"` beyond one WebAssembly memory (4 GiB): a made-up network of 5 GiB of weights predicts, its values in several memories, and what the copies between a device's memories cost a training step |
+| `memory/wasm-value.mjs` | `"wasm"` with one value larger than a WebAssembly memory: a made-up network with a Dense kernel of 4.4 GiB predicts and trains a step, the kernels that touch the weight computed in JavaScript; beside `"js"`, whose results must be the same |
+
+### distributed/
+
+Training on two instances, beside PyTorch's distribution.
+
+| Script | What it measures |
+| --- | --- |
+| `distributed/distributed.mjs` | training on two GradWeaver instances, over a test link of a set bandwidth and latency to a worker thread (`tests/helpers/links.js`) or between two computers over TCP: the other instance's resource alone, both with equal shares and with `distribution: "replicas"`, each beside the distribution plan's cost formula |
+| `distributed/distributed-compare.mjs` | GradWeaver's distribution beside PyTorch's on two processes of one computer, one CPU thread each by default, joined over TCP on localhost (`distributed_reference.py`): one process; the batch divided, gradients exchanged at every step (PyTorch's DistributedDataParallel); rounds of averaged weights (PyTorch's local SGD); sections in parts (PyTorch's pipelining, GPipe) |
+
 
 In a browser, against TensorFlow.js and ONNX Runtime Web: the website's demo "Speed against other libraries" (`#/demos/speed`, `docs/website/js/demos/speed.js`) times `mnist`, `cifar10`, `mnist-cnn` and `cifar10-cnn` training and predicting in the reader's browser, on each backend it has, with the same starting weights in each library (ONNX Runtime's as an ONNX file written in the page); it loads the other two from the jsDelivr CDN.
 
 ## The benchmarks
 
-`workloads.mjs` defines them, as data, so that every framework builds the same model. They stay as they are, so that timings can be compared over time; a new benchmark is added, not changed.
+`shared/workloads.mjs` defines them, as data, so that every framework builds the same model. They stay as they are, so that timings can be compared over time; a new benchmark is added, not changed.
 
 | Benchmark | Model | Batch |
 | --- | --- | --- |
@@ -91,26 +151,26 @@ Not measured:
 - **The CPU**: PyTorch and ONNX Runtime with PyTorch's threads and with one, TensorFlow with all its threads and with one (in a process of its own), TensorFlow.js on one, GradWeaver on `--threads` (default 1). TensorFlow.js's CPU backend does not run the convolutional networks (seconds per call).
 
 ```sh
-node tests/bench/inference.mjs --threads 8               # every benchmark, framework and device
-node tests/bench/inference.mjs mnist --devices gpu --frameworks gradweaver,onnxruntime
-node tests/bench/inference.mjs --batches 1,32,256 --calls 200 --runs 5 --json results.json
+node tests/bench/inference/inference.mjs --threads 8               # every benchmark, framework and device
+node tests/bench/inference/inference.mjs mnist --devices gpu --frameworks gradweaver,onnxruntime
+node tests/bench/inference/inference.mjs --batches 1,32,256 --calls 200 --runs 5 --json results.json
 ```
 
 Where a prediction's time goes, from the sources (`src/`): on WebGPU, the GPU time of each dispatch through the device's `timing`, on a GPUDevice made with `"timestamp-query"` (each dispatch then gets a compute pass of its own, which costs a little); on a CPU backend, each step's time on the host. Both are summed per step of the plan (its kernel, op, dtype and layer) and per kernel. Dawn's timestamps on D3D12 come in steps of about 2 µs.
 
 ```sh
-node tests/bench/webgpu-profile.mjs cifar10                   # predictions at batch 1 and the benchmark's
-node tests/bench/webgpu-profile.mjs shakespeare --train       # training steps instead
-node tests/bench/webgpu-profile.mjs cifar10 --batches 1 --kernels dense=webgpu.dense.split
-node tests/bench/webgpu-profile.mjs shakespeare --backend wasm --threads 8
+node tests/bench/kernels/webgpu-profile.mjs cifar10                   # predictions at batch 1 and the benchmark's
+node tests/bench/kernels/webgpu-profile.mjs shakespeare --train       # training steps instead
+node tests/bench/kernels/webgpu-profile.mjs cifar10 --batches 1 --kernels dense=webgpu.dense.split
+node tests/bench/kernels/webgpu-profile.mjs shakespeare --backend wasm --threads 8
 ```
 
 In browsers, `browser-inference.mjs` times predictions the same way (it runs the build), in each engine Playwright has. Firefox gives WebGPU an adapter on Windows only with a window (`--headed`); Playwright's WebKit has no WebGPU on Windows, and in its Windows port every turn of the event loop to a following task takes 15 to 30 ms, which a wait for the GPU or for threads pays there: it is not Safari's.
 
 ```sh
-node tests/bench/browser-inference.mjs cifar10 shakespeare             # every engine and backend
-node tests/bench/browser-inference.mjs --engines firefox --headed      # Firefox's WebGPU on Windows
-node tests/bench/browser-inference.mjs --backends wasm --threads 8 --json results.json
+node tests/bench/browser/browser-inference.mjs cifar10 shakespeare             # every engine and backend
+node tests/bench/browser/browser-inference.mjs --engines firefox --headed      # Firefox's WebGPU on Windows
+node tests/bench/browser/browser-inference.mjs --backends wasm --threads 8 --json results.json
 ```
 
 ## Setting up the other frameworks
@@ -153,33 +213,33 @@ The CPU is slow for the larger models: single-threaded JavaScript (GradWeaver's 
 In a browser (after `npm run build`; it loads the samples in Node and serves them to the page, `browser.html`):
 
 ```sh
-node tests/bench/browser.mjs                              # every benchmark on webgl2, webgl, webgl:bytes, webgpu, wasm
-node tests/bench/browser.mjs mnist --backend webgl2,wasm  # only these benchmarks and backends
-node tests/bench/browser.mjs --backend webgl2,webgl2:shared   # also in a context made as an application makes its own
-node tests/bench/browser.mjs --steps 50 --runs 3          # fewer steps, more timed passes
-node tests/bench/browser.mjs --swiftshader                # WebGL and WebGPU drawn on the CPU
-node tests/bench/browser.mjs --json results.json          # also writes the results
+node tests/bench/browser/browser.mjs                              # every benchmark on webgl2, webgl, webgl:bytes, webgpu, wasm
+node tests/bench/browser/browser.mjs mnist --backend webgl2,wasm  # only these benchmarks and backends
+node tests/bench/browser/browser.mjs --backend webgl2,webgl2:shared   # also in a context made as an application makes its own
+node tests/bench/browser/browser.mjs --steps 50 --runs 3          # fewer steps, more timed passes
+node tests/bench/browser/browser.mjs --swiftshader                # WebGL and WebGPU drawn on the CPU
+node tests/bench/browser/browser.mjs --json results.json          # also writes the results
 ```
 
 Where the time of a WebGL step goes, and single WebGL kernels (from the sources, `src/`, so no build is needed; in Chromium or Edge, whose WebGL has timer queries, which Firefox and WebKit lack):
 
 ```sh
-node tests/bench/browser-profile.mjs mnist-cnn              # each program's GPU time per step, by program and by op
-node tests/bench/browser-profile.mjs mnist-cnn --serial     # each draw waited for: right shares, a slower step
-node tests/bench/browser-profile.mjs shakespeare --backend webgl --top 40 --sequence --plan
-node tests/bench/browser-profile.mjs mnist-cnn --kernels conv2dKernelGradient=webgl2.conv2dKernelGradient.direct
-node tests/bench/browser-kernels.mjs                        # every case: convolutions per layer, pooling, products
-node tests/bench/browser-kernels.mjs Gradient --runs 50 --kernels conv2dKernelGradient=webgl2.conv2dKernelGradient.split
+node tests/bench/browser/browser-profile.mjs mnist-cnn              # each program's GPU time per step, by program and by op
+node tests/bench/browser/browser-profile.mjs mnist-cnn --serial     # each draw waited for: right shares, a slower step
+node tests/bench/browser/browser-profile.mjs shakespeare --backend webgl --top 40 --sequence --plan
+node tests/bench/browser/browser-profile.mjs mnist-cnn --kernels conv2dKernelGradient=webgl2.conv2dKernelGradient.direct
+node tests/bench/browser/browser-kernels.mjs                        # every case: convolutions per layer, pooling, products
+node tests/bench/browser/browser-kernels.mjs Gradient --runs 50 --kernels conv2dKernelGradient=webgl2.conv2dKernelGradient.split
 ```
 
 The large networks in a browser, and single WebGL kernels at their shapes (from the sources; each network on each backend, and each kernel case, in a page of its own with a time limit, so that a lost context or a crashed page ends only that one; [the WebGL review](../../docs/plans/done/2026-12-15-webgl-review.md) has the numbers):
 
 ```sh
-node tests/bench/browser-large.mjs                          # ResNet-50 and GPT-2 small on webgl2, webgl, webgpu
-node tests/bench/browser-large.mjs --networks gpt2 --backends webgl2 --batch 1 --predict
-node tests/bench/browser-large.mjs --limit 30 --json results.json   # minutes a page may take
-node tests/bench/browser-large-kernels.mjs                  # every case on "webgl2"
-node tests/bench/browser-large-kernels.mjs scatterAdd --backend webgl --runs 3
+node tests/bench/browser/browser-large.mjs                          # ResNet-50 and GPT-2 small on webgl2, webgl, webgpu
+node tests/bench/browser/browser-large.mjs --networks gpt2 --backends webgl2 --batch 1 --predict
+node tests/bench/browser/browser-large.mjs --limit 30 --json results.json   # minutes a page may take
+node tests/bench/browser/browser-large-kernels.mjs                  # every case on "webgl2"
+node tests/bench/browser/browser-large-kernels.mjs scatterAdd --backend webgl --runs 3
 ```
 
 Two things make these numbers mislead if forgotten. A GPU runs draws that do not depend on each other side by side, and a timer query then counts part of one draw's time towards another: in a step of `mnist-cnn`, a convolution's input gradient seemed to take 30 to 40 ms and its kernel gradient 9 to 13, where alone they took 11 and 35 (the sum stays right); `--serial` waits for each draw before the next (`gl.finish()`), which gives each its own time. And a GPU may compress memory: on the AMD GPU, a kernel that read textures of zeros took 9 ms where on random values it took 23, so `browser-kernels.mjs` fills its operands with random values.
@@ -187,73 +247,73 @@ Two things make these numbers mislead if forgotten. A GPU runs draws that do not
 The CPU's attention kernels alone (from the sources, `src/`; operands kept as variables, the time of a step that only sums one taken off; the median of the runs):
 
 ```sh
-node tests/bench/cpu-attention.mjs                         # shakespeare's shapes, not causal, 256 steps, heads of 32; "js" and "wasm"; 1 thread and 8
-node tests/bench/cpu-attention.mjs shakespeare --threads 1 --backends js --runs 30
+node tests/bench/kernels/cpu-attention.mjs                         # shakespeare's shapes, not causal, 256 steps, heads of 32; "js" and "wasm"; 1 thread and 8
+node tests/bench/kernels/cpu-attention.mjs shakespeare --threads 1 --backends js --runs 30
 ```
 
 The same with dropout of 0.1 on the weights, as the attention layers train with `dropout`: through its parts (as the layers emitted it before step 7 of [the solid-backends plan](../../docs/plans/done/2026-12-08-solid-backends.md)), as the op `attentionDropout` and its gradient, and without dropout, beside the draw of the random numbers alone. The plan's step 7 has the numbers:
 
 ```sh
-node tests/bench/attention-dropout.mjs                     # shakespeare's shapes, not causal, 256 steps; "js" and "wasm"; 1 thread and 8
-node tests/bench/attention-dropout.mjs shakespeare --threads 8 --backends wasm
-node tests/bench/attention-dropout.mjs --backends webgpu     # the GPU (Dawn in Node; in WSL, Mesa's lavapipe, on the CPU)
+node tests/bench/kernels/attention-dropout.mjs                     # shakespeare's shapes, not causal, 256 steps; "js" and "wasm"; 1 thread and 8
+node tests/bench/kernels/attention-dropout.mjs shakespeare --threads 8 --backends wasm
+node tests/bench/kernels/attention-dropout.mjs --backends webgpu     # the GPU (Dawn in Node; in WSL, Mesa's lavapipe, on the CPU)
 ```
 
 Depthwise convolutions (from the sources; operands kept as variables, the time of a step that only sums a value of the result's shape taken off; the median of the runs), each beside the 1 x 1 convolution that follows it in a MobileNet block, which does 2 · channels / 9 times its multiply-adds: a depthwise convolution that takes about as long is too slow. Step 5 of [the ops and layers plan](../../docs/plans/done/2026-12-07-ops-and-layers.md) has the numbers, before and after the `"js"` kernels' grouped loops:
 
 ```sh
-node tests/bench/depthwise.mjs                             # MobileNet's six depthwise layers, batch 8; "js" and "wasm"; 1 thread and 8
-node tests/bench/depthwise.mjs 56x56 --threads 8 --backends js,wasm,webgpu --runs 30
+node tests/bench/kernels/depthwise.mjs                             # MobileNet's six depthwise layers, batch 8; "js" and "wasm"; 1 thread and 8
+node tests/bench/kernels/depthwise.mjs 56x56 --threads 8 --backends js,wasm,webgpu --runs 30
 ```
 
 The convolutions of volumes (from the sources, as above), which are made of a conv2d per depth tap of the kernel: beside them, the 2-D work alone (a conv2d per depth tap of every depth, without picking and placing the depths) and a direct loop over the volume in plain JavaScript on one thread, of the kind a kernel of conv3d's own would start from. Step 6 of [the ops and layers plan](../../docs/plans/done/2026-12-07-ops-and-layers.md) has the numbers:
 
 ```sh
-node tests/bench/conv3d.mjs                                # four layers of video networks, batch 2; "js" and "wasm"; 1 thread and 8
-node tests/bench/conv3d.mjs 16x28x28 --threads 8 --backends wasm,webgpu --no-direct
+node tests/bench/kernels/conv3d.mjs                                # four layers of video networks, batch 2; "js" and "wasm"; 1 thread and 8
+node tests/bench/kernels/conv3d.mjs 16x28x28 --threads 8 --backends wasm,webgpu --no-direct
 ```
 
 Pooling (from the sources, as above), whose windows are slices and reshapes of the input, then `reduceMax` or `reduceMean`: each op alone and with its gradient, beside a direct loop of max pooling in plain JavaScript on one thread, of the kind a kernel of pooling's own would start from. Step 7 of [the ops and layers plan](../../docs/plans/done/2026-12-07-ops-and-layers.md) has the numbers:
 
 ```sh
-node tests/bench/pooling.mjs                               # six pooling layers of 1-D to 3-D networks, batch 2; "js" and "wasm"; 1 thread and 8
-node tests/bench/pooling.mjs 112x112 --threads 8 --backends wasm,webgpu --no-direct
+node tests/bench/kernels/pooling.mjs                               # six pooling layers of 1-D to 3-D networks, batch 2; "js" and "wasm"; 1 thread and 8
+node tests/bench/kernels/pooling.mjs 112x112 --threads 8 --backends wasm,webgpu --no-direct
 ```
 
 Resizing (from the sources, as above): `resize` scales an image one axis after another, each axis a `resample` whose table of taps (indices and weights) the host builds once, and its gradient is the transposed `resample`. Each filter scales a 1024 × 1024 RGB image to 512 × 512 (with antialiasing, which widens the filter by the scale, and without) and to 2048 × 2048, alone and with the gradient. With `--browser` the same cases run in headless Chromium, or else Microsoft Edge, timed by the clock as in Node; `--swiftshader` draws WebGL and WebGPU on the CPU. Step 8 of [the ops and layers plan](../../docs/plans/done/2026-12-07-ops-and-layers.md) has the numbers:
 
 ```sh
-node tests/bench/resample.mjs                              # every filter; "js" and "wasm"; 1 thread and 8
-node tests/bench/resample.mjs lanczos --threads 8 --backends wasm,webgpu --runs 9
-node tests/bench/resample.mjs --browser                    # "webgl2", "webgl" and "webgpu" in a browser
-node tests/bench/resample.mjs --browser --swiftshader --backends webgpu
+node tests/bench/kernels/resample.mjs                              # every filter; "js" and "wasm"; 1 thread and 8
+node tests/bench/kernels/resample.mjs lanczos --threads 8 --backends wasm,webgpu --runs 9
+node tests/bench/kernels/resample.mjs --browser                    # "webgl2", "webgl" and "webgpu" in a browser
+node tests/bench/kernels/resample.mjs --browser --swiftshader --backends webgpu
 ```
 
 What an optimizer costs (after `npm run build`): each benchmark's model trained with SGD (with momentum 0.9), RMSprop and Adagrad beside its own optimizer, timed as `train.mjs` times it, with the ratio to the benchmark's own and how well the model does afterwards. Every update is element-wise and fuses into a loop or a shader per variable, so none should cost more than Adam's. Step 2 of [the optimizers, losses and initializers plan](../../docs/plans/done/2026-12-08-optimizers-losses-initializers.md) has the numbers:
 
 ```sh
-node tests/bench/optimizers.mjs                            # every benchmark, every backend this machine has; 1 thread
-node tests/bench/optimizers.mjs mnist cifar10-cnn --backend js,wasm --threads 8 --runs 3
-node tests/bench/optimizers.mjs --optimizers sgd,adam --steps 100
+node tests/bench/training/optimizers.mjs                            # every benchmark, every backend this machine has; 1 thread
+node tests/bench/training/optimizers.mjs mnist cifar10-cnn --backend js,wasm --threads 8 --runs 3
+node tests/bench/training/optimizers.mjs --optimizers sgd,adam --steps 100
 ```
 
 What a token costs with generation (`generation: true`, the sources, not the build): shakespeare's network (two Transformer blocks of width 64, four heads, 65 characters) at a context of 64 and 256, a token by `predict()` on the whole context and by a step of the decoding pass at the context's last position, with the steps before it in the cache; and a prompt of the whole context fed at once (one inference pass) and token by token. Step 8 of [the training essentials plan](../../docs/plans/done/2026-12-10-training-essentials.md) has the numbers: at 256 on `"wasm"` with one thread, 14.6 ms by `predict()` and 0.40 ms a step; on the RTX 3090 through OpenGL in WSL, about 2 ms either way, the wait for each token's scores:
 
 ```sh
-node tests/bench/generation.mjs                            # "js" and "wasm", 1 thread, contexts 64 and 256
-node tests/bench/generation.mjs --backends wasm --threads 8 --contexts 256,512 --runs 40
-GALLIUM_DRIVER=d3d12 node tests/bench/generation.mjs --backends webgpu --api opengl
+node tests/bench/inference/generation.mjs                            # "js" and "wasm", 1 thread, contexts 64 and 256
+node tests/bench/inference/generation.mjs --backends wasm --threads 8 --contexts 256,512 --runs 40
+GALLIUM_DRIVER=d3d12 node tests/bench/inference/generation.mjs --backends webgpu --api opengl
 ```
 
 What quantized files cost (after `npm run build`; on the CPU, `"wasm"` by default, whose results are `"js"`'s). Each model trains in float32 on its whole training set, then is exported with `quantize: "int8"` and `"int4"` and loaded again; all three are measured on the whole test set: accuracy, mean loss, and the test samples a file gives another class than the float32 model. The models: the classifier of [08-smaller-models.mjs](../../examples/getting-started/08-smaller-models.mjs) (`tutorial`, on its made-up data), and the benchmarks on images:
 
 ```sh
-node tests/bench/quantized.mjs                            # tutorial, mnist, mnist-cnn and cifar10-cnn
-node tests/bench/quantized.mjs mnist cifar10 --epochs 3   # only these, trained for 3 epochs (default: 10, 5, 3, 10; others 5)
-node tests/bench/quantized.mjs --seeds 3 --threads 16     # three models of each (seeds 0, 1, 2), on 16 threads (default 8)
-node tests/bench/quantized.mjs --json results.json        # also writes the results
-node tests/bench/quantized.mjs --finetune 2               # also fine-tunes each model for 2 epochs through int8 and int4 plans
-node tests/bench/quantized.mjs --finetune 2 --rate 1      # at the training's learning rate (default: 0.1 times it)
+node tests/bench/inference/quantized.mjs                            # tutorial, mnist, mnist-cnn and cifar10-cnn
+node tests/bench/inference/quantized.mjs mnist cifar10 --epochs 3   # only these, trained for 3 epochs (default: 10, 5, 3, 10; others 5)
+node tests/bench/inference/quantized.mjs --seeds 3 --threads 16     # three models of each (seeds 0, 1, 2), on 16 threads (default 8)
+node tests/bench/inference/quantized.mjs --json results.json        # also writes the results
+node tests/bench/inference/quantized.mjs --finetune 2               # also fine-tunes each model for 2 epochs through int8 and int4 plans
+node tests/bench/inference/quantized.mjs --finetune 2 --rate 1      # at the training's learning rate (default: 0.1 times it)
 ```
 
 With `--finetune`, each float32 model also gets precision plans (`gw.precision.apply()`): every kernel in int8, every kernel in int4, and "mixed" (the first kernel in int8, the others in int4), and an empty one, `float32`, the control: what the same fine-tuning gives without rounding. Each is measured as applied (the same rounding as the export's), fine-tuned with a new Adam, saved and loaded, and measured again; the time of an epoch is reported beside the float32 training's.
@@ -261,24 +321,24 @@ With `--finetune`, each float32 model also gets precision plans (`gw.precision.a
 Training on two instances (after `npm run build`; `"wasm"` on one thread on both sides by default): the bytes each step sends and receives, the answers it waits for, the shares `"replicas"` chose, and each time beside the cost formula of [the distribution plan](../../docs/plans/2026-12-10-distributed-training.md#measured-over-a-test-link), whose step 2 has the numbers. In one process, the other instance is a worker thread behind a test link, on networks from none (`loopback`) to `internet` (2.5 MB/s, 15 ms each way); the link holds a message back on the side that receives it, from when it was sent, so a sender that then computes has sent it all the same, as over a socket. Between two computers, one offers its resource over TCP and the other trains, and the connection is measured with echoes:
 
 ```sh
-node tests/bench/distributed.mjs                           # mnist and mnist-cnn, every network
-node tests/bench/distributed.mjs cifar10-cnn --networks lan,wifi --steps 10
-node tests/bench/distributed.mjs --serve 8471              # on the computer that offers its resource
-node tests/bench/distributed.mjs --connect desktop.local:8471 --host 400   # on the one that trains
+node tests/bench/distributed/distributed.mjs                           # mnist and mnist-cnn, every network
+node tests/bench/distributed/distributed.mjs cifar10-cnn --networks lan,wifi --steps 10
+node tests/bench/distributed/distributed.mjs --serve 8471              # on the computer that offers its resource
+node tests/bench/distributed/distributed.mjs --connect desktop.local:8471 --host 400   # on the one that trains
 ```
 
 What rounds cost in accuracy (after `npm run build`; the datasets from `npm run dependency`): each benchmark trained for the same epochs on one `"wasm"` resource and on two in rounds, from the same starting weights, measured on its test samples:
 
 ```sh
-node tests/bench/rounds-accuracy.mjs                       # mnist, fashion-mnist, cifar10, california-housing; 3 epochs; rounds of 8 and 32
-node tests/bench/rounds-accuracy.mjs mnist --epochs 5 --sync 4,16,64 --seeds 2
+node tests/bench/training/rounds-accuracy.mjs                       # mnist, fashion-mnist, cifar10, california-housing; 3 epochs; rounds of 8 and 32
+node tests/bench/training/rounds-accuracy.mjs mnist --epochs 5 --sync 4,16,64 --seeds 2
 ```
 
 And what smaller gradients cost: the same, on two replicas whose gradients are sent in each dtype:
 
 ```sh
-node tests/bench/gradient-accuracy.mjs                     # the same four; 3 epochs; float32, float16, bfloat16 and fp8_e4m3
-node tests/bench/gradient-accuracy.mjs mnist --epochs 5 --dtypes float16,fp8_e5m2 --seeds 2
+node tests/bench/training/gradient-accuracy.mjs                     # the same four; 3 epochs; float32, float16, bfloat16 and fp8_e4m3
+node tests/bench/training/gradient-accuracy.mjs mnist --epochs 5 --dtypes float16,fp8_e5m2 --seeds 2
 ```
 
 ## Baselines
@@ -479,7 +539,7 @@ What breaks, and what is slow:
 
 A `"wasm"` resource kept everything in one 32-bit WebAssembly memory, which ends at 4 GiB; it now has several where one does not hold its values, and a kernel in WebAssembly whose operands are in more than one has the smaller part of them copied together for its call ([cpu-backends.md](../../docs/architecture/cpu-backends.md), "Beyond 4 GiB"). Under Windows on the machine above (Node 26.13), 8 threads; other test runs and benchmarks shared the machine, so the numbers of one table were measured in turns, in one sitting.
 
-GPT-2 small at a context of 1,024 (`node tests/bench/large.mjs --networks gpt2 --backends wasm`), a batch of 1, medians of 5, in milliseconds:
+GPT-2 small at a context of 1,024 (`node tests/bench/large/large.mjs --networks gpt2 --backends wasm`), a batch of 1, medians of 5, in milliseconds:
 
 | | Training step | Prediction | First step | Planned peak | Held after |
 | --- | ---: | ---: | ---: | ---: | ---: |

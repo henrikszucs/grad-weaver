@@ -67,7 +67,7 @@ const IMPORTERS = new Map([
     ["tests/helpers/layer-models.js", new Set(["tests/unit/layers/layers-conv.test.js", "tests/reference/keras-conv.test.js"])],
     ["tests/cases/webgl/index.js", new Set(["tests/browser/pages/run-webgl-cases.js"])],
     ["tests/helpers/strict.js", new Set(["tests/helpers/python.js"])],
-    ["tests/helpers/python.js", new Set(["tests/reference/keras-conv.test.js", "tests/bench/references.mjs"])]
+    ["tests/helpers/python.js", new Set(["tests/reference/keras-conv.test.js", "tests/bench/shared/references.mjs"])]
 ]);
 const picks = (changed, exists = () => true) => changedPicks(changed, { "files": FILES, "categories": CATEGORIES, "covers": COVERS, "importers": IMPORTERS, exists });
 
@@ -89,7 +89,7 @@ test("--changed: a test runs itself, a helper what imports it at any remove, a p
     assert.deepEqual([...picks(["tests/cases/webgl/index.js"]).files].sort(), ["browser/browser-webgl.test.js", "browser/browser-webgpu.test.js", "browser/browser.test.js"]);
     assert.deepEqual([...picks(["tests/helpers/on-wasm.js"]).files].sort(), [...DEVELOPMENT].sort());
     assert.equal(picks(["tests/unit/gone.test.js"], () => false).files.size, 0);
-    assert.equal(picks(["tests/bench/train.mjs"]).files.size, 0);
+    assert.equal(picks(["tests/bench/training/train.mjs"]).files.size, 0);
 });
 
 test("every category has tests, and every target of the table names tests that exist", () => {

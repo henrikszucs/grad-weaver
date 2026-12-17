@@ -58,7 +58,7 @@ function rowsOf(node) {
 }
 
 // From this length on a workgroup per row pays, where a row's values are neighbours (or nearly) or
-// the rows are few: measured by tests/bench/large-kernels.mjs. Among many rows far apart, an
+// the rows are few: measured by tests/bench/kernels/large-kernels.mjs. Among many rows far apart, an
 // invocation per row reads beside its neighbours already.
 const LONG_ROW = 256;
 const NEAR = 4;

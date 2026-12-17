@@ -1,5 +1,5 @@
 // What the speed demo measures with every library alike: the models (those of the repository's
-// benchmarks, tests/bench/workloads.mjs, by the same names), their samples and starting weights
+// benchmarks, tests/bench/shared/workloads.mjs, by the same names), their samples and starting weights
 // made from a seed, so that each library gets the same, and how a call is timed.
 
 export const MODELS = {
