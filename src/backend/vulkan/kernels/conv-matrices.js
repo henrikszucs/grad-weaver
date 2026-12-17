@@ -10,12 +10,13 @@
 //   side by side
 // - conv2dKernelGradient: [(i, j, c), positions (b, oh, ow)], the image read a position a line,
 //   x the gradient as [positions, out]: few results with a sum over the batch and every position,
-//   which the template splits into chunks (matricesPasses())
+//   which the template splits into chunks (matrix-passes.js)
 
 import { convolutionGeometry } from "../../gpu/geometry.js";
 import { layoutOf } from "../dtypes.js";
 import { operandOf } from "./matrix-product.js";
-import { BM, BN, matricesPasses, MAX_WORKGROUPS, SUBGROUP, tileOf } from "./matrix-template.js";
+import { matricesPasses } from "./matrix-passes.js";
+import { BM, BN, MAX_WORKGROUPS, SUBGROUP, tileOf } from "./matrix-template.js";
 
 // The sizes of the product of a node: [M, K] x [K, N], and its image's and kernel's.
 function sizesOf(node) {

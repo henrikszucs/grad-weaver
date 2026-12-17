@@ -11,7 +11,8 @@
 import { productLayout } from "../../../ops/definitions/linalg.js";
 import { transposeAxes } from "../../../ops/definitions/shape.js";
 import { layoutOf } from "../dtypes.js";
-import { BK, BM, BN, matricesPasses, MAX_WORKGROUPS, partsOf, SUBGROUP, tileOf } from "./matrix-template.js";
+import { matricesPasses, partsOf } from "./matrix-passes.js";
+import { BK, BM, BN, MAX_WORKGROUPS, SUBGROUP, tileOf } from "./matrix-template.js";
 
 // Whether `axes` (null: none) transposes a stored operand of `rank` dimensions as a product reads
 // it: true where it swaps its matrices' two axes, false for none, null for another order.

@@ -65,7 +65,7 @@ function productNode({ op, attrs, inputs, output }, values, shapes) {
 /**
  * The generator's finishes(unit, values, shapes, device): whether the kernel finishes the product
  * of a unit of canFinish() at these shapes: a product on the matrix units whose sum is not split
- * (matricesPasses()). Else the plan runs the product and the group apart.
+ * (matrix-passes.js). Else the plan runs the product and the group apart.
  */
 export function finishes(unit, values, shapes, device) {
     const node = productNode(unit.product, values, shapes);
