@@ -13,7 +13,7 @@ npm run bench -- kernels --quick                # with the catalog's quick argum
 npm run bench -- large-profile -- gpt2 --backend cuda   # after a second --, arguments for each
 ```
 
-A quick run checks that a change did not break or grossly slow a benchmark; its numbers are never a baseline. The runner builds `dist/` once first where a benchmark needs it, and passes over one whose datasets, Python or browsers are missing. Moving the benchmarks into these folders (2026-12-17, [the plan](../../docs/plans/2026-12-17-closing-the-gap.md)) changed no measurement.
+A quick run checks that a change did not break or grossly slow a benchmark; its numbers are never a baseline. The runner builds `dist/` once first where a benchmark needs it, and passes over one whose datasets, Python or browsers are missing. Moving the benchmarks into these folders (2026-12-17, [the plan](../../docs/plans/done/2026-12-17-closing-the-gap.md)) changed no measurement.
 
 ### training/
 
@@ -43,8 +43,9 @@ ResNet-50 and GPT-2 small: steps, profiles by kind of work, single products and 
 
 | Script | What it measures |
 | --- | --- |
+| `large/large-clock.mjs` | the large networks' training step by the clock as one `fit()` of 40 batches (the next loaded while one runs), and a prediction of a batch, its input and outputs on the device, on `"cuda"` and `"vulkan"` in bfloat16 (`--precision`), as the plans compare them with PyTorch's (`large_reference.py --precision bf16 --guide`); with `--kernels` a step's dispatches by kernel, how many under 5 µs, and their GPU time |
 | `large/large-profile.mjs` | where the large networks' training step, evaluation and prediction spend their GPU time on `"vulkan"` or `"cuda"`: each dispatch timed by the device, summed by kind of work (products, convolutions, attention, normalization, reductions, the rest) with the TFLOPS or GB/s that the graph's work gives, and by kernel; `large_profile_reference.py` profiles PyTorch's the same way (`torch.profiler`, each kernel given to its aten op) |
-| `large/large-products.mjs` | every product and convolution of the large networks' training steps one at a time, taken from the model's graph, on `"vulkan"` and `"cuda"` and in PyTorch (`large_products_reference.py`) in float32, TF32 and bfloat16, each repeated for about 40 ms of work so that the GPU keeps its clocks; the step's products and convolutions together |
+| `large/large-products.mjs` | every product and convolution of the large networks' training steps one at a time, taken from the model's graph (of `--precision`'s dtype: `bfloat16` gives ours on the matrix units), on `"vulkan"` and `"cuda"` and in PyTorch (`large_products_reference.py`) in float32, TF32 and bfloat16, each repeated for about 40 ms of work so that the GPU keeps its clocks; the step's products and convolutions together |
 | `large/int8-products.mjs` | what 8-bit integer products would give (step 1 of [8-bit products](../../docs/plans/2026-12-17-int8-products.md)): the products' template with int8 operands against itself with bfloat16 ones at GPT-2 small's shapes, on `"vulkan"` and `"cuda"`, and a pass that quantizes the input per row; it times the arithmetic and checks nothing |
 | `large/matrix-products.mjs` | square products of n × n matrices (1,024 to 8,192) on `"vulkan"` and `"cuda"` in bfloat16, float16 and float32, with the kernel that ran each, beside `torch.matmul` in float32, TF32 and bfloat16 (`large_products_reference.py`), timed as `large-products.mjs` times them |
 

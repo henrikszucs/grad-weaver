@@ -32,6 +32,7 @@ const ENTRIES = [
     ["inference/generation", "a token by predict() and by a step of the decoding pass", [], 3, ["--runs", "3"]],
     ["inference/quantized", "accuracy of trained models and of their int8 and int4 files", ["build", "datasets"], 20, ["--seeds", "1"]],
     ["large/large", "ResNet-50 and GPT-2 small: build, steps, predictions, memory", ["gpu"], 10, ["--runs", "1"]],
+    ["large/large-clock", "ResNet-50's and GPT-2's training step (a fit() of many batches) and prediction by the clock in bfloat16, as the plans compare them; a step's kernels (--kernels)", ["gpu"], 6, ["--batches", "10", "--runs", "1"]],
     ["large/large-profile", "where those networks' step, evaluation and prediction spend their GPU time, by kind and kernel (\"vulkan\", \"cuda\")", ["gpu"], 4, ["--runs", "1", "--top", "6"]],
     ["large/large-products", "those networks' products and convolutions one at a time, beside PyTorch's", ["gpu", "python"], 15, ["--runs", "3", "--top", "5"]],
     ["large/matrix-products", "square products of 1,024 to 8,192 in bfloat16, float16 and float32 beside torch.matmul", ["gpu", "python"], 5, ["--runs", "3", "--sizes", "1024,2048"]],

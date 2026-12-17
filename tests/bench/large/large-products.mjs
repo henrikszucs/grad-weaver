@@ -11,7 +11,8 @@
 //   node tests/bench/large/large-products.mjs                       both networks, "vulkan" and "cuda"
 //   node tests/bench/large/large-products.mjs gpt2 --backends vulkan
 //   --runs 10 (median), --frameworks gradweaver,pytorch, --precisions float32,tf32,bf16 (PyTorch's),
-//   --top 20 (cases listed, the longest first), --json results.json
+//   --top 20 (cases listed, the longest first), --json results.json, --precision bfloat16 (ours: the
+//   model's compile.precision, whose products and convolutions are then of that dtype; default none)
 //
 // It runs the sources (src/).
 
@@ -35,13 +36,15 @@ import { linesOf } from "../shared/references.mjs";
 const BACKENDS = { vulkan, cuda };
 
 function parseOptions(args) {
-    const options = { "names": [], "backends": ["vulkan", "cuda"], "frameworks": ["gradweaver", "pytorch"], "precisions": ["float32", "tf32", "bf16"], "runs": 10, "top": 20, "json": null };
+    const options = { "names": [], "backends": ["vulkan", "cuda"], "frameworks": ["gradweaver", "pytorch"], "precisions": ["float32", "tf32", "bf16"], "runs": 10, "top": 20, "json": null, "precision": null };
     for (let index = 0; index < args.length; index++) {
         const arg = args[index];
         if (["--backends", "--frameworks", "--precisions"].includes(arg)) {
             options[arg.slice(2)] = args[++index].split(",");
         } else if (arg === "--runs" || arg === "--top") {
             options[arg.slice(2)] = Number(args[++index]);
+        } else if (arg === "--precision") {
+            options.precision = args[++index];
         } else if (arg === "--json") {
             options.json = args[++index];
         } else if (arg.startsWith("--")) {
@@ -68,10 +71,10 @@ function operandOf(input, batch) {
 
 // The distinct products and convolutions of a network's training step, with how often each runs
 // and its multiply-adds: [{ op, attrs, version, operands, output, count, multiplyAdds }].
-async function casesOf(name) {
+async function casesOf(name, precision) {
     const network = NETWORKS[name];
     const resource = await gw.backend.addResource({ "backend": "js" });
-    const model = await network.create(resource);
+    const model = await network.create(resource, precision === null ? undefined : { precision });
     try {
         const { built } = model[INTERNALS]();
         const cases = new Map();
@@ -125,7 +128,9 @@ async function timeRepeated(device, backend, item, runs, repeats) {
     const sums = [];
     for (let repetition = 0; repetition < repeats; repetition++) {
         const inputs = item.operands.map((operand, index) => {
-            const value = index === 0 && repeats > 1 ? ops.mul(reads[0], ops.constant(1 + repetition / 1024, [], operand.dtype)) : reads[index];
+            // Each repetition's first operand scaled apart, so that none is merged with another: by
+            // 1 + r / 1024 in float32, by 1 + r / 64 in 16 bits, where the first rounds to 1.
+            const value = index === 0 && repeats > 1 ? ops.mul(reads[0], ops.constant(1 + repetition / (operand.dtype === "float32" ? 1024 : 64), [], operand.dtype)) : reads[index];
             return operand.permutation === undefined ? value : graph.addNode("transpose", [value], { "axes": operand.permutation })[0];
         });
         const [value] = graph.addNode(item.op, inputs, item.attrs, item.version);
@@ -189,7 +194,7 @@ const tflops = (multiplyAdds, ms) => (2 * multiplyAdds / ms / 1e9).toFixed(1);
 const options = parseOptions(process.argv.slice(2));
 const results = [];
 for (const name of options.names) {
-    const cases = await casesOf(name);
+    const cases = await casesOf(name, options.precision);
     const columns = [];
     if (options.frameworks.includes("gradweaver")) {
         for (const backend of options.backends) {
