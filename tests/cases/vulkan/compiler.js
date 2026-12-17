@@ -2,8 +2,9 @@
 // wgsl/) runs as WGSL means it: functions, loops of every kind, if and switch, && kept short
 // before an index; integers divided by 0 and the most negative by -1, signed remainders (which
 // NVIDIA's driver gets wrong as SPIR-V's OpSRem), shifts by their width or more, floats converted
-// to integers saturated as Dawn's compiler of WGSL does; round() of halves to even (which
-// lavapipe's RoundEven gets wrong for f64); and the float64 functions of kernels/math64.js within
+// to integers saturated as Dawn's compiler of WGSL does; integers divided by constants (which
+// "cuda" writes as shifts and multiplies); round() of halves to even (which lavapipe's RoundEven
+// gets wrong for f64); and the float64 functions of kernels/math64.js within
 // float64's precision of JavaScript's Math across float64's range, sin and cos of the largest
 // numbers too. Run in Node by tests/vulkan/vulkan-compiler.test.js, and on "cuda", whose writer of
 // PTX they test too, by tests/cuda/cuda-compiler.test.js.
@@ -116,6 +117,30 @@ add("integers as WGSL has them: by 0 and the most negative by -1, signed remaind
     // Saturated at the floats nearest the type's ends that it holds, as Dawn's compiler of WGSL does.
     same(toInt, Array.from(floats, (x) => (Number.isNaN(x) ? 0 : Math.max(-(2 ** 31), Math.min(2147483520, Math.trunc(x))) + 0)), "f32 to i32: saturated, NaN 0");
     same(toUint, Array.from(floats, (x) => (Number.isNaN(x) ? 0 : Math.max(0, Math.min(4294967040, Math.trunc(x))))), "f32 to u32: saturated, NaN 0");
+}));
+
+// Divisions and remainders by constants, which "cuda"'s writer of PTX makes shifts, masks and
+// multiplies (byConstant() in src/backend/cuda/ptx/arithmetic.js): unsigned by powers of two and
+// by others, small and large; signed by powers of two, toward zero.
+add("integers divided by constants: unsigned by any, signed by powers of two, as the host divides them", () => onDevice(async (device) => {
+    const unsigned = [3, 7, 10, 255, 256, 641, 1000, 65535, 1000003, 2 ** 31 - 1, 2 ** 31 + 1, 4294967295];
+    const powers = [2, 8, 256];
+    const values = Uint32Array.from([0, 1, 2, 3, 254, 255, 256, 257, 999, 1000, 65534, 65535, 65536, 1000002, 1000003, 2 ** 31 - 1, 2 ** 31, 2 ** 31 + 1, 2 ** 32 - 2, 2 ** 32 - 1, 123456789, 3141592653]);
+    const count = values.length;
+    const lines = [
+        ...unsigned.flatMap((d, j) => [`    out0[i * ${unsigned.length}u + ${j}u] = in0[i] / ${d}u;`, `    out1[i * ${unsigned.length}u + ${j}u] = in0[i] % ${d}u;`]),
+        ...powers.flatMap((d, j) => [`    out2[i * ${powers.length}u + ${j}u] = bitcast<i32>(in0[i]) / ${d}i;`, `    out3[i * ${powers.length}u + ${j}u] = bitcast<i32>(in0[i]) % ${d}i;`])
+    ];
+    const [quotients, remainders, signedQuotients, signedRemainders] = await runKernel(device, {
+        count, "body": lines.join("\n"),
+        "inputs": [[values, "u32"]],
+        "outputs": [[count * unsigned.length, "u32", Uint32Array], [count * unsigned.length, "u32", Uint32Array], [count * powers.length, "i32", Int32Array], [count * powers.length, "i32", Int32Array]]
+    });
+    const each = (divisors, of) => Array.from(values, (x) => divisors.map((d) => of(x, d))).flat();
+    same(quotients, each(unsigned, (x, d) => Math.floor(x / d)), "unsigned quotients");
+    same(remainders, each(unsigned, (x, d) => x % d), "unsigned remainders");
+    same(signedQuotients, each(powers, (x, d) => Math.trunc((x | 0) / d) + 0), "signed quotients, toward zero");
+    same(signedRemainders, each(powers, (x, d) => ((x | 0) % d) + 0), "signed remainders, the dividend's sign");
 }));
 
 // round() as WGSL has it: to the nearest whole number, halves to even, the sign kept at 0.
