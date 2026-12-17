@@ -9,7 +9,7 @@
 // sum at scratch[g], its M2 at scratch[groups + g]; partial moments at scratch[partials ...].
 
 import { usesOf, WORKGROUP } from "../wgsl/index.js";
-import { CHUNK, groupPass, namesOf } from "./groups.js";
+import { CHUNK, F32_INPUT, groupPass, namesOf } from "./groups.js";
 
 // WGSL that merges the moments of `b` into `a`, each { n, mean, m2 } of expressions that can be
 // assigned (a) or read (b).
@@ -58,7 +58,7 @@ const keep = (from, group, { groups, stats, into }) => (into === null
     : [`scratch[${into}] = ${from.n};`, `scratch[${into} + 1u] = ${from.mean};`, `scratch[${into} + 2u] = ${from.m2};`]);
 
 /** The passes of each group's moments of input0, where its groups are not small (see above). */
-export function momentsPasses(layout, inputCount, { stats, partials }, maxWorkgroups) {
+export function momentsPasses(layout, inputCount, { stats, partials, input0 = F32_INPUT }, maxWorkgroups) {
     const { groups, size, columns } = layout;
     const chunks = layout.chunks;
     // A workgroup of `across` groups side by side (columns), each along every `down`th element.
@@ -83,7 +83,7 @@ export function momentsPasses(layout, inputCount, { stats, partials }, maxWorkgr
             `        let e${lane} = first + ${lane * down}u;`,
             `        if (e${lane} < end) {`,
             `            let e = e${lane};`,
-            `            let value = input0[base + ${layout.element}];`,
+            `            let value = ${input0.read(`base + ${layout.element}`)};`,
             `            n${lane} += 1.0;`,
             `            let delta = value - mean${lane};`,
             `            mean${lane} += delta / n${lane};`,
@@ -100,7 +100,7 @@ export function momentsPasses(layout, inputCount, { stats, partials }, maxWorkgr
         "if (valid && row == 0u) {",
         ...keep(shared("local.x"), "g", { groups, stats, into }).map((line) => `    ${line}`),
         "}"
-    ], [gridX, Math.ceil(items / gridX), 1], items);
+    ], [gridX, Math.ceil(items / gridX), 1], items, input0);
     if (chunks === 1) {
         return [partial];
     }
@@ -123,6 +123,6 @@ export function momentsPasses(layout, inputCount, { stats, partials }, maxWorkgr
         "if (valid && local.x == 0u) {",
         ...keep(shared("0u"), "g", { groups, stats, "into": null }).map((line) => `    ${line}`),
         "}"
-    ], [gridG, Math.ceil(groups / gridG), 1], groups);
+    ], [gridG, Math.ceil(groups / gridG), 1], groups, input0);
     return [partial, combine];
 }

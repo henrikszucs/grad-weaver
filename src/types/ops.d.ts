@@ -106,7 +106,7 @@ export namespace ops {
      * greaterEqual and notEqual, logicalXor, trunc, square, reciprocal, rsqrt and clip; the
      * activations softplus, softsign, elu, selu, hardSigmoid, hardSilu, mish, logSigmoid, gelu,
      * geluExact and silu; flip,
-     * roll, pad, tile, repeat, stack, oneHot and classValue;
+     * roll, pad, tile, repeat, stack, oneHot, classValue and reduceWidened;
      * reduceMin, argMin, logSumExp, reduceAny and reduceAll; randomNormal; conv3d,
      * conv3dTranspose and conv3dKernelGradient; maxPool, maxPoolGrad and avgPool; and resize, spaceToDepth
      * and depthToSpace.
@@ -546,6 +546,12 @@ export namespace ops {
          * incoming one at the named class. Composite; a GPU reads the one value.
          */
         classValue(values: SymbolicTensor, targets: SymbolicTensor): SymbolicTensor;
+        /**
+         * reduceSum, reduceMean or variance (`reduction`) of x cast to the float `dtype`: the
+         * reduction of cast(x, dtype). The compiler makes it of such a reduction where the cast
+         * widens bfloat16 to float32, so that a GPU's kernel reads x in its 16 bits. Composite.
+         */
+        reduceWidened(x: SymbolicTensor, reduction: "sum" | "mean" | "variance", axes?: number[] | null, keepDims?: boolean, dtype?: DTypeLike): SymbolicTensor;
         /**
          * Numbers uniform in [0, 1) as float32, of `shape` (which may hold BATCH): multiples of
          * 2^-24 from the counter-based generator Philox4x32-10. They are a pure function of the

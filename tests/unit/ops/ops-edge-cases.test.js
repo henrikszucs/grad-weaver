@@ -363,7 +363,7 @@ function everyOp() {
     const arranged = [
         ops.flip(x, [1, 2]), ops.roll(x, -1, 2), ops.pad(x, [0, 0, 1, 0, 2, 2], "reflect"), ops.pad(x, [0, 0, 1, 1, 0, 0], "constant", 2),
         ops.tile(x, [1, 2, 1]), ops.repeat(x, 2, 1), ops.stack([x, x], 3), ops.oneHot(ops.cast(x, "int8"), 3),
-        ops.classValue(x, ops.cast(ops.reduceMax(x, [2]), "int32"))
+        ops.classValue(x, ops.cast(ops.reduceMax(x, [2]), "int32")), ops.reduceWidened(ops.cast(x, "bfloat16"), "variance", [1], false, "float32")
     ].map((value) => ops.reduceSum(value)).reduce((a, b) => ops.add(a, b), ops.reduceSum(slices));
     // The other reductions, a scan, and normal random numbers.
     const scanned = [

@@ -16,6 +16,12 @@ const reduction = [
     { "name": "empty", "inputs": [x([0, 4])], "attrs": { "axes": [0] } }
 ];
 
+// reduceWidened's: each reduction it widens, over one axis and all, to float32 and float64.
+const widened = ["sum", "mean", "variance"].flatMap((reduction) => [
+    { "name": `${reduction}, one axis, edges`, "inputs": [edges([3, 9, 2])], "attrs": { reduction, "axes": [1], "dtype": "float32" } },
+    { "name": `${reduction}, all, kept`, "inputs": [x([4, 5])], "attrs": { reduction, "keepDims": true, "dtype": "float64" } }
+]);
+
 // The cases of argMax and argMin: ties (small whole numbers) and edge values.
 const pick = [
     { "name": "edges", "inputs": [edges([3, 9])], "attrs": { "axis": -1 } },
@@ -40,6 +46,7 @@ export const REDUCTION_CASES = [
     ["reduceAny", reduction],
     ["reduceAll", reduction],
     ["variance", reduction],
+    ["reduceWidened", widened],
     ["logSumExp", reduction],
     ["argMax", pick],
     ["argMin", pick],

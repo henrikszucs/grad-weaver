@@ -71,15 +71,20 @@ export function groupLayout(x, axes) {
 // The buffers of a group kernel's `inputCount` inputs, its scratch memory and its result.
 export const namesOf = (inputCount) => [...Array.from({ "length": inputCount }, (_, index) => `input${index}`), "scratch", "output0"];
 
+// The first input of a group kernel as a pass reads it: its buffer's element type (`storage`), and
+// `read(at)`, the WGSL of its element at `at` as f32. Float32's by default; a kernel of a narrower
+// input (reduceWidened's variance of bfloat16) gives its own, the same in every pass.
+export const F32_INPUT = Object.freeze({ "storage": "f32", "read": (at) => `input0[${at}]` });
+
 /**
  * One dispatch of a group kernel. Every dispatch of a kernel binds the same buffers: its float32
- * inputs, the kernel's scratch memory, then its result. Each is named once in every shader
- * (usesOf()), so that the layout WebGPU derives from the shader has them all: `head` holds the
- * lines that open main(), with those names, and `body` the rest of it.
+ * inputs (the first as `input0` says), the kernel's scratch memory, then its result. Each is named
+ * once in every shader (usesOf()), so that the layout WebGPU derives from the shader has them all:
+ * `head` holds the lines that open main(), with those names, and `body` the rest of it.
  */
-export function groupPass(inputCount, declarations, head, body, workgroups, count) {
+export function groupPass(inputCount, declarations, head, body, workgroups, count, input0 = F32_INPUT) {
     const lines = [
-        ...Array.from({ "length": inputCount }, (_, index) => `@group(0) @binding(${index}) var<storage, read> input${index}: array<f32>;`),
+        ...Array.from({ "length": inputCount }, (_, index) => `@group(0) @binding(${index}) var<storage, read> input${index}: array<${index === 0 ? input0.storage : "f32"}>;`),
         `@group(0) @binding(${inputCount}) var<storage, read_write> scratch: array<f32>;`,
         `@group(0) @binding(${inputCount + 1}) var<storage, read_write> output0: array<f32>;`,
         ...declarations,
@@ -92,9 +97,9 @@ export function groupPass(inputCount, declarations, head, body, workgroups, coun
 }
 
 // One invocation per item (a group, or an element), on a grid that fits the device.
-export function perItem(inputCount, items, body, maxWorkgroups) {
+export function perItem(inputCount, items, body, maxWorkgroups, input0 = F32_INPUT) {
     const { lines, workgroups } = perElement(items, maxWorkgroups, "item", usesOf(namesOf(inputCount)));
-    return groupPass(inputCount, [], lines, body, workgroups, items);
+    return groupPass(inputCount, [], lines, body, workgroups, items, input0);
 }
 
 /**
@@ -105,7 +110,7 @@ export function perItem(inputCount, items, body, maxWorkgroups) {
  * all the same, into its sums at once (one invocation a group left ResNet-50's normalizeGrad, of
  * 3136 elements a group, a few workgroups: 2.5 ms a dispatch on "cuda", 0.24 on "vulkan").
  */
-export function groupSums(layout, inputCount, { terms, setup = [], stats, partials }, maxWorkgroups) {
+export function groupSums(layout, inputCount, { terms, setup = [], stats, partials, input0 = F32_INPUT }, maxWorkgroups) {
     const { groups, size, chunks } = layout;
     const count = terms.length;
     const sums = terms.map((_, t) => `var sum${t} = 0.0;`);
@@ -120,9 +125,9 @@ export function groupSums(layout, inputCount, { terms, setup = [], stats, partia
             ...[...element, ...add].map((line) => `    ${line}`),
             "}",
             ...terms.map((_, t) => `scratch[${stats}u + g * ${count}u + ${t}u] = sum${t};`)
-        ], maxWorkgroups)];
+        ], maxWorkgroups, input0)];
     }
-    const sumsOf = { sums, add, element, terms, "into": chunks === 1 ? stats : partials };
+    const sumsOf = { sums, add, element, terms, "into": chunks === 1 ? stats : partials, input0 };
     const partial = layout.columns === null ? chunkPass(layout, inputCount, sumsOf, maxWorkgroups) : columnPass(layout, inputCount, sumsOf, maxWorkgroups);
     if (chunks === 1) {
         return [partial];
@@ -135,13 +140,13 @@ export function groupSums(layout, inputCount, { terms, setup = [], stats, partia
         ...terms.map((_, t) => `    sum${t} += scratch[${partials}u + w * ${count}u + ${t}u];`),
         "}",
         ...terms.map((_, t) => `scratch[${stats}u + g * ${count}u + ${t}u] = sum${t};`)
-    ], maxWorkgroups);
+    ], maxWorkgroups, input0);
     return [partial, combine];
 }
 
 // The pass that sums the chunks of the groups: a workgroup per group and chunk, the partial sums
 // (or, of one chunk, the sums) into scratch[into + (chunk * groups + g) * terms + t].
-function chunkPass(layout, inputCount, { sums, add, element, terms, into }, maxWorkgroups) {
+function chunkPass(layout, inputCount, { sums, add, element, terms, into, input0 }, maxWorkgroups) {
     const { groups, size, chunks } = layout;
     const count = terms.length;
     const items = groups * chunks;
@@ -171,12 +176,12 @@ function chunkPass(layout, inputCount, { sums, add, element, terms, into }, maxW
         "if (valid && local.x == 0u) {",
         ...terms.map((_, t) => `    scratch[${into}u + w * ${count}u + ${t}u] = partial[${t}u];`),
         "}"
-    ], [gridX, Math.ceil(items / gridX), 1], items);
+    ], [gridX, Math.ceil(items / gridX), 1], items, input0);
 }
 
 // The same of groups that are columns (columnsOf()): a workgroup per block of columns and chunk
 // of rows, each invocation a column along every rows-th row, the rows' sums added in a tree.
-function columnPass(layout, inputCount, { sums, add, element, terms, into }, maxWorkgroups) {
+function columnPass(layout, inputCount, { sums, add, element, terms, into, input0 }, maxWorkgroups) {
     const { groups, size } = layout;
     const { columns, rows, chunkRows, blocks, chunks } = layout.columns;
     const count = terms.length;
@@ -208,5 +213,5 @@ function columnPass(layout, inputCount, { sums, add, element, terms, into }, max
         "if (valid && row == 0u) {",
         ...terms.map((_, t) => `    scratch[${into}u + (k * ${groups}u + g) * ${count}u + ${t}u] = partial[local.x * ${count}u + ${t}u];`),
         "}"
-    ], [gridX, Math.ceil(items / gridX), 1], items);
+    ], [gridX, Math.ceil(items / gridX), 1], items, input0);
 }

@@ -10,6 +10,7 @@ import "../../../src/backend/js/index.js";
 import { canGenerate } from "../../../src/backend/js/emit.js";
 import { gradients } from "../../../src/core/compiler/autodiff.js";
 import { fuse } from "../../../src/core/compiler/fusion.js";
+import { rewriteProgram } from "../../../src/core/compiler/rewrite.js";
 import { DEVICE, HOST, place } from "../../../src/core/compiler/placement.js";
 import { buildProgram } from "../../../src/core/compiler/program/index.js";
 import { BATCH } from "../../../src/core/graph/batch.js";
@@ -209,6 +210,36 @@ test("on a GPU, an element-wise composite op is worked out again for its gradien
     assert.equal(kept.instructions.filter((unit) => unit.fused && unit.members.some((member) => member.op === "tanh")).length, 1);
     // Worked out twice, the values are the same: the compiled step is the interpreter's.
     runBoth(graph, step, { "x": [[0.5, -1, 2, -0, NaN, 3, -4, 0.25], [2, 4]] });
+});
+
+test("on a GPU, a bfloat16 batch normalization's statistics read x's 16 bits, and its gradient works x̂ out again from them", () => {
+    // As a precision plan makes it: x in bfloat16, cast to float32 for the layer, its mean and
+    // variance (reduce-widened rewrites them to read x), normalizeWith, and its gradient, which
+    // works the normalized x out again (recomputed) through a copy of the cast of its own.
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 4, 3], "bfloat16");
+    const wide = ops.cast(x, "float32");
+    const scale = ops.read(graph.addVariable("scale", [3]));
+    const offset = ops.read(graph.addVariable("offset", [3]));
+    const [mean, variance] = [ops.reduceMean(wide, [0, 1]), ops.variance(wide, [0, 1])];
+    const y = ops.relu(ops.normalizeWith(wide, scale, offset, mean, ops.add(variance, 1e-3), [0, 1]));
+    // The next layer reads its bfloat16 cast, as in a bfloat16 model.
+    const next = ops.cast(ops.matmul(ops.cast(y, "bfloat16"), ops.constant(new Float32Array(9).fill(0.5), [3, 3], "bfloat16")), "float32");
+    const loss = ops.reduceSum(ops.mul(next, next));
+    const step = { "fetches": [loss, ...gradients(graph, ops, loss, [scale, offset])] };
+    // What a GPU keeps (it has kernels for them).
+    const keeps = new Set(["normalizeWith", "variance", "reduceWidened"]);
+    const built = buildProgram(graph, step, { "lower": (description) => !keeps.has(description.op), "recompute": true });
+    const program = fuse(rewriteProgram(built, { "canRun": (description) => keeps.has(description.op) }), () => true);
+    // The mean and the variance read x as it is (and so does the loss's sum of its bfloat16 cast).
+    const xIndex = program.values.findIndex((value) => value.kind === "input" && value.name === "x");
+    assert.deepEqual(program.instructions.filter((unit) => unit.op === "reduceWidened" && unit.inputs[0] === xIndex).map((unit) => unit.attrs.reduction).sort(), ["mean", "variance"]);
+    // The forward pass's kernel writes no float32 value of x's shape for the backward pass: the
+    // cast and x̂ are worked out again there (what it writes: the bfloat16 result, relu's mask).
+    const forward = program.instructions.find((unit) => unit.fused && unit.members.some((member) => member.op === "normalizeWith"));
+    assert.deepEqual(forward.outputs.map((index) => program.values[index].dtype).sort(), ["bfloat16", "bool"]);
+    assert.ok(program.instructions.some((unit) => unit.fused && unit.members.some((member) => member.op === "cast" && member.recomputed)), "a recomputed cast of x in the backward pass");
+    runBoth(graph, step, { "x": [[0.5, -1, 2, -0, 3, -4, 0.25, 1.5, -2, 0, 1, 2, 0.5, 4, -1, 2.5, 3, -3, 1, 0, 2, -0.5, 1, 1], [2, 4, 3], "bfloat16"] });
 });
 
 test("an element-wise op takes a broadcast input as it was, where its result keeps its shape", () => {

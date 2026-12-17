@@ -48,6 +48,15 @@ export function buildProgram(graph, { fetches = [], assigns = [] }, { lower = ()
         if (typeof simplest === "number") {
             return simplest;
         }
+        // Recomputed work reads a cast of the forward pass's through a copy of its own, so that it
+        // reads the narrower value (a bfloat16 model's x, kept anyway), where the forward pass's
+        // kernel would write the wider one out for it.
+        if (recomputed && simplest.inputs !== undefined) {
+            simplest.inputs = simplest.inputs.map((index) => {
+                const made = program.producerOf(index);
+                return made?.op === "cast" && !made.recomputed ? add("cast", made.version, made.attrs, made.inputs, program.values[index], made.scopes[0] ?? null, true) : index;
+            });
+        }
         return fold(program, simplest, output) ?? program.addInstruction(simplest, version, output, scope, recomputed);
     };
 

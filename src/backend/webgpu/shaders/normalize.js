@@ -4,26 +4,27 @@
 // decomposition. Other dtypes are lowered to the decomposition by the compiler.
 
 import { sizeOf } from "../../../core/graph/shape.js";
-import { broadcastSteps, exactF32, gridFor, offsetExpression, usesOf } from "../wgsl/index.js";
-import { groupLayout, groupPass, groupSums, namesOf, perItem } from "./groups.js";
+import { broadcastSteps, exactF32, gridFor, offsetExpression, shaderFor, usesOf } from "../wgsl/index.js";
+import { F32_INPUT, groupLayout, groupPass, groupSums, namesOf, perItem } from "./groups.js";
 import { momentsPasses } from "./moments.js";
 
 // The sums for the mean and the variance of each group of input0: of x into scratch[0 ...], and
 // of the squared distances from the mean into scratch[groups ...]; partial sums after them. Groups
 // that a workgroup or more sum take one pass (moments.js); small ones, which one invocation sums
 // from what the cache holds, two.
-function statisticsPasses(layout, inputCount, maxWorkgroups) {
+function statisticsPasses(layout, inputCount, maxWorkgroups, input0 = F32_INPUT) {
     const partials = 2 * layout.groups;
     if (layout.columns !== null || layout.chunks > 1) {
-        return momentsPasses(layout, inputCount, { "stats": 0, partials }, maxWorkgroups);
+        return momentsPasses(layout, inputCount, { "stats": 0, partials, input0 }, maxWorkgroups);
     }
     return [
-        ...groupSums(layout, inputCount, { "terms": ["input0[at]"], "stats": 0, partials }, maxWorkgroups),
+        ...groupSums(layout, inputCount, { "terms": [input0.read("at")], "stats": 0, partials, input0 }, maxWorkgroups),
         ...groupSums(layout, inputCount, {
             "terms": ["deviation * deviation"],
-            "setup": [`let deviation = input0[at] - scratch[g] / ${layout.size}.0;`],
+            "setup": [`let deviation = ${input0.read("at")} - scratch[g] / ${layout.size}.0;`],
             "stats": layout.groups,
-            partials
+            partials,
+            input0
         }, maxWorkgroups)
     ];
 }
@@ -36,7 +37,7 @@ function statisticsPasses(layout, inputCount, maxWorkgroups) {
 // shakespeare's sizes (the inference-speed plan).
 const GROUP_WIDTH = 64;
 
-function smallGroupPass(layout, inputCount, apply, maxWorkgroups, each = true) {
+function smallGroupPass(layout, inputCount, apply, maxWorkgroups, each = true, input0 = F32_INPUT) {
     const grid = gridFor(layout.groups, 1, maxWorkgroups);
     const over = (lines) => [
         "if (valid) {",
@@ -62,16 +63,16 @@ function smallGroupPass(layout, inputCount, apply, maxWorkgroups, each = true) {
         `let valid = g < ${layout.groups}u;`,
         `let base = ${layout.base};`,
         "var sum = 0.0;",
-        ...over(["sum += input0[at];"]),
+        ...over([`sum += ${input0.read("at")};`]),
         ...total("sum"),
         `let mean = partial[0] / ${layout.size}.0;`,
         "workgroupBarrier();",
         "var squares = 0.0;",
-        ...over(["let deviation = input0[at] - mean;", "squares += deviation * deviation;"]),
+        ...over([`let deviation = ${input0.read("at")} - mean;`, "squares += deviation * deviation;"]),
         ...total("squares"),
         `let variance = partial[0] / ${layout.size}.0;`,
         ...(each ? over(apply) : ["if (valid && local.x == 0u) {", ...apply.map((line) => `    ${line}`), "}"])
-    ], grid.workgroups, layout.groups);
+    ], grid.workgroups, layout.groups, input0);
 }
 
 // Scratch memory of a group kernel, in bytes: `perGroup` sums of each group, and the partial
@@ -85,13 +86,16 @@ export function variancePasses(node, target) {
     const [x] = node.inputs;
     const layout = groupLayout(x, node.attrs.axes);
     const value = layout.size === 0 ? "bitcast<f32>(0x7fc00000u | (item & 0u))" : `scratch[${layout.groups}u + item] / ${layout.size}.0`;
+    // x as it is stored, widened as it is read: float32, or the bfloat16 of reduceWidened's variance.
+    const shader = shaderFor(target);
+    const input0 = x.dtype === "float32" ? F32_INPUT : { "storage": shader.layout(x.dtype).storage, "read": (at) => shader.load(`input0[${at}]`, x.dtype) };
     if (layout.chunks === 1 && layout.columns === null && layout.size > 0) {
-        return { "passes": [smallGroupPass(layout, 1, ["output0[g] = variance;"], target.maxWorkgroups, false)], "scratch": 4 };
+        return { "passes": [smallGroupPass(layout, 1, ["output0[g] = variance;"], target.maxWorkgroups, false, input0)], "scratch": 4 };
     }
     return {
         "passes": [
-            ...statisticsPasses(layout, 1, target.maxWorkgroups),
-            perItem(1, layout.groups, [`output0[item] = ${value};`], target.maxWorkgroups)
+            ...statisticsPasses(layout, 1, target.maxWorkgroups, input0),
+            perItem(1, layout.groups, [`output0[item] = ${value};`], target.maxWorkgroups, input0)
         ],
         "scratch": scratchOf(layout, 2, 3)
     };

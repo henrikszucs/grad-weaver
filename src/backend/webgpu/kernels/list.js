@@ -6,6 +6,17 @@
 
 import { argMaxPasses, attentionGradPasses, attentionPasses, broadcastShader, classValueShader, concatPasses, conv2dKernelGradientShader, conv2dKernelGradientTiledPasses, conv2dShader, conv2dTransposeShader, convPhasesPasses, convPhasesTake, convSplitPasses, convSplitPays, convTiledShader, cumulativeSumPasses, gatherRowsShader, indexAddListedPasses, indexAddListsPay, indexAddShader, indexSelectShader, logSumExpRowsShader, logSumExpSharedPays, logSumExpSharedShader, matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays, maxPoolGradPasses, maxPoolShader, normalizeGradPasses, normalizePasses, randomUniformShader, reduceMaxGradShader, reducePasses, reduceSplitPasses, resampleShader, scatterAddListedPasses, scatterAddListsPay, scatterAddShader, sliceShader, softmaxRowsPasses, softmaxSharedPays, softmaxSharedShader, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
 
+// reduceWidened (ops/definitions/composite/reduce.js) as the reduction it widens, whose passes read
+// x in its own dtype: variance's groups, or the split or the generated sum.
+const WIDENED = { "sum": "reduceSum", "mean": "reduceMean", "variance": "variance" };
+function widenedPasses(node, target) {
+    const reduction = { ...node, "op": WIDENED[node.attrs.reduction] };
+    if (reduction.op === "variance") {
+        return variancePasses(reduction, target);
+    }
+    return splitPays(reduction) ? reduceSplitPasses(reduction, target) : reducePasses(reduction, target);
+}
+
 /** The kernels of the shaders of ../shaders/ for `backend`, made with its kernel helpers. */
 export function shaderKernels({ backend, passesKernel, shaderKernel }) {
     const kernels = [];
@@ -81,6 +92,7 @@ export function shaderKernels({ backend, passesKernel, shaderKernel }) {
     add({ "name": `${backend}.softmax.rows`, ...passesKernel("softmax", softmaxRowsPasses), "dtypes": ["float32"] });
     add({ "name": `${backend}.logSoftmax.rows`, ...passesKernel("logSoftmax", softmaxRowsPasses), "dtypes": ["float32"] });
     add({ "name": `${backend}.variance.groups`, ...passesKernel("variance", variancePasses), "dtypes": ["float32"] });
+    add({ "name": `${backend}.reduceWidened.passes`, ...passesKernel("reduceWidened", widenedPasses), "dtypes": ["float32"] });
     add({ "name": `${backend}.normalize.groups`, ...passesKernel("normalize", normalizePasses), "dtypes": ["float32"] });
     add({ "name": `${backend}.normalizeGrad.groups`, ...passesKernel("normalizeGrad", normalizeGradPasses), "dtypes": ["float32"] });
     add({ "name": `${backend}.reduceMaxGrad.groups`, ...shaderKernel("reduceMaxGrad", reduceMaxGradShader), "dtypes": ["float32"] });

@@ -20,6 +20,7 @@ export const GRADIENT_EXEMPT = Object.freeze({
     "randomNormal": "its input is a step number",
     "stopGradient": "its gradient is 0, by design",
     "cast": "straight through: a rounding's gradient is taken as 1",
+    "reduceWidened": "its cases cast to float32, which rounds the check's float64 inputs, as cast does (tests/unit/ops/autodiff.test.js checks it widened to float64)",
     "fakeQuantize": "straight through, as a cast",
     "quantize": "its results are codes, through which no gradient flows"
 });

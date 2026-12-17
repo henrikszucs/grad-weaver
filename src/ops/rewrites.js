@@ -4,7 +4,8 @@
 // the product, which saves a pass over the result and the memory of the values in between. And
 // a matrix product of transposes as one op, `matmulTransposed`, whose kernel reads them as they
 // are, without the copies that transpose makes. And a product of a quantized weight as one op,
-// `dequantizedDense` or `dequantizedMatmul`, whose kernel reads the codes and their scale.
+// `dequantizedDense` or `dequantizedMatmul`, whose kernel reads the codes and their scale. And a
+// reduction of bfloat16 widened to float32, `reduceWidened`, whose kernel reads the 16 bits.
 //
 // In a training step this needs relu's gradient to use its result, not its input (see relu in
 // ops/definitions/elementwise.js): otherwise the backward pass would use the value before the
@@ -126,5 +127,24 @@ registerRewrite({
     "match": (instruction, view) => {
         const dequantized = instruction.op === "matmul" ? dequantizedOf(instruction.inputs[1], view) : null;
         return dequantized && { "nodes": [instruction], "inputs": [instruction.inputs[0], ...dequantized.inputs], "attrs": instruction.attrs };
+    }
+});
+
+// A reduction of bfloat16 widened to float32 by a cast (reduceSum, reduceMean, variance): the
+// reduction alone is replaced, by reduceWidened (ops/definitions/composite/reduce.js), which reads
+// the cast's input; the cast stays for whatever else reads it (element-wise work, whose kernels
+// take it in) and goes where nothing does. A batch normalization of a bfloat16 model wrote its
+// input out in float32 for its statistics to read.
+const WIDENED = { "reduceSum": "sum", "reduceMean": "mean", "variance": "variance" };
+registerRewrite({
+    "name": "reduce-widened",
+    "replacement": "reduceWidened",
+    "match": (instruction, view) => {
+        const cast = Object.hasOwn(WIDENED, instruction.op) ? view.producer(instruction.inputs[0]) : undefined;
+        if (cast?.op !== "cast" || view.values[cast.inputs[0]].dtype !== "bfloat16" || view.values[cast.output].dtype !== "float32") {
+            return null;
+        }
+        const { axes, keepDims } = instruction.attrs;
+        return { "nodes": [instruction], "inputs": [cast.inputs[0]], "attrs": { "reduction": WIDENED[instruction.op], axes, keepDims, "dtype": "float32" } };
     }
 });

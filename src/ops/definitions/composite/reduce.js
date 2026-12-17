@@ -1,5 +1,6 @@
 // Reductions made of reduceMax and argMax (ops/definitions/reduce.js): reduceMin and argMin, of
-// the values in reverse order; logSumExp; reduceAny and reduceAll, of bools.
+// the values in reverse order; logSumExp; reduceAny and reduceAll, of bools; and reduceWidened, a
+// reduction of a value cast to a wider float, which a rewrite makes for the GPUs.
 
 import { getDType, integerRange } from "../../../core/dtype/index.js";
 import { defineOp } from "../../registry.js";
@@ -105,4 +106,37 @@ defineOp({
     "shape": reducedShape,
     "dtype": () => "bool",
     "decompose": (ops, [x], { axes, keepDims }) => ops.logicalNot(ops.reduceMax(ops.logicalNot(truths(ops, x)), axes, keepDims))
+});
+
+// The reductions that reduceWidened takes, by its `reduction`.
+const WIDENED = { "sum": "reduceSum", "mean": "reduceMean", "variance": "variance" };
+
+/**
+ * reduceSum, reduceMean or variance (`reduction`: "sum", "mean", "variance") of x widened to the
+ * float `dtype`: the reduction of cast(x, dtype). Not for models to write: the rewrite
+ * "reduce-widened" (ops/rewrites.js) makes it of such a reduction where the cast widens bfloat16
+ * to float32 exactly, so that a GPU's kernel reads x in its 16 bits and widens each value as it
+ * reads it, where the float32 copy was written out for the reduction to read (a batch
+ * normalization's statistics of a bfloat16 model: 1.4 ms of ResNet-50's step in copies).
+ */
+defineOp({
+    "name": "reduceWidened",
+    "inputs": ["x"],
+    "attrs": { ...REDUCTION_ATTRS, "reduction": { "type": "string" }, "dtype": { "type": "dtype" } },
+    "args": ["reduction", "axes", "keepDims", "dtype"],
+    "shape": ([x], attrs) => {
+        if (!Object.hasOwn(WIDENED, attrs.reduction)) {
+            throw new TypeError(`reduceWidened takes a reduction of "sum", "mean" or "variance", not "${attrs.reduction}".`);
+        }
+        return reducedShape([x], attrs);
+    },
+    "dtype": (_, { dtype }) => {
+        if (getDType(dtype).kind !== "float") {
+            throw new TypeError(`reduceWidened widens to a float, not ${dtype}.`);
+        }
+        return dtype;
+    },
+    // Its kernels read bfloat16 and sum in float32.
+    "kernelInputs": ([x], output) => x === "bfloat16" && output === "float32",
+    "decompose": (ops, [x], { reduction, axes, keepDims, dtype }) => ops[WIDENED[reduction]](ops.cast(x, dtype), axes, keepDims)
 });

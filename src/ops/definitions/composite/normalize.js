@@ -124,7 +124,8 @@ function xGradient(ops, { x, scale, mean, spread, g, normalized, axes }) {
     const count = reducedCount(ops, x, axes, g.dtype);
     const sumOf = (value) => ops.div(ops.reduceSum(value, axes, true), count);
     const reciprocal = ops.div(1, ops.sqrt(spread));
-    const y = ops.mul(ops.sub(mean, x), ops.neg(reciprocal));
+    const negated = ops.neg(reciprocal);
+    const y = x.graph.recompute(() => ops.mul(ops.sub(mean, x), negated));
     return ops.mul(ops.mul(scale, reciprocal), ops.sub(ops.sub(g, sumOf(g)), ops.mul(y, sumOf(ops.mul(g, normalized)))));
 }
 
@@ -154,7 +155,10 @@ defineOp({
     },
     "decompose": (ops, [x, scale, offset, mean, spread]) => ops.add(ops.mul(ops.div(ops.sub(x, mean), ops.sqrt(spread)), scale), offset),
     "grad": (ops, [x, scale, offset, mean, spread], outputs, [g], { axes }) => {
-        const normalized = ops.div(ops.sub(x, mean), ops.sqrt(spread));
+        // Worked out again from x in the backward pass's kernels (on a GPU), not kept; what is one
+        // value a group is not (it joins the other work of the groups).
+        const deviation = ops.sqrt(spread);
+        const normalized = x.graph.recompute(() => ops.div(ops.sub(x, mean), deviation));
         const scaleGradient = unbroadcast(ops, ops.mul(g, normalized), scale.shape);
         const offsetGradient = unbroadcast(ops, g, offset.shape);
         return [xGradient(ops, { x, scale, mean, spread, g, normalized, axes }), scaleGradient, offsetGradient, null, null];

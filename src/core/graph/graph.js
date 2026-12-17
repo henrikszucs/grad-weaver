@@ -66,9 +66,25 @@ export class Graph {
     // a model) that emits the nodes. Lets tools show which layer a node belongs to.
     scope = null;
     // Recorded on every node added while it is set: true for the ops that autodiff emits again to
-    // work out an element-wise op's values for its gradient (core/compiler/autodiff.js), which
+    // work out an element-wise op's values for its gradient (core/compiler/autodiff.js), or that a
+    // gradient rule emits to work out a value of the forward pass again (recompute()), which
     // buildProgram() keeps apart from the forward pass's.
     recomputing = false;
+
+    /**
+     * The value that `emit()` returns, its ops marked as worked out again for a gradient (see
+     * `recomputing`): a gradient rule's own copy of a forward value, made in the backward pass's
+     * kernel on a GPU rather than kept from the forward pass.
+     */
+    recompute(emit) {
+        const before = this.recomputing;
+        this.recomputing = true;
+        try {
+            return emit();
+        } finally {
+            this.recomputing = before;
+        }
+    }
     // What the float sums of products made here without an `accumulate` of their own are added up
     // in (ops/definitions/linalg.js ACCUMULATE): null for the op's default, or "float32" (the
     // compile option `accumulate`, set where a model is built).
