@@ -89,9 +89,14 @@ export function fuse(program, canFuse, { keyOf = () => null, limitOf = () => Inf
         groupOf.set(instruction.output, group);
     }
 
-    // Values that leave the program, or that an instruction of another group reads.
+    // Values that leave the program, or that an instruction of another group reads; not `dim`,
+    // which reads a value's shape alone (a batch normalization's gradient counts its samples so,
+    // whose normalized float32 values its forward kernel wrote out for it, read by nothing).
     const escaping = new Set([...program.fetches, ...program.assigns.map((assign) => assign.value)]);
     for (const instruction of instructions) {
+        if (instruction.op === "dim") {
+            continue;
+        }
         for (const input of instruction.inputs) {
             if (groupOf.has(input) && groupOf.get(input) !== groupOf.get(instruction.output)) {
                 escaping.add(input);

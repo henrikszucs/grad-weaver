@@ -522,3 +522,23 @@ test("a composite op that only the device has a kernel for is kept on a device w
     // On the host it is lowered: "js" has no kernel of its own for it.
     assert.equal(new Sides({ "backend": "js", "device": { "features": new Set() }, "overrides": {}, "fusion": false }).keepsComposite(description("float32")), false);
 });
+
+test("a value that only dim reads stays inside its fused group, and dim still counts its shape", () => {
+    // dim reads a value's shape alone: a batch normalization's gradient counted its samples from
+    // the normalized float32 values, which the forward kernel then wrote out for nothing.
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 3]);
+    const normalized = ops.exp(x);
+    const next = ops.neg(normalized);
+    const count = ops.cast(ops.dim(normalized, 0), "float32");
+    const fetches = [next, count];
+    const [group] = fuse(buildProgram(graph, { fetches }), () => true).instructions.filter((unit) => unit.fused && unit.members.some((member) => member.op === "exp"));
+    assert.deepEqual(group.outputs.length, 1, "the group writes only what another unit reads");
+    const executable = new Executable(graph, { fetches }, { "backend": CPU.name, device });
+    const feeds = { "x": new Tensor([1, -2, 0.5, 3, 0, -1], [2, 3]) };
+    const results = executable.run({ feeds });
+    assert.deepEqual(Array.from(results[1][VALUES]), [2]);
+    assert.deepEqual(Array.from(results[0][VALUES]), Array.from(run(graph, { feeds, fetches })[0][VALUES]));
+    results.forEach((tensor) => tensor.dispose());
+    executable.dispose();
+});
