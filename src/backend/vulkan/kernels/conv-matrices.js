@@ -2,8 +2,9 @@
 // matrix units: the template of matrix-template.js with an image unfolded into rows of patches as
 // it loads (implicit GEMM, as ../../webgpu/shaders/conv-tiled.js reads them). Images are [batch, height, width, channels],
 // kernels [height, width, in, out], so a chunk of 8 channels of one tap lies in 8 neighbouring
-// values: both counts of channels must be multiples of 8 (not ResNet's first layer's 3), and of one
-// group.
+// values: both counts of channels must be multiples of 8, but the image's of conv2d and its kernel's
+// gradient, read a value at a time where they are not (conv-words.js: ResNet's first layer's 3);
+// and of one group.
 // - conv2d: [positions (b, oh, ow), (i, j, c) of a patch] x the kernel as [(i, j, c), out]
 // - conv2dTranspose, conv2d's gradient with respect to its image: [positions (b, h, w) of the
 //   result, (i, j, o)] x the kernel [i, j, c, o] read as [(i, j, o), c], each tap's out channels
@@ -14,6 +15,7 @@
 
 import { convolutionGeometry } from "../../gpu/geometry.js";
 import { convPhasesMatricesPass, convPhasesMatricesTake } from "./conv-phases-matrices.js";
+import { imageWordsOperand, positionsWordsOperand } from "./conv-words.js";
 import { layoutOf } from "../dtypes.js";
 import { operandOf } from "./matrix-product.js";
 import { matricesPasses } from "./matrix-passes.js";
@@ -44,7 +46,7 @@ export function convMatricesTake(node, device) {
     const { M, N, K, inChannels, outChannels } = sizesOf(node);
     return node.attrs.groups === 1 && node.inputs.every((input) => input.dtype === node.output.dtype)
         && device.target.subgroupSize === SUBGROUP && layoutOf(node.output.dtype, device.target)?.bytes === 2
-        && inChannels % 8 === 0 && outChannels % 8 === 0 && M > 0 && N > 0 && K > 0
+        && (inChannels % 8 === 0 || (node.op !== "conv2dTranspose" && device.target.int16)) && outChannels % 8 === 0 && M > 0 && N > 0 && K > 0
         && Math.ceil(M / BM) <= MAX_WORKGROUPS && Math.ceil(N / BN) <= MAX_WORKGROUPS;
 }
 
@@ -151,7 +153,8 @@ export function convMatricesPasses(node, target) {
     const { M, N, K, transposed } = sizes;
     if (node.op === "conv2dKernelGradient") {
         const gradient = operandOf("b", { M, K, N, "aT": false, "bT": false, "batched": false });
-        return matricesPasses(target, { "dtype": node.output.dtype, M, N, K, "count": 1, "operands": [positionsOperand(node, sizes), gradient], "byRows": M < N, "pipelined": target.capability !== undefined });
+        const positions = sizes.inChannels % 8 === 0 ? positionsOperand(node, sizes) : positionsWordsOperand(node, sizes, tileOf("a", true, N));
+        return matricesPasses(target, { "dtype": node.output.dtype, M, N, K, "count": 1, "operands": [positions, gradient], "byRows": M < N, "pipelined": target.capability !== undefined });
     }
     if (convPhasesMatricesTake(node)) {
         return { "passes": [convPhasesMatricesPass(node, target, target.capability !== undefined)], "scratch": 0 };
@@ -159,5 +162,5 @@ export function convMatricesPasses(node, target) {
     const kernel = transposed ? kernelTransposedOperand(sizes) : operandOf("b", { M, K, N, "aT": false, "bT": false, "batched": false });
     // The image is mostly the larger: workgroups go along the kernel first, sharing a tile of the
     // image, so that it is read once, the kernel's tiles kept by L2 (as matmul's, matrix-product.js).
-    return matricesPasses(target, { "dtype": node.output.dtype, M, N, K, "count": 1, "operands": [imageOperand(node, sizes), kernel], "byRows": M < N, "pipelined": target.capability !== undefined });
+    return matricesPasses(target, { "dtype": node.output.dtype, M, N, K, "count": 1, "operands": [transposed || sizes.inChannels % 8 === 0 ? imageOperand(node, sizes) : imageWordsOperand(node, sizes, tileOf("a", false, N)), kernel], "byRows": M < N, "pipelined": target.capability !== undefined });
 }

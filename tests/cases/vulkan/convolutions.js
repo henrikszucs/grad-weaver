@@ -2,7 +2,8 @@
 // the matrix units (src/backend/vulkan/kernels/conv-matrices.js, on matrix-template.js), against
 // float32's in the interpreter of the same values: strides, both paddings, dilations, a 7 x 7
 // kernel and a 1 x 1 of more out channels than a tile, of sizes that are not of the kernel's tiles,
-// strided transposes by phases (conv-phases-matrices.js), one with phases that have no taps,
+// strided transposes by phases (conv-phases-matrices.js), one with phases that have no taps, an image
+// of 3 channels (conv-words.js: conv2d and its kernel's gradient; its transpose on the tiled kernel),
 // and a kernel's gradient whose sum is split into chunks. Each result within a rounding of the
 // dtype of the largest. Skipped where the device has no such matrices. Run in Node
 // by tests/vulkan/vulkan-convolutions.test.js, and on "cuda" by tests/cuda/cuda-convolutions.test.js.
@@ -23,6 +24,8 @@ const SHAPES = [
     [[1, 8, 8, 64], [1, 1, 64, 136], [1, 1], "valid", [1, 1]],
     [[2, 10, 10, 8], [3, 3, 8, 16], [1, 1], "valid", [2, 2]],
     [[2, 15, 15, 16], [7, 7, 16, 8], [2, 2], "same", [1, 1]],
+    // ResNet-50's first layer: 3 channels, read a value at a time (conv-words.js), a 7 x 7 kernel of stride 2.
+    [[2, 23, 22, 3], [7, 7, 3, 16], [2, 2], "same", [1, 1]],
     // A 1 x 1 kernel of stride 2 (ResNet-50's shortcuts): its transpose by phases, three of four without taps.
     [[2, 9, 10, 16], [1, 1, 16, 24], [2, 2], "valid", [1, 1]],
     // 3 tiles of results, a sum of 4,096 positions: its kernel's gradient in 16 chunks.
@@ -81,7 +84,8 @@ const withMatrices = (dtype, test) => onResource({ "backend": gpuBackend.name, "
 for (const [dtype, tolerance] of [["bfloat16", 2 ** -7], ["float16", 2 ** -10]]) {
     for (const op of ["conv2d", "conv2dTranspose", "conv2dKernelGradient"]) {
         add(`${op} of ${dtype} on the matrix units: strides, paddings, dilations, kernels of 1 x 1 to 7 x 7, as float32's`, () => withMatrices(dtype, async (device) => {
-            for (const shape of SHAPES) {
+            // An image of channels not a multiple of 8: conv2d's and its kernel's gradient's alone.
+            for (const shape of SHAPES.filter(([image]) => op !== "conv2dTranspose" || image[3] % 8 === 0)) {
                 await compareOp(device, op, shape, dtype, tolerance);
             }
         }));
