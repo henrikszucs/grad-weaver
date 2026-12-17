@@ -4,10 +4,12 @@
 // atomics.js), with many workgroups and dispatches one after another that share their partial
 // sums and their count; and the split reductions and variances in one pass (src/backend/webgpu/
 // shaders/last-workgroup.js), in one level and two, as the interpreter (on "cuda" the variances
-// alone: its target's onePassSaves; its sums keep two passes). Run in Node by
+// alone: its target's onePassSaves; its sums keep two passes); and a batch normalization's mean and
+// variance in one kernel (src/core/compiler/statistics.js). Run in Node by
 // tests/vulkan/vulkan-split-sums.test.js, and on "cuda" by tests/cuda/cuda-split-sums.test.js.
 
 import { getResource } from "../../../src/backend/resources.js";
+import { BATCH } from "../../../src/core/graph/batch.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";
 import { compileWgsl } from "../../../src/backend/vulkan/wgsl/index.js";
 import { caseList, check, compare, gpuBackend, newGraph, same } from "../webgpu/checks.js";
@@ -96,11 +98,11 @@ add("atomics and the fence of the device's scope: the last of 4,096 workgroups a
 
 const values = (count, seed) => Array.from({ "length": count }, (_, k) => (((k * 7 + seed * 13) % 33) - 16) / 8);
 
-// The kernels of a step's plan, a line per unit.
-function kernelsOf(device, graph, step) {
-    const executable = new Executable(graph, step, { "backend": gpuBackend.name, device });
+// The kernels of a step's plan at a batch size, small work on the device too, a line per unit.
+function kernelsOf(device, graph, step, batch = undefined) {
+    const executable = new Executable(graph, step, { "backend": gpuBackend.name, device, "smallOnHost": false });
     try {
-        return executable.plan().nodes.map((node) => `${node.op}: ${node.kernel}`);
+        return executable.plan(batch).nodes.map((node) => `${node.op}: ${node.kernel}`);
     } finally {
         executable.dispose();
     }
@@ -119,7 +121,8 @@ add("split sums and variances in one pass, of columns and of long rows, in one l
         ops.reduceMax(ops.read(columns), [0, 1]),
         ops.variance(ops.read(columns), [0, 1]),
         ops.reduceMean(ops.read(wide), [0]),
-        ops.variance(ops.read(wide), [0]),
+        // Of another value than the mean's, which would join it in one kernel (the case below).
+        ops.variance(ops.mul(ops.read(wide), 2), [0]),
         ops.reduceSum(ops.read(rows), [1]),
         ops.variance(ops.read(rows), [1]),
         ops.reduceSum(ops.read(counts), [0])
@@ -138,4 +141,26 @@ add("split sums and variances in one pass, of columns and of long rows, in one l
     check(kernels.filter((line) => line.startsWith("variance:")).length === 3, `three variances: ${kernels.join("; ")}`);
     // Sums of float32 in another order: within a few roundings of their size; the integers exactly.
     await compare(device, graph, { fetches, assigns }, {}, { "backend": gpuBackend.name, "tolerance": (dtype) => (dtype === "int32" ? 0 : 2 ** -12) });
+}));
+
+add("a value's mean and variance over the same axes are one kernel, of float32 and of bfloat16, of columns and of rows, as the interpreter", () => onDevice(async (device) => {
+    const { graph, ops } = newGraph();
+    const columns = ops.input("columns", [BATCH, 8, 8, 64]);
+    const narrow = ops.cast(ops.input("narrow", [BATCH, 8, 8, 64], "bfloat16"), "float32");
+    const rows = ops.input("rows", [4, 6000]);
+    const fetches = [
+        ops.reduceMean(columns, [0, 1, 2]), ops.variance(columns, [0, 1, 2]),
+        ops.variance(narrow, [0, 1, 2]), ops.reduceMean(narrow, [0, 1, 2]),
+        ops.reduceMean(rows, [1], true), ops.variance(rows, [1], true)
+    ];
+    const batch = 16;
+    const kernels = kernelsOf(device, graph, { fetches }, batch);
+    check(kernels.filter((line) => line.endsWith(".statistics.moments")).length === 3, `three of one kernel each: ${kernels.join("; ")}`);
+    const feeds = {
+        "columns": [values(batch * 4096, 1).map((value) => value + 1000), [batch, 8, 8, 64]],
+        "narrow": [values(batch * 4096, 2), [batch, 8, 8, 64], "bfloat16"],
+        "rows": [values(24000, 3), [4, 6000]]
+    };
+    // Values near 1,000 keep the variance's accuracy (Welford's moments, not squares less a square).
+    await compare(device, graph, { fetches }, feeds, { "backend": gpuBackend.name, "tolerance": 2 ** -12, "smallOnHost": false });
 }));

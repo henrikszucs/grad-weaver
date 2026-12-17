@@ -154,10 +154,10 @@ export function momentsPasses(layout, inputCount, { stats, partials, input0 = F3
  * moments ({ n, mean, m2 }), run once a group. Of one chunk a group, by the workgroup of its block;
  * else by the last of its block's workgroups to finish (last-workgroup.js), which merges the chunks'
  * moments (stored as atomics, three a chunk and group) a chunk every `down`th invocation of a
- * group, then in its tree. Binds as groupPass() does, with the counters where there are chunks.
- * Returns { passes, scratch, constants }, as a kernel's build.
+ * group, then in its tree. Binds as groupPass() does, with the counters where there are chunks, and
+ * `outputs` results. Returns { passes, scratch, constants }, as a kernel's build.
  */
-export function momentsOnePass(layout, inputCount, { input0 = F32_INPUT, finish }, maxWorkgroups) {
+export function momentsOnePass(layout, inputCount, { input0 = F32_INPUT, finish, outputs = 1 }, maxWorkgroups) {
     const { groups, chunks } = layout;
     const walk = walkOf(layout, inputCount, maxWorkgroups);
     const { head, items, blocks, down, across } = walk;
@@ -167,7 +167,7 @@ export function momentsOnePass(layout, inputCount, { input0 = F32_INPUT, finish 
     if (chunks === 1) {
         lines.push(...finish(own, "g").map((line) => `    ${line}`), "}");
         // Scratch memory that the pass binds and does not use.
-        return { "passes": [groupPass(inputCount, SHARES, head, lines, walk.workgroups, items, input0)], "scratch": 4, "constants": [] };
+        return { "passes": [groupPass(inputCount, SHARES, head, lines, walk.workgroups, items, input0, false, outputs)], "scratch": 4, "constants": [] };
     }
     const at = (chunk) => `((${chunk}) * ${groups}u + g) * 3u`;
     const kept = (chunk) => [keepPartial(at(chunk), own.n, "f32"), keepPartial(`${at(chunk)} + 1u`, own.mean, "f32"), keepPartial(`${at(chunk)} + 2u`, own.m2, "f32")];
@@ -193,7 +193,7 @@ export function momentsOnePass(layout, inputCount, { input0 = F32_INPUT, finish 
     );
     const levels = levelsOf(blocks, chunks, down);
     return {
-        "passes": [groupPass(inputCount, [...SHARES, LAST_FLAG], head, lines, walk.workgroups, items, input0, true)],
+        "passes": [groupPass(inputCount, [...SHARES, LAST_FLAG], head, lines, walk.workgroups, items, input0, true, outputs)],
         "scratch": 12 * levels.chunks * groups,
         "constants": [levels.counters]
     };

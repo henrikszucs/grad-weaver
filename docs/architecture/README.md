@@ -56,8 +56,9 @@ src/
                            composite op's decomposition, as a graph of its own)
         compiler/          autodiff.js, fusion.js with fusion-order.js (the groups, and which needs which),
                            epilogues.js (products finished by the fused work after them), prologues.js
-                           (reductions that read through the fused work before them), siblings.js
-                           (small fused units of one shape merged),
+                           (reductions that read through the fused work before them), statistics.js
+                           (a value's mean and variance as one unit), siblings.js (small fused
+                           units of one shape merged),
                            placement.js, rewrite.js, diagnostics.js; program/: a graph
                            as a program (build-program.js, program-builder.js, simplify.js: the exact
                            simplifications, fold.js: constant folding, lower.js: composite ops lowered, reshapes.js:
@@ -229,7 +230,8 @@ src/
                            split sums, matrix-results.js: their
                            results written out, finished-products.js: products finished by the
                            element-wise work after them, reduction-prologues.js: split sums that work
-                           out the element-wise work before them, matrix-product.js and
+                           out the element-wise work before them, statistics.js: a value's mean and
+                           variance in one pass, matrix-product.js and
                            conv-matrices.js: matmul and the convolutions on it, conv-phases-matrices.js:
                            strided transposed convolutions by phases, conv-words.js: images of channels
                            not a multiple of 8, attention-matrices.js,

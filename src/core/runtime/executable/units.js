@@ -31,9 +31,10 @@ export function outputsOf(unit) {
 
 /**
  * The units a device plan runs for a unit of a step, at its batch size: a product finished by the
- * work of a group (compiler/epilogues.js), or a reduction of the work of one
- * (compiler/prologues.js), as one unit where the side's generator takes it at these shapes (its
- * finishes() or starts()), else the two apart, in order; any other unit as it is. `shapeOf`
+ * work of a group (compiler/epilogues.js), a reduction of the work of one (compiler/prologues.js),
+ * or a value's mean and variance (compiler/statistics.js), as one unit where the side's generator
+ * takes it at these shapes (its finishes(), starts() or joinsStatistics()), else the two apart, in
+ * order; any other unit as it is. `shapeOf`
  * resolves a value's shape into `shapes`, which the generator reads.
  */
 export function unitsAt(unit, { generator, device }, values, shapeOf, shapes) {
@@ -45,6 +46,11 @@ export function unitsAt(unit, { generator, device }, values, shapeOf, shapes) {
         [...unit.reduction.inputs, unit.reduction.output].forEach(shapeOf);
         unit.members.forEach((member) => shapeOf(member.output));
         return generator.starts(unit, values, shapes, device) ? [unit] : [unit.group, unit.reduction];
+    }
+    if (unit.statistics) {
+        const { mean, variance } = unit.statistics;
+        [...mean.inputs, mean.output, variance.output].forEach(shapeOf);
+        return generator.joinsStatistics(unit, values, shapes, device) ? [unit] : [mean, variance];
     }
     return [unit];
 }

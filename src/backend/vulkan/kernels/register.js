@@ -22,6 +22,7 @@ import { attentionMatricesPasses } from "./attention-matrices.js";
 import { convMatricesPasses, convMatricesTake } from "./conv-matrices.js";
 import { canFinish, emitFinished, finishes } from "./finished-products.js";
 import { canStart, emitStarted, starts } from "./reduction-prologues.js";
+import { canJoinStatistics, emitStatistics, joinsStatistics } from "./statistics.js";
 import { matricesTake, matrixProductPasses } from "./matrix-product.js";
 
 /** Registers the kernels for `backend`, whose devices take SPIR-V (pipeline()) and dispatch it. */
@@ -37,12 +38,17 @@ export function registerShaderKernels(backend) {
             if (group.reduction) {
                 return { ...emitStarted(group, values, shapes, device), "name": `${backend}.${group.reduction.op}.ofFused` };
             }
+            if (group.statistics) {
+                return { ...emitStatistics(group, values, shapes, device), "name": `${backend}.statistics.moments` };
+            }
             return emitElementwise(group, values, shapes, device);
         },
         canFinish,
         finishes,
         canStart,
         starts,
+        canJoinStatistics,
+        joinsStatistics,
         "computeDType": computeDTypeOf
     });
     // Every element-wise op the emitter knows also has a kernel of its own: a group of one. (One that

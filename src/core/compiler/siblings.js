@@ -24,7 +24,7 @@ const WINDOW = 48;
 export function mergeSiblings(fused, keyOf, limit) {
     const units = [...fused.instructions];
     const { values } = fused;
-    const plain = (unit) => unit !== null && unit.fused && !unit.product && !unit.reduction;
+    const plain = (unit) => unit !== null && unit.fused && !unit.product && !unit.reduction && !unit.statistics;
     const shapeOf = (unit) => values[unit.members[0].output].shape;
     let merged = false;
     for (let i = 0; i < units.length; i++) {
