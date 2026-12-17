@@ -176,11 +176,12 @@ test("atomics are relaxed loads, stores and atom of the GPU's scope (or the bloc
     assert.match(older, /atom\.shared\.add\.s32[\s\S]*ld\.volatile\.global\.u32[\s\S]*st\.volatile\.global\.u32[\s\S]*membar\.gl;[\s\S]*atom\.global\.add\.u32/);
 });
 
-test("work on each element of a matrix of sums is its function inlined for each of a lane's 8 registers, and sums made a left matrix 4 cvt.rn of pairs, without shared memory", () => {
+test("work on each element of a matrix of sums is its function inlined for each of a lane's 8 registers, sums made a left matrix 4 cvt.rn of pairs, rows reduced by shuffles across a row's 4 lanes, without shared memory", () => {
     const source = [
         "@group(0) @binding(0) var<storage, read_write> data: array<f32>;",
         "@group(0) @binding(1) var<storage, read> halves: array<u16>;",
         "fn weight(row: u32, column: u32, value: f32, other: f32, by: f32) -> f32 { return select(0.0, exp(value - by) * other, row <= column); }",
+        "fn larger(a: f32, b: f32) -> f32 { return max(a, b); }",
         "@compute @workgroup_size(32)",
         "fn main(@builtin(local_invocation_index) lane: u32) {",
         "    let a = subgroupMatrixLoad<subgroup_matrix_result<f32, 16, 16> >(&data, 0u, false, 16u);",
@@ -188,6 +189,7 @@ test("work on each element of a matrix of sums is its function inlined for each 
         "    let made = subgroupMatrixConvert<subgroup_matrix_left<bf16, 16, 16> >(subgroupMatrixElementwise(a, weight, b, data[512]));",
         "    let right = subgroupMatrixLoad<subgroup_matrix_right<bf16, 16, 16> >(&halves, 0u, false, 16u);",
         "    subgroupMatrixStore(&data, 768u, subgroupMatrixMultiply<subgroup_matrix_result<f32, 16, 16> >(made, right), false, 16u);",
+        "    subgroupMatrixStore(&data, 1024u, subgroupMatrixRowReduce(a, larger), false, 16u);",
         "}"
     ].join("\n");
     const target = { ...TARGET, "cooperativeMatrix": true, "bfloat16": true, "bfloat16Matrix": true, "matrixElements": true };
@@ -196,5 +198,6 @@ test("work on each element of a matrix of sums is its function inlined for each 
     const converted = ptx.match(/cvt\.rn\.bf16x2\.f32 %r\d+, %f\d+, %f\d+;/g) ?? [];
     assert.equal(converted.length, 4, "a register of two values for each pair");
     assert.match(ptx, /(cvt\.rn\.bf16x2\.f32 [^\n]+\n[\s\S]*){4}mma\.sync\.aligned\.m16n8k16\.row\.col\.f32\.bf16\.bf16\.f32 \{[^}]+\}, \{%r\d+, %r\d+, %r\d+, %r\d+\}/, "the left matrix's registers into mma.sync");
+    assert.equal((ptx.match(/shfl\.sync\.bfly\.b32 %f\d+, %f\d+, [12], 31, -1;/g) ?? []).length, 4, "each of a lane's two rows, across its 4 lanes");
     assert.doesNotMatch(ptx, /\.shared|bar\.sync/, "no shared memory, no barrier");
 });

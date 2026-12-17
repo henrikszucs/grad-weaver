@@ -4,7 +4,8 @@
 // src/backend/cuda/ptx/matrix-elements.js), on a device opened with them (its target's
 // matrixElements): a function of each element's row and column, of another matrix's element at the
 // same place and of a scalar, and sums converted to a left matrix of float16 or bfloat16, rounded
-// to nearest, then multiplied: each exact against the host. Skipped where the device has no such
+// to nearest, then multiplied, and rows reduced (subgroupMatrixRowReduce: their largest, their
+// sums): each exact against the host. Skipped where the device has no such
 // work. Run in Node by tests/vulkan/vulkan-matrix-elements.test.js, and on "cuda" by
 // tests/cuda/cuda-matrix-elements.test.js.
 
@@ -64,7 +65,7 @@ async function run(device, { type, helpers, body, a, b, count }) {
 }
 
 for (const type of ["f16", "bf16"]) {
-    add(`${type}: a function of each element of a matrix of sums, its row and column, another matrix's element and a scalar; the sums made a left matrix, rounded to nearest, and multiplied, as the host`, () => onResource({ "backend": gpuBackend.name, "options": {} }, async (resource) => {
+    add(`${type}: a function of each element of a matrix of sums, its row and column, another matrix's element and a scalar; the sums made a left matrix, rounded to nearest, and multiplied; rows reduced, as the host`, () => onResource({ "backend": gpuBackend.name, "options": {} }, async (resource) => {
         const { device } = getResource(resource);
         const flag = type === "f16" ? "cooperativeMatrix" : "bfloat16Matrix";
         if (!device.target.matrixElements || !device.target[flag]) {
@@ -77,7 +78,9 @@ for (const type of ["f16", "bf16"]) {
         const helpers = [
             "fn place(row: u32, column: u32, value: f32) -> f32 { return value + f32(row * 16u + column) * 4096.0; }",
             "fn masked(row: u32, column: u32, value: f32, other: f32, by: f32) -> f32 { return select(-value, value + other * by, row <= column); }",
-            "fn fine(row: u32, column: u32, value: f32) -> f32 { return value + f32(column + 1u) / 1024.0 + f32(row) / 8.0; }"
+            "fn fine(row: u32, column: u32, value: f32) -> f32 { return value + f32(column + 1u) / 1024.0 + f32(row) / 8.0; }",
+            "fn larger(a: f32, b: f32) -> f32 { return max(a, b); }",
+            "fn plus(a: f32, b: f32) -> f32 { return a + b; }"
         ].join("\n");
         // A and the identity in a, B in b: s = A x I and o = B x I are A and B in sums.
         const body = [
@@ -88,12 +91,17 @@ for (const type of ["f16", "bf16"]) {
             "    let m = subgroupMatrixElementwise(s, masked, o, 0.5);",
             `    subgroupMatrixStore(&c, ${AREA}u, subgroupMatrixMultiply<${result}>(subgroupMatrixConvert<${left}>(m), one), false, ${TILE}u);`,
             `    let f = subgroupMatrixConvert<${left}>(subgroupMatrixElementwise(s, fine));`,
-            `    subgroupMatrixStore(&c, ${2 * AREA}u, subgroupMatrixMultiply<${result}>(f, one), false, ${TILE}u);`
+            `    subgroupMatrixStore(&c, ${2 * AREA}u, subgroupMatrixMultiply<${result}>(f, one), false, ${TILE}u);`,
+            `    subgroupMatrixStore(&c, ${3 * AREA}u, subgroupMatrixRowReduce(s, larger), false, ${TILE}u);`,
+            `    subgroupMatrixStore(&c, ${4 * AREA}u, subgroupMatrixRowReduce(s, plus), false, ${TILE}u);`
         ].join("\n");
-        const c = await run(device, { type, helpers, body, "a": [...A, ...identity], "b": B, "count": 3 * AREA });
+        const c = await run(device, { type, helpers, body, "a": [...A, ...identity], "b": B, "count": 5 * AREA });
         const at = (k) => [Math.floor(k / TILE), k % TILE];
         same(c.slice(0, AREA), A.map((value, k) => value + (at(k)[0] * TILE + at(k)[1]) * 4096), "each element given its row and column");
         same(c.slice(AREA, 2 * AREA), A.map((value, k) => (at(k)[0] <= at(k)[1] ? value + B[k] * 0.5 : -value)), "another matrix's element and a scalar, converted and multiplied by the identity");
-        same(c.slice(2 * AREA), A.map((value, k) => ROUND[type](Math.fround(value + (at(k)[1] + 1) / 1024 + at(k)[0] / 8))), `values rounded to nearest in ${type}`);
+        same(c.slice(2 * AREA, 3 * AREA), A.map((value, k) => ROUND[type](Math.fround(value + (at(k)[1] + 1) / 1024 + at(k)[0] / 8))), `values rounded to nearest in ${type}`);
+        const rowOf = (k) => A.slice(at(k)[0] * TILE, (at(k)[0] + 1) * TILE);
+        same(c.slice(3 * AREA, 4 * AREA), A.map((_, k) => Math.max(...rowOf(k))), "each element its row's largest");
+        same(c.slice(4 * AREA), A.map((_, k) => rowOf(k).reduce((sum, value) => sum + value, 0)), "each element its row's sum");
     }));
 }

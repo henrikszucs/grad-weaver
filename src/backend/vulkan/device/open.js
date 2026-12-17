@@ -25,7 +25,7 @@ export function openDevice(driver, physical, wanted) {
     const has = (name) => (features.includes(name) ? 1 : 0);
     const matrices = has("cooperativeMatrix") | has("bfloat16Matrix") | has("matrixElements");
     const matrix = matrices ? structure("VkPhysicalDeviceCooperativeMatrixFeaturesKHR", { "cooperativeMatrix": 1 }) : null;
-    const matrix2 = has("matrixElements") ? structure("VkPhysicalDeviceCooperativeMatrix2FeaturesNV", { "pNext": matrix, "cooperativeMatrixConversions": 1, "cooperativeMatrixPerElementOperations": 1 }) : null;
+    const matrix2 = has("matrixElements") ? structure("VkPhysicalDeviceCooperativeMatrix2FeaturesNV", { "pNext": matrix, "cooperativeMatrixReductions": 1, "cooperativeMatrixConversions": 1, "cooperativeMatrixPerElementOperations": 1 }) : null;
     const bfloat16 = has("bfloat16") | has("bfloat16Matrix") ? structure("VkPhysicalDeviceShaderBfloat16FeaturesKHR", { "pNext": matrix2 ?? matrix, "shaderBFloat16Type": 1, "shaderBFloat16CooperativeMatrix": has("bfloat16Matrix") }) : null;
     const v12 = structure("VkPhysicalDeviceVulkan12Features", {
         "pNext": bfloat16 ?? matrix2 ?? matrix,

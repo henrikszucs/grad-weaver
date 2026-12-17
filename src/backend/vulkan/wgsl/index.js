@@ -27,7 +27,7 @@ const CAPABILITIES = {
     "bf16": [Capability.BFloat16TypeKHR], "matrix": [Capability.CooperativeMatrixKHR],
     "bf16-matrix": [Capability.CooperativeMatrixKHR, Capability.BFloat16CooperativeMatrixKHR],
     "shuffle": [Capability.GroupNonUniform, Capability.GroupNonUniformShuffle],
-    "matrix-elements": [Capability.CooperativeMatrixKHR, Capability.CooperativeMatrixConversionsNV, Capability.CooperativeMatrixPerElementOperationsNV]
+    "matrix-elements": [Capability.CooperativeMatrixKHR, Capability.CooperativeMatrixReductionsNV, Capability.CooperativeMatrixConversionsNV, Capability.CooperativeMatrixPerElementOperationsNV]
 };
 
 // The extensions of SPIR-V that each needs.

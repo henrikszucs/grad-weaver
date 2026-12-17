@@ -115,21 +115,25 @@ test("a source that misuses subgroup matrices, or a device without them, gets Wg
 });
 
 // Work on each element of sums with another matrix and a scalar, and the sums made a left matrix.
-const ELEMENTS = "fn scaled(row: u32, column: u32, value: f32, other: f32, by: f32) -> f32 { return select(0.0, value * other + by, row <= column); }";
+const ELEMENTS = [
+    "fn scaled(row: u32, column: u32, value: f32, other: f32, by: f32) -> f32 { return select(0.0, value * other + by, row <= column); }",
+    "fn larger(a: f32, b: f32) -> f32 { return max(a, b); }"
+].join("\n");
 const elements = (type) => kernel(type, [
     `    let left = subgroupMatrixLoad<subgroup_matrix_left<${type}, 16, 16> >(&a, 0u, false, 16u);`,
     `    let right = subgroupMatrixLoad<subgroup_matrix_right<${type}, 16, 16> >(&a, 256u, false, 16u);`,
     "    let sum = subgroupMatrixMultiply<subgroup_matrix_result<f32, 16, 16> >(left, right);",
     "    let worked = subgroupMatrixElementwise(sum, scaled, sum, 0.5);",
     `    let made = subgroupMatrixConvert<subgroup_matrix_left<${type}, 16, 16> >(worked);`,
-    "    subgroupMatrixStore(&c, 0u, subgroupMatrixMultiply<subgroup_matrix_result<f32, 16, 16> >(made, right), false, 16u);"
+    "    subgroupMatrixStore(&c, 0u, subgroupMatrixMultiply<subgroup_matrix_result<f32, 16, 16> >(made, right), false, 16u);",
+    "    subgroupMatrixStore(&c, 256u, subgroupMatrixRowReduce(worked, larger), false, 16u);"
 ].join("\n"), ELEMENTS);
 
 test("spirv-val finds the float16 matrix kernels valid for Vulkan 1.3, work on their elements too", { "skip": spirvValSkip }, () => {
     assert.deepEqual(invalidModules({ "f16": compileWgsl(everything("f16"), TARGET).words, "f16 elements": compileWgsl(elements("f16"), TARGET).words }), []);
 });
 
-test("work on each element is OpCooperativeMatrixPerElementOpNV of a function and its extras, a conversion OpFConvert to a left matrix, with SPV_NV_cooperative_matrix2's capabilities; misused, or without the feature, WgslErrors", () => {
+test("work on each element is OpCooperativeMatrixPerElementOpNV of a function and its extras, a conversion OpFConvert to a left matrix, rows reduced by OpCooperativeMatrixReduceNV, with SPV_NV_cooperative_matrix2's capabilities; misused, or without the feature, WgslErrors", () => {
     const found = instructions(compileWgsl(elements("bf16"), TARGET).words);
     const [[, [, , matrix, fn, ...extras]]] = found.filter(([opcode]) => opcode === Op.CooperativeMatrixPerElementOpNV);
     assert.ok(found.some(([opcode, [, id]]) => opcode === Op.Function && id === fn), "a function of the module");
@@ -139,13 +143,19 @@ test("work on each element is OpCooperativeMatrixPerElementOpNV of a function an
     const [[, [convertedType]]] = found.filter(([opcode, [type]]) => opcode === Op.FConvert && types.has(type));
     assert.equal(types.get(convertedType), CooperativeMatrixUse.MatrixAKHR, "sums converted to a left matrix");
     const capabilities = found.filter(([opcode]) => opcode === Op.Capability).map(([, [capability]]) => capability);
-    assert.ok(capabilities.includes(Capability.CooperativeMatrixPerElementOperationsNV) && capabilities.includes(Capability.CooperativeMatrixConversionsNV));
+    assert.ok([Capability.CooperativeMatrixPerElementOperationsNV, Capability.CooperativeMatrixConversionsNV, Capability.CooperativeMatrixReductionsNV].every((capability) => capabilities.includes(capability)));
+    // Rows reduced: the reduce mask's Row (1), a function of two of the component.
+    const [[, [reducedType, , reduced, mask, combine]]] = found.filter(([opcode]) => opcode === Op.CooperativeMatrixReduceNV);
+    assert.equal(types.get(reducedType), CooperativeMatrixUse.MatrixAccumulatorKHR);
+    assert.equal(mask, 1, "by rows");
+    assert.ok(found.some(([opcode, [, id]]) => opcode === Op.Function && id === combine) && reduced !== matrix);
     const extensions = found.filter(([opcode]) => opcode === Op.Extension).map(([, operands]) => new TextDecoder().decode(new Uint8Array(Uint32Array.from(operands).buffer)).replaceAll("\0", ""));
     assert.ok(extensions.includes("SPV_NV_cooperative_matrix2"));
     assert.throws(() => compileWgsl(elements("f16"), { ...TARGET, "matrixElements": false }), /works on each element of a subgroup matrix, which this device was not opened with \(its feature "matrixElements"\)/);
     const wrong = (body) => kernel("f16", ["    let sum = subgroup_matrix_result<f32, 16, 16>(1.0);", body].join("\n"), ELEMENTS);
     assert.throws(() => compileWgsl(wrong("    let m = subgroupMatrixElementwise(sum, missing);"), TARGET), /the name of a function of the module/);
     assert.throws(() => compileWgsl(wrong("    let m = subgroupMatrixElementwise(sum, scaled, 1.0);"), TARGET), /returning that component/);
+    assert.throws(() => compileWgsl(wrong("    let m = subgroupMatrixRowReduce(sum, scaled);"), TARGET), /fn f\(a, b\) of m's component/);
     assert.throws(() => compileWgsl(wrong("    let m = subgroupMatrixConvert<subgroup_matrix_right<f16, 16, 16> >(sum);"), TARGET), /the subgroup_matrix_left T of 16-bit floats/);
 });
 

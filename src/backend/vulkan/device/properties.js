@@ -98,8 +98,9 @@ function featuresOf({ vk, structure }, handle, subgroups) {
         "cooperativeMatrix": storage16 && has(v12, "shaderFloat16") && matrix !== null && has(matrix, "cooperativeMatrix"),
         "bfloat16": storage16 && bfloat16 !== null && has(bfloat16, "shaderBFloat16Type"),
         "bfloat16Matrix": storage16 && matrix !== null && bfloat16 !== null && has(matrix, "cooperativeMatrix") && has(bfloat16, "shaderBFloat16Type") && has(bfloat16, "shaderBFloat16CooperativeMatrix"),
-        // A function of each element of a matrix, its row and its column; sums converted to an operand.
-        "matrixElements": matrix2 !== null && has(matrix, "cooperativeMatrix") && has(matrix2, "cooperativeMatrixPerElementOperations") && has(matrix2, "cooperativeMatrixConversions")
+        // A function of each element of a matrix, its row and its column; sums converted to an
+        // operand; rows of sums reduced.
+        "matrixElements": matrix2 !== null && has(matrix, "cooperativeMatrix") && ["cooperativeMatrixPerElementOperations", "cooperativeMatrixConversions", "cooperativeMatrixReductions"].every((name) => has(matrix2, name))
     };
     return Object.freeze({ ...found, "missing": REQUIRED.filter((name) => !found[name]) });
 }

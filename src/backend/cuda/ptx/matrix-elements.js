@@ -7,7 +7,12 @@
 //   register at the same place of each extra matrix (other extra operands as they are);
 // - OpFConvert of a matrix of sums into a left matrix of 16-bit floats: its pairs of registers
 //   (g, 2t) and (g, 2t + 1), and the same 8 rows and columns on, are a left fragment's registers,
-//   each two values rounded to nearest by cvt.rn.bf16x2 (or f16x2). No value moves between lanes.
+//   each two values rounded to nearest by cvt.rn.bf16x2 (or f16x2). No value moves between lanes;
+// - OpCooperativeMatrixReduceNV of rows: each lane combines its 4 values of each of its two rows
+//   (g and g + 8) by the function, inlined, then with the lanes of the same rows (those of the same
+//   g, whose t differs) by shuffles of masks 1 and 2: every lane of a row ends with the same value,
+//   since the function is commutative (each pair is combined both ways round), and holds it in
+//   each of its registers of that row.
 
 import { Op } from "../../vulkan/spirv/enums.js";
 import { inline } from "./control.js";
@@ -27,7 +32,7 @@ function placeReg(w, [byG, byT, constant]) {
 /** Writes per-element work on a matrix, or a matrix's conversion to a left one; false for any other. */
 export function matrixElementInstruction(w, scope, { opcode, type, result, operands }) {
     const resultType = type === undefined ? null : w.module.types.get(type);
-    if (resultType?.kind !== "matrix" || (opcode !== Op.CooperativeMatrixPerElementOpNV && opcode !== Op.FConvert)) {
+    if (resultType?.kind !== "matrix" || ![Op.CooperativeMatrixPerElementOpNV, Op.FConvert, Op.CooperativeMatrixReduceNV].includes(opcode)) {
         return false;
     }
     const matrix = w.value(scope, operands[0]);
@@ -44,6 +49,10 @@ export function matrixElementInstruction(w, scope, { opcode, type, result, opera
         scope.values.set(result, { "type": resultType, regs });
         return true;
     }
+    if (opcode === Op.CooperativeMatrixReduceNV) {
+        scope.values.set(result, reduceRows(w, resultType, matrix, operands));
+        return true;
+    }
     const callee = w.module.functions.find((fn) => fn.id === operands[1]);
     const extras = operands.slice(2).map((id) => w.value(scope, id));
     const regs = matrix.regs.map((reg, q) => {
@@ -54,4 +63,24 @@ export function matrixElementInstruction(w, scope, { opcode, type, result, opera
     });
     scope.values.set(result, { "type": resultType, regs });
     return true;
+}
+
+// A matrix of sums whose every register of a row holds the row's combination (see the file's
+// comment): the registers of rows g and g + 8 are 0, 1, 4, 5 and 2, 3, 6, 7 (placeOf()).
+function reduceRows(w, type, matrix, [, reduce, fnId]) {
+    if (reduce !== 1) {
+        throw new Error("SPIR-V to PTX: a cooperative matrix is reduced by rows alone.");
+    }
+    const combine = w.module.functions.find((fn) => fn.id === fnId);
+    const call = (a, b) => inline(w, combine, [{ "type": F32, "regs": [a] }, { "type": F32, "regs": [b] }]).regs[0];
+    const rows = [[0, 1, 4, 5], [2, 3, 6, 7]].map((regs) => {
+        let value = regs.slice(1).reduce((sum, q) => call(sum, matrix.regs[q]), matrix.regs[regs[0]]);
+        for (const mask of [1, 2]) {
+            const other = w.reg(F32);
+            w.emit(`shfl.sync.bfly.b32 ${other}, ${value}, ${mask}, 31, -1;`);
+            value = call(value, other);
+        }
+        return value;
+    });
+    return { type, "regs": [0, 1, 2, 3, 4, 5, 6, 7].map((q) => rows[(q & 3) >> 1]) };
 }

@@ -7,7 +7,7 @@
 import { Op, SelectionControl } from "../spirv/enums.js";
 import { coerce, materialize, typeOf, valueOf } from "./builder.js";
 import { bitcast, construct } from "./conversions.js";
-import { callMatrix, elementwiseMatrix, MATRIX_BUILTINS } from "./matrices.js";
+import { callMatrix, elementwiseMatrix, MATRIX_BUILTINS, rowReduceMatrix } from "./matrices.js";
 import { index, member } from "./access.js";
 import { callBuiltin, isBuiltin } from "./builtins.js";
 import { abstractOf } from "./constants.js";
@@ -124,6 +124,9 @@ function call(context, { name, template, args, line }) {
     }
     if (name === "subgroupMatrixElementwise") {
         return elementwiseMatrix(context, args, (tree) => evaluate(context, tree));
+    }
+    if (name === "subgroupMatrixRowReduce") {
+        return rowReduceMatrix(context, args, (tree) => evaluate(context, tree));
     }
     if (MATRIX_BUILTINS.has(name)) {
         return callMatrix(context, name, template, args.map((arg) => evaluate(context, arg)), (tree) => typeIn(context, tree));

@@ -15,7 +15,10 @@
 //   f(row, column, value, extra...) of m's, f a function of the module (fn f(row: u32, column: u32,
 //   value: f32, ...) -> f32); an extra matrix of m's type gives f its element at the same place;
 // - subgroupMatrixConvert<T>(m): a matrix of sums as the left matrix T of 16-bit floats, each
-//   value rounded to it.
+//   value rounded to it;
+// - subgroupMatrixRowReduce(m, f): a matrix of sums like m, each element of a row the
+//   combination of that row's elements of m by f (fn f(a: f32, b: f32) -> f32, commutative and
+//   associative: softmax's largest score, or a sum).
 // The whole subgroup takes part in each, as SPIR-V asks; `colMajor` is a constant. A matrix's
 // components are floats here (f16, bf16, f32); the GPU backends multiply 16-bit floats into f32.
 
@@ -123,6 +126,26 @@ export function callMatrix(context, name, template, args, typeIn) {
             return multiplyAdd(context, args[0], args[1], fillMatrix(context, type, [{ "type": type.component, "constant": 0 }]), name);
         }
     }
+}
+
+// Row of OpCooperativeMatrixReduceNV's reduce mask.
+const ROWS = 0x1;
+
+/** subgroupMatrixRowReduce(m, f), from the call's trees: see the file's comment. */
+export function rowReduceMatrix(context, [matrixTree, fnTree, ...rest], evaluate) {
+    const usage = "subgroupMatrixRowReduce(m, f) takes a subgroup_matrix_result m and the name of a function of the module, fn f(a, b) of m's component, returning it";
+    const matrix = matrixTree === undefined ? null : valueOf(context, evaluate(matrixTree));
+    const fn = fnTree?.kind === "identifier" ? context.module.functionNamed(fnTree.name) : undefined;
+    if (matrix?.type?.kind !== "matrix" || matrix.type.use !== "result" || fn === undefined || rest.length > 0) {
+        throw new WgslError(`${usage}.`);
+    }
+    const { id, params, returns } = context.module.declared(fn);
+    const { component } = matrix.type;
+    if (params.length !== 2 || params[0] !== component || params[1] !== component || returns !== component) {
+        throw new WgslError(`${usage}.`);
+    }
+    context.module.used.add("matrix-elements");
+    return { "type": matrix.type, "id": context.f.result(Op.CooperativeMatrixReduceNV, typeOf(context, matrix.type), materialize(context, matrix), ROWS, id) };
 }
 
 /**
