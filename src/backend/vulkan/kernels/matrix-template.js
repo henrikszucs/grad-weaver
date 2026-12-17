@@ -24,20 +24,32 @@ import { perElement, shaderFor } from "../../webgpu/wgsl/index.js";
 import { resultsOf } from "./matrix-results.js";
 
 export const T = 16;
-export const [BM, BN, BK] = [64, 128, 32];
+export const BK = 32;
 const [WM, WN] = [32, 64];
 export const SUBGROUP = 32;
-const WARPS = (BM / WM) * (BN / WN);
+const WARPS = 4;
 export const LANES = WARPS * SUBGROUP;
 export const MAX_WORKGROUPS = 65535;
+// The tile of results a workgroup takes: 64 x 128, its subgroups 2 x 2; or where the results are at
+// most 64 wide, 128 x 64, its subgroups one above the other, so that half of the wider tile does not
+// work out columns that are not there (a 3 x 3 convolution of ResNet-50's 64 channels took 154 µs
+// on "cuda", where one of 128 channels, twice the work, took 125).
+const WIDE = Object.freeze({ "BM": 64, "BN": 128 });
+const TALL = Object.freeze({ "BM": 128, "BN": 64 });
+/** The tile of results of a product whose results are `N` wide: { BM, BN }. */
+export const tileShapeOf = (N) => (N <= TALL.BN ? TALL : WIDE);
+// The smallest tile's sides, for the limits of the workgroups' grid.
+export const [BM, BN] = [WIDE.BM, TALL.BN];
 
 /**
- * An operand's tile as it lies in workgroup memory: of A ("a") or B ("b"), the sum along its lines
- * or not (`kLines`): `lines` x `values`, a line's vec4s (`stride`, one of padding), and the loads
- * of 8 values an invocation makes of a stage (`loads`).
+ * An operand's tile as it lies in workgroup memory: of A ("a") or B ("b") of a product whose results
+ * are `N` wide (tileShapeOf()), the sum along its lines or not (`kLines`): `lines` x `values`, a
+ * line's vec4s (`stride`, one of padding), and the loads of 8 values an invocation makes of a
+ * stage (`loads`).
  */
-export function tileOf(name, kLines) {
-    const [lines, values] = kLines ? [BK, name === "a" ? BM : BN] : [name === "a" ? BM : BN, BK];
+export function tileOf(name, kLines, N) {
+    const { BM: rows, BN: columns } = tileShapeOf(N);
+    const [lines, values] = kLines ? [BK, name === "a" ? rows : columns] : [name === "a" ? rows : columns, BK];
     return { name, kLines, lines, values, "stride": values / 8 + 1, "loads": (lines * values) / 8 / LANES };
 }
 
@@ -116,6 +128,7 @@ function multiplyLines(type, a, b) {
 export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], prelude = [], byRows, pipelined, chunk = 0, finish = null }) {
     const shader = shaderFor(target);
     const indent = (lines) => lines.map((line) => `    ${line}`);
+    const shape = tileShapeOf(N);
     const sums = [];
     for (let i = 0; i < WM / T; i++) {
         for (let j = 0; j < WN / T; j++) {
@@ -144,8 +157,8 @@ export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], 
         "",
         `@compute @workgroup_size(${LANES})`,
         "fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lane: u32) {",
-        `    let row0 = group.${byRows ? "x" : "y"} * ${BM}u;`,
-        `    let col0 = group.${byRows ? "y" : "x"} * ${BN}u;`,
+        `    let row0 = group.${byRows ? "x" : "y"} * ${shape.BM}u;`,
+        `    let col0 = group.${byRows ? "y" : "x"} * ${shape.BN}u;`,
         ...prelude,
         // The product the workgroup takes (the operands' places read it), and the part of its sum:
         // all of it, or its chunk.
@@ -153,8 +166,8 @@ export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], 
         `    let kStart = ${chunk > 0 ? `group.z * ${chunk}u` : "0u"};`,
         `    let kEnd = ${chunk > 0 ? `min(kStart + ${chunk}u, ${K}u)` : `${K}u`};`,
         `    let warp = lane / ${SUBGROUP}u;`,
-        `    let warpRow = (warp / ${BN / WN}u) * ${WM}u;`,
-        `    let warpCol = (warp % ${BN / WN}u) * ${WN}u;`,
+        `    let warpRow = (warp / ${shape.BN / WN}u) * ${WM}u;`,
+        `    let warpCol = (warp % ${shape.BN / WN}u) * ${WN}u;`,
         ...places(a),
         ...places(b),
         ...sums.map(([i, j]) => `    var sum${i}_${j} = subgroup_matrix_result<f32, ${T}, ${T}>(0.0);`),
@@ -183,7 +196,7 @@ export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], 
         ...results.lines,
         "}"
     ];
-    const [rows, columns] = [Math.ceil(M / BM), Math.ceil(N / BN)];
+    const [rows, columns] = [Math.ceil(M / shape.BM), Math.ceil(N / shape.BN)];
     const z = chunk > 0 ? Math.ceil(K / chunk) : count;
     return { "source": shader.source(lines), "workgroups": byRows ? [rows, columns, z] : [columns, rows, z], "count": z * M * N };
 }
@@ -199,7 +212,8 @@ const SCRATCH = 64 * 2 ** 20;
  * too few to fill the GPU and the sum is long; under 2 where it is not split.
  */
 export function partsOf({ M, N, K, count }) {
-    const tiles = count * Math.ceil(M / BM) * Math.ceil(N / BN);
+    const { BM: rows, BN: columns } = tileShapeOf(N);
+    const tiles = count * Math.ceil(M / rows) * Math.ceil(N / columns);
     return count === 1 && tiles < FILLED ? Math.min(Math.ceil((2 * FILLED) / tiles), Math.floor(K / SHORTEST), Math.floor(SCRATCH / (4 * M * N))) : 1;
 }
 

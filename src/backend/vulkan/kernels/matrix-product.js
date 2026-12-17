@@ -57,7 +57,7 @@ function wordsOf(input, last) {
 export function operandOf(name, { M, K, N, aT, bT, batched, count = 1 }) {
     // A stored as [M, K] has the sum along its lines' values; B as [K, N] along its lines.
     const [total, kLines] = name === "a" ? [M, aT] : [N, !bT];
-    const tile = tileOf(name, kLines);
+    const tile = tileOf(name, kLines, N);
     const [linesTotal, valuesTotal] = kLines ? [K, total] : [total, K];
     const unit = valuesTotal % 8 === 0 ? 8 : 1;
     const input = name === "a" ? 0 : 1;

@@ -73,7 +73,7 @@ function imageOperand(node, sizes) {
             `return input0[${at("u32(ih)", "u32(iw)")}];`
         ];
     return {
-        ...tileOf("a", false),
+        ...tileOf("a", false, sizes.N),
         "binding": "vec4<u32>",
         "helpers": [
             "fn patch(b: u32, h: u32, w: u32, m: u32, kk: u32) -> vec4<u32> {",
@@ -100,7 +100,7 @@ function kernelTransposedOperand(sizes) {
     const { inChannels, outChannels, N, K } = sizes;
     const chunk = (l, k) => `(${k} + bVector${l} * 8u)`;
     return {
-        ...tileOf("b", false),
+        ...tileOf("b", false, N),
         "binding": "vec4<u32>",
         "helpers": [],
         "places": (l) => [`    let bC${l} = col0 + bLine${l};`],
@@ -114,12 +114,12 @@ function kernelTransposedOperand(sizes) {
 // A of the kernel's gradient: the image read a position a line (along the sum), a tap's 8 channels
 // a load (along M): a function that loads the chunk of (i, j, c) at position p, zeros past the
 // matrix and in the padding.
-function positionsOperand(node, { x, kernelWidth, inChannels, M, K }) {
+function positionsOperand(node, { x, kernelWidth, inChannels, M, N, K }) {
     const [, height, width] = x.shape;
     const [, outHeight, outWidth] = node.inputs[1].shape;
     const { down, across, top, left, tapDown, tapAcross } = convolutionGeometry(node, height, width, node.attrs.size);
     return {
-        ...tileOf("a", true),
+        ...tileOf("a", true, N),
         "binding": "vec4<u32>",
         "helpers": [
             "fn tap(i: u32, j: u32, c: u32, m: u32, p: u32) -> vec4<u32> {",
