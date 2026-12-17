@@ -2,7 +2,7 @@
 
 **Status:** proposed; the owner asked for it on 2026-12-17 ("PyTorch is clearly faster: summarise what did not work, plan the next techniques, restructure the benchmarks to be better categorized and faster to run"). It continues [the faster-than-PyTorch plan](2026-12-16-faster-than-pytorch.md) (its steps 2, 5 to 8), whose measuring tools and decisions it keeps. Done: step 1 (2026-12-17: the benchmarks in folders by kind, their catalog and runner), step 2 (2026-12-17: a bfloat16 batch normalization's statistics read its 16 bits, its gradient works x̂ out again from them; ResNet-50's step 29.1 to 27.7 ms on `"cuda"`). Next: step 3.
 **Date:** 2026-12-17
-**Related:** [faster than PyTorch](2026-12-16-faster-than-pytorch.md) (the goal, decision 6: a 16-bit layer's products, convolutions and attention calculate in that dtype), [the CUDA backend](2026-12-15-cuda-backend.md), [the Vulkan backend](2026-12-15-vulkan-backend.md), `tests/bench/README.md`.
+**Related:** [faster than PyTorch](2026-12-16-faster-than-pytorch.md) (the goal, decision 6: a 16-bit layer's products, convolutions and attention calculate in that dtype), [the CUDA backend](2026-12-15-cuda-backend.md), [the Vulkan backend](2026-12-15-vulkan-backend.md), `tests/bench/README.md`, [8-bit products](2026-12-17-int8-products.md) (narrower arithmetic than bfloat16: a second lever, which builds on techniques 1, 2 and 5 here).
 
 ## Where it stands
 
@@ -75,7 +75,7 @@ Ranked by what they are measured to leave on the table, with a guess of each one
 7. **Attention's gradient in two passes**: the query's gradient added up by atomics in the keys' pass (FlashAttention-2), with technique 4's log-sum-exp. GPT-2 1.5 ms (8.9 ms against 7.2).
 8. **A CUDA graph with the step's real dependencies**, so that small independent kernels run side by side (the graph is a chain captured from one stream today). Unsure: `"vulkan"`, which does run them side by side, is no faster on ResNet-50.
 
-Together, if each gives what is guessed: ResNet-50 28 → 19 to 21 ms, GPT-2 95.7 → 85 to 88. Not all of it: GPT-2's products inside the model are the largest single part left, and why they run 10% slower there than alone (the joined Q, K and V aside) is open (data that toggles more bits draws more power at the same clock?).
+Narrower arithmetic than bfloat16 (8-bit integers on the matrix units, FP8 and NVFP4 on newer GPUs) is [a plan of its own](2026-12-17-int8-products.md): PyTorch's numbers here are bfloat16's, and its quantizing passes pay only as far as techniques 1, 2 and 5 let them into the products' kernels. Together, if each gives what is guessed: ResNet-50 28 → 19 to 21 ms, GPT-2 95.7 → 85 to 88. Not all of it: GPT-2's products inside the model are the largest single part left, and why they run 10% slower there than alone (the joined Q, K and V aside) is open (data that toggles more bits draws more power at the same clock?).
 
 ## The benchmarks, by kind
 

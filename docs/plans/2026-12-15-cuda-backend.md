@@ -77,10 +77,10 @@ The backend calls the driver and nothing else, so "the CUDA version" is the driv
   | 6.x | Pascal (GTX 10) | float16 arithmetic on 6.0 and 6.2; `dp4a` (int8 dot products) on 6.1 |
   | 7.0, 7.5 | Volta, Turing (RTX 20) | tensor cores: `mma.sync` of float16 (and int8 on 7.5) |
   | 7.5 | Turing without tensor cores (GTX 16: TU116, TU117) | float16 arithmetic at twice float32's rate; no tensor cores, though the capability is the RTX 20's |
-  | 8.0, 8.6, 8.7 | Ampere (RTX 30, A100) | bfloat16 and TF32 `mma.sync`, `cp.async` (copies to shared memory in the background) |
+  | 8.0, 8.6, 8.7 | Ampere (RTX 30, A100) | bfloat16 and TF32 `mma.sync`, int8 (`m16n8k32`) and int4 `mma.sync` (on GeForce, int8 at four times bfloat16's rate with float32 sums: [8-bit products](2026-12-17-int8-products.md)), `cp.async` (copies to shared memory in the background) |
   | 8.9 | Ada (RTX 40) | FP8 `mma.sync` |
   | 9.0 | Hopper | `wgmma`, the Tensor Memory Accelerator (as `sm_90a`: not portable) |
-  | 10.x, 12.x | Blackwell (B200, RTX 50) | their own matrix instructions (`sm_100a`, `sm_120`) |
+  | 10.x, 12.x | Blackwell (B200, RTX 50) | their own matrix instructions (`sm_100a`, `sm_120`), with block-scaled 4-bit floats (NVFP4, `.kind::mxf4nvf4`) |
 
 - **The capability does not say everything:** the GTX 16 cards are 7.5 without tensor cores. A kernel variant that needs them is chosen by what the device has (its name, its SM count, or a short measurement when the device is made), not by the capability alone; tuning (step 4) then keeps whichever variant is fastest there.
 - **Maxwell (5.0) and newer** ([the core GPU plan's decision 6](2026-11-27-desktop-gpu-acceleration.md#decisions)). The R580 driver branch is the last for Maxwell, Pascal and Volta (CUDA 13.0, supported to about 2028), so those GPUs run the CUDA 13 profile. Kepler (3.x), whose last driver supports CUDA 11.4, is refused by name.
