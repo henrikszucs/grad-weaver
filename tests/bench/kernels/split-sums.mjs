@@ -1,4 +1,4 @@
-// Split sums in one pass against two, one kernel at a time (docs/plans/2026-12-17-rest-of-the-gap.md,
+// Split sums in one pass against two, one kernel at a time (docs/plans/done/2026-12-17-rest-of-the-gap.md,
 // Part 1): the statistics of ResNet-50's batch normalizations at batch 16 (the variance and the mean
 // over the batch, height and width of x of bfloat16, each channel's in float32; reduceWidened's
 // kernels), their passes dispatched back to back 200 times, by the clock (the dispatches' time and

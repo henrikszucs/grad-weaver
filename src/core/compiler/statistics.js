@@ -3,7 +3,7 @@
 // reduceWidened of each), joined into one unit of two results on a device whose generator works
 // both out in one pass over the value (its canJoin(); "vulkan" and "cuda": backend/vulkan/
 // kernels/statistics.js): the value is read once, by one kernel, where two read it
-// (docs/plans/2026-12-17-rest-of-the-gap.md, Part 1). The unit takes the place of whichever of the
+// (docs/plans/done/2026-12-17-rest-of-the-gap.md, Part 1). The unit takes the place of whichever of the
 // two comes first (the program may order the variance first): both read only the value. The plan
 // runs the two apart at a batch size the kernel does not take (core/runtime/executable/units.js).
 

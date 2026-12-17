@@ -1,12 +1,12 @@
 # Plan: The rest of the gap to PyTorch (fewer kernels, attention in registers, GPT-2's products)
 
-**Status:** in progress: the owner asked on 2026-12-17 for what is left summarised in a plan that another session can continue, and the same day to go on with the recommendation, Part 1's item 1. Done: step 1 (2026-12-17, [what was found](#step-1-split-sums-in-one-pass-what-was-found-2026-12-17)): split sums in one pass on `"vulkan"` (on `"cuda"` the variance's), ResNet-50's bfloat16 step 21.67 ms to 21.14 on `"vulkan"`, 21.36 to 21.15 on `"cuda"`; the products' added pass measured and left. Step 2 (2026-12-17): the optimizer in one kernel measured, worth about 0.07 ms, not built; small units merged across shapes tried and not kept. Step 3 (2026-12-17): a batch normalization's mean and variance in one kernel, ResNet-50's step 21.18 ms to 20.55 on `"cuda"` and 21.26 to 20.44 on `"vulkan"`, under Part 1's 21 ms. Step 4 (2026-12-17): GPT-2's products measured as fast in the model as alone, but for the element-wise work they finish; the clock held at the power cap. Step 5 (2026-12-17): attention's gradient and forward in registers, GPT-2's step 85.1 ms to 81.7 on `"cuda"` (PyTorch's 81.5), 87.5 to 85.7 on `"vulkan"`. Next: step 6, the steps measured again beside PyTorch. It continues [closing the gap](done/2026-12-17-closing-the-gap.md), finished the same day, whose record holds every change, its measurement and what did not work; and [faster than PyTorch](2026-12-16-faster-than-pytorch.md), whose goal and decisions stand. The first step of each part is a measurement.
+**Status:** done (2026-12-17), by its rule: each part measured and its outcome recorded. The owner asked on 2026-12-17 for what was left summarised in a plan that another session could continue, and the same day to go on with the recommendation, then to continue until it was finished. Step 1 ([what was found](#step-1-split-sums-in-one-pass-what-was-found-2026-12-17)): split sums in one pass on `"vulkan"` (on `"cuda"` the variance's), ResNet-50's bfloat16 step 21.67 ms to 21.14 on `"vulkan"`, 21.36 to 21.15 on `"cuda"`; the products' added pass measured and left. Step 2 ([found](#step-2-the-optimizer-in-one-kernel-what-was-found-2026-12-17)): the optimizer in one kernel measured, worth about 0.07 ms, not built; small units merged across shapes tried and not kept. Step 3 ([found](#step-3-a-batch-normalizations-statistics-in-one-pass-what-was-found-2026-12-17)): a batch normalization's mean and variance in one kernel, ResNet-50's step 21.18 ms to 20.55 on `"cuda"`. Step 4 ([found](#step-4-gpt-2s-products-in-the-model-what-was-found-2026-12-17)): GPT-2's products as fast in the model as alone, but for the work they finish. Step 5 ([found](#step-5-attention-in-registers-what-was-found-2026-12-17)): attention's gradient and forward in the matrix units' registers, GPT-2's step 85.1 ms to 81.7 on `"cuda"`. Step 6 ([found](#step-6-measured-again-beside-pytorch-2026-12-17)): ResNet-50's step 20.4 to 20.9 ms on both backends against PyTorch's 22.7 to 23.0 the same evening (19.9 in the morning's run); GPT-2's 81.5 to 81.8 on `"cuda"` against PyTorch's 81.4 to 81.6, level; 85.8 on `"vulkan"`. What is left of the gap is in [faster than PyTorch](../2026-12-16-faster-than-pytorch.md)'s goal table.
 **Date:** 2026-12-17
-**Related:** [closing the gap](done/2026-12-17-closing-the-gap.md) (what was done, what did not work, with numbers), [faster than PyTorch](2026-12-16-faster-than-pytorch.md) (the goal table), [8-bit products](2026-12-17-int8-products.md) (stopped after its measurement; what would reopen it), [the CUDA backend](2026-12-15-cuda-backend.md), [the Vulkan backend](2026-12-15-vulkan-backend.md), `tests/bench/README.md`.
+**Related:** [closing the gap](2026-12-17-closing-the-gap.md) (what was done, what did not work, with numbers), [faster than PyTorch](../2026-12-16-faster-than-pytorch.md) (the goal table), [8-bit products](../2026-12-17-int8-products.md) (stopped after its measurement; what would reopen it), [the CUDA backend](../2026-12-15-cuda-backend.md), [the Vulkan backend](../2026-12-15-vulkan-backend.md), `tests/bench/README.md`.
 
 ## Goal
 
-A training step of ResNet-50 and of GPT-2 small in bfloat16 faster than PyTorch's on the RTX 3090, on `"cuda"` and `"vulkan"`, as [faster than PyTorch](2026-12-16-faster-than-pytorch.md) states it; the predictions are faster already and must stay so. **Done when** both steps are under PyTorch's by `tests/bench/large/large-clock.mjs`, or each part below has been measured and its outcome recorded here.
+A training step of ResNet-50 and of GPT-2 small in bfloat16 faster than PyTorch's on the RTX 3090, on `"cuda"` and `"vulkan"`, as [faster than PyTorch](../2026-12-16-faster-than-pytorch.md) states it; the predictions are faster already and must stay so. **Done when** both steps are under PyTorch's by `tests/bench/large/large-clock.mjs`, or each part below has been measured and its outcome recorded here.
 
 ## Where it stands
 
@@ -26,7 +26,7 @@ Where the GPU's time goes (ours: `large-profile.mjs --backend vulkan --precision
 
 ## What closing the gap did (2026-12-17), in brief
 
-Each with its files; [its record](done/2026-12-17-closing-the-gap.md) has the numbers.
+Each with its files; [its record](2026-12-17-closing-the-gap.md) has the numbers.
 
 - A bfloat16 batch normalization's statistics read its 16 bits (`reduceWidened`, `ops/rewrites.js`), and its gradient works x̂ out again (`graph.recompute()`).
 - Products finished by the element-wise work after them (`core/compiler/epilogues.js`, `backend/vulkan/kernels/finished-products.js`), and element-wise work before a reshape (`core/compiler/program/reshapes.js`): GPT-2 95.6 to 90.0 ms.
@@ -129,7 +129,22 @@ The owner chooses the order; within each part, its numbered order.
 3. **Part 1, item 3**: the statistics in one pass. **Done when** measured. *Done 2026-12-17* ([what was found](#step-3-a-batch-normalizations-statistics-in-one-pass-what-was-found-2026-12-17)): ResNet-50's step 21.18 ms to 20.55 on `"cuda"`, 21.26 to 20.44 on `"vulkan"`.
 4. **Part 3**: the measurements, then what they name. *Done 2026-12-17* ([what was found](#step-4-gpt-2s-products-in-the-model-what-was-found-2026-12-17)): in the model as fast as alone but for the work they finish; the clock the same at the power cap; nothing to fix.
 5. **Part 2**: the compiler's element-wise work on subgroup matrices, then attention on it. *Done 2026-12-17* ([what was found](#step-5-attention-in-registers-what-was-found-2026-12-17)): the gradient 6.38 ms on `"cuda"` against PyTorch's 7.13; GPT-2's step level with PyTorch's.
-6. **Measured again** beside PyTorch; the goal table of [faster than PyTorch](2026-12-16-faster-than-pytorch.md) brought up to date.
+6. **Measured again** beside PyTorch; the goal table of [faster than PyTorch](../2026-12-16-faster-than-pytorch.md) brought up to date. *Done 2026-12-17* ([what was found](#step-6-measured-again-beside-pytorch-2026-12-17)).
+
+## Step 6: measured again beside PyTorch (2026-12-17)
+
+By the clock (`large-clock.mjs`; PyTorch's `large_reference.py --precision bf16 --guide`), the same evening, the RTX 3090 warm at its power cap:
+
+| bfloat16 | `"cuda"` | `"vulkan"` | PyTorch |
+| --- | ---: | ---: | ---: |
+| ResNet-50, batch 16, a training step | 20.4 to 20.9 ms (5 runs) | 20.35, 20.42 | 22.7 and 23.0 (the median of 30 steps); 20.4 to 25.1 (of 5) |
+| ResNet-50, a prediction | 5.07 to 5.20 | 5.47 | 6.3 to 7.1 (an evaluation 6.4 to 6.7) |
+| GPT-2 small, batch 4 × 1,024, a training step | 81.47, 81.76 | 85.78 (another run caught the driver's stall) | 81.4, 81.6 |
+| GPT-2 small, a prediction | 23.16, 23.60 | 25.38, 25.57 | 23.4 (an evaluation 26.5) |
+
+- ResNet-50's step is faster than PyTorch's of the same evening, but not than the 19.9 ms of its run that morning, which this plan took as the goal: PyTorch's steps of a run of 5 spread from 20.4 to 25.1 ms. Ours spread less (20.35 to 20.86).
+- GPT-2's step is level with PyTorch's on `"cuda"` (within 0.3%), 5% slower on `"vulkan"`, whose sums take two passes fewer but whose products and attention are a little slower (`"vulkan"`'s attention forward 1.75 ms against `"cuda"`'s 1.72, its gradient 6.87 against 6.38).
+- Predictions: ResNet-50's faster than PyTorch's by a fifth; GPT-2's level with its prediction, faster than its evaluation.
 
 ## Where the code is
 

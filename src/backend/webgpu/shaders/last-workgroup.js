@@ -1,4 +1,4 @@
-// Split sums in one pass (docs/plans/2026-12-17-rest-of-the-gap.md, Part 1): where a device has a
+// Split sums in one pass (docs/plans/done/2026-12-17-rest-of-the-gap.md, Part 1): where a device has a
 // fence of its scope (a "vulkan" or "cuda" target's `deviceFence`; WebGPU's have none), the
 // workgroups that sum the chunks of a block of results store their partial sums as atomics and
 // count themselves in at the block's counter, and the last of them to count adds the partial sums

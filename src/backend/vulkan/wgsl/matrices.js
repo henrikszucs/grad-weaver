@@ -10,7 +10,7 @@
 //   result's type; subgroupMatrixMultiply<R>(left, right) of a zero result.
 // The compiler's own, after SPV_NV_cooperative_matrix2 (a device's `matrixElements`), so that
 // work on each element of a matrix of sums stays in the matrix units' registers (attention's
-// weights: docs/plans/2026-12-17-rest-of-the-gap.md, Part 2):
+// weights: docs/plans/done/2026-12-17-rest-of-the-gap.md, Part 2):
 // - subgroupMatrixElementwise(m, f, extra...): a matrix of sums like m, each element
 //   f(row, column, value, extra...) of m's, f a function of the module (fn f(row: u32, column: u32,
 //   value: f32, ...) -> f32); an extra matrix of m's type gives f its element at the same place;

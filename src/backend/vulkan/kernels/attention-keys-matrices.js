@@ -12,7 +12,7 @@
 // on each element of a matrix (its `matrixElements`: the compiler's subgroupMatrixElementwise and
 // subgroupMatrixConvert), the weights and their gradients stay in the matrix units' registers,
 // a tile of 16 steps at a time, without workgroup memory or barriers between
-// (docs/plans/2026-12-17-rest-of-the-gap.md, Part 2).
+// (docs/plans/done/2026-12-17-rest-of-the-gap.md, Part 2).
 
 import { attentionGeometry } from "../../gpu/geometry.js";
 import { shaderFor } from "../../webgpu/wgsl/index.js";

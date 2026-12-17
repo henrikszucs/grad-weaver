@@ -4,7 +4,7 @@
 // invocation's accesses to storage buffers at the device's scope (acquire and release), which
 // WGSL lacks. With both, the last workgroup of a dispatch to finish a part of the work (by a count
 // that each adds to) can add up what the others wrote, where a second dispatch did: a split sum
-// in one pass (docs/plans/2026-12-17-rest-of-the-gap.md). A device has the fence where its target
+// in one pass (docs/plans/done/2026-12-17-rest-of-the-gap.md). A device has the fence where its target
 // says `deviceFence`; WebGPU's have none, and their kernels keep two passes.
 
 import { MemorySemantics, Op, Scope, StorageClass } from "../spirv/enums.js";

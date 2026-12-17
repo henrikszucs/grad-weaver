@@ -1,5 +1,5 @@
 // The large networks' training step and prediction by the clock on "cuda" and "vulkan", as the plans
-// compare them with PyTorch's (docs/plans/2026-12-17-rest-of-the-gap.md): a step as one fit() of
+// compare them with PyTorch's (docs/plans/done/2026-12-17-rest-of-the-gap.md): a step as one fit() of
 // many batches, the next loaded while one runs (the steps overlap, as a training run's do), its
 // warm-up 8 s first, past NVIDIA's Vulkan driver's stall a few seconds into a process (repeat a
 // run that caught it: several times slower); a prediction of a batch, its input and outputs on the

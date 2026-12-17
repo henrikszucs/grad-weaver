@@ -807,7 +807,7 @@ Square products on the matrix units (`matrix-products.mjs`, 2026-12-16; step 4 o
 
 ### Split sums in one pass, 2026-12-17
 
-`kernels/split-sums.mjs` on the RTX 3090 (µs a kernel, its passes dispatched back to back, by the clock; [the plan's record](../../docs/plans/2026-12-17-rest-of-the-gap.md#step-1-split-sums-in-one-pass-what-was-found-2026-12-17)): the statistics of ResNet-50's batch normalizations at batch 16, x of bfloat16, in two passes (the variance three) and in one, the last workgroup adding up in one level or two.
+`kernels/split-sums.mjs` on the RTX 3090 (µs a kernel, its passes dispatched back to back, by the clock; [the plan's record](../../docs/plans/done/2026-12-17-rest-of-the-gap.md#step-1-split-sums-in-one-pass-what-was-found-2026-12-17)): the statistics of ResNet-50's batch normalizations at batch 16, x of bfloat16, in two passes (the variance three) and in one, the last workgroup adding up in one level or two.
 
 | x | variance, `"vulkan"` | variance, `"cuda"` | mean, `"vulkan"` | mean, `"cuda"` |
 | --- | ---: | ---: | ---: | ---: |

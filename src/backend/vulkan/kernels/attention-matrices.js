@@ -15,7 +15,7 @@
 // reduces its rows (its `matrixElements`), the scores, the rows' largest scores and sums, the
 // weights and the results stay in the matrix units' registers (registerLines()), each row's in
 // every column of a matrix of sums, and only the results go through workgroup memory, once, at the
-// end (docs/plans/2026-12-17-rest-of-the-gap.md, Part 2). Shared parts: attention-parts.js.
+// end (docs/plans/done/2026-12-17-rest-of-the-gap.md, Part 2). Shared parts: attention-parts.js.
 
 import { attentionGeometry } from "../../gpu/geometry.js";
 import { shaderFor } from "../../webgpu/wgsl/index.js";

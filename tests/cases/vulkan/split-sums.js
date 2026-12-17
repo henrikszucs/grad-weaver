@@ -1,5 +1,5 @@
 // Vulkan cases: sums split among workgroups and added up in one pass, by the last workgroup to
-// finish (docs/plans/2026-12-17-rest-of-the-gap.md, Part 1): the compiler's atomics and its fence
+// finish (docs/plans/done/2026-12-17-rest-of-the-gap.md, Part 1): the compiler's atomics and its fence
 // of the device's scope (src/backend/vulkan/wgsl/atomics.js; on "cuda", src/backend/cuda/ptx/
 // atomics.js), with many workgroups and dispatches one after another that share their partial
 // sums and their count; and the split reductions and variances in one pass (src/backend/webgpu/
