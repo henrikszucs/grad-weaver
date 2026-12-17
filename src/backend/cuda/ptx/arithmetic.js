@@ -1,7 +1,10 @@
 // Arithmetic in the PTX writer (writer.js), component by component: integer and float arithmetic,
 // bitwise operations and shifts, comparisons, logical operations on predicates, select. Floats
 // are rounded as IEEE 754 says (.rn, which ptxas never fuses into an fma, as the compiler's
-// NoContraction asks) and keep subnormal numbers (no .ftz). An integer narrower than 32 bits is
+// NoContraction asks) and keep subnormal numbers (no .ftz); but a division of f32s, which is
+// div.full (within 2 ulps over the whole range, subnormal numbers kept): what SPIR-V promises of
+// it is 2.5 ulps, and NVIDIA's Vulkan driver divides by a reciprocal, subnormal numbers flushed,
+// where div.rn's corrections and call took ten instructions and more. An integer narrower than 32 bits is
 // held extended in a 32-bit register, and extended again after an operation (normalize()). A
 // division or remainder of an integer of 32 bits or fewer by a constant is written as NVIDIA's
 // compiler writes it before PTX, which ptxas does not (it made a % 256 a division, with its float
@@ -99,7 +102,9 @@ export function arithmetic(w, scope, { opcode, type, result, operands }) {
     };
     if (Object.hasOwn(FLOAT, opcode)) {
         const [a, b] = [operand(0), second()];
-        define((k, reg) => (w.emit(`${FLOAT[opcode]}.${opType(scalarOf(resultType))} ${reg}, ${a[k]}, ${b[k]};`), reg));
+        const type = opType(scalarOf(resultType));
+        const name = opcode === Op.FDiv && type === "f32" ? "div.full" : FLOAT[opcode];
+        define((k, reg) => (w.emit(`${name}.${type} ${reg}, ${a[k]}, ${b[k]};`), reg));
     } else if (Object.hasOwn(INTEGER, opcode)) {
         const [name, kind] = INTEGER[opcode];
         const scalar = scalarOf(resultType);

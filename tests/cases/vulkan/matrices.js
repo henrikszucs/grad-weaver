@@ -180,8 +180,10 @@ for (const type of ["f16", "bf16"]) {
 for (const [dtype, type] of [["bfloat16", "bf16"], ["float16", "f16"]]) {
     add(`matmul of ${dtype} on the matrix units, of sizes not of its tiles and batched (B shared and not), agrees with the interpreter`, () => withMatrices(type, async (device) => {
         const { graph, ops } = newGraph();
-        // Rows of a multiple of 8 values, read 8 at a time, and others (41, 130, 25), read one by one.
-        const shapes = [[[100, 40], [40, 136]], [[3, 70, 24], [24, 40]], [[2, 70, 24], [2, 24, 40]], [[200, 1000], [1000, 264]], [[100, 41], [41, 130]], [[2, 70, 25], [2, 25, 41]]];
+        // Rows of a multiple of 8 values, read 8 at a time, and others (41, 130, 25), read one by one;
+        // the results written 8 at a time where their rows are of a multiple of 8, else one by one,
+        // and of a split sum (few tiles, a long sum) both ways too.
+        const shapes = [[[100, 40], [40, 136]], [[3, 70, 24], [24, 40]], [[2, 70, 24], [2, 24, 40]], [[200, 1000], [1000, 264]], [[100, 41], [41, 130]], [[2, 70, 25], [2, 25, 41]], [[64, 1000], [1000, 130]]];
         const feeds = {};
         const fetches = shapes.map(([a, b], k) => {
             feeds[`a${k}`] = [values(a.reduce((x, y) => x * y), 5 + k), a, dtype];

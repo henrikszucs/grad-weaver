@@ -12,7 +12,7 @@
 
 import { attentionGeometry } from "../../gpu/geometry.js";
 import { shaderFor } from "../../webgpu/wgsl/index.js";
-import { BLOCK, bindings, GRADIENT, KEY, load, MASK, maskOf, matrixType, OUTPUT, prologue, QUERY, sampleOf, scoreLines, strideOf, T, tileLines, VALUE, WARPS, wordFunctions, writtenLines } from "./attention-parts.js";
+import { all, BLOCK, bindings, GRADIENT, KEY, largestOf, load, MASK, maskOf, matrixType, OUTPUT, prologue, QUERY, sampleOf, scoreLines, strideOf, T, tileLines, VALUE, WARPS, wordFunctions, writtenLines } from "./attention-parts.js";
 import { keysPass } from "./attention-keys-matrices.js";
 
 const HALF = BLOCK / 2;
@@ -27,7 +27,8 @@ function statsPass(node, target) {
     const [SQ, SK, SS] = [strideOf(keyDim), strideOf(keyDim), BLOCK + 4];
     const start = prologue(shader, node, steps);
     const mask = maskOf(geometry, "input2");
-    const allowed = (p) => `${p} < end && ${causal ? `${p} <= r && ` : ""}${mask.allows("r", p)}`;
+    const allowed = (p) => all(positions % BLOCK !== 0 && `${p} < end`, causal && `${p} <= r`, mask.allows("r", p));
+    const columns = Array.from({ "length": HALF }, (_, c) => c);
     // The subgroup's invocations together again after a branch, as a shuffle needs them.
     const exchange = (name) => ["    subgroupBarrier();", `    ${name} += subgroupShuffleXor(${name}, 1u);`];
     const lines = [
@@ -54,23 +55,18 @@ function statsPass(node, target) {
         "        workgroupBarrier();",
         ...scoreLines("score", type, "query", "keys", SK, keyDim, SS),
         "        subgroupBarrier();",
-        "        var blockLargest = -3.0e38;",
-        `        for (var c = 0u; c < ${HALF}u; c++) {`,
-        `            if (${allowed(`start + side * ${HALF}u + c`)}) {`,
-        `                blockLargest = max(blockLargest, scores[at + side * ${HALF}u + c]);`,
-        "            }",
-        "        }",
+        // Each score read whether its pair is hidden or not, then chosen: read under a condition,
+        // ptxas gave every read one register, each waiting for the one before.
+        ...columns.map((c) => `        let ok${c} = ${allowed(`start + side * ${HALF}u + ${c}u`)};`),
+        ...columns.map((c) => `        let s${c} = scores[at + side * ${HALF}u + ${c}u];`),
+        `        var blockLargest = ${largestOf(columns.map((c) => `select(-3.0e38, s${c}, ok${c})`))};`,
         "        blockLargest = max(blockLargest, subgroupShuffleXor(blockLargest, 1u));",
         "        if (blockLargest > -3.0e38) {",
         "            let newLargest = select(blockLargest, max(largest, blockLargest), seen);",
         "            total *= select(1.0, exp(largest - newLargest), seen);",
         "            largest = newLargest;",
         "            seen = true;",
-        `            for (var c = 0u; c < ${HALF}u; c++) {`,
-        `                if (${allowed(`start + side * ${HALF}u + c`)}) {`,
-        `                    total += exp(scores[at + side * ${HALF}u + c] - largest);`,
-        "                }",
-        "            }",
+        ...columns.map((c) => `            total += select(0.0, exp(s${c} - largest), ok${c});`),
         "        }",
         "    }",
         ...exchange("total"),
@@ -102,7 +98,7 @@ function queryPass(node, target) {
     const start = prologue(shader, node, steps);
     const column = (c) => `start + side * ${HALF}u + ${c}u`;
     const mask = maskOf(geometry, "input3");
-    const allowed = (c) => `${column(c)} < end && ${causal ? `${column(c)} <= r && ` : ""}${mask.allows("r", column(c))}`;
+    const allowed = (c) => all(positions % BLOCK !== 0 && `${column(c)} < end`, causal && `${column(c)} <= r`, mask.allows("r", column(c)));
     const columns = Array.from({ "length": HALF }, (_, c) => c);
     const lines = [
         ...bindings(shader, [QUERY, KEY, VALUE, MASK, GRADIENT], "read"),

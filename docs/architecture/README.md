@@ -218,7 +218,8 @@ src/
                            compileWgsl()); kernels/ (index.js registers them through register.js, which
                            "cuda" registers them with too, WebGPU's list of kernels among them,
                            helpers.js: a source's pipeline and its kernels of one shader or several, elementwise.js: the emitter's EXPRESSION table and fused groups,
-                           matrix-template.js: the products on the matrix units, matrix-product.js and
+                           matrix-template.js: the products on the matrix units, matrix-results.js: their
+                           results written out, matrix-product.js and
                            conv-matrices.js: matmul and the convolutions on it, attention-matrices.js,
                            attention-grad-matrices.js, attention-keys-matrices.js and attention-parts.js: attention
                            and its gradient on them,

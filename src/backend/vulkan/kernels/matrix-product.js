@@ -36,14 +36,16 @@ function sizesOf(node) {
     return { count, batched, "M": rows, "K": inner, "N": columns, aT, bT };
 }
 
-// The functions that load 8 values of an operand's buffer of 16-bit words from `at` as a vec4,
-// the values from `count` on zero, for an operand whose rows are not aligned to vec4s.
-function wordsOf(input) {
-    const value = (j) => `valueOf${input}(at, ${j}u, count)`;
+// The function that loads 8 values of an operand's buffer of 16-bit words from `at` as a vec4,
+// the values from `count` on zero, for an operand whose rows are not aligned to vec4s: each read
+// from inside the buffer (its last word `last`), then chosen, so that the 8 loads go out together
+// (each under its condition, "cuda" waited for them one by one: GPT-2's scores' gradient took
+// 7.8 ms, "vulkan"'s 6.4).
+function wordsOf(input, last) {
     return [
-        `fn valueOf${input}(at: u32, j: u32, count: u32) -> u32 { if (j < count) { return u32(input${input}[at + j]); } return 0u; }`,
         `fn vectorOf${input}(at: u32, count: u32) -> vec4<u32> {`,
-        `    return vec4<u32>(${[0, 2, 4, 6].map((j) => `${value(j)} | (${value(j + 1)} << 16u)`).join(", ")});`,
+        ...Array.from({ "length": 8 }, (_, j) => `    let value${j} = select(0u, u32(input${input}[min(at + ${j}u, ${last}u)]), ${j}u < count);`),
+        `    return vec4<u32>(${[0, 2, 4, 6].map((j) => `value${j} | (value${j + 1} << 16u)`).join(", ")});`,
         "}"
     ];
 }
@@ -68,15 +70,16 @@ export function operandOf(name, { M, K, N, aT, bT, batched, count = 1 }) {
     return {
         ...tile, unit,
         "binding": unit === 8 ? "vec4<u32>" : "u16",
-        "helpers": unit === 8 ? [] : wordsOf(input),
-        "safe": unit === 8,
+        "helpers": unit === 8 ? [] : wordsOf(input, last),
+        "safe": true,
         "places": (l) => [`    let ${name}At${l} = ${base} + (${kLines ? "" : `${start} + `}${name}Line${l}) * ${valuesTotal / unit}u + (${kLines ? `${start} + ` : ""}${name}Vector${l} * 8u) / ${unit}u;`],
         "fetch": (l, k) => {
             const line = kLines ? `${k} + ${name}Line${l}` : `${start} + ${name}Line${l}`;
             const value = kLines ? `${start} + ${name}Vector${l} * 8u` : `${k} + ${name}Vector${l} * 8u`;
             const at = kLines ? `${name}At${l} + (${k}) * ${valuesTotal / unit}u` : `${name}At${l} + (${k}) / ${unit}u`;
             if (unit !== 8) {
-                return { "inside": `${line} < ${linesTotal}u && ${value} < ${valuesTotal}u`, "value": `vectorOf${input}(${at}, min(${valuesTotal}u - (${value}), 8u))` };
+                // Outside the matrix, no value: a count of 0.
+                return { "inside": "true", "value": `vectorOf${input}(${at}, select(0u, min(${valuesTotal}u - (${value}), 8u), ${line} < ${linesTotal}u && ${value} < ${valuesTotal}u))` };
             }
             const conditions = [lineChecked && `${line} < ${linesTotal}u`, valueChecked && `${value} < ${valuesTotal}u`].filter(Boolean);
             return { "inside": conditions.join(" && ") || "true", "value": `input${input}[min(${at}, ${last}u)]` };
@@ -107,8 +110,8 @@ export function matrixProductPasses(node, target) {
     const sizes = sizesOf(node);
     const { count, M, K, N } = sizes;
     const operands = [operandOf("a", sizes), operandOf("b", sizes)];
-    // "cuda" loads the next tile ahead (matrix-template.js), but where a value at a time: GPT-2's
-    // scores' gradient took 13.8 ms to 16.2 that way.
-    const pipelined = target.capability !== undefined && operands.every((operand) => operand.unit === 8);
+    // "cuda" loads the next tile ahead (matrix-template.js), a value at a time too since those
+    // loads go out together (GPT-2's scores' gradient: 6.0 ms to 5.8).
+    const pipelined = target.capability !== undefined;
     return matricesPasses(target, { "dtype": node.output.dtype, M, N, K, count, operands, "byRows": M * K < K * N, pipelined });
 }

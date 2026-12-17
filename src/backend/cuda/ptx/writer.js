@@ -142,11 +142,16 @@ export class Writer {
         return value.regs.length === 1 && componentsOf(type) > 1 ? Array(componentsOf(type)).fill(value.regs[0]) : value.regs;
     }
 
-    /** The kernel's text: `.entry name` with its parameter of `paramBytes` bytes of push constants. */
-    text(name, paramBytes) {
+    /**
+     * The kernel's text: `.entry name` with its parameter of `paramBytes` bytes of push constants,
+     * launched in blocks of `block` threads ([x, y, z]), which ptxas is told (.reqntid): not
+     * knowing them, it kept GPT-2's products of a transposed B to 127 registers, each fragment
+     * loaded into the same ones in turn, and they took 10% longer than with them.
+     */
+    text(name, paramBytes, block) {
         const declarations = [...this.#classes].map(([prefix, declaration]) => `    .reg ${declaration} ${prefix}<${this.#counters.get(prefix)}>;`);
         return [
-            `.visible .entry ${name}(.param .align 8 .b8 constants[${Math.max(paramBytes, 8)}])`,
+            `.visible .entry ${name}(.param .align 8 .b8 constants[${Math.max(paramBytes, 8)}]) .reqntid ${block.join(", ")}`,
             "{",
             ...declarations,
             ...this.arrays,

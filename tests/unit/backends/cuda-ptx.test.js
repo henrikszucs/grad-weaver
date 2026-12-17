@@ -20,16 +20,19 @@ const TARGET = Object.freeze({
 });
 const RTX_3090 = { "capability": [8, 6], "isa": "9.5" };
 
-test("the element-wise kernel of every op in every dtype is one PTX kernel, its push constants its parameter, its floats IEEE's", () => {
+test("the element-wise kernel of every op in every dtype is one PTX kernel, its push constants its parameter, its block's size told, its floats IEEE's but exp, log and division", () => {
     const kernels = Object.entries(elementwiseKernels(TARGET));
     assert.ok(kernels.length > 250, `${kernels.length} kernels`);
     for (const [label, words] of kernels) {
         const { ptx, workgroupSize, paramBytes } = writePtx(words, RTX_3090);
-        assert.match(ptx, /^\.version 7\.1\n\.target sm_86\n\.address_size 64\n\n(\.global \.align 16 \.b8 fallback\[64\];\n)?\.visible \.entry main\(\.param \.align 8 \.b8 constants\[\d+\]\)/, label);
+        assert.match(ptx, /^\.version 7\.1\n\.target sm_86\n\.address_size 64\n\n(\.global \.align 16 \.b8 fallback\[64\];\n)?\.visible \.entry main\(\.param \.align 8 \.b8 constants\[\d+\]\) \.reqntid (\d+), 1, 1\n/, label);
         assert.ok(paramBytes >= 8 && paramBytes % 8 === 0, `${label}: ${paramBytes} bytes of addresses`);
         assert.ok(workgroupSize.length === 3 && workgroupSize.reduce((product, size) => product * size, 1) <= 1024, `${label}: a block of at most 1024 threads`);
-        assert.doesNotMatch(ptx, /undefined|NaN|\.ftz|\bcall\b/, `${label}: whole, without flushing, its functions inlined`);
-        assert.doesNotMatch(ptx, /(add|sub|mul|div)\.f(32|64) /, `${label}: every float operation rounded as IEEE 754 says (.rn)`);
+        assert.ok(ptx.includes(`.reqntid ${workgroupSize.join(", ")}\n`), `${label}: its block's size told to ptxas`);
+        // Subnormal numbers are flushed by exp and log only, as NVIDIA's Vulkan driver flushes them.
+        assert.doesNotMatch(ptx, /undefined|NaN|(?<!(ex2|lg2)\.approx)\.ftz|\bcall\b/, `${label}: whole, without flushing, its functions inlined`);
+        // A division of f32s is div.full, within 2 ulps; every other operation rounds as IEEE 754 says.
+        assert.doesNotMatch(ptx, /(add|sub|mul|div)\.f(32|64) |div\.rn\.f32/, `${label}: every float operation rounded as IEEE 754 says (.rn)`);
     }
 });
 

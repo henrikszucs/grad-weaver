@@ -12,7 +12,7 @@
 
 import { attentionGeometry } from "../../gpu/geometry.js";
 import { shaderFor } from "../../webgpu/wgsl/index.js";
-import { bindings, BLOCK, GRADIENT, KEY, load, MASK, maskOf, matrixType, prologue, QUERY, sampleOf, scoreLines, strideOf, T, tileLines, VALUE, WARPS, wordFunctions, writtenLines } from "./attention-parts.js";
+import { all, bindings, BLOCK, GRADIENT, KEY, load, MASK, maskOf, matrixType, prologue, QUERY, sampleOf, scoreLines, strideOf, T, tileLines, VALUE, WARPS, wordFunctions, writtenLines } from "./attention-parts.js";
 
 const HALF = BLOCK / 2;
 
@@ -29,7 +29,8 @@ export function keysPass(node, target) {
     const mask = maskOf(geometry, "input3");
     // Step `c` of this side, its statistics, and whether this position is one it may look at.
     const step = (c) => `start + side * ${HALF}u + ${c}u`;
-    const allowed = (c) => `${step(c)} < ${steps}u && row < ${positions}u && ${causal ? `row <= ${step(c)} && ` : ""}${mask.allows(`min(${step(c)}, ${steps - 1}u)`, "p")}`;
+    const inside = (c) => [steps % BLOCK !== 0 && `${step(c)} < ${steps}u`, positions % BLOCK !== 0 && `row < ${positions}u`];
+    const allowed = (c) => all(...inside(c), causal && `row <= ${step(c)}`, mask.allows(steps % BLOCK !== 0 ? `min(${step(c)}, ${steps - 1}u)` : step(c), "p"));
     const lines = [
         ...bindings(shader, [QUERY, KEY, VALUE, MASK, GRADIENT], "read"),
         `var<workgroup> tileA: array<vec4<u32>, ${BLOCK * Math.max(SQ, SK)}>;`,
@@ -85,14 +86,14 @@ export function keysPass(node, target) {
         ...columns.map((c) => [
             `        let s${c} = statistics[side * ${HALF}u + ${c}u];`,
             `        let ok${c} = ${allowed(c)};`,
-            `        let w${c} = select(select(0.0, ${1 / positions}, ${step(c)} < ${steps}u && row < ${positions}u && s${c}.y == 0.0), exp(scores[at + side * ${HALF}u + ${c}u] - s${c}.x), ok${c});`
+            `        let w${c} = select(select(0.0, ${1 / positions}, ${all(...inside(c), `s${c}.y == 0.0`)}), exp(scores[at + side * ${HALF}u + ${c}u] - s${c}.x), ok${c});`
         ]).flat(),
         ...Array.from({ "length": HALF / 8 }, (_, g) => `        weights[warp * ${T * SP}u + local * ${SP}u + side * ${HALF / 8}u + ${g}u] = vec4<u32>(${[0, 2, 4, 6].map((k) => `pack(w${8 * g + k}, w${8 * g + k + 1})`).join(", ")});`),
         "        subgroupBarrier();",
         ...Array.from({ "length": valueDim / T }, (_, dd) => Array.from({ "length": BLOCK / T }, (_, jj) => `        dv${dd} = subgroupMatrixMultiplyAccumulate(${load("left", type, "weights", `warp * ${T * SP}u + ${jj * 2}`, SP)}, ${load("right", type, "tileB", jj * T * SG + dd * 2, SG)}, dv${dd});`)).flat(),
         ...scoreLines("product", type, "value", "tileB", SG, valueDim, SS),
         "        subgroupBarrier();",
-        ...Array.from({ "length": HALF / 8 }, (_, g) => `        weights[warp * ${T * SP}u + local * ${SP}u + side * ${HALF / 8}u + ${g}u] = vec4<u32>(${[0, 2, 4, 6].map((k) => `pack(${[k, k + 1].map((e) => `select(0.0, w${8 * g + e} * (scores[at + side * ${HALF}u + ${8 * g + e}u] - s${8 * g + e}.z), ok${8 * g + e})`).join(", ")})`).join(", ")});`),
+        ...Array.from({ "length": HALF / 8 }, (_, g) => `        weights[warp * ${T * SP}u + local * ${SP}u + side * ${HALF / 8}u + ${g}u] = vec4<u32>(${[0, 2, 4, 6].map((k) => `pack(${[k, k + 1].map((e) => `select(0.0, w${8 * g + e} * (scores[at + side * ${HALF}u + ${8 * g + e}u] - statistics[side * ${HALF}u + ${8 * g + e}u].z), ${allowed(8 * g + e)})`).join(", ")})`).join(", ")});`),
         "        subgroupBarrier();",
         ...Array.from({ "length": keyDim / T }, (_, kk) => Array.from({ "length": BLOCK / T }, (_, jj) => `        dk${kk} = subgroupMatrixMultiplyAccumulate(${load("left", type, "weights", `warp * ${T * SP}u + ${jj * 2}`, SP)}, ${load("right", type, "tileA", jj * T * SQ + kk * 2, SQ)}, dk${kk});`)).flat(),
         "    }",

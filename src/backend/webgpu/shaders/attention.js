@@ -82,12 +82,13 @@ export function storeLines(name, buffer, at, size, divisor = null) {
 export const tileLoad = (tile, buffer, at, size) => each(size, (c) => `${tile}[local * ${vec4s(size)}u + ${c}u] = ${chunk(buffer, at, c, size)};`);
 
 // The WGSL condition that the mask (in `buffer`, bools that broadcast to [batch, heads, steps,
-// positions]) lets step `step` of head h of sample b look at position `position`.
+// positions]) lets step `step` of head h of sample b look at position `position` (each any
+// expression of WGSL: a sum is put in parentheses where it is multiplied).
 export function maskAllows(geometry, buffer, step, position) {
     const { batch, heads, steps, positions, maskShape } = geometry;
     const strides = broadcastSteps(maskShape, [batch, heads, steps, positions]);
     const terms = strides.map((stride, axis) => [stride, ["b", "h", step, position][axis]]).filter(([stride]) => stride !== 0)
-        .map(([stride, name]) => (stride === 1 ? name : `${name} * ${stride}u`));
+        .map(([stride, name]) => (stride === 1 ? name : `(${name}) * ${stride}u`));
     return `u32(${buffer}[${terms.length === 0 ? "0u" : terms.join(" + ")}]) != 0u`;
 }
 

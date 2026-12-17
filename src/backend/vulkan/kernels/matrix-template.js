@@ -21,6 +21,7 @@
 // f32; a second pass adds them up and rounds them (matricesPasses()).
 
 import { perElement, shaderFor } from "../../webgpu/wgsl/index.js";
+import { resultsOf } from "./matrix-results.js";
 
 export const T = 16;
 export const [BM, BN, BK] = [64, 128, 32];
@@ -117,19 +118,7 @@ export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], 
             sums.push([i, j]);
         }
     }
-    // A matrix of sums through workgroup memory, rounded to the result's dtype.
-    const written = ([i, j]) => [
-        `    subgroupMatrixStore(&sums, mine, sum${i}_${j}, false, ${T}u);`,
-        "    workgroupBarrier();",
-        `    for (var e = lane % ${SUBGROUP}u; e < ${T * T}u; e += ${SUBGROUP}u) {`,
-        `        let row = row0 + warpRow + ${i * T}u + e / ${T}u;`,
-        `        let column = col0 + warpCol + ${j * T}u + e % ${T}u;`,
-        `        if (row < ${M}u && column < ${N}u) {`,
-        `            output0[group.z * ${M * N}u + row * ${N}u + column] = ${chunk > 0 ? "sums[mine + e]" : shader.store(shader.round("sums[mine + e]", dtype), dtype)};`,
-        "        }",
-        "    }",
-        "    workgroupBarrier();"
-    ];
+    const results = resultsOf(shader, { dtype, M, N, chunk, T, SUBGROUP, sums });
     // The places of an invocation's loads in the tiles, then the operand's own.
     const places = (operand) => Array.from({ "length": operand.loads }, (_, l) => [
         `    let ${operand.name}Line${l} = (lane + ${l * LANES}u) / ${operand.values / 8}u;`,
@@ -140,13 +129,13 @@ export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], 
     const lines = [
         `@group(0) @binding(0) var<storage, read> input0: array<${a.binding}>;`,
         `@group(0) @binding(1) var<storage, read> input1: array<${b.binding}>;`,
-        `@group(0) @binding(2) var<storage, read_write> output0: array<${chunk > 0 ? "f32" : shader.layout(dtype).storage}>;`,
+        `@group(0) @binding(2) var<storage, read_write> output0: array<${results.binding}>;`,
         "",
         `var<workgroup> tileA: array<vec4<u32>, ${2 * a.lines * a.stride}>;`,
         `var<workgroup> tileB: array<vec4<u32>, ${2 * b.lines * b.stride}>;`,
-        `var<workgroup> sums: array<f32, ${WARPS * T * T}>;`,
         ...a.helpers,
         ...b.helpers,
+        ...results.helpers,
         "",
         `@compute @workgroup_size(${LANES})`,
         "fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lane: u32) {",
@@ -161,7 +150,6 @@ export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], 
         `    let warp = lane / ${SUBGROUP}u;`,
         `    let warpRow = (warp / ${BN / WN}u) * ${WM}u;`,
         `    let warpCol = (warp % ${BN / WN}u) * ${WN}u;`,
-        `    let mine = warp * ${T * T}u;`,
         ...places(a),
         ...places(b),
         ...sums.map(([i, j]) => `    var sum${i}_${j} = subgroup_matrix_result<f32, ${T}, ${T}>(0.0);`),
@@ -187,7 +175,7 @@ export function matricesPass(target, { dtype, M, N, K, count, operands: [a, b], 
         "        workgroupBarrier();",
         ...(pipelined ? indent([...loadLines(a, `k + ${2 * BK}u`, "next", true, true), ...loadLines(b, `k + ${2 * BK}u`, "next", true, true)]) : []),
         "    }",
-        ...sums.flatMap(written),
+        ...results.lines,
         "}"
     ];
     const [rows, columns] = [Math.ceil(M / BM), Math.ceil(N / BN)];

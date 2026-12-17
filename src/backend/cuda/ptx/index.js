@@ -45,6 +45,6 @@ export function writePtx(words, target) {
     const pushConstants = [...module.variables.values()].find((variable) => variable.type.pointee.kind === "struct");
     const paramBytes = 8 * (pushConstants?.type.pointee.members.length ?? 0);
     const [major, minor] = target.capability;
-    const ptx = [`.version ${isaFor(target.capability, target.isa)}`, `.target sm_${major}${minor}`, ".address_size 64", "", ...w.declarations, w.text("main", paramBytes), ""].join("\n");
+    const ptx = [`.version ${isaFor(target.capability, target.isa)}`, `.target sm_${major}${minor}`, ".address_size 64", "", ...w.declarations, w.text("main", paramBytes, module.workgroupSize), ""].join("\n");
     return { ptx, "workgroupSize": module.workgroupSize, paramBytes };
 }

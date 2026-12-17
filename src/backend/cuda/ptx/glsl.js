@@ -1,7 +1,10 @@
 // The instructions of GLSL.std.450 that the compiler calls (OpExtInst), in PTX, component by
 // component: rounding (cvt with its rounding modifier), absolute values and signs, square roots,
 // min, max and clamp, fma; exp and log in f32 by PTX's ex2 and lg2 (approximations within what
-// SPIR-V allows of them: the kernels' exact math is the WGSL helpers' own); and ldexp, exact.
+// SPIR-V allows of them: the kernels' exact math is the WGSL helpers' own), their subnormal
+// numbers flushed (.ftz), as NVIDIA's Vulkan driver flushes them: without it, ptxas scaled each
+// ex2's argument and result around it, four instructions more, a fifth of attention's loop; and
+// ldexp, exact.
 
 import { Glsl } from "../../vulkan/spirv/enums.js";
 import { opType, scalarOf } from "./types.js";
@@ -98,17 +101,17 @@ function component(w, instruction, scalar, args) {
                 break;
             case Glsl.Exp:
                 w.emit(`mul.rn.f32 ${out}, ${a}, ${LOG2_E};`);
-                w.emit(`ex2.approx.f32 ${out}, ${out};`);
+                w.emit(`ex2.approx.ftz.f32 ${out}, ${out};`);
                 break;
             case Glsl.Exp2:
-                w.emit(`ex2.approx.f32 ${out}, ${a};`);
+                w.emit(`ex2.approx.ftz.f32 ${out}, ${a};`);
                 break;
             case Glsl.Log:
-                w.emit(`lg2.approx.f32 ${out}, ${a};`);
+                w.emit(`lg2.approx.ftz.f32 ${out}, ${a};`);
                 w.emit(`mul.rn.f32 ${out}, ${out}, ${LN_2};`);
                 break;
             case Glsl.Log2:
-                w.emit(`lg2.approx.f32 ${out}, ${a};`);
+                w.emit(`lg2.approx.ftz.f32 ${out}, ${a};`);
                 break;
             case Glsl.Ldexp:
                 return ldexp(w, scalar, a, b);

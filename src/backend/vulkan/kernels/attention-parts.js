@@ -48,23 +48,41 @@ export function maskOf(geometry, buffer) {
     return { "lines": [], "allows": (step, position) => maskAllows(geometry, buffer, step, position) };
 }
 
+/**
+ * The WGSL condition that every one of `conditions` holds, those given as false left out (a test
+ * known to pass where a length is a multiple of BLOCK: blocks start at multiples of it, so that
+ * every row of one lies inside): "true" for none.
+ */
+export const all = (...conditions) => conditions.filter(Boolean).join(" && ") || "true";
+
+// The largest of WGSL values `terms`, as a tree of max(), whose levels do not wait for one another.
+export const largestOf = (terms) => (terms.length === 1 ? terms[0] : `max(${largestOf(terms.slice(0, terms.length / 2))}, ${largestOf(terms.slice(terms.length / 2))})`);
+
 // The vec4s of a line of `size` 16-bit values in workgroup memory, one of padding.
 export const strideOf = (size) => size / 8 + 1;
 
 /**
  * Lines that load BLOCK rows of `size` numbers of a sequence (`input`, [batch, length, heads,
- * size] as vec4<u32>s of 8 values) of head h of sample b from row `start` into `tile`, rows
- * strideOf(size) vec4s apart, zeros past `length`.
+ * size] as vec4<u32>s of 8 values) of head h of sample b from row `start` (a multiple of BLOCK)
+ * into `tile`, rows strideOf(size) vec4s apart, zeros past `length`. Every load comes first, from
+ * a row inside the sequence (the last, past it), and the zeros are chosen as they are stored: a
+ * choice right after each load made "cuda"'s warps wait for each in turn (ptxas does not move the
+ * loads ahead), which took twice "vulkan"'s time in attentionGrad's first and third passes.
  */
 export function tileLines(tile, input, start, length, heads, size) {
     const vectors = size / 8;
-    return Array.from({ "length": (BLOCK * vectors) / LANES }, (_, l) => [
-        `    let ${tile}Row${l} = (lane + ${l * LANES}u) / ${vectors}u;`,
-        `    let ${tile}Column${l} = (lane + ${l * LANES}u) % ${vectors}u;`,
-        `    var ${tile}Vector${l} = vec4<u32>(0u);`,
-        `    if (${start} + ${tile}Row${l} < ${length}u) { ${tile}Vector${l} = ${input}[((b * ${length}u + ${start} + ${tile}Row${l}) * ${heads}u + h) * ${vectors}u + ${tile}Column${l}]; }`,
-        `    ${tile}[${tile}Row${l} * ${strideOf(size)}u + ${tile}Column${l}] = ${tile}Vector${l};`
-    ]).flat();
+    const loads = Array.from({ "length": (BLOCK * vectors) / LANES }, (_, l) => l);
+    const whole = length % BLOCK === 0;
+    const row = (l) => (whole ? `${start} + ${tile}Row${l}` : `min(${start} + ${tile}Row${l}, ${length - 1}u)`);
+    const stored = (l) => (whole ? `${tile}Vector${l}` : `select(vec4<u32>(0u), ${tile}Vector${l}, ${start} + ${tile}Row${l} < ${length}u)`);
+    return [
+        ...loads.map((l) => [
+            `    let ${tile}Row${l} = (lane + ${l * LANES}u) / ${vectors}u;`,
+            `    let ${tile}Column${l} = (lane + ${l * LANES}u) % ${vectors}u;`,
+            `    let ${tile}Vector${l} = ${input}[((b * ${length}u + ${row(l)}) * ${heads}u + h) * ${vectors}u + ${tile}Column${l}];`
+        ]).flat(),
+        ...loads.map((l) => `    ${tile}[${tile}Row${l} * ${strideOf(size)}u + ${tile}Column${l}] = ${stored(l)};`)
+    ];
 }
 
 // A matrix of `use` ("left", "right") of 16 x 16 values of `type` loaded from `array`.

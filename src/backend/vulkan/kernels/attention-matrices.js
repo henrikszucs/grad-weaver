@@ -15,7 +15,7 @@
 
 import { attentionGeometry } from "../../gpu/geometry.js";
 import { shaderFor } from "../../webgpu/wgsl/index.js";
-import { BLOCK, load, maskOf, matrixType, prologue, strideOf, sumLines, T, tileLines, WARPS, wordFunctions } from "./attention-parts.js";
+import { all, BLOCK, largestOf, load, maskOf, matrixType, prologue, strideOf, sumLines, T, tileLines, WARPS, wordFunctions } from "./attention-parts.js";
 
 const HALF = BLOCK / 2;
 
@@ -42,7 +42,7 @@ export function attentionMatricesPasses(node, target) {
     ]).flat();
     // Whether this side's position `p` is one the step may look at.
     const mask = maskOf(geometry, "input3");
-    const allowed = (p) => `${p} < end && ${causal ? `${p} <= r && ` : ""}${mask.allows("r", p)}`;
+    const allowed = (p) => all(positions % BLOCK !== 0 && `${p} < end`, causal && `${p} <= r`, mask.allows("r", p));
     const columns = Array.from({ "length": HALF }, (_, c) => c);
     const lines = [
         "@group(0) @binding(0) var<storage, read> input0: array<vec4<u32>>;",
@@ -84,7 +84,7 @@ export function attentionMatricesPasses(node, target) {
         "        subgroupBarrier();",
         // This side's 32 scores, -3.0e38 where a position is hidden; their largest and the other side's.
         ...columns.map((c) => `        let s${c} = select(-3.0e38, scores[at + side * ${HALF}u + ${c}u], ${allowed(`start + side * ${HALF}u + ${c}u`)});`),
-        `        var blockLargest = max(${columns.map((c) => `s${c}`).reduce((a, b) => `max(${a}, ${b})`)}, -3.0e38);`,
+        `        var blockLargest = ${largestOf(columns.map((c) => `s${c}`))};`,
         "        blockLargest = max(blockLargest, subgroupShuffleXor(blockLargest, 1u));",
         "        if (blockLargest > -3.0e38) {",
         "            let newLargest = select(blockLargest, max(largest, blockLargest), seen);",

@@ -17,10 +17,15 @@ import { onResource } from "../webgpu/tensors.js";
 
 export const { cases, add } = caseList();
 
-// [batch, steps, positions, heads, keyDim, valueDim, causal, the mask's shape].
+// [batch, steps, positions, heads, keyDim, valueDim, causal, the mask's shape]: lengths of whole
+// blocks of 64 (whose bounds the kernels do not check), causal too, and steps and positions of
+// which one is.
 const SHAPES = [
     [2, 70, 70, 3, 64, 64, true, [1, 1, 1, 1]],
     [1, 128, 128, 2, 32, 16, false, [1, 1, 1, 128]],
+    [1, 128, 128, 2, 64, 64, true, [1, 1, 1, 1]],
+    [1, 64, 100, 2, 16, 16, false, [1, 1, 64, 100]],
+    [1, 100, 64, 2, 16, 16, false, [1, 1, 1, 64]],
     [2, 40, 50, 2, 16, 32, false, [2, 1, 40, 50]],
     [2, 40, 40, 2, 16, 32, true, [2, 1, 40, 40]]
 ];
