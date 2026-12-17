@@ -56,7 +56,8 @@ src/
                            composite op's decomposition, as a graph of its own)
         compiler/          autodiff.js, fusion.js with fusion-order.js (the groups, and which needs which),
                            epilogues.js (products finished by the fused work after them), prologues.js
-                           (reductions that read through the fused work before them),
+                           (reductions that read through the fused work before them), siblings.js
+                           (small fused units of one shape merged),
                            placement.js, rewrite.js, diagnostics.js; program/: a graph
                            as a program (build-program.js, program-builder.js, simplify.js: the exact
                            simplifications, fold.js: constant folding, lower.js: composite ops lowered, reshapes.js:

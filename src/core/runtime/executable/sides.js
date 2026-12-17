@@ -2,14 +2,16 @@
 // also on the host, with the "js" kernels, and on the fallback resource (fallback.js). Decides
 // which composite ops a step keeps, where each instruction runs (compiler/placement.js), which
 // element-wise work each side fuses (compiler/fusion.js), which reductions the device works out
-// through the work before them (compiler/prologues.js), and which products it finishes with the
-// work after them (compiler/epilogues.js).
+// through the work before them (compiler/prologues.js), which products it finishes with the
+// work after them (compiler/epilogues.js), and which of its small fused units it merges
+// (compiler/siblings.js).
 
 import { generalKernels, getGenerator, listKernels } from "../../../backend/kernels.js";
 import { getOp } from "../../../ops/registry.js";
 import { finishProducts } from "../../compiler/epilogues.js";
 import { fuse } from "../../compiler/fusion.js";
 import { copiesForReductions, startReductions } from "../../compiler/prologues.js";
+import { mergeSiblings } from "../../compiler/siblings.js";
 import { DEVICE, HOST, place } from "../../compiler/placement.js";
 
 // What host work runs on when the device has memory of its own: the "js" kernels, which
@@ -158,7 +160,8 @@ export class Sides {
      * generator can (its canStart() and canFinish(); not for an op of a forced kernel), a
      * reduction on the device of a value that a group computes reads a copy of that work and is
      * fused again (compiler/prologues.js), and a product on the device whose result only a group
-     * on it reads is joined with it (compiler/epilogues.js).
+     * on it reads is joined with it (compiler/epilogues.js). Last, small fused units on the device
+     * of one shape that do not depend on each other are merged (compiler/siblings.js).
      */
     fuseProgram(program) {
         const forced = (instruction) => Object.hasOwn(this.#overrides, instruction.op);
@@ -191,6 +194,6 @@ export class Sides {
         if (typeof generator?.canFinish === "function") {
             fused = finishProducts(fused, (product, unit) => onDevice(product, unit, fused.values) && generator.canFinish(product, unit, fused, device));
         }
-        return fused;
+        return mergeSiblings(fused, (unit) => (this.locationOf(unit) === DEVICE ? DEVICE : unit), device.maxBindings);
     }
 }
