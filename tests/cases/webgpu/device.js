@@ -252,27 +252,20 @@ add("int8 and int4 weights that are not trained are packed on the GPU: no more m
             const before = gw.memory().bytes[gpu] ?? 0;
             const onGpu = await gw.model.import(file, { "resources": [gpu] });
             const held = (gw.memory().bytes[gpu] ?? 0) - before;
-            // "vulkan" and "cuda" pack nothing (backend-features.md, "What is missing"): their int8
-            // codes take the device's 8 bits, but their int4 codes 32, about 5.4 times the file.
-            const packs = getResource(gpu).device.packed !== undefined;
-            const limit = packs || quantize === "int8" ? 1.1 : 6;
-            check(held <= limit * file.length, `${quantize}: ${held} bytes on the GPU for a file of ${file.length}`);
+            // On "vulkan" and "cuda" too (step 10 of the hardening plan): unpacked, int4 took 5.4 times its file there.
+            check(held <= 1.1 * file.length, `${quantize}: ${held} bytes on the GPU for a file of ${file.length}`);
             const onCpu = await gw.model.import(file, { "resources": [cpu] });
             // The dequantize that reads the codes unpacks them as it loads them: no unpack pass
-            // ("webgpu"'s packing, device/packed.js; "vulkan" and "cuda" hold the codes as they are).
+            // (backend/gpu/packed.js, a device's `packed`).
             const { packed } = getResource(gpu).device;
-            const unpack = packed?.unpack.bind(packed);
+            const unpack = packed.unpack.bind(packed);
             let unpacked = 0;
-            if (packed !== undefined) {
-                packed.unpack = (...args) => {
-                    unpacked++;
-                    return unpack(...args);
-                };
-            }
+            packed.unpack = (...args) => {
+                unpacked++;
+                return unpack(...args);
+            };
             const [a, b] = [await onGpu.predict(x), await onCpu.predict(x)];
-            if (packed !== undefined) {
-                packed.unpack = unpack;
-            }
+            packed.unpack = unpack;
             check(unpacked === 0, `${quantize}: ${unpacked} unpack passes in a prediction`);
             agree([...await a.data()], [...await b.data()], "float32", 1e-5, `${quantize} predictions`);
             // The weights read back as they were.
@@ -288,4 +281,31 @@ add("int8 and int4 weights that are not trained are packed on the GPU: no more m
     } finally {
         await Promise.all([gw.backend.removeResource(gpu), gw.backend.removeResource(cpu)]);
     }
+});
+
+// A packed variable that a unit of the step cannot read packed (fetched, gathered, a product's
+// operand through a cast) is given to the step unpacked, by the device's unpack kernel
+// (backend/gpu/packed.js); no case ran that kernel until step 10 of the hardening plan brought it to
+// "vulkan" and "cuda". int4 is packed on every GPU backend, int8 where the device holds it wider.
+add("packed variables a step cannot read packed are unpacked for it, as the interpreter has them", async ({ device }) => {
+    const { graph, ops } = newGraph();
+    const values = Array.from({ "length": 6 * 8 }, (_, k) => ((k * 5) % 16) - 8);
+    const codes = graph.addVariable("codes", [6, 8], { "dtype": "int4", "trainable": false, "initialValue": values });
+    const bytes = graph.addVariable("bytes", [6, 8], { "dtype": "int8", "trainable": false, "initialValue": values.map((value) => value * 13) });
+    const rows = ops.input("rows", [BATCH], "int32");
+    const x = ops.input("x", [BATCH, 6]);
+    const fetches = [ops.read(codes), ops.gather(ops.read(codes), rows), ops.gather(ops.read(bytes), rows), ops.matmul(x, ops.cast(ops.read(codes), "float32"))];
+    check(device.packed.bitsOf(codes) === 4, "int4 is packed");
+    const unpack = device.packed.unpack.bind(device.packed);
+    let unpacked = 0;
+    device.packed.unpack = (...args) => {
+        unpacked++;
+        return unpack(...args);
+    };
+    try {
+        await compare(device, graph, { fetches }, { "rows": [[2, 0, 5], [3], "int32"], "x": [[1, -2, 0.5, 3, 0, -1, 2, 2, -0.25, 1, 4, -3, 0, 1, 1, 1, -1, 0.5], [3, 6]] });
+    } finally {
+        device.packed.unpack = unpack;
+    }
+    check(unpacked > 0, "the unpack kernel ran");
 });

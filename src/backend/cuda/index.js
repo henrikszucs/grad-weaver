@@ -11,6 +11,7 @@
 import "../../ops/definitions/index.js";
 import "../js/index.js";
 import { CudaDevice } from "./device/index.js";
+import { packedVariables } from "../vulkan/device/packed.js";
 import { gpuFor, listCudaDevices, listGpus, takenByAuto } from "./device/instance.js";
 import { openDriver } from "./driver/index.js";
 import "./kernels.js";
@@ -54,6 +55,8 @@ export default {
         }
         const created = new CudaDevice({ driver, gpu, resource, isa });
         await requireCapable(created, resource);
+        // A quantized file's int4 codes in 4 bits (step 10 of the hardening plan).
+        created.packed = packedVariables(created);
         return created;
     }
 };

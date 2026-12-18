@@ -1,5 +1,5 @@
-// The variables of a step that a device plan takes as the device holds them, packed (WebGPU's int8
-// and int4 weights that are not trained, backend/webgpu/device/packed.js): where every unit that
+// The variables of a step that a device plan takes as the device holds them, packed (the int8
+// and int4 weights that are not trained of "webgpu", "vulkan" and "cuda", backend/gpu/packed.js): where every unit that
 // reads one on the device is a fused group of element-wise instructions, whose generator unpacks
 // such an input as it loads it (wgsl/elementwise.js), or an op whose kernel reads that input
 // packed (a kernel's `packed`: the products of a quantized weight), and the step neither fetches

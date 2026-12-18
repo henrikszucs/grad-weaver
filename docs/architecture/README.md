@@ -150,7 +150,7 @@ src/
         webgpu/            index.js (the backend), adapters.js (finding WebGPU, its adapters), probe.js (the probe's shader in
                            WGSL), dtypes.js (how the device holds each dtype); device/ (WebGpuDevice, with
                            buffers.js, commands.js, error-scopes.js, pipelines.js, reads.js, pixels.js, buffer-copies.js,
-                           allocations.js: the buffers allocated and freed, nudges.js: empty submits while reads wait);
+                           allocations.js: the buffers allocated and freed, nudges.js: empty submits while reads wait, packed.js);
                            wgsl/ (shader.js, rounding.js, functions.js, math.js: exp, log,
                            division, erf, log1p, expm1, the remainder; pow.js; trig.js: sin and cos; indexing.js,
                            elementwise.js: the emitter); shaders/ (one file per family of ops; pixels.js);
@@ -215,7 +215,8 @@ src/
                            queue.js: the queue, its command pool and its semaphore,
                            hazards.js: which commands need a barrier, by the ranges they read and write,
                            timestamps.js: the GPU time of each dispatch where
-                           device.timing asks for it, transfers.js: through staging memory, pipelines.js);
+                           device.timing asks for it, transfers.js: through staging memory, pipelines.js,
+                           packed.js: its and "cuda"'s packed variables, ../../gpu/packed.js's);
                            spirv/ (enums.js: SPIR-V's
                            numbers, module.js: the builder of modules); wgsl/ (the compiler of the WGSL the GPU
                            backends write into SPIR-V, with f64, i64, u64 and the 8- and 16-bit integers, buffers
@@ -246,7 +247,9 @@ src/
                            for the driver between tasks), probe.js (the probe a device passes when its
                            resource is added: its checks and inputs, its run through the device, the verdict,
                            DeviceRefusedError's lines),
-                           formats.js (how narrow floats and codebooks round; bitsOf()),
+                           formats.js (how narrow floats and codebooks round; bitsOf()), packed.js (int8 and int4
+                           variables that are not trained held in 8 and 4 bits, and their unpack kernel, for
+                           "webgpu", "vulkan" and "cuda", each through device/packed.js),
                            dtypes.js (how a dtype's results are rounded, which sums of saturating
                            integers overflow), elementwise.js (what both emitters share: canEmit()
                            from a table of expressions, a node as a group of one),

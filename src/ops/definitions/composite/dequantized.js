@@ -1,7 +1,7 @@
 // Products of a quantized weight, composite (see index.js): matmul and dense of the values that
 // integer codes and their scale stand for, as one op, whose kernel scales each code as it loads
-// it, so that the weight is never written out in floats (on WebGPU, the codes are read packed, as
-// the device holds them: backend/webgpu/device/packed.js). A quantized model's graph reads a
+// it, so that the weight is never written out in floats (on "webgpu", "vulkan" and "cuda", the codes
+// are read packed, as the device holds them: backend/gpu/packed.js). A quantized model's graph reads a
 // weight as a dequantize of its codes (model/quantize.js); rewrite rules (ops/rewrites.js) put
 // these where a backend has a kernel for them, so saved models never hold them.
 

@@ -11,6 +11,7 @@
 import "../../ops/definitions/index.js";
 import "../js/index.js";
 import { VulkanDevice } from "./device/index.js";
+import { packedVariables } from "./device/packed.js";
 import { listPhysicalDevices, openInstance, physicalDeviceFor, takenByAuto } from "./device/instance.js";
 import { OPTIONAL_FEATURES, openDevice } from "./device/open.js";
 import "./kernels/index.js";
@@ -55,6 +56,8 @@ export default {
             throw error;
         }
         await requireCapable(created, resource);
+        // A quantized file's int4 codes in 4 bits (step 10 of the hardening plan).
+        created.packed = packedVariables(created);
         return created;
     }
 };

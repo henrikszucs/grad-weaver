@@ -32,7 +32,7 @@ How `"cuda"` is built. Its design, its steps and the measurements behind each ch
 
 ## Dtypes and the target
 
-`dtypes.js` holds each dtype as `"vulkan"` holds it on a device with every optional feature: float64, float16, bfloat16 (u16 words, the top halves of float32s: `vulkan.md`) and the 8- and 16-bit integers in their own widths, bool a byte, the narrow floats in float16, the packed integers in int32. `device/target.js` is what kernels are made for: a Vulkan device's target with every feature (the matrix units', `cooperativeMatrix`, `bfloat16` and `bfloat16Matrix`, from compute capability 8.0 on, whose tensor cores take float16 and bfloat16; the device's `features` say so too), and the GPU's own (its compute capability, multiprocessors, shared memory, the newest ISA its kernels may use, which the `"ptx"` option caps for tests).
+`dtypes.js` holds each dtype as `"vulkan"` holds it on a device with every optional feature: float64, float16, bfloat16 (u16 words, the top halves of float32s: `vulkan.md`) and the 8- and 16-bit integers in their own widths, bool a byte, the narrow floats in float16, the packed integers in int32. `device/target.js` is what kernels are made for: a Vulkan device's target with every feature (the matrix units', `cooperativeMatrix`, `bfloat16` and `bfloat16Matrix`, from compute capability 8.0 on, whose tensor cores take float16 and bfloat16; the device's `features` say so too), and the GPU's own (its compute capability, multiprocessors, shared memory, the newest ISA its kernels may use, which the `"ptx"` option caps for tests). int4 and uint4 variables that are not trained are packed as on `"vulkan"` (its `device/packed.js`).
 
 ## The writer of PTX
 
