@@ -68,6 +68,16 @@ export function skipCase(reason) {
     throw new CaseSkipped(reason);
 }
 
+/**
+ * Ends a case of a shared group (one that "vulkan" and "cuda" run too) that is about "webgpu"
+ * itself, `what` of it, where it runs on another backend: it skips there, with that reason.
+ */
+export function webgpuOnly(what) {
+    if (gpuBackend.name !== "webgpu") {
+        skipCase(`about "webgpu" itself (${what}), not "${gpuBackend.name}"`);
+    }
+}
+
 export function check(condition, message) {
     if (!condition) {
         throw new Error(message);
@@ -148,9 +158,10 @@ export function newGraph() {
  * checks that results and variables agree. Returns the device's results as plain arrays.
  * - tolerance: for floats; a number, or a function of the dtype
  * - exact:     results must be bit for bit the interpreter's (for rounding)
- * - backend:   the device's backend (default: "webgpu"; the WebGL cases share these checks)
+ * - backend:   the device's backend (default: gpuBackend's, "webgpu" or the backend that runs the
+ *              cases it shares; the WebGL cases share these checks and name theirs)
  */
-export async function compare(device, graph, step, feeds = {}, { tolerance = 1e-6, exact = false, backend = "webgpu", ...options } = {}) {
+export async function compare(device, graph, step, feeds = {}, { tolerance = 1e-6, exact = false, backend = gpuBackend.name, ...options } = {}) {
     const tensors = Object.fromEntries(Object.entries(feeds).map(([name, [values, shape, dtype]]) => [name, new Tensor(values, shape, dtype ? { dtype } : {})]));
     const reference = new VariableStore(graph);
     const compiled = new DeviceVariableStore(graph, device);
@@ -187,7 +198,7 @@ export async function compare(device, graph, step, feeds = {}, { tolerance = 1e-
 }
 
 // The kernels a step chose, by unit.
-export function kernelsOf(device, graph, step, batch = 2, kernels = {}, backend = "webgpu") {
+export function kernelsOf(device, graph, step, batch = 2, kernels = {}, backend = gpuBackend.name) {
     const executable = new Executable(graph, step, { backend, device, kernels });
     try {
         return executable.plan(batch);
@@ -301,6 +312,13 @@ export const NARROW = ["float16", "bfloat16", "fp8_e4m3", "fp8_e5m2", "fp4_e2m1"
 // The GPU backend that the cases run on: "webgpu", or another that runs those it shares with
 // "webgpu" ("vulkan": tests/vulkan/vulkan-node.js sets it before it runs them).
 export const gpuBackend = { "name": "webgpu" };
+
+/**
+ * The name of a kernel of that backend, `name` without its backend ("matmul.tiled"): the shared
+ * kernels have one name per backend. Called as a case runs, since the runner names the backend
+ * after the cases' modules have loaded.
+ */
+export const gpuKernel = (name) => `${gpuBackend.name}.${name}`;
 
 // A list of cases, and add(name, run), which adds one: { name, run(devices) }.
 export function caseList() {

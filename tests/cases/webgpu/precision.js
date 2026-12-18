@@ -2,7 +2,7 @@
 // float32 runs a float the device stores in float32 (bfloat16), cast around: its result rounded by
 // the backend's `cast` (src/backend/kernel-dtypes.js); and compile.precision is its uniform plan
 // applied by hand, bit for bit on the same GPU, as on the CPU (tests/unit/model/precision-compile.test.js).
-// They run on the backend of the devices they are given (`devices.backend`, default "webgpu"), so
+// They run on the backend of the devices they are given (`devices.backend`, default gpuBackend's: "webgpu", or "vulkan" and "cuda", which run them too), so
 // that the WebGL cases run them too.
 
 import gw from "../../../src/index.js";
@@ -13,12 +13,12 @@ import { Executable } from "../../../src/core/runtime/executable/index.js";
 import { Random } from "../../../src/core/random.js";
 import { defineReferenceKernel } from "../../../src/ops/reference/index.js";
 import { defineOp } from "../../../src/ops/registry.js";
-import { caseList, check, compare, newGraph, same } from "./checks.js";
+import { caseList, check, compare, gpuBackend, newGraph, same, skipCase } from "./checks.js";
 import { arrayDataset, waveSamples } from "../../helpers/models.js";
 
 export const { cases, add } = caseList();
 
-const backendOf = (devices) => devices.backend ?? "webgpu";
+const backendOf = (devices) => devices.backend ?? gpuBackend.name;
 
 // A product that only the GPUs have a kernel for, which declares float32 alone: their kernel of
 // "mul", as a plugin's kernel might be.
@@ -30,13 +30,20 @@ defineReferenceKernel("testGpuProduct", ([a, b], attrs, output) => {
     }
     return result;
 });
-for (const backend of ["webgpu", "webgl2", "webgl"]) {
-    const [multiply] = listKernels(backend, "mul");
-    registerKernel({ "op": "testGpuProduct", backend, "name": `${backend}.testGpuProduct.f32`, "dtypes": ["float32"], "create": (node, device) => multiply.create(node, device) });
+// The backend's own mul, found as the case runs: "vulkan" and "cuda" may register theirs after
+// this module has loaded.
+for (const backend of ["webgpu", "webgl2", "webgl", "vulkan", "cuda"]) {
+    registerKernel({ "op": "testGpuProduct", backend, "name": `${backend}.testGpuProduct.f32`, "dtypes": ["float32"], "create": (node, device) => listKernels(backend, "mul")[0].create(node, device) });
 }
 
 add("a kernel of float32 runs a bfloat16 node cast around, its result rounded to bfloat16", async (devices) => {
     const backend = backendOf(devices);
+    // A device that stores bfloat16 in float32: "vulkan" with 16-bit storage and "cuda" hold it in
+    // 16 bits, which a kernel of float32 does not read (the device opened without features does).
+    const device = [devices.device, devices.plain].find((each) => each !== undefined && each.storageDType("bfloat16") === "float32");
+    if (device === undefined) {
+        skipCase(`"${backend}" holds bfloat16 in 16 bits here, which a kernel of float32 does not read`);
+    }
     const { graph, ops } = newGraph();
     const narrow = (name) => ops.cast(ops.input(name, [BATCH, 8]), "bfloat16");
     // Read as float32 on the GPU, where a result not rounded would show (reading one back rounds it).
@@ -45,10 +52,10 @@ add("a kernel of float32 runs a bfloat16 node cast around, its result rounded to
     const random = new Random(7, "cast around");
     const values = () => Array.from({ "length": 32 }, () => random.normal() * 10);
     const feeds = { "a": [values(), [4, 8]], "b": [values(), [4, 8]] };
-    const [products] = await compare(devices.device, graph, { fetches }, feeds, { backend, "exact": true });
+    const [products] = await compare(device, graph, { fetches }, feeds, { backend, "exact": true });
     const bits = new Float32Array(products);
     check(new Uint32Array(bits.buffer).every((word) => (word & 0xffff) === 0), "every product is a bfloat16");
-    const executable = new Executable(graph, { fetches }, { backend, "device": devices.device });
+    const executable = new Executable(graph, { fetches }, { backend, "device": device });
     try {
         const line = executable.plan(4).nodes.find((node) => node.op === "testGpuProduct");
         same([line.kernel, line.dtype, line.computeDType], [`${backend}.testGpuProduct.f32`, "bfloat16", "float32"], "plan() shows the kernel and its float32");

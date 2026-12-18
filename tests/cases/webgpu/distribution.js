@@ -4,7 +4,7 @@
 
 import gw from "../../../src/index.js";
 import { arrayDataset, waveSamples } from "../../helpers/models.js";
-import { agree, caseList, check, rejects, same } from "./checks.js";
+import { agree, caseList, check, gpuBackend, rejects, same } from "./checks.js";
 
 export const { cases, add } = caseList();
 
@@ -58,7 +58,7 @@ async function withResources(options, run) {
     }
 }
 
-add("in sections on the GPU and the CPU, a model trains as on the CPU", () => withResources([{ "backend": "js" }, { "backend": "webgpu" }], async (cpu, gpu) => {
+add("in sections on the GPU and the CPU, a model trains as on the CPU", () => withResources([{ "backend": "js" }, { "backend": gpuBackend.name }], async (cpu, gpu) => {
     const expected = await resultsOf(await chain([cpu]));
     const { tensors } = gw.memory();
     // The GPU in the middle, and first and last: what its forward pass leaves for its backward
@@ -73,13 +73,13 @@ add("in sections on the GPU and the CPU, a model trains as on the CPU", () => wi
     same(gw.memory().tensors, tensors, "nothing stays behind");
 }));
 
-add("a model larger than the memory of each GPU resource trains in sections, within their limits", () => withResources([{ "backend": "webgpu" }], async (free) => {
+add("a model larger than the memory of each GPU resource trains in sections, within their limits", () => withResources([{ "backend": gpuBackend.name }], async (free) => {
     const sections = { "mode": "sections", "batch": 16 };
     const alone = await chain([free], sections, 128);
     const [{ memory }] = alone.distribution().resources;
     const expected = await resultsOf(alone);
     const limit = Math.ceil(memory * 0.6);
-    const small = { "backend": "webgpu", "memory": limit };
+    const small = { "backend": gpuBackend.name, "memory": limit };
     await withResources([small, small, small], async (...ids) => {
         await rejects(chain([ids[0]], sections, 128), (error) => /does not fit/.test(error.message), "one of them cannot hold it");
         const model = await chain(ids, sections, 128);
@@ -94,7 +94,7 @@ add("a model larger than the memory of each GPU resource trains in sections, wit
     });
 }));
 
-add("replicas on the GPU and the CPU share each batch and train as one resource", () => withResources([{ "backend": "js" }, { "backend": "webgpu" }], async (cpu, gpu) => {
+add("replicas on the GPU and the CPU share each batch and train as one resource", () => withResources([{ "backend": "js" }, { "backend": gpuBackend.name }], async (cpu, gpu) => {
     // Without the normalization's own statistics, which each share of a batch has of its own.
     const make = (resources, distribution) => {
         const input = new gw.layers.Input({ "shape": [8] });
@@ -113,7 +113,7 @@ add("replicas on the GPU and the CPU share each batch and train as one resource"
     }
 }));
 
-add("a GPU resource's memory limit holds, and plans of other batch sizes make room", () => withResources([{ "backend": "webgpu" }], async (free) => {
+add("a GPU resource's memory limit holds, and plans of other batch sizes make room", () => withResources([{ "backend": gpuBackend.name }], async (free) => {
     const sizes = [40, 20, 10, 8, 5, 4];
     const losses = async (model) => {
         const found = [];
@@ -127,7 +127,7 @@ add("a GPU resource's memory limit holds, and plans of other batch sizes make ro
     await first.evaluate(data(sizes[0]));
     const room = Math.ceil(gw.memory().bytes[free] * 1.05);
     const expected = await losses(first);
-    await withResources([{ "backend": "webgpu", "memory": room }, { "backend": "webgpu", "memory": 2048 }], async (limited, tiny) => {
+    await withResources([{ "backend": gpuBackend.name, "memory": room }, { "backend": gpuBackend.name, "memory": 2048 }], async (limited, tiny) => {
         agree(await losses(await chain([limited], undefined, 64)), expected, "float64", 1e-5, "losses at each batch size");
         check((gw.memory().bytes[limited] ?? 0) <= room, "within the limit");
         let failure = null;

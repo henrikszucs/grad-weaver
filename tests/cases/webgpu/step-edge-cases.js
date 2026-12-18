@@ -1,7 +1,7 @@
 // GPU cases: fixed bugs of steps on a device with memory of its own (src/core/runtime/executable/),
 // each kept by a case: what a step that assigns a variable reads of it, steps that follow each
 // other, and where small work runs. They run on the backend of the devices they are given (`devices.backend`, default
-// "webgpu"), so that the WebGL cases can run them too.
+// gpuBackend's: "webgpu", or "vulkan" and "cuda", which run them too), so that the WebGL cases can run them too.
 
 import { listKernels, registerKernel } from "../../../src/backend/kernels.js";
 import { getDType } from "../../../src/core/dtype/index.js";
@@ -12,11 +12,11 @@ import { DeviceVariableStore, VariableStore } from "../../../src/core/runtime/va
 import { Tensor, VALUES } from "../../../src/core/tensor/index.js";
 import { defineReferenceKernel } from "../../../src/ops/reference/index.js";
 import { defineOp } from "../../../src/ops/registry.js";
-import { caseList, compare, newGraph, same } from "./checks.js";
+import { caseList, compare, gpuBackend, newGraph, same } from "./checks.js";
 
 export const { cases, add } = caseList();
 
-const backendOf = (devices) => devices.backend ?? "webgpu";
+const backendOf = (devices) => devices.backend ?? gpuBackend.name;
 
 // A graph with a variable `w` of 32 numbers, 0 to 31, which lives on the device (it is not small),
 // and a step that adds 100 to it: { graph, ops, read, assigns }.
@@ -112,9 +112,10 @@ defineReferenceKernel("testGpuNegated", ([x], attrs, output) => {
     }
     return result;
 });
-for (const backend of ["webgpu", "webgl2", "webgl"]) {
-    const [negate] = listKernels(backend, "neg");
-    registerKernel({ "op": "testGpuNegated", backend, "name": `${backend}.testGpuNegated.test`, "dtypes": ["float32"], "create": (node, device) => negate.create(node, device) });
+// The backend's own neg, found as the case runs: "vulkan" and "cuda" may register theirs after
+// this module has loaded.
+for (const backend of ["webgpu", "webgl2", "webgl", "vulkan", "cuda"]) {
+    registerKernel({ "op": "testGpuNegated", backend, "name": `${backend}.testGpuNegated.test`, "dtypes": ["float32"], "create": (node, device) => listKernels(backend, "neg")[0].create(node, device) });
 }
 
 // Placement keeps small work on the host (a few scalars), also where the host had no kernel for

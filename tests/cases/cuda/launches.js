@@ -2,13 +2,14 @@
 // sends as a graph where the same launches were sent before (src/backend/cuda/device/launches.js).
 // Launches sent again read what their buffers hold then; launches that differ in their push
 // constants alone are not taken for each other; memory given back while launches are held is
-// given back after they ran. Run in Node by tests/cuda/cuda-launches.test.js; like the other GPU
-// cases, nothing of Node is used here.
+// given back after they ran; launches held when work fails within its turn are dropped. Run in
+// Node by tests/cuda/cuda-launches.test.js; like the other GPU cases, nothing of Node is used here.
 
 import gw from "../../../src/index.js";
 import { getResource } from "../../../src/backend/resources.js";
 import { compileWgsl } from "../../../src/backend/vulkan/wgsl/index.js";
-import { caseList, same } from "../webgpu/checks.js";
+import { inTurn } from "../../../src/core/runtime/turns.js";
+import { caseList, rejects, same } from "../webgpu/checks.js";
 import { onResource } from "../webgpu/tensors.js";
 
 export const { cases, add } = caseList();
@@ -87,5 +88,32 @@ add("memory given back while launches are held is given back after they ran", as
         const moved = await new gw.data.Tensor([1, 2], [2]).to(resource);
         same(Array.from(await moved.data()), [1, 2], "the device works after");
         moved.dispose();
+    });
+});
+
+// abandon() rejected the reads of work that failed within its turn (core/runtime/turns.js) but
+// left its launches held, and the next turn's first copy sent them: into buffers the failed step
+// may have given back since. They are dropped now; copies and writes are on the stream already.
+add("launches held when work fails within its turn are not sent with the next turn's", async () => {
+    await onResource(CUDA, async (resource) => {
+        const { device } = getResource(resource);
+        const pipeline = device.pipeline(compileWgsl(ADD, device.target).words);
+        const [from, to] = [device.allocate(16), device.allocate(16)];
+        device.write(from, Float32Array.of(1, 2, 3, 4), "float32");
+        device.write(to, new Float32Array(4), "float32");
+        await device.submit();
+        const reason = new Error("the work failed");
+        await rejects(inTurn(device, async () => {
+            device.dispatch(pipeline, addresses(from, to), [1, 1, 1]);
+            throw reason;
+        }), (error) => error === reason, "the failed turn");
+        const values = await inTurn(device, async () => {
+            const read = device.read(to, "float32", 4);
+            await device.submit();
+            return read;
+        });
+        same(Array.from(values), [0, 0, 0, 0], "the failed turn's launch was not sent");
+        same(await fiveTimes(device, pipeline, from, to, [1, 2, 3, 4]), [5, 10, 15, 20], "launches after it run");
+        [from, to].forEach((buffer) => device.free(buffer));
     });
 });

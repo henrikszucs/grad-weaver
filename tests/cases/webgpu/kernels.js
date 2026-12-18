@@ -3,14 +3,14 @@
 // rewrite rules and quantization.
 
 import gw from "../../../src/index.js";
-import webgpu from "../../../src/backend/webgpu/index.js";
+import { getResource } from "../../../src/backend/resources.js";
 import { blockingOf } from "../../../src/backend/webgpu/shaders/tiled.js";
 import { BATCH } from "../../../src/core/graph/batch.js";
 import { Random } from "../../../src/core/random.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";
 import { run } from "../../../src/core/runtime/interpreter.js";
 import { Tensor, VALUES } from "../../../src/core/tensor/index.js";
-import { attentionGraph, caseList, check, same, throws, stepOf, newGraph, compare, kernelsOf } from "./checks.js";
+import { attentionGraph, caseList, check, same, throws, stepOf, newGraph, compare, kernelsOf, gpuBackend, gpuKernel } from "./checks.js";
 
 export const { cases, add } = caseList();
 
@@ -80,7 +80,7 @@ add("matmul: a matrix applied to the last axis, batches of products, and a Dense
     const fetches = [ops.relu(ops.add(ops.matmul(x, ops.input("kernel", [20, 5])), ops.input("bias", [5])))];
     await compare(device, graph, { fetches }, { "x": [numbers(120), [2, 3, 20]], "kernel": [numbers(100), [20, 5]], "bias": [numbers(5), [5]] }, { "tolerance": 1e-5 });
     const kernels = kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel);
-    check(kernels.includes("webgpu.dense.tiled"), `a Dense layer on a sequence is one kernel: ${kernels.join(", ")}`);
+    check(kernels.includes(gpuKernel("dense.tiled")), `a Dense layer on a sequence is one kernel: ${kernels.join(", ")}`);
 });
 
 add("products with long sums split into chunks: matmul, dense and quantizedMatmul, as the interpreter", async ({ device }) => {
@@ -88,7 +88,7 @@ add("products with long sums split into chunks: matmul, dense and quantizedMatmu
     const numbers = (count) => Array.from({ "length": count }, () => random.normal());
     const integers = (count, bits) => Array.from({ "length": count }, () => random.below(2 ** bits) - 2 ** (bits - 1));
     const count = (shape) => shape.reduce((product, size) => product * size, 1);
-    const split = { "matmul": "webgpu.matmul.split", "dense": "webgpu.dense.split", "quantizedMatmul": "webgpu.quantizedMatmul.split" };
+    const split = { "matmul": gpuKernel("matmul.split"), "dense": gpuKernel("dense.split"), "quantizedMatmul": gpuKernel("quantizedMatmul.split") };
     // Chunks of 80 terms and a shorter last one, with partial tiles on both sides; a batch of
     // products; one chunk, which stores its results itself; an empty sum.
     for (const [aShape, bShape] of [[[17, 300], [300, 5]], [[70, 1000], [1000, 40]], [[3, 33, 200], [3, 200, 40]], [[3, 5], [5, 2]], [[4, 0], [0, 3]]]) {
@@ -138,7 +138,7 @@ add("products with long sums split into chunks: matmul, dense and quantizedMatmu
 
     // Kernel selection splits a long sum of few tiles, and keeps a short one in one pass; a sum
     // longer than 8,192 terms it splits however many tiles it has.
-    for (const [rows, inner, expected] of [[64, 1024, "webgpu.matmul.split"], [64, 128, "webgpu.matmul.tiled"], [1024, 1024, "webgpu.matmul.tiled"], [1024, 9000, "webgpu.matmul.split"]]) {
+    for (const [rows, inner, expected] of [[64, 1024, gpuKernel("matmul.split")], [64, 128, gpuKernel("matmul.tiled")], [1024, 1024, gpuKernel("matmul.tiled")], [1024, 9000, gpuKernel("matmul.split")]]) {
         const { graph: product, ops: build } = newGraph();
         const result = build.matmul(build.input("a", [rows, inner]), build.input("b", [inner, rows]));
         const kernels = kernelsOf(device, product, { "fetches": [result] }).nodes.map((node) => node.kernel);
@@ -188,11 +188,11 @@ add("a matmul of transposes reads them as they are on the GPU, with either kerne
     };
     // The kernel that kernel selection prefers, and each one forced; the split one in several
     // chunks where the sum has 300 terms.
-    for (const kernels of [{}, { "matmulTransposed": "webgpu.matmulTransposed.tiled" }, { "matmulTransposed": "webgpu.matmulTransposed.split" }]) {
+    for (const kernels of [{}, { "matmulTransposed": gpuKernel("matmulTransposed.tiled") }, { "matmulTransposed": gpuKernel("matmulTransposed.split") }]) {
         await compare(device, graph, { fetches }, feeds, { "tolerance": (dtype) => (dtype === "float16" ? 1e-2 : 1e-4), kernels });
         const nodes = kernelsOf(device, graph, { fetches }, 3, kernels).nodes;
         check(!nodes.some((node) => node.op === "transpose"), `no transposes: ${nodes.map((node) => node.op).join(", ")}`);
-        check(nodes.filter((node) => node.op === "matmulTransposed" && node.kernel.startsWith("webgpu.")).length === fetches.length, `the products: ${nodes.map((node) => node.kernel).join(", ")}`);
+        check(nodes.filter((node) => node.op === "matmulTransposed" && node.kernel.startsWith(gpuKernel(""))).length === fetches.length, `the products: ${nodes.map((node) => node.kernel).join(", ")}`);
     }
 });
 
@@ -215,10 +215,10 @@ add("reduceMaxGrad on the GPU: ties share, NaN and signed zeros count, small and
     feeds.long = [Array.from({ "length": 2000 }, () => (random.below(50) === 0 ? 9 : random.normal())), [2, 1000]];
     await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-6 });
     const kernels = kernelsOf(device, graph, { fetches }).nodes.filter((node) => node.op === "reduceMaxGrad").map((node) => node.kernel);
-    same(kernels, new Array(4).fill("webgpu.reduceMaxGrad.groups"), "the kernels");
+    same(kernels, new Array(4).fill(gpuKernel("reduceMaxGrad.groups")), "the kernels");
 });
 
-const ATTENTION_KERNELS = { "attention": "webgpu.attention.rows", "attentionGrad": "webgpu.attentionGrad.rows" };
+const attentionKernels = () => ({ "attention": gpuKernel("attention.rows"), "attentionGrad": gpuKernel("attentionGrad.rows") });
 
 add("attention and its gradient on the GPU: masks, the causal mask, steps that see nothing, long sequences and wide heads", async ({ device }) => {
     const random = new Random(43, "attention");
@@ -236,14 +236,14 @@ add("attention and its gradient on the GPU: masks, the causal mask, steps that s
     ]);
     await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-4 });
     const kernels = new Set(kernelsOf(device, graph, { fetches }).nodes.filter((node) => node.op.startsWith("attention")).map((node) => node.kernel));
-    same([...kernels].sort(), Object.values(ATTENTION_KERNELS).sort(), "the kernels");
+    same([...kernels].sort(), Object.values(attentionKernels()).sort(), "the kernels");
     // Heads of 64, whose tiles hold fewer rows than a workgroup has, and a mask per position;
     // attention fuses them only on long sequences (fusesWell()), so their kernels are forced.
     const wide = attentionGraph(random, [[[80, 75, 1, 64, 60], [BATCH, 1, 1, 75], true]]);
-    await compare(device, wide.graph, { "fetches": wide.fetches }, wide.feeds, { "tolerance": 1e-4, "kernels": ATTENTION_KERNELS });
+    await compare(device, wide.graph, { "fetches": wide.fetches }, wide.feeds, { "tolerance": 1e-4, "kernels": attentionKernels() });
 });
 
-const DROPOUT_KERNELS = { "attentionDropout": "webgpu.attentionDropout.rows", "attentionDropoutGrad": "webgpu.attentionDropoutGrad.rows" };
+const dropoutKernels = () => ({ "attentionDropout": gpuKernel("attentionDropout.rows"), "attentionDropoutGrad": gpuKernel("attentionDropoutGrad.rows") });
 
 add("attention with dropout and its gradient on the GPU: the pairs the interpreter drops, in rows of any length, also of steps that see nothing", async ({ device }) => {
     const random = new Random(47, "attentionDropout");
@@ -260,11 +260,11 @@ add("attention with dropout and its gradient on the GPU: the pairs the interpret
     ], { "rate": 0.3, "seed": 11, "step": 2 ** 32 - 3 });
     await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-4 });
     const kernels = new Set(kernelsOf(device, graph, { fetches }).nodes.filter((node) => node.op.startsWith("attention")).map((node) => node.kernel));
-    same([...kernels].sort(), Object.values(DROPOUT_KERNELS).sort(), "the kernels");
+    same([...kernels].sort(), Object.values(dropoutKernels()).sort(), "the kernels");
     // Heads of 64, forced (see above), and every weight dropped or none.
     for (const rate of [0, 0.999]) {
         const wide = attentionGraph(random, [[[80, 75, 1, 64, 60], [BATCH, 1, 1, 75], true]], { rate, "seed": 2, "step": 0 });
-        await compare(device, wide.graph, { "fetches": wide.fetches }, wide.feeds, { "tolerance": 1e-4, "kernels": DROPOUT_KERNELS });
+        await compare(device, wide.graph, { "fetches": wide.fetches }, wide.feeds, { "tolerance": 1e-4, "kernels": dropoutKernels() });
     }
 });
 
@@ -355,10 +355,10 @@ add("convolutions: conv2d, its transpose and its kernel gradient, over strides, 
     ];
     // Every kernel, forced, and those that kernel selection prefers (with 32-bit storage). The
     // transpose's phases take strides above 1 alone.
-    const tiled = { "conv2d": "webgpu.conv2d.tiled", "conv2dTranspose": "webgpu.conv2dTranspose.tiled", "conv2dKernelGradient": "webgpu.conv2dKernelGradient.tiled" };
-    const direct = { "conv2d": "webgpu.conv2d.direct", "conv2dTranspose": "webgpu.conv2dTranspose.direct", "conv2dKernelGradient": "webgpu.conv2dKernelGradient.direct" };
-    const split = { "conv2d": "webgpu.conv2d.split", "conv2dTranspose": "webgpu.conv2dTranspose.split" };
-    const phases = { "conv2dTranspose": "webgpu.conv2dTranspose.phases" };
+    const tiled = { "conv2d": gpuKernel("conv2d.tiled"), "conv2dTranspose": gpuKernel("conv2dTranspose.tiled"), "conv2dKernelGradient": gpuKernel("conv2dKernelGradient.tiled") };
+    const direct = { "conv2d": gpuKernel("conv2d.direct"), "conv2dTranspose": gpuKernel("conv2dTranspose.direct"), "conv2dKernelGradient": gpuKernel("conv2dKernelGradient.direct") };
+    const split = { "conv2d": gpuKernel("conv2d.split"), "conv2dTranspose": gpuKernel("conv2dTranspose.split") };
+    const phases = { "conv2dTranspose": gpuKernel("conv2dTranspose.phases") };
     for (const [target, kernels] of [[device, tiled], [device, direct], [device, split], [device, phases], [plain, {}]]) {
         for (const [height, width, kernelHeight, kernelWidth, inChannels, outChannels, strides, padding] of geometries) {
             if (kernels === phases && strides.every((step) => step === 1)) {
@@ -406,9 +406,9 @@ add("convolutions with dilations, groups and pads: the direct kernels take all t
         [8, 8, 3, 3, 4, 8, [1, 1], "same", [2, 2], 2, null],
         [7, 9, 3, 3, 6, 6, [2, 1], "valid", [1, 2], 6, [1, 1, 2, 2]]
     ];
-    const tiled = { "conv2d": "webgpu.conv2d.tiled", "conv2dTranspose": "webgpu.conv2dTranspose.tiled", "conv2dKernelGradient": "webgpu.conv2dKernelGradient.tiled" };
-    const direct = { "conv2d": "webgpu.conv2d.direct", "conv2dTranspose": "webgpu.conv2dTranspose.direct", "conv2dKernelGradient": "webgpu.conv2dKernelGradient.direct" };
-    const split = { "conv2d": "webgpu.conv2d.split", "conv2dTranspose": "webgpu.conv2dTranspose.split" };
+    const tiled = { "conv2d": gpuKernel("conv2d.tiled"), "conv2dTranspose": gpuKernel("conv2dTranspose.tiled"), "conv2dKernelGradient": gpuKernel("conv2dKernelGradient.tiled") };
+    const direct = { "conv2d": gpuKernel("conv2d.direct"), "conv2dTranspose": gpuKernel("conv2dTranspose.direct"), "conv2dKernelGradient": gpuKernel("conv2dKernelGradient.direct") };
+    const split = { "conv2d": gpuKernel("conv2d.split"), "conv2dTranspose": gpuKernel("conv2dTranspose.split") };
     for (const [height, width, kernelHeight, kernelWidth, inChannels, outChannels, ...settings] of geometries) {
         const groups = settings[3];
         const kernelShape = [kernelHeight, kernelWidth, inChannels / groups, outChannels];
@@ -450,7 +450,9 @@ add("tiled products with blocks of several results per invocation: matmul, dense
     same(blockingOf(100, 70, 1, device.target.parallelWorkgroups), { "rows": 1, "columns": 1 }, "blocks of 100 x 70 on the device");
     same(blockingOf(100, 70, 1, 1), { "rows": 4, "columns": 4 }, "blocks of 100 x 70");
     same(blockingOf(33, 40, 1, 1), { "rows": 2, "columns": 2 }, "blocks of 33 x 40");
-    const blocky = await webgpu.createDevice({ "resource": "test-gpu-blocks" });
+    // A resource of the backend the cases run on, whose device's target asks for one workgroup.
+    const blocks = await gw.backend.addResource({ "backend": gpuBackend.name });
+    const blocky = getResource(blocks).device;
     blocky.target = Object.freeze({ ...blocky.target, "parallelWorkgroups": 1 });
     const random = new Random(34, "blocks");
     const numbers = (count) => Array.from({ "length": count }, () => random.normal());
@@ -487,7 +489,7 @@ add("tiled products with blocks of several results per invocation: matmul, dense
                 "columns": [numbers(40), [40]]
             }, { "tolerance": 1e-5 });
             const kernels = kernelsOf(blocky, graph, { fetches }, 70).nodes.map((node) => node.kernel);
-            for (const name of ["webgpu.dense.tiled", "webgpu.matmul.tiled", "webgpu.quantizedMatmul.tiled"]) {
+            for (const name of [gpuKernel("dense.tiled"), gpuKernel("matmul.tiled"), gpuKernel("quantizedMatmul.tiled")]) {
                 check(kernels.includes(name), `${name}: ${kernels.join(", ")}`);
             }
         }
@@ -495,7 +497,7 @@ add("tiled products with blocks of several results per invocation: matmul, dense
         // along k (conv2d, its transpose) and along m (the kernel gradient), the kernel along n
         // (conv2d) and along k (the transpose). conv2d is tiled by preference: forced, it would stay
         // out of the rewrite to conv2dBias.
-        const tiled = { "conv2dBias": "webgpu.conv2dBias.tiled", "conv2dTranspose": "webgpu.conv2dTranspose.tiled", "conv2dKernelGradient": "webgpu.conv2dKernelGradient.tiled" };
+        const tiled = { "conv2dBias": gpuKernel("conv2dBias.tiled"), "conv2dTranspose": gpuKernel("conv2dTranspose.tiled"), "conv2dKernelGradient": gpuKernel("conv2dKernelGradient.tiled") };
         for (const [height, width, size, inChannels, outChannels, strides, padding] of [[7, 7, 3, 4, 40, [1, 1], "same"], [6, 6, 3, 33, 5, [2, 2], "same"], [5, 5, 3, 8, 64, [1, 1], "valid"]]) {
             const { graph, ops } = newGraph();
             const x = ops.mul(ops.input("x", [BATCH, height, width, inChannels]), 1);
@@ -515,10 +517,10 @@ add("tiled products with blocks of several results per invocation: matmul, dense
                 "gradient": [numbers(3 * count(result.shape.slice(1))), [3, ...result.shape.slice(1)]]
             }, { "tolerance": 1e-4, "kernels": tiled });
             const kernels = kernelsOf(blocky, graph, { fetches }, 3, tiled).nodes.map((node) => node.kernel);
-            check(["webgpu.conv2d.tiled", ...Object.values(tiled)].every((name) => kernels.includes(name)), `the tiled convolutions: ${kernels.join(", ")}`);
+            check([gpuKernel("conv2d.tiled"), ...Object.values(tiled)].every((name) => kernels.includes(name)), `the tiled convolutions: ${kernels.join(", ")}`);
         }
     } finally {
-        blocky.destroy();
+        await gw.backend.removeResource(blocks);
     }
 });
 
@@ -557,13 +559,13 @@ add("gathering and joining: gather, scatterAdd, concat and slice, over dtypes an
     const many = Array.from({ "length": device.maxBindings + 3 }, (_, index) => ops.add(x, index));
     const results = await compare(device, graph, { "fetches": [ops.concat(many, 1)] }, { "x": [[1, 2, 3, 4], [2, 2]] }, { "exact": true });
     check(results[0].length === 4 * many.length, "every input is in the result");
-    check(kernelsOf(device, graph, { "fetches": [ops.concat(many, 1)] }).nodes.some((node) => node.kernel === "webgpu.concat.copy"), "the concat runs on the GPU");
+    check(kernelsOf(device, graph, { "fetches": [ops.concat(many, 1)] }).nodes.some((node) => node.kernel === gpuKernel("concat.copy")), "the concat runs on the GPU");
 });
 
 add("scatterAdd along lists of each row's indices: the direct kernel's results, over dtypes, bad indices and rows named often", async ({ device, plain }) => {
     const random = new Random(101, "listed");
-    const listed = { "scatterAdd": "webgpu.scatterAdd.listed" };
-    const direct = { "scatterAdd": "webgpu.scatterAdd.direct" };
+    const listed = { "scatterAdd": gpuKernel("scatterAdd.listed") };
+    const direct = { "scatterAdd": gpuKernel("scatterAdd.direct") };
     const [rows, width, positions] = [300, 5, 700];
     // Rows named many times, some never, and indices that name no row (-1, -2, rows, rows + 1).
     const indices = Array.from({ "length": positions }, (_, p) => (p % 9 === 0 ? 7 : random.below(rows + 4) - 2));
@@ -589,7 +591,7 @@ add("scatterAdd along lists of each row's indices: the direct kernel's results, 
         }
     }
     // Kernel selection takes the lists where the direct kernel would look at many indices, and not for a small table.
-    for (const [tableRows, count, name] of [[rows, positions, "webgpu.scatterAdd.listed"], [6, 8, "webgpu.scatterAdd.direct"]]) {
+    for (const [tableRows, count, name] of [[rows, positions, gpuKernel("scatterAdd.listed")], [6, 8, gpuKernel("scatterAdd.direct")]]) {
         const { graph, ops } = newGraph();
         const result = ops.scatterAdd(ops.input("indices", [count], "int32"), ops.input("values", [count, width]), tableRows);
         const kernels = kernelsOf(device, graph, { "fetches": [result] }).nodes.map((node) => node.kernel);
@@ -635,13 +637,13 @@ add("picking along an axis and the ops made of it: indexSelect, indexAdd, flip, 
     const x = ops.input("x", [BATCH, 3, 4]);
     const fetches = [ops.pad(x, [0, 0, 1, 1, 1, 1], "reflect"), ops.indexAdd(x, ops.input("indices", [4], "int32"), 2, 6)];
     const kernels = kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel);
-    check(["webgpu.indexSelect.direct", "webgpu.indexAdd.direct"].every((name) => kernels.includes(name)), `they run on the GPU: ${kernels.join(", ")}`);
+    check([gpuKernel("indexSelect.direct"), gpuKernel("indexAdd.direct")].every((name) => kernels.includes(name)), `they run on the GPU: ${kernels.join(", ")}`);
 });
 
 add("indexAdd along lists of each slice's indices: the direct kernel's results, over dtypes, axes, bad indices and slices named often", async ({ device, plain }) => {
     const random = new Random(103, "listed slices");
-    const listed = { "indexAdd": "webgpu.indexAdd.listed" };
-    const direct = { "indexAdd": "webgpu.indexAdd.direct" };
+    const listed = { "indexAdd": gpuKernel("indexAdd.listed") };
+    const direct = { "indexAdd": gpuKernel("indexAdd.direct") };
     const [size, count, inner] = [90, 400, 3];
     // Slices named many times, some never, and indices that name no slice (-1, -2, size, size + 1).
     const indices = Array.from({ "length": count }, (_, p) => (p % 9 === 0 ? 7 : random.below(size + 4) - 2));
@@ -669,7 +671,7 @@ add("indexAdd along lists of each slice's indices: the direct kernel's results, 
         }
     }
     // Kernel selection takes the lists where the direct kernel would look at many indices, and not for few.
-    for (const [slices, positions, name] of [[size, 4096, "webgpu.indexAdd.listed"], [6, 4, "webgpu.indexAdd.direct"]]) {
+    for (const [slices, positions, name] of [[size, 4096, gpuKernel("indexAdd.listed")], [6, 4, gpuKernel("indexAdd.direct")]]) {
         const { graph, ops } = newGraph();
         const result = ops.indexAdd(ops.input("values", [BATCH, positions, inner]), ops.input("indices", [positions], "int32"), 1, slices);
         const kernels = kernelsOf(device, graph, { "fetches": [result] }).nodes.map((node) => node.kernel);
@@ -711,7 +713,7 @@ add("argMax, cumulativeSum, the reductions made of reduceMax and normal random n
     const feeds = { "x": [whole, [2, 3, 400]], "step": [[5], [], "uint32"] };
     await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-5 });
     const kernels = kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel);
-    check(["webgpu.argMax.rows", "webgpu.cumulativeSum.rows", "webgpu.randomUniform.philox"].every((name) => kernels.includes(name)), `they run on the GPU: ${kernels.join(", ")}`);
+    check([gpuKernel("argMax.rows"), gpuKernel("cumulativeSum.rows"), gpuKernel("randomUniform.philox")].every((name) => kernels.includes(name)), `they run on the GPU: ${kernels.join(", ")}`);
 });
 
 add("resample with every filter, its transpose and resize, over dtypes, up and down; its table goes to the GPU once", async ({ device, plain }) => {
@@ -736,7 +738,7 @@ add("resample with every filter, its transpose and resize, over dtypes, up and d
     await compare(device, graph, { "fetches": fetches.slice(3) }, { "x": [image, [2, 40, 48, 3]] }, { "tolerance": 0 });
     const kernels = kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel);
     // Two for each resize, and one each for the two resamples.
-    check(kernels.filter((name) => name === "webgpu.resample.taps").length === 6, `they run on the GPU: ${kernels.join(", ")}`);
+    check(kernels.filter((name) => name === gpuKernel("resample.taps")).length === 6, `they run on the GPU: ${kernels.join(", ")}`);
 });
 
 add("random numbers on the GPU are bit for bit the host's, for any step, seed and stream", async ({ device }) => {
@@ -746,7 +748,7 @@ add("random numbers on the GPU are bit for bit the host's, for any step, seed an
         const counter = ops.input("step", [], "uint32");
         const fetches = [ops.randomUniform(counter, [BATCH, 1001], seed, stream), ops.randomUniform(counter, [3, 7], seed, `${stream}!`)];
         await compare(device, graph, { fetches }, { "x": [new Array(15).fill(0), [5, 3]], "step": [[step], [], "uint32"] }, { "exact": true });
-        check(kernelsOf(device, graph, { fetches }, 5).nodes.some((node) => node.kernel === "webgpu.randomUniform.philox"), "the numbers are drawn on the GPU");
+        check(kernelsOf(device, graph, { fetches }, 5).nodes.some((node) => node.kernel === gpuKernel("randomUniform.philox")), "the numbers are drawn on the GPU");
     }
 });
 
@@ -795,7 +797,7 @@ add("composite ops agree with their decompositions on the GPU, and are lowered f
     };
     await compare(device, graph, { fetches }, feeds, { "tolerance": 2e-4 });
     const kernels = new Set(kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel));
-    for (const name of ["webgpu.softmax.rows", "webgpu.logSoftmax.rows", "webgpu.variance.groups", "webgpu.normalize.groups", "webgpu.normalizeGrad.groups", "webgpu.logSumExp.rows", "webgpu.logSumExp.shared"]) {
+    for (const name of [gpuKernel("softmax.rows"), gpuKernel("logSoftmax.rows"), gpuKernel("variance.groups"), gpuKernel("normalize.groups"), gpuKernel("normalizeGrad.groups"), gpuKernel("logSumExp.rows"), gpuKernel("logSumExp.shared")]) {
         check(kernels.has(name), `${name} runs on the GPU`);
     }
     // float16 has no kernels of its own here: the ops are lowered, and still run on the GPU.
@@ -805,7 +807,7 @@ add("composite ops agree with their decompositions on the GPU, and are lowered f
     await compare(plain, half.graph, { "fetches": narrowFetches }, { "h": [numbers(16), [2, 8]] }, { "tolerance": stepOf("float16") * 4 });
     const lowered = kernelsOf(plain, half.graph, { "fetches": narrowFetches }).nodes;
     check(!lowered.some((node) => node.op === "softmax" || node.op === "variance"), "the float16 ops are lowered");
-    check(lowered.some((node) => node.kernel === "webgpu.reduceMax.generated"), "their parts run on the GPU");
+    check(lowered.some((node) => node.kernel === gpuKernel("reduceMax.generated")), "their parts run on the GPU");
 });
 
 add("many long rows of neighbours, an invocation each, are walked in bands: softmax, logSoftmax, argMax, cumulativeSum and the reductions, as the interpreter", async ({ device }) => {
@@ -817,7 +819,7 @@ add("many long rows of neighbours, an invocation each, are walked in bands: soft
     const { graph, ops } = newGraph();
     const x = ops.input("x", [BATCH, length]);
     const fetches = [ops.softmax(x, 1), ops.logSoftmax(x, 1), ops.argMax(x, 1), ops.cumulativeSum(x, 1), ops.cumulativeSum(x, 1, true, true), ops.reduceSum(x, [1]), ops.reduceMean(x, [1], true), ops.reduceMax(x, [1])];
-    const rowsKernels = { "softmax": "webgpu.softmax.rows", "logSoftmax": "webgpu.logSoftmax.rows", "reduceSum": "webgpu.reduceSum.generated" };
+    const rowsKernels = { "softmax": gpuKernel("softmax.rows"), "logSoftmax": gpuKernel("logSoftmax.rows"), "reduceSum": gpuKernel("reduceSum.generated") };
     const results = await compare(device, graph, { fetches }, { "x": [values, [rows, length]] }, { "tolerance": 2e-4, "kernels": rowsKernels });
     // The last band's rows are written too: the last row's running sum and its sum end where its values' sum does.
     const last = values.subarray((rows - 1) * length).reduce((sum, value) => sum + value, 0);
@@ -832,7 +834,7 @@ add("many long rows of neighbours, an invocation each, are walked in bands: soft
 add("softmax and logSoftmax of long rows, a workgroup per row: as the decomposition, for any length, axis and number of rows", async ({ device }) => {
     const random = new Random(102, "shared softmax");
     const numbers = (count) => Array.from({ "length": count }, () => random.normal() * 3);
-    const shared = { "softmax": "webgpu.softmax.shared", "logSoftmax": "webgpu.logSoftmax.shared" };
+    const shared = { "softmax": gpuKernel("softmax.shared"), "logSoftmax": gpuKernel("logSoftmax.shared") };
     const count = (shape) => shape.reduce((product, size) => product * size, 1);
     // Rows shorter than a workgroup, as long, not a multiple of it, along an inner axis, of one
     // element, and more rows than a grid dimension allows (65535).
@@ -859,7 +861,7 @@ add("softmax and logSoftmax of long rows, a workgroup per row: as the decomposit
         const input = chosen.ops.input("x", shape);
         const kernels = kernelsOf(device, chosen.graph, { "fetches": [chosen.ops.softmax(input, axis), chosen.ops.logSoftmax(input, axis)] }).nodes.map((node) => node.kernel);
         for (const op of ["softmax", "logSoftmax"]) {
-            check(kernels.includes(`webgpu.${op}.${long ? "shared" : "rows"}`), `${shape.slice(1)}: ${kernels.join(", ")}`);
+            check(kernels.includes(`${gpuBackend.name}.${op}.${long ? "shared" : "rows"}`), `${shape.slice(1)}: ${kernels.join(", ")}`);
         }
     }
 });
@@ -892,7 +894,9 @@ add("reductions of few long sums are split into chunks, with the same results", 
         "wide": [Array.from({ "length": 3 * 16 * 22 * 300 }, () => random.normal()), [3, 16, 22, 300]]
     }, { "tolerance": 1e-4 });
     const kernels = kernelsOf(device, graph, { fetches }, 3).nodes.map((node) => node.kernel);
-    check(kernels.filter((name) => name.endsWith(".split")).length === fetches.length, `every reduction is split: ${kernels.join(", ")}`);
+    // On "vulkan" and "cuda" a reduction of a sum or mean that reads through the work before it
+    // is split all the same: the split kernel with that work as its prologue (".ofFused").
+    check(kernels.filter((name) => /\.(split|ofFused)$/.test(name)).length === fetches.length, `every reduction is split: ${kernels.join(", ")}`);
 });
 
 add("a split reduction of nothing gives what the other kernels give: 0, NaN and the smallest value", async ({ device }) => {
@@ -900,10 +904,10 @@ add("a split reduction of nothing gives what the other kernels give: 0, NaN and 
     // Computed on the GPU, as in a model; the reduced axis has no elements.
     const x = ops.mul(ops.input("x", [BATCH, 0, 3]), 2);
     const fetches = [ops.reduceSum(x, [1]), ops.reduceMean(x, [1]), ops.reduceMax(x, [1])];
-    const kernels = { "reduceSum": "webgpu.reduceSum.split", "reduceMean": "webgpu.reduceMean.split", "reduceMax": "webgpu.reduceMax.split" };
+    const kernels = { "reduceSum": gpuKernel("reduceSum.split"), "reduceMean": gpuKernel("reduceMean.split"), "reduceMax": gpuKernel("reduceMax.split") };
     const results = await compare(device, graph, { fetches }, { "x": [[], [2, 0, 3]] }, { "exact": true, kernels });
     same(results, [new Array(6).fill(0), new Array(6).fill(NaN), new Array(6).fill(-Infinity)], "the results");
-    const executable = new Executable(graph, { fetches }, { "backend": "webgpu", device, kernels });
+    const executable = new Executable(graph, { fetches }, { "backend": gpuBackend.name, device, kernels });
     try {
         const chosen = executable.plan(2).nodes.map((node) => node.kernel).filter((name) => name.endsWith(".split"));
         same(chosen.sort(), Object.values(kernels).sort(), "the kernels");
@@ -915,10 +919,10 @@ add("a split reduction of nothing gives what the other kernels give: 0, NaN and 
 add("forcing a kernel that does not exist names the kernels of the GPU and of its host", async ({ device }) => {
     const { graph, ops } = newGraph();
     const product = ops.matmul(ops.input("a", [BATCH, 3]), ops.input("b", [3, 2]));
-    throws(() => new Executable(graph, { "fetches": [product] }, { "backend": "webgpu", device, "kernels": { "matmul": "nope" } }),
+    throws(() => new Executable(graph, { "fetches": [product] }, { "backend": gpuBackend.name, device, "kernels": { "matmul": "nope" } }),
         (error) => error instanceof gw.errors.CompileError
-            && /Kernel "nope" cannot run op "matmul" on backend "webgpu", nor on the host \("js"\)\. Kernels that can: /.test(error.message)
-            && error.message.includes("webgpu.matmul.tiled") && error.message.includes("js.matmul.reference"),
+            && error.message.includes(`Kernel "nope" cannot run op "matmul" on backend "${gpuBackend.name}", nor on the host ("js"). Kernels that can: `)
+            && error.message.includes(gpuKernel("matmul.tiled")) && error.message.includes("js.matmul.reference"),
         "the message");
 });
 
@@ -926,7 +930,7 @@ add("a layer's ops run as one kernel on the GPU (rewrite rules), as the ops they
     const random = new Random(18, "layers");
     const numbers = (count) => Array.from({ "length": count }, () => random.normal());
     // A Conv2D layer's op runs with the kernel that kernel selection prefers, and with the other.
-    for (const [conv, forced] of [[false, null], [true, null], [true, "webgpu.conv2dBias.direct"], [true, "webgpu.conv2dBias.split"]]) {
+    for (const [conv, forced] of [[false, null], [true, null], [true, gpuKernel("conv2dBias.direct")], [true, gpuKernel("conv2dBias.split")]]) {
         for (const relu of [false, true]) {
             const kernels = forced ? { "conv2dBias": forced } : {};
             const { graph, ops } = newGraph();
@@ -943,8 +947,8 @@ add("a layer's ops run as one kernel on the GPU (rewrite rules), as the ops they
             }, { "tolerance": 1e-5, kernels });
             const chosen = kernelsOf(device, graph, { fetches }, 2, kernels).nodes.map((node) => node.kernel);
             // A product of 2 rows runs on the kernel of few rows.
-            const fused = forced ?? (conv ? "webgpu.conv2dBias.tiled" : "webgpu.dense.rows");
-            check(chosen.includes(fused) && !chosen.some((name) => name.startsWith("webgpu.add")), `${fused}: ${chosen.join(", ")}`);
+            const fused = forced ?? (conv ? gpuKernel("conv2dBias.tiled") : gpuKernel("dense.rows"));
+            check(chosen.includes(fused) && !chosen.some((name) => name.startsWith(gpuKernel("add"))), `${fused}: ${chosen.join(", ")}`);
         }
     }
 });
@@ -984,7 +988,7 @@ add("quantization: codes, values and products of codes on the GPU, as on the hos
         await compare(target, graph, { fetches }, feeds, { "exact": true });
         await compare(target, graph, { fetches }, feeds, { "exact": true, "fusion": false });
         const kernels = kernelsOf(target, graph, { fetches }).nodes;
-        check(!kernels.some((node) => node.op.includes("quantize") && !node.kernel.startsWith("webgpu.")), `${label}: quantize runs on the GPU`);
+        check(!kernels.some((node) => node.op.includes("quantize") && !node.kernel.startsWith(gpuKernel(""))), `${label}: quantize runs on the GPU`);
     }
 
     // Any other scale: WGSL divides to within 2.5 units in the last place, so a quotient next to a
@@ -994,7 +998,7 @@ add("quantization: codes, values and products of codes on the GPU, as on the hos
         const scales = Array.from({ "length": 64 }, () => 0.01 + random.below(1000) / 997);
         const codes = ops.quantize(ops.mul(ops.input("x", [BATCH, 64]), 1), ops.constant(scales, [64]), "int8");
         const feeds = { "x": new Tensor(values, [2, 64]) };
-        const executable = new Executable(graph, { "fetches": [codes] }, { "backend": "webgpu", device });
+        const executable = new Executable(graph, { "fetches": [codes] }, { "backend": gpuBackend.name, device });
         try {
             const [expected] = run(graph, { feeds, "fetches": [codes] });
             const [actual] = await executable.run({ feeds });
@@ -1036,7 +1040,7 @@ add("quantization: codes, values and products of codes on the GPU, as on the hos
         }, { "exact": true });
         const kernels = kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel);
         // Products of 2 rows: on the kernel of few rows.
-        check(kernels.filter((name) => name === "webgpu.quantizedMatmul.rows").length === fetches.length, `quantizedMatmul runs on the GPU: ${kernels.join(", ")}`);
+        check(kernels.filter((name) => name === gpuKernel("quantizedMatmul.rows")).length === fetches.length, `quantizedMatmul runs on the GPU: ${kernels.join(", ")}`);
     }
 });
 
@@ -1048,7 +1052,7 @@ add("products of few rows in a pass of their own: matmul, dense, quantizedMatmul
     const numbers = (count) => Array.from({ "length": count }, () => random.normal());
     const integers = (count, bits) => Array.from({ "length": count }, () => random.below(2 ** bits) - 2 ** (bits - 1));
     const count = (shape) => shape.reduce((product, size) => product * size, 1);
-    const rows = { "matmul": "webgpu.matmul.rows", "dense": "webgpu.dense.rows", "quantizedMatmul": "webgpu.quantizedMatmul.rows", "matmulTransposed": "webgpu.matmulTransposed.rows" };
+    const rows = { "matmul": gpuKernel("matmul.rows"), "dense": gpuKernel("dense.rows"), "quantizedMatmul": gpuKernel("quantizedMatmul.rows"), "matmulTransposed": gpuKernel("matmulTransposed.rows") };
     // One element; a long sum of one row; 4 rows; columns not a multiple of a workgroup's; a batch
     // of products of 2 rows; no columns; an empty sum.
     for (const [aShape, bShape] of [[[1, 1], [1, 1]], [[1, 3072], [3072, 512]], [[4, 5], [5, 2]], [[3, 1000], [1000, 700]], [[3, 2, 200], [3, 200, 40]], [[2, 30], [30, 0]], [[4, 0], [0, 3]]]) {

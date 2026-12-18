@@ -4,7 +4,7 @@
 // numbers, pow of powers of two, NaN rounded to a narrow float on "webgl", pow to negative whole
 // powers and quantize by huge scales. They run on the
 // backend of the devices they are given (`devices.backend`, default
-// "webgpu"), so that the WebGL cases run them too; "webgl" promises neither NaN and infinities
+// gpuBackend's: "webgpu", or "vulkan" and "cuda", which run them too), so that the WebGL cases run them too; "webgl" promises neither NaN and infinities
 // nor -0 (docs/architecture/webgl.md), and skips the cases of those. The conformance sweep
 // (conformance.js) found them all.
 
@@ -12,11 +12,11 @@ import { BATCH } from "../../../src/core/graph/batch.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";
 import { DeviceVariableStore } from "../../../src/core/runtime/variables/index.js";
 import { Tensor, VALUES } from "../../../src/core/tensor/index.js";
-import { caseList, check, compare, newGraph } from "./checks.js";
+import { caseList, check, compare, gpuBackend, newGraph } from "./checks.js";
 
 export const { cases, add } = caseList();
 
-const backendOf = (devices) => devices.backend ?? "webgpu";
+const backendOf = (devices) => devices.backend ?? gpuBackend.name;
 
 // A case's skip where the backend does not promise NaN, the infinities and -0, or null.
 const unpromised = (devices) => (backendOf(devices) === "webgl" ? { "skipped": "\"webgl\" promises neither NaN and infinities nor -0" } : null);

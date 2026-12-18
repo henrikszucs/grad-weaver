@@ -194,9 +194,12 @@ export class CudaDevice {
         this.#transfers.finish(reads);
     }
 
-    // Gives up the reads queued since the last submit, which reject with `reason`; the work itself
-    // is queued already, and runs.
+    // Gives up the work queued since the last submit: the launches held for the stream are dropped
+    // unsent, and the reads reject with `reason`. Copies and writes are on the stream already, and
+    // run. A failed turn's held launches were sent with the next turn's work, into buffers its
+    // step may have given back since (step 2 of the hardening plan).
     abandon(reason = new Error(`Work on resource "${this.#resource}" was given up before it was sent.`)) {
+        this.#stream.launches.discard();
         this.#transfers.abandon(reason);
     }
 

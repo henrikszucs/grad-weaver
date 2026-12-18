@@ -2,14 +2,15 @@
 // its own width (float64, float16 and the 8- and 16-bit integers too), as the "vulkan" backend
 // holds them on a device with every feature; the GPU cases of tensors on any GPU that need no
 // kernel (cases/webgpu/tensors.js, tensor-datasets.js); and a model on the resource, which runs its
-// ops there and predicts as the CPU.
+// ops there and predicts as the CPU; a model on it and a "vulkan" resource at once.
 // Run in Node by tests/cuda/cuda-tensors.test.js.
 
 import gw from "../../../src/index.js";
 import { getResource } from "../../../src/backend/resources.js";
-import { agree, caseList, check, same } from "../webgpu/checks.js";
+import { agree, caseList, check, same, skipCase } from "../webgpu/checks.js";
 import { datasetCases } from "../webgpu/tensor-datasets.js";
 import { onResource, tensorCases } from "../webgpu/tensors.js";
+import { arrayDataset, waveSamples } from "../../helpers/models.js";
 
 export const { cases, add } = caseList();
 
@@ -85,6 +86,61 @@ add("a model on the resource runs its ops there, without a fallback, and predict
         [onGpu, onCpu].forEach((model) => model.dispose());
     });
     await gw.backend.removeResource(cpu);
+});
+
+// A model on a "cuda" and a "vulkan" resource of the same GPU at once (NVIDIA's driver has both):
+// in sections, and in replicas that divide each batch, it trains as on the CPU. Step 2 of the
+// hardening plan. (Replicas in rounds, the default, do not train as one resource by design.)
+add("a model on a \"cuda\" and a \"vulkan\" resource at once trains as on the CPU, in sections and in replicas", async () => {
+    if (!(await gw.backend.isAvailable("vulkan"))) {
+        skipCase("\"vulkan\" is not available here");
+    }
+    const ids = [await gw.backend.addResource({ "backend": "js" }), await gw.backend.addResource({ "backend": "cuda" }), await gw.backend.addResource({ "backend": "vulkan" })];
+    const samples = waveSamples(40);
+    const SECTIONS = { "mode": "sections", "batch": 16 };
+    const modelOn = (resources, distribution) => {
+        const input = new gw.layers.Input({ "shape": [8] });
+        const dense = (units, seed, activation) => new gw.layers.Dense({ units, activation, "kernelInitializer": new gw.initializers.HeNormal({ seed }) });
+        let value = dense(128, 1, "relu").connect(input);
+        for (let layer = 2; layer <= 5; layer++) {
+            value = dense(128, layer, "tanh").connect(value);
+        }
+        return gw.model.create({
+            "inputs": [input], "outputs": [dense(2, 9).connect(value)], resources, distribution,
+            "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam({ "learningRate": 0.005 })
+        });
+    };
+    const lossesOf = async (model, parts) => {
+        try {
+            check(model.distribution().resources.length === parts, `on ${parts} resource(s): ${JSON.stringify(model.distribution().resources)}`);
+            const history = await model.fit(arrayDataset(samples, { "batch": 16 }), { "epochs": 3 });
+            return history.flatMap(({ losses }) => losses.train);
+        } finally {
+            await model.dispose();
+        }
+    };
+    try {
+        const [cpu, cuda, vulkan] = ids;
+        const expected = await lossesOf(await modelOn([cpu]), 1);
+        // Sections: each resource with 60% of the memory the model takes alone, so that it takes both.
+        const alone = await modelOn([cuda], SECTIONS);
+        const limit = Math.ceil(alone.distribution().resources[0].memory * 0.6);
+        await alone.dispose();
+        const limited = [await gw.backend.addResource({ "backend": "cuda", "memory": limit }), await gw.backend.addResource({ "backend": "vulkan", "memory": limit })];
+        ids.push(...limited);
+        for (const order of [limited, [...limited].reverse()]) {
+            const backends = order.map((id) => getResource(id).backend).join(" first, ");
+            agree(await lossesOf(await modelOn(order, SECTIONS), 2), expected, "float64", 1e-4, `sections, ${backends}`);
+        }
+        for (const order of [[cuda, vulkan], [vulkan, cuda]]) {
+            const backends = order.map((id) => getResource(id).backend).join(" first, ");
+            agree(await lossesOf(await modelOn(order, { "mode": "replicas", "syncEvery": 1 }), 2), expected, "float64", 1e-4, `replicas, ${backends}`);
+        }
+    } finally {
+        for (const id of ids) {
+            await gw.backend.removeResource(id);
+        }
+    }
 });
 
 // The cases of tensors on any GPU that need no kernel of the GPU.

@@ -41,14 +41,22 @@ export class Transfers {
         this.#commands.hold(() => this.#uploads.release(staging));
     }
 
-    /** Records a read of `count` values of a dtype from a buffer: resolves to them once it has run. */
+    /**
+     * Records a read of `count` values of a dtype from a buffer: resolves to them once it has run.
+     * Rejects where its submit fails or its work is given up, which the caller has from the submit
+     * or the failure already: the rejection is marked handled, so that a caller that stops there
+     * (a step that fails, or whose resource is removed) leaves none unhandled, which would end a
+     * Node.js process (as "webgpu"'s reads, device/reads.js there).
+     */
     read(buffer, dtype, count) {
         const { bytes } = layoutOf(dtype, this.#target);
         const range = this.#downloads.allocate(count * bytes);
         this.#commands.copy(buffer.block.buffer, buffer.offset, range.block.buffer, range.offset, count * bytes);
-        return new Promise((resolve, reject) => {
+        const values = new Promise((resolve, reject) => {
             this.#reads.push({ range, dtype, count, resolve, reject });
         });
+        values.catch(() => {});
+        return values;
     }
 
     /** The reads recorded since the last submit, which finish() resolves once it has run. */

@@ -11,7 +11,7 @@ import { BATCH } from "../../../src/core/graph/batch.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";
 import { defineReferenceKernel, getReferenceKernel } from "../../../src/ops/reference/index.js";
 import { defineOp } from "../../../src/ops/registry.js";
-import { caseList, check, same, rejects, throws, newGraph, compare, kernelsOf, agree } from "./checks.js";
+import { caseList, check, same, rejects, throws, newGraph, compare, kernelsOf, agree, gpuBackend, gpuKernel, skipCase, webgpuOnly } from "./checks.js";
 import { arrayDataset, exportBytes, waveSamples } from "../../helpers/models.js";
 
 export const { cases, add } = caseList();
@@ -32,13 +32,13 @@ add("an op the GPU has no kernel for is a compile error, unless compile.fallback
     const x = ops.input("x", [BATCH, 4]);
     const fetches = [ops.mul(ops.testHalve(ops.mul(x, 3)), 2)];
     throws(
-        () => new Executable(graph, { fetches }, { "backend": "webgpu", device }),
-        (error) => error instanceof gw.errors.CompileError && /Backend "webgpu" has no kernel for: testHalve\. To run it on another resource instead, set compile\.fallback to "resource:<id>"/.test(error.message),
+        () => new Executable(graph, { fetches }, { "backend": gpuBackend.name, device }),
+        (error) => error instanceof gw.errors.CompileError && error.message.includes(`Backend "${gpuBackend.name}" has no kernel for: testHalve. To run it on another resource instead, set compile.fallback to "resource:<id>"`),
         "without a fallback"
     );
     const results = await compare(device, graph, { fetches }, { "x": [[1, 2, 3, 4, 5, 6, 7, 8], [2, 4]] }, { "fallback": { "resource": "cpu", "backend": "js" }, "exact": true });
     same(results[0], [3, 6, 9, 12, 15, 18, 21, 24], "the host halves between work on the GPU");
-    const executable = new Executable(graph, { fetches }, { "backend": "webgpu", device, "fallback": { "resource": "cpu", "backend": "js" } });
+    const executable = new Executable(graph, { fetches }, { "backend": gpuBackend.name, device, "fallback": { "resource": "cpu", "backend": "js" } });
     check(executable.plan(2).nodes.some((node) => node.kernel === "js.testHalve.test"), "testHalve runs on the host");
     check(executable.notes.some((note) => note.code === "op-on-host" && note.op === "testHalve"), "diagnostics tell");
     executable.dispose();
@@ -69,6 +69,7 @@ add("a host kernel in a step on the GPU gets the scratch memory it asks for", as
 });
 
 add("the device reports invalid work, and allocations it cannot make", async ({ device }) => {
+    webgpuOnly("WGSL that does not compile, as WebGPU reports it; the other backends' devices have cases of their own");
     // A kernel with a bug in its source is reported when its work is sent, not ignored, and its
     // pipeline, which does not compile, where it is used.
     const broken = device.pipeline("@compute @workgroup_size(1) fn main() { let x: u32 = 1.5; }");
@@ -82,7 +83,13 @@ add("the device reports invalid work, and allocations it cannot make", async ({ 
     same(await compare(device, graph, { "fetches": [ops.mul(x, 2)] }, { "x": [[1, 2], [1, 2]] }), [[2, 4]], "afterwards");
 });
 
-add("float64 runs on the host, exactly as the reference, between work on the GPU", async ({ device }) => {
+add("float64 runs on the host, exactly as the reference, between work on the GPU", async (devices) => {
+    // On a device that holds float64 ("vulkan" with the feature, "cuda") it runs on the GPU: the
+    // device opened without it, where there is one.
+    const device = [devices.device, devices.plain].find((each) => each !== undefined && each.target.float64 !== true);
+    if (device === undefined) {
+        skipCase(`every device of "${gpuBackend.name}" here holds float64`);
+    }
     const { graph, ops } = newGraph();
     const x = ops.input("x", [BATCH, 3]);
     const wide = ops.cast(ops.mul(x, 3), "float64");                       // on the host
@@ -90,7 +97,7 @@ add("float64 runs on the host, exactly as the reference, between work on the GPU
     const fetches = [wide, back, ops.reduceSum(ops.cast(back, "float64"))];
     const kernels = kernelsOf(device, graph, { fetches }).nodes.map((node) => node.kernel);
     check(kernels.some((kernel) => kernel.startsWith("js.")), kernels.join(", "));
-    check(kernels.some((kernel) => kernel.startsWith("webgpu.")), kernels.join(", "));
+    check(kernels.some((kernel) => kernel.startsWith(gpuKernel(""))), kernels.join(", "));
     await compare(device, graph, { fetches }, { "x": [[1.5, -2, 4, 0.25, 7, -10], [2, 3]] });
 });
 
@@ -172,7 +179,7 @@ export async function lossesOn(resource, between = () => {}) {
 }
 
 add("listDevices() names every GPU, and the device option chooses one by index or name, which trains as the CPU does", async () => {
-    const listed = await gw.backend.listDevices("webgpu");
+    const listed = await gw.backend.listDevices(gpuBackend.name);
     check(listed.length >= 1 && listed.every((gpu, index) => gpu.index === index && gpu.name !== "" && ["high-performance", "low-power"].includes(gpu.powerPreference)), `the GPUs: ${JSON.stringify(listed)}`);
     const cpu = await gw.backend.addResource({ "backend": "js" });
     const expected = await lossesOn(cpu);
@@ -180,7 +187,7 @@ add("listDevices() names every GPU, and the device option chooses one by index o
     for (const gpu of listed) {
         // By index, and by its name in capitals: a name is compared without case.
         for (const device of [gpu.index, gpu.name.toUpperCase()]) {
-            const resource = await gw.backend.addResource({ "backend": "webgpu", device });
+            const resource = await gw.backend.addResource({ "backend": gpuBackend.name, device });
             try {
                 const { "device": name } = gw.backend.listResources().find((each) => each.id === resource);
                 check(name === gpu.name, `device ${JSON.stringify(device)} runs on "${name}", not "${gpu.name}"`);
@@ -193,14 +200,15 @@ add("listDevices() names every GPU, and the device option chooses one by index o
             }
         }
     }
-    await rejects(gw.backend.addResource({ "backend": "webgpu", "device": listed.length }), (error) => /has no GPU \d+\. Its GPUs/.test(error.message), "an index out of the list");
-    await rejects(gw.backend.addResource({ "backend": "webgpu", "device": "no such gpu here" }), (error) => /has no GPU named "no such gpu here"/.test(error.message), "a name of no GPU");
+    await rejects(gw.backend.addResource({ "backend": gpuBackend.name, "device": listed.length }), (error) => /has no GPU \d+\. Its GPUs/.test(error.message), "an index out of the list");
+    await rejects(gw.backend.addResource({ "backend": gpuBackend.name, "device": "no such gpu here" }), (error) => /has no GPU named "no such gpu here"/.test(error.message), "a name of no GPU");
 });
 
 // A tool may time each dispatch (the device's `timing`: tests/bench/kernels/webgpu-profile.mjs): each then
 // has a compute pass of its own, which the timing gives its timestamp writes, and the plan tells
 // the timing which step of its description each dispatch belongs to. Results stay the same.
 add("a timing of the dispatches gets a pass a dispatch, labelled with its step, and changes no result", async ({ device }) => {
+    webgpuOnly("its timing of dispatches by compute passes, which the other backends time their own ways");
     const labels = [];
     let resolved = 0;
     device.timing = {
@@ -220,7 +228,7 @@ add("a timing of the dispatches gets a pass a dispatch, labelled with its step, 
         const y = ops.relu(ops.matmul(x, w));
         await compare(device, graph, { "fetches": [y, ops.reduceSum(y)] }, { "x": [[1.5, -2, 4, 0.25, 7, -10], [2, 3]] });
         check(labels.length >= 4, `${labels.length} passes timed in two runs`);
-        check(labels.every((label) => label !== null && typeof label.kernel === "string" && label.kernel.startsWith("webgpu.")), JSON.stringify(labels));
+        check(labels.every((label) => label !== null && typeof label.kernel === "string" && label.kernel.startsWith(gpuKernel(""))), JSON.stringify(labels));
         check(labels.some((label) => label.op === "matmul"), labels.map((label) => label.op).join(", "));
         check(resolved >= 2, `the timing resolved ${resolved} submits`);
     } finally {
@@ -233,7 +241,7 @@ add("a timing of the dispatches gets a pass a dispatch, labelled with its step, 
 // step; the weights on the GPU take at most 1.1 times the file, and predict as on the CPU; the
 // dequantize that reads them unpacks them as it loads them, so a prediction makes no full-width copy.
 add("int8 and int4 weights that are not trained are packed on the GPU: no more memory than the file, and the CPU's predictions", async () => {
-    const [gpu, cpu] = [await gw.backend.addResource({ "backend": "webgpu" }), await gw.backend.addResource({ "backend": "js" })];
+    const [gpu, cpu] = [await gw.backend.addResource({ "backend": gpuBackend.name }), await gw.backend.addResource({ "backend": "js" })];
     try {
         const input = new gw.layers.Input({ "shape": [64] });
         const hidden = new gw.layers.Dense({ "units": 512, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 4 }) }).connect(input);
@@ -244,18 +252,27 @@ add("int8 and int4 weights that are not trained are packed on the GPU: no more m
             const before = gw.memory().bytes[gpu] ?? 0;
             const onGpu = await gw.model.import(file, { "resources": [gpu] });
             const held = (gw.memory().bytes[gpu] ?? 0) - before;
-            check(held <= 1.1 * file.length, `${quantize}: ${held} bytes on the GPU for a file of ${file.length}`);
+            // "vulkan" and "cuda" pack nothing (backend-features.md, "What is missing"): their int8
+            // codes take the device's 8 bits, but their int4 codes 32, about 5.4 times the file.
+            const packs = getResource(gpu).device.packed !== undefined;
+            const limit = packs || quantize === "int8" ? 1.1 : 6;
+            check(held <= limit * file.length, `${quantize}: ${held} bytes on the GPU for a file of ${file.length}`);
             const onCpu = await gw.model.import(file, { "resources": [cpu] });
-            // The dequantize that reads the codes unpacks them as it loads them: no unpack pass.
+            // The dequantize that reads the codes unpacks them as it loads them: no unpack pass
+            // ("webgpu"'s packing, device/packed.js; "vulkan" and "cuda" hold the codes as they are).
             const { packed } = getResource(gpu).device;
-            const unpack = packed.unpack.bind(packed);
+            const unpack = packed?.unpack.bind(packed);
             let unpacked = 0;
-            packed.unpack = (...args) => {
-                unpacked++;
-                return unpack(...args);
-            };
+            if (packed !== undefined) {
+                packed.unpack = (...args) => {
+                    unpacked++;
+                    return unpack(...args);
+                };
+            }
             const [a, b] = [await onGpu.predict(x), await onCpu.predict(x)];
-            packed.unpack = unpack;
+            if (packed !== undefined) {
+                packed.unpack = unpack;
+            }
             check(unpacked === 0, `${quantize}: ${unpacked} unpack passes in a prediction`);
             agree([...await a.data()], [...await b.data()], "float32", 1e-5, `${quantize} predictions`);
             // The weights read back as they were.

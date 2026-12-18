@@ -6,7 +6,7 @@ import gw from "../../../src/index.js";
 import { getDType } from "../../../src/core/dtype/index.js";
 import { BATCH } from "../../../src/core/graph/batch.js";
 import { Random } from "../../../src/core/random.js";
-import { caseList, check, same, stepOf, newGraph, compare, kernelsOf, largeArguments, roundingInputs, NARROW } from "./checks.js";
+import { caseList, check, same, stepOf, newGraph, compare, kernelsOf, largeArguments, roundingInputs, NARROW, gpuKernel } from "./checks.js";
 
 const { Codebook } = gw.dtypes;
 
@@ -91,7 +91,7 @@ add("maximum and minimum are Math.max and Math.min bit for bit: NaN, signed zero
         await compare(target, graph, { fetches }, feeds, { "exact": true });
         await compare(target, graph, { fetches }, feeds, { "exact": true, "fusion": false });
         const placed = kernelsOf(target, graph, { fetches }).nodes.filter((node) => /maximum|minimum/.test(node.op));
-        check(placed.length > 0 && placed.every((node) => node.kernel.startsWith("webgpu.")), `on the GPU: ${placed.map((node) => node.kernel).join(", ")}`);
+        check(placed.length > 0 && placed.every((node) => node.kernel.startsWith(gpuKernel(""))), `on the GPU: ${placed.map((node) => node.kernel).join(", ")}`);
     }
 });
 
@@ -107,7 +107,7 @@ add("tanh: 1 or -1 for large values, x itself for tiny ones, NaN kept, the rest 
         same(exact[0].slice(0, 10), [1, -1, 1, -1, 1, -1, 1, -1, 1, -1], "large values");
         const tolerance = (dtype) => (dtype === "float16" ? stepOf(dtype) : 1e-6);
         await compare(target, graph, { "fetches": [ops.tanh(x), ops.tanh(ops.cast(x, "float16")), ops.tanh(ops.mul(x, 3))] }, { "x": [middle, [1, 16]] }, { tolerance });
-        check(kernelsOf(target, graph, { "fetches": [ops.tanh(x)] }).nodes.every((node) => node.kernel.startsWith("webgpu.")), "tanh runs on the GPU");
+        check(kernelsOf(target, graph, { "fetches": [ops.tanh(x)] }).nodes.every((node) => node.kernel.startsWith(gpuKernel(""))), "tanh runs on the GPU");
     }
 });
 
@@ -155,7 +155,7 @@ add("arithmetic on narrow dtypes agrees with the reference within a step of the 
     }
 });
 
-add("narrow dtypes run widened on the GPU; float64 and packed-integer sums on the host", async ({ device, plain }) => {
+add("narrow dtypes run widened on the GPU; packed-integer sums on the host, and float64 where the GPU does not hold it", async ({ device, plain }) => {
     const { graph, ops } = newGraph();
     const x = ops.input("x", [BATCH, 64], "fp8_e4m3");
     const counts = ops.input("counts", [BATCH, 64], "int4");
@@ -169,13 +169,19 @@ add("narrow dtypes run widened on the GPU; float64 and packed-integer sums on th
     ];
     const plan = kernelsOf(device, graph, { fetches }, 32);
     const kernel = (op, dtype) => plan.nodes.filter((node) => node.op === op && node.dtype === dtype).map((node) => node.kernel);
-    same(kernel("fused(add, mul)", "fp8_e4m3"), ["webgpu.generated"], "fp8 arithmetic");
+    if (device.target.float64 === true) {
+        // A GPU that holds float64 ("vulkan", "cuda") computes it: the fp8 arithmetic joins its cast.
+        same(kernel("fused(add, mul, cast)", "float64"), [gpuKernel("generated")], "fp8 arithmetic, cast to float64");
+        same(kernel("reduceSum", "float64"), [gpuKernel("reduceSum.generated")], "float64");
+    } else {
+        same(kernel("fused(add, mul)", "fp8_e4m3"), [gpuKernel("generated")], "fp8 arithmetic");
+        same(kernel("reduceSum", "float64"), ["js.reduceSum.rows"], "float64");
+    }
     // The product reads the transpose as it is (matmulTransposed).
-    same(kernel("matmulTransposed", "fp8_e4m3"), ["webgpu.matmulTransposed.tiled"], "fp8 matmul");
+    same(kernel("matmulTransposed", "fp8_e4m3"), [gpuKernel("matmulTransposed.tiled")], "fp8 matmul");
     check(plan.nodes.find((node) => node.op === "matmulTransposed").computeDType === "float32", "fp8 matmul calculates in float32");
-    same(kernel("fused(add)", "int4"), ["webgpu.generated"], "int4 sum of two");
+    same(kernel("fused(add)", "int4"), [gpuKernel("generated")], "int4 sum of two");
     same(kernel("reduceSum", "int4"), ["js.reduceSum.rows"], "int4 sum of many");
-    same(kernel("reduceSum", "float64"), ["js.reduceSum.rows"], "float64");
 
     // Where the GPU has "shader-f16", fp8 takes 16 bits instead of 32.
     if (device.target.f16) {
@@ -250,7 +256,7 @@ add("rounding, signs, the remainder of integers, comparisons and the logical ops
         await compare(target, graph, { fetches }, feeds, { "exact": true });
         await compare(target, graph, { fetches }, feeds, { "exact": true, "fusion": false });
         const placed = kernelsOf(target, graph, { fetches }).nodes.filter((node) => /floor|ceil|round|sign|equal|mod|logical|isNaN|isFinite/.test(node.op));
-        check(placed.length > 0 && placed.every((node) => node.kernel.startsWith("webgpu.")), `on the GPU: ${placed.map((node) => node.kernel).join(", ")}`);
+        check(placed.length > 0 && placed.every((node) => node.kernel.startsWith(gpuKernel(""))), `on the GPU: ${placed.map((node) => node.kernel).join(", ")}`);
     }
 });
 
@@ -283,7 +289,7 @@ add("pow, sin, cos, erf, log1p, expm1, the remainder of floats and the activatio
     small.forEach((value, i) => {
         check(Math.abs(log1p[i] - Math.log1p(value)) <= 1e-6 * Math.abs(value) && Math.abs(expm1[i] - Math.expm1(value)) <= 1e-6 * Math.abs(value), `log1p and expm1 of ${value}: ${log1p[i]}, ${expm1[i]}`);
     });
-    check(kernelsOf(device, graph, { fetches }).nodes.every((node) => node.kernel.startsWith("webgpu.")), "every unit on the GPU");
+    check(kernelsOf(device, graph, { fetches }).nodes.every((node) => node.kernel.startsWith(gpuKernel(""))), "every unit on the GPU");
 });
 
 add("sin and cos of large arguments agree within float32 precision: the exact reduction", async ({ device }) => {
@@ -330,7 +336,7 @@ add("a group with more inputs than a kernel can bind is split", async ({ device 
     const total = inputs.reduce((sum, input) => ops.add(sum, input));
     const fused = kernelsOf(device, graph, { "fetches": [total] }).nodes.filter((node) => node.op.startsWith("fused"));
     check(fused.length >= 2, `${fused.length} fused units`);
-    check(fused.every((node) => node.kernel === "webgpu.generated"), "fused units on the GPU");
+    check(fused.every((node) => node.kernel === gpuKernel("generated")), "fused units on the GPU");
     const feeds = Object.fromEntries(inputs.map((_, index) => [`x${index}`, [[index, -index, 0.5], [1, 3]]]));
     same(await compare(device, graph, { "fetches": [total] }, feeds), [[(count * (count - 1)) / 2, -(count * (count - 1)) / 2, count / 2]], "sum");
 });

@@ -40,7 +40,13 @@ export class Transfers {
         this.#stream.check(this.#cu.copyToDevice(buffer.address, staging.address, BigInt(bytes.byteLength), this.#stream.handle), "cuMemcpyHtoDAsync_v2");
     }
 
-    /** Queues a read of `count` values of a dtype from a buffer: resolves to them once it has run. */
+    /**
+     * Queues a read of `count` values of a dtype from a buffer: resolves to them once it has run.
+     * Rejects where its submit fails or its work is given up, which the caller has from the submit
+     * or the failure already: the rejection is marked handled, so that a caller that stops there
+     * (a step that fails, or whose resource is removed) leaves none unhandled, which would end a
+     * Node.js process (as "webgpu"'s reads, device/reads.js there).
+     */
     read(buffer, dtype, count) {
         const { bytes } = layoutOf(dtype);
         const range = this.#downloads.allocate(count * bytes);
@@ -50,9 +56,11 @@ export class Transfers {
             this.#downloads.release(range);
             throw error;
         }
-        return new Promise((resolve, reject) => {
+        const values = new Promise((resolve, reject) => {
             this.#reads.push({ range, dtype, count, resolve, reject });
         });
+        values.catch(() => {});
+        return values;
     }
 
     /** The reads queued since the last submit, which finish() resolves once they have run. */

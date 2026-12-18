@@ -1,6 +1,8 @@
-// GPU cases: fixed bugs of the "webgpu" backend, each kept by a case.
+// GPU cases: fixed bugs of the "webgpu" backend, each kept by a case; those of its device and of
+// WebGPU itself skip on the other backends that run the group (webgpuOnly()), the rest run there too.
 
 import gw from "../../../src/index.js";
+import { getResource } from "../../../src/backend/resources.js";
 import webgpu from "../../../src/backend/webgpu/index.js";
 import { findGPU } from "../../../src/backend/webgpu/adapters.js";
 import { USAGE_MAP_READ } from "../../../src/backend/webgpu/device/buffers.js";
@@ -11,7 +13,7 @@ import { BATCH } from "../../../src/core/graph/batch.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";
 import { inTurn } from "../../../src/core/runtime/turns.js";
 import { DeviceVariableStore } from "../../../src/core/runtime/variables/index.js";
-import { caseList, check, newGraph, rejects, same, throws } from "./checks.js";
+import { caseList, check, gpuBackend, newGraph, rejects, same, throws, webgpuOnly } from "./checks.js";
 import { checkpointResumes } from "../../helpers/file-models.js";
 
 export const { cases, add } = caseList();
@@ -69,6 +71,7 @@ async function stepOnRemovedDevice(name, submit) {
 }
 
 add("a step whose submit fails leaves none of its reads an unhandled rejection", async () => {
+    webgpuOnly("its device made and destroyed by the case; step 5 of the hardening plan takes lost devices to every backend");
     await stepOnRemovedDevice("edge-reads", (target) => {
         target.destroy();
         return target.submit();
@@ -76,6 +79,7 @@ add("a step whose submit fails leaves none of its reads an unhandled rejection",
 });
 
 add("a step whose device is removed during its submit leaves none of its reads an unhandled rejection", async () => {
+    webgpuOnly("its device made and destroyed by the case; step 5 of the hardening plan takes lost devices to every backend");
     await stepOnRemovedDevice("edge-reads-sent", (target) => {
         const sent = target.submit();
         target.destroy();
@@ -106,6 +110,7 @@ async function countedDevice() {
 // the next work on the resource, sent with them, failed with "used in submit while destroyed".
 // Every image is now checked and prepared before any dispatch is recorded.
 add("a batch of images whose second cannot be read leaves the next work on the resource alone", async () => {
+    webgpuOnly("fromPixels() of GPU textures; the other backends read images on the host");
     const resource = await gw.backend.addResource({ "backend": "webgpu" });
     try {
         const data = { "data": new Uint8Array(5 * 3 * 4).fill(7), "width": 5, "height": 3 };
@@ -132,10 +137,21 @@ add("a batch of images whose second cannot be read leaves the next work on the r
     }
 });
 
+// What a copy given up leaves in its target: nothing on a device that records work before it
+// sends it; on "cuda", which queues copies on its stream as they are asked for (its abandon()
+// drops its held launches: cases/cuda/launches.js), the copy's values.
+const afterAbandoned = (kept, copied) => (gpuBackend.name === "cuda" ? copied : kept);
+
+// A device of the backend the cases run on, of a resource of its own: { gpu, close() }.
+async function ownDevice() {
+    const resource = await gw.backend.addResource({ "backend": gpuBackend.name });
+    return { "gpu": getResource(resource).device, "close": () => gw.backend.removeResource(resource) };
+}
+
 // abandon() gives up what a failed piece of work recorded: nothing of it is sent, its reads are
 // rejected, and what it reported does not fail the next submit.
 add("abandoned work is not sent, its reads are rejected, and its errors are not the next work's", async () => {
-    const gpu = await webgpu.createDevice({ "resource": "edge-abandon" });
+    const { gpu, close } = await ownDevice();
     try {
         const [a, b] = [gpu.allocate(16), gpu.allocate(16)];
         gpu.write(a, new Float32Array([1, 2, 3, 4]), "float32");
@@ -144,7 +160,10 @@ add("abandoned work is not sent, its reads are rejected, and its errors are not 
         const reason = new Error("the work failed");
         let lost = null;
         await leavesNoneUnhandled(async () => {
-            gpu.pipeline("this is not WGSL");
+            if (gpuBackend.name === "webgpu") {
+                // An error WebGPU reports with the work (the others' compilers throw at once).
+                gpu.pipeline("this is not WGSL");
+            }
             gpu.copy(a, b, 16);
             lost = gpu.read(b, "float32", 4);
             gpu.abandon(reason);
@@ -153,9 +172,9 @@ add("abandoned work is not sent, its reads are rejected, and its errors are not 
         await rejects(lost, (error) => error === reason, "the read of the abandoned work");
         const read = gpu.read(b, "float32", 4);
         await gpu.submit();
-        same(Array.from(await read), [5, 6, 7, 8], "the copy was not made");
+        same(Array.from(await read), afterAbandoned([5, 6, 7, 8], [1, 2, 3, 4]), "the copy was not made (on \"cuda\", was)");
     } finally {
-        gpu.destroy();
+        await close();
     }
 });
 
@@ -163,6 +182,7 @@ add("abandoned work is not sent, its reads are rejected, and its errors are not 
 // check. That check took one of them, so that a second one failed the submit after it, of work
 // that had nothing to do with it. Here the GPUDevice's listener is told of two.
 add("errors the GPU reports outside a scope fail one submit, the first of them, and not the next", async () => {
+    webgpuOnly("a GPUDevice's uncaptured errors");
     const real = await (await (await findGPU()).requestAdapter()).requestDevice();
     let report = null;
     const gpu = new Proxy(real, {
@@ -196,6 +216,7 @@ add("errors the GPU reports outside a scope fail one submit, the first of them, 
 // model of other shapes, each disposed. It keeps those asked for most recently, up to a limit (2
 // here); a kernel that holds a handle runs it all the same.
 add("a device keeps the pipelines asked for most recently, up to its limit; one it let go of still runs, and compiles again when asked for", async () => {
+    webgpuOnly("its pipelines of WGSL sources, up to a limit");
     const real = await (await (await findGPU()).requestAdapter()).requestDevice();
     const device = new WebGpuDevice("edge-pipelines", real, [], "GPU", { "pipelineLimit": 2 });
     try {
@@ -227,7 +248,7 @@ add("a device keeps the pipelines asked for most recently, up to its limit; one 
 // Work that fails within its turn of the device (core/runtime/turns.js) abandons what it
 // recorded, so that the next turn sends only its own work.
 add("work that fails within its turn leaves nothing recorded for the next turn", async () => {
-    const gpu = await webgpu.createDevice({ "resource": "edge-turn" });
+    const { gpu, close } = await ownDevice();
     try {
         const [a, b] = [gpu.allocate(16), gpu.allocate(16)];
         gpu.write(a, new Float32Array([1, 2, 3, 4]), "float32");
@@ -243,9 +264,9 @@ add("work that fails within its turn leaves nothing recorded for the next turn",
             await gpu.submit();
             return read;
         });
-        same(Array.from(values), [5, 6, 7, 8], "the failed turn's copy was not made");
+        same(Array.from(values), afterAbandoned([5, 6, 7, 8], [1, 2, 3, 4]), "the failed turn's copy was not made (on \"cuda\", was)");
     } finally {
-        gpu.destroy();
+        await close();
     }
 });
 
@@ -254,7 +275,7 @@ add("work that fails within its turn leaves nothing recorded for the next turn",
 // buffer afterwards is refused with an error that says so: a tensor disposed in the tick that
 // asked for its values rejects the read with it, and harms no other work.
 add("a buffer freed while recorded work uses it does not fail the submit, and a freed buffer is refused by name", async () => {
-    const gpu = await webgpu.createDevice({ "resource": "edge-free" });
+    const { gpu, close } = await ownDevice();
     try {
         const [a, b] = [gpu.allocate(16), gpu.allocate(16)];
         gpu.write(a, new Float32Array([1, 2, 3, 4]), "float32");
@@ -269,9 +290,9 @@ add("a buffer freed while recorded work uses it does not fail the submit, and a 
         throws(() => gpu.write(b, new Float32Array(4), "float32"), freed, "a write into a freed buffer");
         await gpu.submit();
     } finally {
-        gpu.destroy();
+        await close();
     }
-    const resource = await gw.backend.addResource({ "backend": "webgpu" });
+    const resource = await gw.backend.addResource({ "backend": gpuBackend.name });
     try {
         const tensor = await new gw.data.Tensor(new Float32Array([1, 2, 3, 4]), [4]).to(resource);
         const values = tensor.data();
@@ -288,6 +309,7 @@ add("a buffer freed while recorded work uses it does not fail the submit, and a 
 // Every size read once kept a staging buffer until the resource was removed, and a read still
 // queued when a resource on the application's device was removed left its staging buffer there.
 add("the staging buffers kept for reads are bounded, and none outlives the resource on the application's device", async () => {
+    webgpuOnly("its staging buffers, counted on the application's GPUDevice");
     const { device, live } = await countedDevice();
     const gpu = await webgpu.createDevice({ "resource": "edge-staging", device });
     const kept = () => [...live.values()].reduce((sum, size) => sum + size, 0);
@@ -326,6 +348,7 @@ add("the staging buffers kept for reads are bounded, and none outlives the resou
 // refused the shader. They are tables of u32 now, which the function reads with bitcast; the
 // rounding itself is checked on the GPU by the rounding case of elementwise.js.
 add("a codebook's rounding initializes no value at module scope with bitcast", () => {
+    webgpuOnly("WGSL for Firefox's compiler, which runs no other backend's");
     const { rounding } = layoutOf(new gw.dtypes.Codebook({ "levels": [-1, -0.25, 0, 0.5, 2] }).name);
     const declarations = tableRounding("round0", rounding).split("\n").filter((line) => /^(var|const)\b/.test(line));
     check(declarations.length === 2 && declarations.every((line) => !line.includes("bitcast")), `the declarations: ${declarations.join("; ")}`);
@@ -338,6 +361,7 @@ add("a codebook's rounding initializes no value at module scope with bitcast", (
 // or so (nudges.js). Here the application's GPUDevice answers reads as Firefox does: a mapAsync()
 // once a submit follows it, or after 300 ms.
 add("a read that waits alone is answered at once by a GPU that answers reads only after a submit, as Firefox's", async () => {
+    webgpuOnly("Firefox's GPUDevice, which answers reads only after a submit");
     const real = await (await (await findGPU()).requestAdapter()).requestDevice();
     const forward = (target, key) => {
         const value = Reflect.get(target, key, target);
@@ -395,7 +419,7 @@ add("a read that waits alone is answered at once by a GPU that answers reads onl
 // TypeError. They stay on the host, as placement keeps them (the WebGL cases have the same case).
 add("a checkpoint with float64 state of its optimizer (Nadam, accumulated gradients) resumes on the GPU", async () => {
     const cpu = await gw.backend.addResource({ "backend": "js" });
-    const gpu = await gw.backend.addResource({ "backend": "webgpu" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     try {
         await checkpointResumes(cpu, gpu, () => new gw.optimizers.Nadam({ "learningRate": 0.01 }));
         await checkpointResumes(cpu, gpu, () => new gw.optimizers.Adam({ "learningRate": 0.01, "accumulationSteps": 2 }));

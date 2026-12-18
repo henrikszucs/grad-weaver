@@ -164,10 +164,16 @@ export class Launches {
         return made ? exec[0] : false;
     }
 
-    /** Forgets the held launches and destroys the graphs. */
-    destroy() {
+    /** Forgets the held launches, unsent (work given up: the device's abandon()); keeps the graphs. */
+    discard() {
         this.#held = [];
         this.#used = 0;
+        this.#hash = 2166136261;
+    }
+
+    /** Forgets the held launches and destroys the graphs. */
+    destroy() {
+        this.discard();
         for (const { exec } of this.#known.values()) {
             if (exec) {
                 this.#cu.destroyGraphExec(exec);

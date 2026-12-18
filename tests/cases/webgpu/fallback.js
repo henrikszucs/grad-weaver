@@ -2,7 +2,8 @@
 // no kernel for runs on the fallback resource: on the host with the "js" kernels, or as a step of
 // its own on a resource of another backend ("wasm", another GPU), values moving through the host
 // (src/core/runtime/executable/fallback.js). They run on the backend of the devices they are given
-// (`devices.backend`, default "webgpu"), so that the WebGL cases run them too.
+// (`devices.backend`, default gpuBackend's: "webgpu", or "vulkan" and "cuda", which run them too), so that
+// the WebGL cases run them too.
 
 import gw from "../../../src/index.js";
 import { listKernels, registerKernel } from "../../../src/backend/kernels.js";
@@ -12,12 +13,12 @@ import { BATCH } from "../../../src/core/graph/batch.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";
 import { defineReferenceKernel, getReferenceKernel } from "../../../src/ops/reference/index.js";
 import { defineOp } from "../../../src/ops/registry.js";
-import { agree, caseList, check, compare, newGraph, same, throws } from "./checks.js";
+import { agree, caseList, check, compare, gpuBackend, newGraph, same, throws } from "./checks.js";
 import { arrayDataset, waveSamples } from "../../helpers/models.js";
 
 export const { cases, add } = caseList();
 
-const backendOf = (devices) => devices.backend ?? "webgpu";
+const backendOf = (devices) => devices.backend ?? gpuBackend.name;
 
 // An op that only the CPU backends have a kernel for ("wasm" runs the "js" kernels): a quarter
 // of x, exact in every float dtype.
