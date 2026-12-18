@@ -7,7 +7,8 @@ import { test } from "node:test";
 import { targetOf } from "../../../src/backend/cuda/device/target.js";
 import { writePtx } from "../../../src/backend/cuda/ptx/index.js";
 import { compileWgsl } from "../../../src/backend/vulkan/wgsl/index.js";
-import { convTiledShader, normalizeGradPasses } from "../../../src/backend/webgpu/shaders/index.js";
+import { convTiledShader, normalizeGradPasses, variancePasses } from "../../../src/backend/webgpu/shaders/index.js";
+import { onePass } from "../../../src/backend/webgpu/shaders/last-workgroup.js";
 import { columnsOf } from "../../../src/backend/webgpu/shaders/groups.js";
 import { splitting } from "../../../src/backend/webgpu/shaders/split-product.js";
 
@@ -27,6 +28,23 @@ test("normalizeGrad sums a group of more than 256 elements with workgroups, not 
     assert.ok(passes[0].workgroups[0] * passes[0].workgroups[1] >= 64, `${passes[0].workgroups} workgroups`);
     assert.match(passes[0].source, /workgroupBarrier\(\);/, "which add their invocations' sums up together");
     assert.doesNotMatch(passes[0].source, /for \(var e = 0u; e < 3136u; e\+\+\)/, "not one invocation over the whole group");
+});
+
+test("the variance of groups of no elements writes NaN, on a device whose sums take one pass too", () => {
+    // On "vulkan" and "cuda", whose targets have the device's fence, the variance of x of [0, 4]
+    // over its first axis took the one pass of moments, which wrote nothing for groups of no
+    // elements: lavapipe gave 2.8e-45 and 4.3e37 (whatever its memory held), the RTX 3090 NaN by
+    // chance. Now such groups get one pass that writes NaN, as the host's 0 / 0, on every target.
+    assert.ok(onePass(TARGET, "f32", 2), "the target takes the one pass for variances");
+    for (const [shape, axes] of [[[0, 4], [0]], [[3, 0, 2], [1]], [[0, 4], [0, 1]]]) {
+        const output = shape.filter((_, axis) => !axes.includes(axis));
+        const node = { "op": "variance", "attrs": { axes }, "inputs": [f32(shape)], "output": f32(output) };
+        const { passes } = variancePasses(node, TARGET);
+        assert.equal(passes.length, 1, `${shape} over ${axes}: one pass`);
+        assert.match(passes[0].source, /output0\[item\] = bitcast<f32>\(0x7fc00000u/, `${shape} over ${axes}: NaN written`);
+        assert.doesNotMatch(passes[0].source, /atomic/, `${shape} over ${axes}: no counters`);
+        compileWgsl(passes[0].source, TARGET);
+    }
 });
 
 test("a tiled product's loads of a tile index it without their offsets, which a compiler need not see through", () => {

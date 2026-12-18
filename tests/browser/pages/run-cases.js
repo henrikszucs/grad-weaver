@@ -65,4 +65,5 @@ async function main() {
     return { results, f16, "adapter": [info.vendor, info.architecture, info.description].filter(Boolean).join(" ") };
 }
 
-window.outcome = main().catch((error) => ({ "error": String(error?.stack ?? error) }));
+// The message and the stack: WebKit's stack does not hold the message.
+window.outcome = main().catch((error) => ({ "error": `${error}\n${error?.stack ?? ""}` }));

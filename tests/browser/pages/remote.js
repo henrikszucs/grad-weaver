@@ -55,6 +55,7 @@ window.outcome = (async () => {
         const same = (a, b) => a.length === b.length && a.every((value, i) => Object.is(value, b[i]));
         return { "ok": same(losses["on the worker"], losses["on the page"]) && same(losses["on the page and the worker"], losses["on two of the page's"]), losses };
     } catch (error) {
-        return { "error": String(error?.stack ?? error) };
+        // The message and the stack: WebKit's stack does not hold the message.
+        return { "error": `${error}\n${error?.stack ?? ""}` };
     }
 })();

@@ -93,7 +93,10 @@ test("the batches of an evaluation go to whichever machine is free: the faster d
 });
 
 test("two equal machines evaluate and predict nearly twice as fast as one", async () => {
-    const machines = [await machine({ "fixed": 0.02 }), await machine({ "fixed": 0.02 })];
+    // Steps of 40 ms, so that the machines' time outweighs this process's own work around them,
+    // which other test files beside this one lengthen (at 20 ms, under npm run test:all, one
+    // machine took 906 ms and two 569: 1.59 times, where alone it is nearer 2).
+    const machines = [await machine({ "fixed": 0.04 }), await machine({ "fixed": 0.04 })];
     const ids = machines.map(({ id }) => id);
     const seconds = [];
     for (const resources of [[ids[0]], ids]) {

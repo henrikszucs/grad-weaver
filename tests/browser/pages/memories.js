@@ -79,6 +79,7 @@ window.outcome = (async () => {
         const [first, ...others] = Object.values(losses);
         return { "ok": others.every((values) => values.every((loss, epoch) => Object.is(loss, first[epoch]))), losses };
     } catch (error) {
-        return { "error": String(error?.stack ?? error) };
+        // The message and the stack: WebKit's stack does not hold the message.
+        return { "error": `${error}\n${error?.stack ?? ""}` };
     }
 })();

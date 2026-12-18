@@ -9,6 +9,8 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
+// A cycle (environments.js imports venvPython): neither module uses the other as it loads.
+import { FRAMEWORKS } from "./environments.js";
 
 /** The folder of the Python environments, one per framework. */
 export const VENVS = path.resolve(import.meta.dirname, "..", "..", "..", ".venvs");
@@ -43,6 +45,8 @@ export function findPython(modules, framework) {
             problems.push(`${name}: ${last || `exit code ${probe.status}`}`);
         }
     }
-    const hint = wanted ? " (GRADWEAVER_PYTHON)" : `; npm run dependency -- ${framework} installs them into .venvs/${framework}/`;
+    // npm run dependency installs only its framework's modules: for others, pip in its environment.
+    const others = modules.filter((module) => !FRAMEWORKS[framework]?.modules.includes(module));
+    const hint = wanted ? " (GRADWEAVER_PYTHON)" : others.length === 0 ? `; npm run dependency -- ${framework} installs them into .venvs/${framework}/` : `; npm run dependency -- ${framework} makes .venvs/${framework}/, and its pip installs ${others.join(" and ")}`;
     return { "python": null, "problem": `no Python with ${modules.join(" and ")} (${problems.join("; ")})${hint}` };
 }

@@ -86,11 +86,16 @@ const scratchOf = (layout, perGroup, terms) => 4 * (perGroup * layout.groups + (
 export function variancePasses(node, target) {
     const [x] = node.inputs;
     const layout = groupLayout(x, node.attrs.axes);
-    const value = layout.size === 0 ? "bitcast<f32>(0x7fc00000u | (item & 0u))" : `scratch[${layout.groups}u + item] / ${layout.size}.0`;
     // x as it is stored, widened as it is read: float32, or the bfloat16 of reduceWidened's variance.
     const shader = shaderFor(target);
     const input0 = x.dtype === "float32" ? F32_INPUT : { "storage": shader.layout(x.dtype).storage, "read": (at) => shader.load(`input0[${at}]`, x.dtype) };
-    if (layout.chunks === 1 && layout.columns === null && layout.size > 0) {
+    // Groups of no elements: NaN, as the host's 0 / 0, written as such (llvmpipe's division makes
+    // 0 of it), before any pass of statistics: the one pass of a device with the fence wrote
+    // nothing for them, and the result was whatever its memory held.
+    if (layout.size === 0) {
+        return { "passes": [perItem(1, layout.groups, ["output0[item] = bitcast<f32>(0x7fc00000u | (item & 0u));"], target.maxWorkgroups, input0)], "scratch": 4 };
+    }
+    if (layout.chunks === 1 && layout.columns === null) {
         return { "passes": [smallGroupPass(layout, 1, ["output0[g] = variance;"], target.maxWorkgroups, false, input0)], "scratch": 4 };
     }
     // Groups of a workgroup or more in one pass where the device can (moments.js): the variance
@@ -101,7 +106,7 @@ export function variancePasses(node, target) {
     return {
         "passes": [
             ...statisticsPasses(layout, 1, target.maxWorkgroups, input0),
-            perItem(1, layout.groups, [`output0[item] = ${value};`], target.maxWorkgroups, input0)
+            perItem(1, layout.groups, [`output0[item] = scratch[${layout.groups}u + item] / ${layout.size}.0;`], target.maxWorkgroups, input0)
         ],
         "scratch": scratchOf(layout, 2, 3)
     };

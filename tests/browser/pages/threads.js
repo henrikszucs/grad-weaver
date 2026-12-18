@@ -51,8 +51,11 @@ async function checkFreeThread() {
     const device = await wasm.createDevice({ "resource": "page", "options": { "threads": 3 } });
     const graph = new Graph();
     const ops = createBuilder(graph);
-    const fetch = ops.matmul(ops.input("a", [512, 512]), ops.input("b", [512, 512]));
-    const values = () => new Tensor(Array.from({ "length": 512 * 512 }, (_, i) => Math.sin(i)), [512, 512]);
+    // A product of 1,024 x 1,024: at 512 x 512 three threads ended the step within a timer's delay
+    // on an i7-12700KF, and in about one run of ten WebKit ran the timer after all three steps.
+    const n = 1024;
+    const fetch = ops.matmul(ops.input("a", [n, n]), ops.input("b", [n, n]));
+    const values = () => new Tensor(Array.from({ "length": n * n }, (_, i) => Math.sin(i)), [n, n]);
     const feeds = { "a": values(), "b": values() };
     const executable = new Executable(graph, { "fetches": [fetch] }, { "backend": "wasm", device });
     // A timer only runs where the step gave the thread back. Workers that end the job before the
@@ -121,6 +124,7 @@ window.outcome = (async () => {
         const [first, ...others] = Object.values(losses);
         return { "ok": others.every((values) => values.every((loss, epoch) => Object.is(loss, first[epoch]))), losses };
     } catch (error) {
-        return { "error": String(error?.stack ?? error) };
+        // The message and the stack: WebKit's stack does not hold the message.
+        return { "error": `${error}\n${error?.stack ?? ""}` };
     }
 })();
