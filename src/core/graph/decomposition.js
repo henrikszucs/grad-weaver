@@ -15,6 +15,8 @@ import { formatShape, sameShape } from "./shape.js";
 export function buildDecomposition(definition, inputs, attrs, expected, scope = null) {
     const graph = new Graph();
     graph.scope = scope;
+    // The op's own arithmetic: its numbers next to bfloat16 are float32 (Graph's opArithmetic).
+    graph.opArithmetic = true;
     const ops = createBuilder(graph);
     const placeholders = inputs.map((input, index) => ops.input(`input${index}`, [...input.shape], input.dtype));
     const produced = definition.decompose(ops, placeholders, attrs);

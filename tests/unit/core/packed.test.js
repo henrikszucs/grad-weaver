@@ -3,9 +3,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../../../src/index.js";
+import { gradients } from "../../../src/core/compiler/autodiff.js";
 import { castValues, getDType, hasDType, promote } from "../../../src/core/dtype/index.js";
+import { buildDecomposition } from "../../../src/core/graph/decomposition.js";
 import { floatCodec, minifloatTable, tableCodec } from "../../../src/core/packed/index.js";
 import { VariableStore } from "../../../src/core/runtime/variables/index.js";
+import { getOp } from "../../../src/ops/registry.js";
 import { evaluate, newGraph } from "../../helpers/helpers.js";
 
 const { Tensor } = gw.data;
@@ -165,6 +168,31 @@ test("mixing a narrow dtype with another widens first", () => {
     assert.equal(ops.mul(narrow, 0.01).dtype, "float32");
     assert.equal(ops.sqrt(narrow).dtype, "float4_e2m1");
     assert.equal(ops.reduceMean(narrow).dtype, "float4_e2m1");
+});
+
+test("a plain number next to bfloat16 is bfloat16 where float32 holds it, but float32 in an op's own arithmetic", () => {
+    // bfloat16 has float32's exponents: no number float32 keeps becomes 0 in it, as 0.01 does in
+    // FP4. So a number takes it, as next to float16, and `y * 0.25` stays on the GPU's matrix units
+    // (step 9 of the hardening plan); one float32 does not hold is float64 (bfloat16's own rounding
+    // would saturate it to its largest value).
+    const { graph, ops } = newGraph();
+    const y = ops.cast(ops.input("y", [2, 3]), "bfloat16");
+    assert.equal(ops.mul(y, 0.25).dtype, "bfloat16");
+    assert.equal(ops.add(y, 1).dtype, "bfloat16");
+    assert.equal(ops.div(y, 3).dtype, "bfloat16");
+    assert.equal(ops.mul(y, Infinity).dtype, "bfloat16");
+    assert.equal(ops.mul(y, 1e39).dtype, "float64");
+    assert.equal(ops.mul(ops.cast(y, "fp8_e4m3"), 0.25).dtype, "float32", "the other packed floats as before");
+    // An op's decomposition and gradient rule calculate bfloat16 in float32 through their numbers,
+    // as before: sigmoid's 1s, and the 1 of its gradient's y (1 - y).
+    const result = ops.sigmoid(y);
+    const decomposed = buildDecomposition(getOp("sigmoid"), [{ "shape": [2, 3], "dtype": "bfloat16" }], {}, { "shape": [2, 3], "dtype": "bfloat16" });
+    assert.ok(decomposed.graph.nodes.some((node) => node.op === "div" && node.outputs[0].dtype === "float32"), "1 / (1 + exp(-x)) in float32");
+    gradients(graph, ops, ops.reduceSum(ops.cast(result, "float32")), [y]);
+    const oneLess = graph.nodes.find((node) => node.op === "sub" && node.inputs[1] === result);
+    assert.equal(oneLess?.outputs[0].dtype, "float32", "1 - y in float32");
+    // Outside them, the flag is off again.
+    assert.equal(ops.mul(y, 0.5).dtype, "bfloat16");
 });
 
 test("a dense layer with FP8 weights computes in float32", async () => {

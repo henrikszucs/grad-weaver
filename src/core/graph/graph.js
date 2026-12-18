@@ -85,6 +85,22 @@ export class Graph {
             this.recomputing = before;
         }
     }
+    // True while an op's own arithmetic is emitted: its decomposition or its gradient rule
+    // (core/graph/decomposition.js, core/compiler/autodiff.js). A plain number next to bfloat16 is
+    // float32 there, as next to every packed float, so that the op calculates bfloat16 in float32
+    // (ops/definitions/composite/activations.js); elsewhere it is bfloat16 (builder.js scalarDType()).
+    opArithmetic = false;
+
+    /** What `emit()` returns, emitted as an op's own arithmetic (see `opArithmetic`). */
+    asOpArithmetic(emit) {
+        const before = this.opArithmetic;
+        this.opArithmetic = true;
+        try {
+            return emit();
+        } finally {
+            this.opArithmetic = before;
+        }
+    }
     // What the float sums of products made here without an `accumulate` of their own are added up
     // in (ops/definitions/linalg.js ACCUMULATE): null for the op's default, or "float32" (the
     // compile option `accumulate`, set where a model is built).

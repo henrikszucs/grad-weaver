@@ -74,7 +74,10 @@ export namespace ops {
      * Otherwise it is "float32", or "float64" if float32 cannot hold it (`1e39`, `2 ** 24 + 1`),
      * and the result is promoted: `ops.add(bytes, 300)` and `ops.mul(ints, 0.5)` give
      * "float32". Next to a packed float it is always one of those two, never the packed
-     * dtype, which would round it (0.01 is 0 in "fp4_e2m1").
+     * dtype, which would round it (0.01 is 0 in "fp4_e2m1"); but next to "bfloat16", which has
+     * float32's exponents, it is "bfloat16" where float32 holds it, as next to "float16"
+     * (`ops.mul(y, 0.25)` stays "bfloat16"). An op's own decomposition and gradient keep it
+     * float32 there, so that a built-in op calculates bfloat16 in float32.
      */
     export type Operand = SymbolicTensor | number;
 

@@ -180,7 +180,8 @@ function backward(graph, ops, nodes, relevant, arrived) {
 // the graph.
 function inputGradientsOf(graph, ops, node, outputGradients, relevant) {
     const op = getOp(node.op, node.version);
-    const gradients = op.grad ? op.grad(ops, node.inputs, node.outputs, outputGradients, node.attrs) : null;
+    // The op's own arithmetic: its numbers next to bfloat16 are float32 (Graph's opArithmetic).
+    const gradients = op.grad ? graph.asOpArithmetic(() => op.grad(ops, node.inputs, node.outputs, outputGradients, node.attrs)) : null;
     if (gradients !== null) {
         return gradients;
     }
@@ -207,7 +208,7 @@ export function decompositionGradients(graph, ops, node, outputGradients, releva
     graph.recomputing = recomputing || op.elementwise;
     let produced;
     try {
-        produced = op.decompose(ops, node.inputs, node.attrs);
+        produced = graph.asOpArithmetic(() => op.decompose(ops, node.inputs, node.attrs));
     } finally {
         graph.recomputing = recomputing;
     }

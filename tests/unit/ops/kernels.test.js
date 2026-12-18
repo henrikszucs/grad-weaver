@@ -11,8 +11,11 @@ import { erf } from "../../../src/ops/reference/functions.js";
 import { assertClose, assertSameValues, evaluate, newGraph } from "../../helpers/helpers.js";
 
 // Builds a graph with one float32 input per entry of `inputs`, applies `build`, and runs it.
-async function compute(inputs, build) {
+// `opArithmetic`: built as an op's own arithmetic is (Graph's opArithmetic: a plain number next to
+// bfloat16 is float32 there).
+async function compute(inputs, build, { opArithmetic = false } = {}) {
     const { graph, ops } = newGraph();
+    graph.opArithmetic = opArithmetic;
     const feeds = {};
     const symbols = inputs.map(([values, shape, dtype], index) => {
         feeds[`input${index}`] = [values, shape, dtype];
@@ -341,7 +344,8 @@ test("square, reciprocal, rsqrt, clip and the activations' ops calculate their d
         for (const dtype of ["float64", "float32", "bfloat16"]) {
             const given = [[-1000, -3, -1, -0, 0.5, 2, 1000, NaN], [8], dtype];
             const asOp = await compute([given], (ops, v) => ops[name](v));
-            const asWritten = await compute([given], (ops, v) => (dtype === "bfloat16" ? ops.cast(calculate(ops, v), dtype) : calculate(ops, v)));
+            // As the activations were written, when a number next to bfloat16 was float32 everywhere.
+            const asWritten = await compute([given], (ops, v) => (dtype === "bfloat16" ? ops.cast(calculate(ops, v), dtype) : calculate(ops, v)), { "opArithmetic": true });
             assert.deepEqual(asOp, asWritten, `${name} of ${dtype}`);
         }
     }

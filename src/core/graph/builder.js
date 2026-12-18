@@ -73,7 +73,7 @@ function emit(graph, builder, op, args) {
         const reference = inputs.find((input) => input instanceof SymbolicTensor && input.dtype !== "bool");
         inputs.forEach((input, index) => {
             if (typeof input === "number") {
-                inputs[index] = builder.constant(input, [], scalarDType(input, reference));
+                inputs[index] = builder.constant(input, [], scalarDType(input, reference, graph.opArithmetic));
             }
         });
     }
@@ -92,8 +92,9 @@ function emit(graph, builder, op, args) {
 // The dtype of the constant that a plain number becomes. It takes the dtype of the tensor it
 // is combined with, so that the result keeps that dtype, but only if that dtype holds the
 // number exactly. Otherwise the constant is a float, and the result is promoted as usual:
-// 300 does not become 44 next to a uint8 tensor.
-function scalarDType(value, reference) {
+// 300 does not become 44 next to a uint8 tensor. `opArithmetic`: an op's decomposition or gradient
+// rule is emitting it (Graph's opArithmetic).
+function scalarDType(value, reference, opArithmetic = false) {
     // The narrowest native float that holds the number (a finite number must stay finite).
     const float = Number.isFinite(value) && (!Number.isFinite(Math.fround(value)) || (Number.isInteger(value) && Math.fround(value) !== value))
         ? "float64"
@@ -101,13 +102,19 @@ function scalarDType(value, reference) {
     if (!reference) {
         return float;
     }
-    const { kind, packed, array } = getDType(reference.dtype);
+    const { kind, packed, array, name } = getDType(reference.dtype);
     if (kind === "float") {
-        // Not rounded to the few values a narrow float can hold: 0.01 would become 0 in FP4.
-        if (packed) {
+        // Not rounded to the few values a narrow float can hold: 0.01 would become 0 in FP4. But
+        // bfloat16 has float32's exponents, so that no number float32 keeps becomes 0 in it: next to
+        // it a number is bfloat16, as next to float16, and `y * 0.25` stays on the matrix units
+        // (step 9 of the hardening plan); not in an op's own arithmetic, which calculates bfloat16
+        // in float32 through its numbers, as every packed float.
+        if (packed && (name !== "bfloat16" || opArithmetic)) {
             return float;
         }
-        const fits = !Number.isFinite(value) || Number.isFinite(new array([value])[0]);
+        // bfloat16 holds, rounded, what float32 holds (its rounding saturates: 1e39 would be its largest).
+        const held = packed ? Math.fround(value) : new array([value])[0];
+        const fits = !Number.isFinite(value) || Number.isFinite(held);
         return fits ? reference.dtype : float;
     }
     // A whole number within the range of an integer dtype.
