@@ -15,15 +15,16 @@
 //   the other, `labels` the class of each image (both Uint8Array).
 // - Text (sms-spam, tiny-shakespeare): see their loaders.
 // - A tokenizer's files (gpt2-tokenizer, clip-tokenizer, bert-tokenizer): see tokenizers.mjs.
-// - A published model's weights (gpt2, mobilenet-v3-small, efficientnet-b0, bert-mini, smollm-135m): see weights.mjs.
+// - A published model's weights (gpt2, mobilenet-v3-small, efficientnet-b0, convnext-tiny, deit-tiny, bert-mini,
+//   smollm-135m): see weights.mjs.
 
 import { fileBytes, isDownloaded } from "./files.mjs";
 import { gunzip, readIdx, readRows, readTar, readZip, textOf } from "./readers.mjs";
 import { DATASETS } from "./sources.mjs";
 import { loadBertTokenizer, loadClipTokenizer, loadGpt2Tokenizer } from "./tokenizers.mjs";
-import { loadBertMiniWeights, loadEfficientnetB0Weights, loadGpt2Weights, loadMobilenetV3SmallWeights, loadSmollmWeights } from "./weights.mjs";
+import { loadBertMiniWeights, loadConvnextTinyWeights, loadDeitTinyWeights, loadEfficientnetB0Weights, loadGpt2Weights, loadMobilenetV3SmallWeights, loadSmollmWeights } from "./weights.mjs";
 
-export { DATASETS, isDownloaded, loadBertMiniWeights, loadBertTokenizer, loadClipTokenizer, loadEfficientnetB0Weights, loadGpt2Tokenizer, loadGpt2Weights, loadMobilenetV3SmallWeights, loadSmollmWeights };
+export { DATASETS, isDownloaded, loadBertMiniWeights, loadBertTokenizer, loadClipTokenizer, loadConvnextTinyWeights, loadDeitTinyWeights, loadEfficientnetB0Weights, loadGpt2Tokenizer, loadGpt2Weights, loadMobilenetV3SmallWeights, loadSmollmWeights };
 
 // --- Tables -----------------------------------------------------------------------------------
 
@@ -268,6 +269,8 @@ export const LOADERS = {
     "bert-tokenizer": loadBertTokenizer,
     "mobilenet-v3-small": loadMobilenetV3SmallWeights,
     "efficientnet-b0": loadEfficientnetB0Weights,
+    "convnext-tiny": loadConvnextTinyWeights,
+    "deit-tiny": loadDeitTinyWeights,
     "bert-mini": loadBertMiniWeights,
     "smollm-135m": loadSmollmWeights
 };

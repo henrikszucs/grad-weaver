@@ -46,7 +46,7 @@ export function compareWithPyTorch(ours, pytorch, changes, precision) {
         rows.push(writtenAgainst("the tokens written", ours.written, reference, yardsticks));
     }
     for (const [name, { shape, values, before }] of ours.changes) {
-        const { key, kernel } = pytorchKeyOf(name, ours.types);
+        const { key, kernel } = pytorchKeyOf(name, ours.types, (wanted) => changes.get(REFERENCE).has(wanted));
         const of = (run) => {
             const tensor = changes.get(run.name).get(key);
             if (tensor === undefined) {

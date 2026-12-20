@@ -1,0 +1,45 @@
+{
+    "date": "2026-12-20T20:40:20.311Z",
+    "options": {
+        "names": [
+            "convnext-tiny",
+            "deit-tiny"
+        ],
+        "backends": [
+            "webgpu"
+        ],
+        "engines": [
+            "chromium"
+        ],
+        "batches": 20,
+        "runs": 3,
+        "warmUp": 8,
+        "threads": 8,
+        "headed": false,
+        "limit": 20
+    },
+    "results": [
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.72",
+            "network": "convnext-tiny",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 64,
+            "stage": null,
+            "step": 839.0439999997616,
+            "prediction": 66.0207499999553
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.72",
+            "network": "deit-tiny",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 128,
+            "stage": null,
+            "step": 146.4730000000447,
+            "prediction": 53.907000000029804
+        }
+    ]
+}

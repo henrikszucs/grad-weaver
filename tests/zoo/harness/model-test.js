@@ -23,14 +23,17 @@ import { runOn } from "./runs.js";
  * predict: { x }, step: { x, y }, run: { x, y } } of { values, shape } (an async function: it reads
  * the datasets), and for a language model generate: { x }, a prompt [1, steps], whose tokens
  * written it compares (`spec.generate.length` of them); `make(options, { dtype })`, the port as a
- * model (runs.js), with `generation: true` for a language model; `loss()`, its loss;
+ * model (runs.js), with `generation: true` for a language model; `load(model, initial)`, how the
+ * PyTorch side's starting weights (a safetensors file's bytes) go into it, where a layer of the
+ * port's own needs more than importWeights() of PyTorch's layout (models/own-layers.js);
+ * `loss()`, its loss;
  * `onnx`, whether the model also comes in through PyTorch's ONNX export; `known`, the cases
  * recorded in the zoo's plan, [{ backend (all where not given), precision, what, factor, reason }]
  * (withKnown() of agreement.js), whose rows are reported each time; and `float64` false for a
  * model of integer inputs (token ids), which compile.precision "float64" does not make calculate
  * in float64 (the plan's open question 7): it is compared in float32 and bfloat16.
  */
-export async function modelTest(title, { needs, spec, data, make, loss, onnx = false, known = [], float64 = true }) {
+export async function modelTest(title, { needs, spec, data, make, load, loss, onnx = false, known = [], float64 = true }) {
     const missing = [];
     for (const name of needs) {
         if (!(await isDownloaded(name))) {
@@ -69,7 +72,7 @@ export async function modelTest(title, { needs, spec, data, make, loss, onnx = f
                 const resource = await gw.backend.addResource({ backend, options });
                 try {
                     for (const precision of precisionsOn(backend).filter((each) => float64 || each !== "float64")) {
-                        const ours = await runOn(resource, { make, "initial": pytorch.initial, "data": batches, "spec": ourSpec, precision });
+                        const ours = await runOn(resource, { make, load, "initial": pytorch.initial, "data": batches, "spec": ourSpec, precision });
                         const cases = known.filter((entry) => entry.precision === precision && (entry.backend ?? backend) === backend);
                         const rows = withKnown(compareWithPyTorch(ours, pytorch, changes, precision), cases);
                         summaryOf(rows).forEach((line) => each.diagnostic(`${precision}: ${line}`));

@@ -32,6 +32,15 @@ export const loadSmollmWeights = async (options) => {
     };
 };
 
+/** ConvNeXt-Tiny's weights: { pth }, torchvision's file's bytes. */
+export const loadConvnextTinyWeights = async (options) => ({ "pth": await fileBytes("convnext-tiny", "convnext_tiny-983f1562.pth", options) });
+
+/** DeiT-tiny's weights: { bin, config }, the PyTorch file's bytes and config.json parsed. */
+export const loadDeitTinyWeights = async (options) => ({
+    "bin": await fileBytes("deit-tiny", "pytorch_model.bin", options),
+    "config": JSON.parse(new TextDecoder().decode(await fileBytes("deit-tiny", "config.json", options)))
+});
+
 export const loadBertMiniWeights = async (options) => ({
     "bin": await fileBytes("bert-mini", "pytorch_model.bin", options),
     "config": JSON.parse(new TextDecoder().decode(await fileBytes("bert-mini", "config.json", options)))

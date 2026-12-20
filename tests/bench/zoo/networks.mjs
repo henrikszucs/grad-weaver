@@ -5,11 +5,13 @@
 // imports it. Each step of the zoo's plan adds its network (docs/plans/2026-12-20-model-zoo.md).
 
 import { bertClassifier } from "../../zoo/models/bert.js";
+import { convnextTiny } from "../../zoo/models/convnext.js";
 import { efficientnetB0 } from "../../zoo/models/efficientnet.js";
 import { gpt2 } from "../../zoo/models/gpt2.js";
 import { llama } from "../../zoo/models/llama.js";
 import { mobilenetV3Small } from "../../zoo/models/mobilenet.js";
 import { resnet } from "../../zoo/models/resnet.js";
+import { vit } from "../../zoo/models/vit.js";
 
 // Made-up samples' values, a few of each shape made once and taken in turn: steady, of both signs,
 // as normalized data is, without the loader's time going into making them.
@@ -51,6 +53,18 @@ const textSample = (gw, steps, vocabulary) => (index) => {
 
 // BERT-base's sizes (Devlin et al., 2019), as transformers' BertConfig names them and as the port does.
 const BERT_BASE = { "vocab_size": 30522, "hidden_size": 768, "num_hidden_layers": 12, "num_attention_heads": 12, "intermediate_size": 3072, "max_position_embeddings": 512 };
+
+// DeiT-tiny's sizes (its config.json), as transformers' ViTConfig names them; the port's defaults.
+const DEIT_TINY = { "hidden_size": 192, "num_hidden_layers": 12, "num_attention_heads": 3, "intermediate_size": 768, "patch_size": 16, "layer_norm_eps": 1e-12, "hidden_act": "gelu", "qkv_bias": true };
+
+// AdamW as the vision transformers and ConvNeXt are fine-tuned with.
+const VISION_ADAMW = { "name": "adamw", "learningRate": 0.0001, "epsilon": 1e-8, "weightDecay": 0.05 };
+
+// A classifier of images' model from its layers ({ input, output }), trained with VISION_ADAMW.
+const visionModel = (gw, { input, output }, options) => gw.model.create({
+    "inputs": [input], "outputs": [output], ...options,
+    "losses": [new gw.losses.SparseSoftmaxCrossEntropy()], "optimizer": new gw.optimizers.AdamW({ "learningRate": 0.0001, "epsilon": 1e-8, "weightDecay": 0.05 })
+});
 
 // SmolLM-135M's sizes (its config.json), as transformers' LlamaConfig names them; the port's defaults.
 const SMOLLM = {
@@ -128,6 +142,22 @@ export const NETWORKS = {
         },
         "sample": (gw) => tokenSample(gw, 128, 16, 30522, 2),
         "pytorch": { "model": "text.bert_classifier", "options": { "classes": 2, "config": BERT_BASE, "attention": "sdpa" }, "inputs": "tokens", "steps": 128, "padding": 16, "vocabulary": 30522, "classes": 2, "optimizer": { "name": "adamw", "learningRate": 0.00002, "epsilon": 1e-8, "weightDecay": 0.01 } }
+    },
+    "convnext-tiny": {
+        "title": "ConvNeXt-Tiny (torchvision's) on ImageNet's 224 x 224, 1000 classes",
+        "batch": 64,
+        "cpuBatch": 2,
+        "create": (gw, { dtype = "float32", ...options }) => visionModel(gw, convnextTiny(gw, { "classes": 1000, "size": [224, 224], dtype }), options),
+        "sample": (gw) => imageSample(gw, [224, 224, 3], 1000),
+        "pytorch": { "model": "vision.convnext_tiny", "options": { "classes": 1000 }, "inputs": "images", "shape": [224, 224, 3], "classes": 1000, "optimizer": VISION_ADAMW }
+    },
+    "deit-tiny": {
+        "title": "DeiT-tiny (transformers' ViT) on ImageNet's 224 x 224, 1000 classes",
+        "batch": 128,
+        "cpuBatch": 4,
+        "create": (gw, { dtype = "float32", ...options }) => visionModel(gw, vit(gw, { "classes": 1000, "size": [224, 224], dtype }), options),
+        "sample": (gw) => imageSample(gw, [224, 224, 3], 1000),
+        "pytorch": { "model": "vision.vit", "options": { "classes": 1000, "size": 224, "config": DEIT_TINY, "attention": "sdpa" }, "inputs": "images", "shape": [224, 224, 3], "classes": 1000, "optimizer": VISION_ADAMW }
     },
     "gpt2": {
         "title": "GPT-2 small (transformers') learning texts of 256 tokens",

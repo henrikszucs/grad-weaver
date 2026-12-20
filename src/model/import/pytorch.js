@@ -34,10 +34,15 @@ function recurrent(module, suffix, gates) {
     };
 }
 
+
 // nn.MultiheadAttention (with batch_first=True): the query, key and value projections in one
 // matrix [3 · E, E], or three where key and value have other sizes, their biases in one, and
-// out_proj.
+// out_proj. Or transformers' attention modules of its newer models (ViT's, CLIP's): Linear
+// modules q_proj, k_proj, v_proj and o_proj, as grouped-query attention's.
 function attention(module, has) {
+    if (has(at(module, "q_proj.weight"))) {
+        return groupedAttention(module);
+    }
     const joined = has(at(module, "in_proj_weight"));
     const projection = (part, name) => ({
         [`${name}/kernel`]: joined ? blocks(at(module, "in_proj_weight"), 3, [part]) : kernel(at(module, `${name[0]}_proj_weight`)),

@@ -21,6 +21,7 @@ const CLIP = `${HUB}/openai/clip-vit-base-patch32/resolve/3d74acf9a28c67741b2f4f
 const BERT = `${HUB}/google-bert/bert-base-uncased/resolve/86b5e0934494bd15c9632b12f734a8a67f723594/`;
 const BERT_MINI = `${HUB}/google/bert_uncased_L-4_H-256_A-4/resolve/387825ce42dbb39b87911cdf8e383ee3b25184f8/`;
 const SMOLLM = `${HUB}/HuggingFaceTB/SmolLM-135M/resolve/1d461723eec654e65efdc40cf49301c89c0c92f4/`;
+const DEIT_TINY = `${HUB}/facebook/deit-tiny-patch16-224/resolve/b3428f18dcc7b543470d07f14b4a4157815d1880/`;
 // torchvision's published weights, whose names hold the start of their SHA-256.
 const TORCHVISION = "https://download.pytorch.org/models/";
 const FASHION_MIRRORS = [
@@ -222,6 +223,29 @@ export const DATASETS = {
         "onRequest": true,
         "files": [
             { "name": "efficientnet_b0_rwightman-7f5810bc.pth", "bytes": 21444401, "sha256": "7f5810bc96def8f7552d5b7e68d53c4786f81167d28291b21c0d90e1fca14934", "urls": [`${TORCHVISION}efficientnet_b0_rwightman-7f5810bc.pth`] }
+        ]
+    },
+    "convnext-tiny": {
+        "title": "ConvNeXt-Tiny's weights",
+        "description": "torchvision's weights of ConvNeXt-Tiny trained on ImageNet, 28.6 million parameters in float32, as a PyTorch file (.pth)",
+        "page": "https://pytorch.org/vision/stable/models/generated/torchvision.models.convnext_tiny.html",
+        "license": "BSD-3-Clause (torchvision's); trained on ImageNet, whose terms apply",
+        "cite": "Liu, Z., Mao, H., Wu, C.-Y., Feichtenhofer, C., Darrell, T., & Xie, S. (2022). A ConvNet for the 2020s. CVPR 2022. arXiv:2201.03545",
+        "onRequest": true,
+        "files": [
+            { "name": "convnext_tiny-983f1562.pth", "bytes": 114419221, "sha256": "983f1562536e84ff750a1576fb08e54de751dbf2e17c0d8a4a13704341fdcd3d", "urls": [`${TORCHVISION}convnext_tiny-983f1562.pth`] }
+        ]
+    },
+    "deit-tiny": {
+        "title": "DeiT-tiny's weights",
+        "description": "Facebook's DeiT-tiny (a vision transformer of 12 layers, width 192, 3 heads, patches of 16 x 16) trained on ImageNet, 5.7 million parameters in float32, as a PyTorch file and its config.json, as transformers' ViT",
+        "page": "https://huggingface.co/facebook/deit-tiny-patch16-224",
+        "license": "Apache-2.0; trained on ImageNet, whose terms apply",
+        "cite": "Touvron, H., Cord, M., Douze, M., Massa, F., Sablayrolles, A., & Jégou, H. (2021). Training data-efficient image transformers & distillation through attention. ICML 2021. arXiv:2012.12877",
+        "onRequest": true,
+        "files": [
+            { "name": "config.json", "bytes": 69592, "sha256": "e8786a68c993c04b8721c4d379e4f9de6a9564fba5987704dbf8696d53b7972d", "urls": [`${DEIT_TINY}config.json`] },
+            { "name": "pytorch_model.bin", "bytes": 22950127, "sha256": "e1a51b0c81ff812e079d2189352747947879fee56429e4480064a6695cb34b2c", "urls": [`${DEIT_TINY}pytorch_model.bin`] }
         ]
     },
     "bert-mini": {

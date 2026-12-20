@@ -11,6 +11,14 @@ export const FACTOR = 10;
 /** The distance that passes whatever PyTorch's is: a few roundings of float32. */
 export const FLOOR = 1e-6;
 
+/**
+ * PyTorch's own distance from which a value is rounding alone, and passes: its float64 value is
+ * nearly zero, as the change of a weight without a gradient in exact arithmetic (the key bias of
+ * softmax attention, which adds the same to all of a query's scores), so that every other run's
+ * value is all rounding, PyTorch's too, and comparing ours says nothing.
+ */
+export const NOISE = 1;
+
 /** The largest difference of `values` from `reference`, relative to the largest of `reference`. */
 export function largestDifference(values, reference) {
     let largest = 0;
@@ -33,11 +41,15 @@ export function normDifference(values, reference) {
     return Math.sqrt(norm === 0 ? difference : difference / norm);
 }
 
-/** A value of ours against `reference`, PyTorch's own distance the largest of `yardsticks`'. */
+/**
+ * A value of ours against `reference`, PyTorch's own distance the largest of `yardsticks`'; one
+ * that is rounding alone (from NOISE) says so in `noise`.
+ */
 export function against(what, ours, reference, yardsticks, measure) {
     const distance = measure(ours, reference);
     const pytorch = Math.max(0, ...yardsticks.map((values) => measure(values, reference)));
-    return { what, "ours": distance, pytorch, "passes": distance <= Math.max(FACTOR * pytorch, FLOOR) };
+    const noise = pytorch >= NOISE;
+    return { what, "ours": distance, pytorch, noise, "passes": noise || distance <= Math.max(FACTOR * pytorch, FLOOR) };
 }
 
 /**
@@ -82,17 +94,25 @@ export function writtenAgainst(what, written, reference, yardsticks) {
 // A row as a line: what, our distance, PyTorch's, and how many times it ours is.
 const lineOf = ({ what, ours, pytorch }) => `${what}: ${ours.toExponential(2)} (PyTorch's ${pytorch.toExponential(2)}, ${pytorch === 0 ? "-" : (ours / pytorch).toFixed(2)} times)`;
 
-/** The rows' summary: the worst of each kind (the text before its first comma), as lines. */
+/**
+ * The rows' summary: the worst of each kind (the text before its first comma), as lines; and a
+ * line for those that are rounding alone.
+ */
 export function summaryOf(rows) {
     const worst = new Map();
-    for (const row of rows) {
+    const noise = rows.filter((row) => row.noise);
+    for (const row of rows.filter((each) => !each.noise)) {
         const kind = row.what.split(",")[0];
         const ratio = row.ours / Math.max(row.pytorch, FLOOR / FACTOR);
         if (!worst.has(kind) || ratio > worst.get(kind).ratio) {
             worst.set(kind, { row, ratio });
         }
     }
-    return [...worst.values()].map(({ row }) => lineOf(row));
+    const lines = [...worst.values()].map(({ row }) => lineOf(row));
+    if (noise.length > 0) {
+        lines.push(`${noise.length} rounding alone, PyTorch's own distance ${NOISE} or more: ${noise.slice(0, 3).map(({ what }) => what.split(", ").pop()).join(", ")}${noise.length > 3 ? ", ..." : ""}`);
+    }
+    return lines;
 }
 
 /**

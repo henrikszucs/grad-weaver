@@ -114,6 +114,14 @@ const EXPECTED = {
         assert.equal(data.pth.length, 21444401);
         assert.deepEqual([...data.pth.subarray(0, 2)], [0x50, 0x4b]);
     },
+    "convnext-tiny": (data) => {
+        assert.equal(data.pth.length, 114419221);
+        assert.deepEqual([...data.pth.subarray(0, 2)], [0x50, 0x4b]);
+    },
+    "deit-tiny": (data) => {
+        assert.equal(data.bin.length, 22950127);
+        assert.deepEqual([data.config.model_type, data.config.hidden_size, data.config.num_hidden_layers, data.config.num_attention_heads, data.config.patch_size], ["vit", 192, 12, 3, 16]);
+    },
     "bert-mini": (data) => {
         assert.equal(data.bin.length, 45088961);
         assert.deepEqual([data.config.hidden_size, data.config.num_hidden_layers, data.config.num_attention_heads, data.config.vocab_size], [256, 4, 4, 30522]);

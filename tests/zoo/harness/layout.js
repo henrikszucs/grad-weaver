@@ -7,7 +7,7 @@
 import { permute } from "../../../src/model/import/convert.js";
 
 // Each kind of variable's name in PyTorch's modules.
-const NAMES = { "kernel": "weight", "bias": "bias", "gamma": "weight", "beta": "bias", "movingMean": "running_mean", "movingVariance": "running_var", "embeddings": "weight", "scale": "weight", "positions": "weight" };
+const NAMES = { "kernel": "weight", "bias": "bias", "gamma": "weight", "beta": "bias", "movingMean": "running_mean", "movingVariance": "running_var", "embeddings": "weight", "scale": "weight", "positions": "weight", "token": "weight" };
 
 // The layers whose kernel is a Linear's [out, in] or a convolution's [out, in, ...size] (a
 // transposed one's [in, out, ...size], which comes to the same: ours is [...size, out, in]).
@@ -24,7 +24,8 @@ const kernelOrder = (rank) => (rank === 2 ? [1, 0] : [...Array.from({ "length": 
 // thirds of in_proj_weight [3 · E, E] (transposed) and of in_proj_bias, output out_proj's.
 const ATTENTION = { "query": 0, "key": 1, "value": 2 };
 
-// GroupQueryAttention's projections, as Llama's attention holds them: Linear modules of their own.
+// GroupQueryAttention's projections, as Llama's attention holds them, Linear modules of their own
+// (and MultiHeadAttention's, as transformers' newer models hold them).
 const GROUPED = { "query": "q_proj", "key": "k_proj", "value": "v_proj", "output": "o_proj" };
 
 /**
@@ -32,18 +33,20 @@ const GROUPED = { "query": "q_proj", "key": "k_proj", "value": "v_proj", "output
  * <variable>") in PyTorch's state_dict, and how its values there become ours: { key, kernel },
  * `kernel` "kernel", "depthwise", "rows" (the first of a longer table's), ["third", i, bias]
  * (a third of attention's projections) or false (as it is). `types` maps each layer's name to its
- * type (summary()).
+ * type (summary()); `has(key)` says whether PyTorch's side has a key, which tells a
+ * MultiHeadAttention's two layouts apart (transformers' q_proj, k_proj, v_proj and o_proj, or
+ * nn.MultiheadAttention's in_proj).
  */
-export function pytorchKeyOf(name, types) {
+export function pytorchKeyOf(name, types, has = () => false) {
     const parts = name.split("/");
-    const type = parts.length >= 3 ? types.get(parts.slice(0, -2).join("/")) : undefined;
-    if (type === "groupQueryAttention") {
+    const module = parts.slice(0, -2).join("/");
+    const type = parts.length >= 3 ? types.get(module) : undefined;
+    if (type === "groupQueryAttention" || (type === "multiHeadAttention" && has(`${module}.q_proj.weight`))) {
         const [projection, variable] = parts.slice(-2);
-        return { "key": `${parts.slice(0, -2).join("/")}.${GROUPED[projection]}.${NAMES[variable]}`, "kernel": variable === "kernel" && "kernel" };
+        return { "key": `${module}.${GROUPED[projection]}.${NAMES[variable]}`, "kernel": variable === "kernel" && "kernel" };
     }
     if (type === "multiHeadAttention") {
         const [projection, variable] = parts.slice(-2);
-        const module = parts.slice(0, -2).join("/");
         if (projection === "output") {
             return { "key": `${module}.out_proj.${variable === "kernel" ? "weight" : "bias"}`, "kernel": variable === "kernel" && "kernel" };
         }

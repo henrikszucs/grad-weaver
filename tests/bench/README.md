@@ -932,3 +932,22 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 - In bfloat16, `"cuda"` and `"vulkan"` train GPT-2 1.50 to 1.56 times as fast as transformers' and SmolLM 1.36 to 1.45 times, and predict 1.16 to 1.54 times as fast.
 - In float32 they take 1.17 to 1.22 times as long, the float32 products as in BERT's.
 - On the CPU (8 threads, batch 1), `"wasm"` takes 3.8 and 3.9 s a step against PyTorch's 0.57 and 0.69.
+
+### The zoo's ConvNeXt and DeiT, 2026-12-20
+
+`2026-12-20-zoo-vision.json` (`zoo/zoo.mjs convnext-tiny deit-tiny`) and `2026-12-20-zoo-vision-browser.json` (`zoo-browser.mjs convnext-tiny deit-tiny`), the zoo's step 6: ConvNeXt-Tiny and DeiT-tiny on ImageNet's 224 × 224 with AdamW, beside torchvision's and transformers' (with PyTorch's scaled dot-product attention). Milliseconds a training step / a prediction:
+
+| | ConvNeXt-Tiny, batch 64 | DeiT-tiny, batch 128 |
+| --- | ---: | ---: |
+| `"cuda"`, float32 | 987.1 / 63.0 | 153.0 / 51.8 |
+| `"vulkan"`, float32 | 1098.7 / 60.0 | 151.2 / 623.1 |
+| `"webgpu"` in Node, float32 | 942.5 / 63.0 | 138.8 / 51.3 |
+| `"webgpu"` in Chromium, float32 | 839.0 / 66.0 | 146.5 / 53.9 |
+| PyTorch (CUDA), float32 | 225.7 / 56.7 | 114.1 / 41.8 |
+| `"cuda"`, bfloat16 | 580.1 / 40.0 | 72.9 / 18.0 |
+| `"vulkan"`, bfloat16 | 640.7 / 36.2 | 70.1 / 17.1 |
+| PyTorch (CUDA), bfloat16 | 80.1 / 25.6 | 53.1 / 15.8 |
+
+- ConvNeXt-Tiny trains 4.4 to 4.9 times as long as PyTorch in float32, 7.2 to 8.0 times in bfloat16. The depthwise convolutions' kernel gradient (`conv2dKernelGradient.direct`) is 820 of the 1,052 ms of GPU of a float32 step on `"cuda"` (`large-profile.mjs`'s count, on the zoo's network); without it, the step would take about PyTorch's time.
+- DeiT-tiny takes 1.22 to 1.37 times as long as PyTorch to train. `"vulkan"`'s float32 prediction of it took 623 ms in this run and 91 ms timed alone: NVIDIA's Vulkan driver's slow phases.
+- On the CPU (8 threads, batches of 2 and 4), `"wasm"` takes 917 and 555 ms a step against PyTorch's 174 and 88.

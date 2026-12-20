@@ -192,6 +192,24 @@ test("importWeights() with PyTorch's layout: a PositionEmbedding takes the first
     model.dispose();
 });
 
+test("importWeights() with PyTorch's layout: a MultiHeadAttention reads transformers' q_proj, k_proj, v_proj and o_proj too, with their biases", async () => {
+    const input = new L.Input({ "shape": [3, 4] });
+    const model = await create([input], new L.MultiHeadAttention({ "heads": 2, "keyDim": 2, "name": "attention" }).connect(input));
+    const matrix = (rows, columns, base) => Array.from({ "length": rows * columns }, (_, index) => base + index / 100);
+    const tensors = {};
+    ["q", "k", "v", "o"].forEach((letter, index) => {
+        tensors[`attention.${letter}_proj.weight`] = [[4, 4], matrix(4, 4, index + 1)];
+        tensors[`attention.${letter}_proj.bias`] = [[4], matrix(1, 4, index + 5)];
+    });
+    await model.importWeights(await fileOf(tensors), { "layout": "pytorch" });
+    const weights = await weightsOf(model);
+    ["query", "key", "value", "output"].forEach((name, index) => {
+        assert.deepEqual(weights[`attention/${name}/kernel`], transposed(matrix(4, 4, index + 1), 4, 4).map(Math.fround), name);
+        assert.deepEqual(weights[`attention/${name}/bias`], matrix(1, 4, index + 5).map(Math.fround), name);
+    });
+    model.dispose();
+});
+
 test("importWeights() with PyTorch's layout: a GroupQueryAttention reads Llama's q_proj, k_proj, v_proj and o_proj, transposed", async () => {
     const input = new L.Input({ "shape": [3, 4] });
     const model = await create([input], new L.GroupQueryAttention({ "headDim": 2, "queryHeads": 2, "keyValueHeads": 1, "useBias": false, "name": "self_attn" }).connect(input));
