@@ -1,0 +1,45 @@
+{
+    "date": "2026-12-20T18:21:58.302Z",
+    "options": {
+        "names": [
+            "mobilenet-v3-small",
+            "efficientnet-b0"
+        ],
+        "backends": [
+            "webgpu"
+        ],
+        "engines": [
+            "chromium"
+        ],
+        "batches": 20,
+        "runs": 3,
+        "warmUp": 8,
+        "threads": 8,
+        "headed": false,
+        "limit": 20
+    },
+    "results": [
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.72",
+            "network": "mobilenet-v3-small",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 128,
+            "stage": null,
+            "step": 109.8307500001043,
+            "prediction": 10.781750000081956
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.72",
+            "network": "efficientnet-b0",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 64,
+            "stage": null,
+            "step": 288.78074999991804,
+            "prediction": 23.769249999895692
+        }
+    ]
+}

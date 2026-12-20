@@ -19,6 +19,8 @@ const HUB = "https://huggingface.co";
 const GPT2 = `${HUB}/openai-community/gpt2/resolve/607a30d783dfa663caf39e06633721c8d4cfcd7e/`;
 const CLIP = `${HUB}/openai/clip-vit-base-patch32/resolve/3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268/`;
 const BERT = `${HUB}/google-bert/bert-base-uncased/resolve/86b5e0934494bd15c9632b12f734a8a67f723594/`;
+// torchvision's published weights, whose names hold the start of their SHA-256.
+const TORCHVISION = "https://download.pytorch.org/models/";
 const FASHION_MIRRORS = [
     "https://raw.githubusercontent.com/zalandoresearch/fashion-mnist/b2617bb6d3ffa2e429640350f613e3291e10b141/data/fashion/",
     "http://fashion-mnist.s3-website.eu-central-1.amazonaws.com/"
@@ -196,6 +198,28 @@ export const DATASETS = {
         "files": [
             { "name": "vocab.txt", "bytes": 231508, "sha256": "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3", "urls": [`${BERT}vocab.txt`] },
             { "name": "tokenizer.json", "bytes": 466062, "sha256": "ce64fce797c24f68df90b40a3f74f579b336a493db14bd583fd520ea0d8c9a98", "urls": [`${BERT}tokenizer.json`] }
+        ]
+    },
+    "mobilenet-v3-small": {
+        "title": "MobileNetV3-Small's weights",
+        "description": "torchvision's weights of MobileNetV3-Small trained on ImageNet, 2.5 million parameters in float32, as a PyTorch file (.pth)",
+        "page": "https://pytorch.org/vision/stable/models/generated/torchvision.models.mobilenet_v3_small.html",
+        "license": "BSD-3-Clause (torchvision's); trained on ImageNet, whose terms apply",
+        "cite": "Howard, A., Sandler, M., Chu, G., et al. (2019). Searching for MobileNetV3. arXiv:1905.02244",
+        "onRequest": true,
+        "files": [
+            { "name": "mobilenet_v3_small-047dcff4.pth", "bytes": 10306551, "sha256": "047dcff4addef86ea5bc2eff13c9614dc11f47ab1160d0a71a25e7db994f4e1f", "urls": [`${TORCHVISION}mobilenet_v3_small-047dcff4.pth`] }
+        ]
+    },
+    "efficientnet-b0": {
+        "title": "EfficientNet-B0's weights",
+        "description": "torchvision's weights of EfficientNet-B0 trained on ImageNet, 5.3 million parameters in float32, as a PyTorch file (.pth)",
+        "page": "https://pytorch.org/vision/stable/models/generated/torchvision.models.efficientnet_b0.html",
+        "license": "BSD-3-Clause (torchvision's); trained on ImageNet, whose terms apply",
+        "cite": "Tan, M., & Le, Q. V. (2019). EfficientNet: Rethinking Model Scaling for Convolutional Neural Networks. ICML 2019. arXiv:1905.11946",
+        "onRequest": true,
+        "files": [
+            { "name": "efficientnet_b0_rwightman-7f5810bc.pth", "bytes": 21444401, "sha256": "7f5810bc96def8f7552d5b7e68d53c4786f81167d28291b21c0d90e1fca14934", "urls": [`${TORCHVISION}efficientnet_b0_rwightman-7f5810bc.pth`] }
         ]
     }
 };

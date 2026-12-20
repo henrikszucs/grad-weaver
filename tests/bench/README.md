@@ -877,3 +877,22 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 - In bfloat16 `"cuda"` takes 2.3 times less time a step and `"vulkan"` 2.0, on the matrix units. PyTorch's bfloat16 step is no faster than its float32 step at this size: autocast casts every weight in every step, and its step waits on launching kernels from Python. It varies from run to run (9.5 ms in a run before this one, 22 in a short one).
 - `"webgpu"` has no matrix units, so its bfloat16 is no faster than its float32. In Chromium it takes the time it takes in Node.
 - On the CPU, 8 threads, a batch of 32: `"wasm"` takes 119.7 ms a step and 30.2 a prediction, PyTorch 114.4 and 10.9. It trains as fast as PyTorch but predicts 2.8 times as slowly; in Chromium, 121.4 and 31.6.
+
+### The zoo's mobile networks, 2026-12-20
+
+`2026-12-20-zoo-mobile.json` (`zoo/zoo.mjs mobilenet-v3-small efficientnet-b0`) and `2026-12-20-zoo-mobile-browser.json` (`zoo-browser.mjs`), the zoo's step 3, on the machine above. Images of ImageNet's 224 × 224, a training step in milliseconds (a prediction after the slash):
+
+| | MobileNetV3-Small, batch 128 | EfficientNet-B0, batch 64 |
+| --- | ---: | ---: |
+| `"cuda"`, float32 | 121.2 / 11.0 | 309.0 / 26.1 |
+| `"vulkan"`, float32 | 120.6 / 10.1 | 316.3 / 22.5 |
+| `"webgpu"` in Node, float32 | 109.5 / 10.9 | 278.6 / 24.1 |
+| `"webgpu"` in Chromium, float32 | 109.8 / 10.8 | 288.8 / 23.8 |
+| PyTorch (CUDA), float32 | 36.6 / 8.5 | 87.4 / 21.4 |
+| `"cuda"`, bfloat16 | 70.7 / 8.9 | 191.1 / 18.7 |
+| `"vulkan"`, bfloat16 | 70.8 / 8.4 | 205.0 / 17.1 |
+| PyTorch (CUDA), bfloat16 | 30.7 / 6.7 | 61.2 / 14.1 |
+
+- PyTorch trains both 3.0 to 3.6 times as fast in float32, and 2.3 to 3.3 times in bfloat16 on `"cuda"` and `"vulkan"`. Its predictions are 1.1 to 1.3 times as fast.
+- Most of the gap is the depthwise convolutions' kernel gradient, which runs directly (`conv2dKernelGradient.direct`): an invocation per weight, each summing over the whole batch and image. That is 76 of 119 ms of GPU in MobileNetV3's step on `"cuda"`, and 216 of 315 in EfficientNet's.
+- On the CPU (8 threads, batches of 8 and 4), `"wasm"` takes 148 and 405 ms a step against PyTorch's 58 and 174.

@@ -9,3 +9,9 @@ import { fileBytes } from "./files.mjs";
  * 124 million parameters in float32), as gw.data.readSafetensors() and importWeights() read them.
  */
 export const loadGpt2Weights = async (options) => ({ "safetensors": await fileBytes("gpt2", "model.safetensors", options) });
+
+/** MobileNetV3-Small's weights, torchvision's: { pth }, the bytes of the PyTorch file (10 MB), as importWeights() reads it. */
+export const loadMobilenetV3SmallWeights = async (options) => ({ "pth": await fileBytes("mobilenet-v3-small", "mobilenet_v3_small-047dcff4.pth", options) });
+
+/** EfficientNet-B0's weights, torchvision's: { pth }, the bytes of the PyTorch file (21 MB). */
+export const loadEfficientnetB0Weights = async (options) => ({ "pth": await fileBytes("efficientnet-b0", "efficientnet_b0_rwightman-7f5810bc.pth", options) });

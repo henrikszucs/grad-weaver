@@ -15,15 +15,15 @@
 //   the other, `labels` the class of each image (both Uint8Array).
 // - Text (sms-spam, tiny-shakespeare): see their loaders.
 // - A tokenizer's files (gpt2-tokenizer, clip-tokenizer, bert-tokenizer): see tokenizers.mjs.
-// - A published model's weights (gpt2): see weights.mjs.
+// - A published model's weights (gpt2, mobilenet-v3-small, efficientnet-b0): see weights.mjs.
 
 import { fileBytes, isDownloaded } from "./files.mjs";
 import { gunzip, readIdx, readRows, readTar, readZip, textOf } from "./readers.mjs";
 import { DATASETS } from "./sources.mjs";
 import { loadBertTokenizer, loadClipTokenizer, loadGpt2Tokenizer } from "./tokenizers.mjs";
-import { loadGpt2Weights } from "./weights.mjs";
+import { loadEfficientnetB0Weights, loadGpt2Weights, loadMobilenetV3SmallWeights } from "./weights.mjs";
 
-export { DATASETS, isDownloaded, loadBertTokenizer, loadClipTokenizer, loadGpt2Tokenizer, loadGpt2Weights };
+export { DATASETS, isDownloaded, loadBertTokenizer, loadClipTokenizer, loadEfficientnetB0Weights, loadGpt2Tokenizer, loadGpt2Weights, loadMobilenetV3SmallWeights };
 
 // --- Tables -----------------------------------------------------------------------------------
 
@@ -265,7 +265,9 @@ export const LOADERS = {
     "gpt2-tokenizer": loadGpt2Tokenizer,
     "gpt2": loadGpt2Weights,
     "clip-tokenizer": loadClipTokenizer,
-    "bert-tokenizer": loadBertTokenizer
+    "bert-tokenizer": loadBertTokenizer,
+    "mobilenet-v3-small": loadMobilenetV3SmallWeights,
+    "efficientnet-b0": loadEfficientnetB0Weights
 };
 
 /** Loads a dataset by its name in sources.mjs, such as "mnist". */

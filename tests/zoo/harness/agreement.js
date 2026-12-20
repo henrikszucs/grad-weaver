@@ -71,6 +71,18 @@ export function summaryOf(rows) {
     return [...worst.values()].map(({ row }) => lineOf(row));
 }
 
+/**
+ * The rows with `known` cases applied: each { what (a RegExp of rows), factor, reason }, a case
+ * recorded in the zoo's plan, whose rows pass within `factor` times PyTorch's distance in place of
+ * FACTOR; a row it lets pass says so in `known`.
+ */
+export function withKnown(rows, known) {
+    return rows.map((row) => {
+        const found = row.passes ? undefined : known.find(({ what }) => what.test(row.what));
+        return found && row.ours <= found.factor * row.pytorch ? { ...row, "passes": true, "known": found.reason } : row;
+    });
+}
+
 /** Fails, naming the rows that do not pass (the worst first, at most ten). */
 export function requireAgreement(rows, label) {
     const failed = rows.filter(({ passes }) => !passes).sort((a, b) => b.ours / Math.max(b.pytorch, FLOOR) - a.ours / Math.max(a.pytorch, FLOOR));

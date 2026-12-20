@@ -9,8 +9,10 @@ test writes a folder (spec.json, and each array as raw little-endian values, <na
     python tests/zoo/python/zoo.py <folder>
 
 which writes into it initial.safetensors (the starting weights, float32), step-<run>.safetensors
-(each tensor's change in the training step, in float64) and results.json: { versions, runs: [{
-name, predictions, step: { loss, file }, losses }] }.
+(each tensor's change in the training step, in float64), with `onnx` model.onnx (the model in
+inference mode, as PyTorch's exporter writes it) and results.json: { versions, runs: [{ name,
+predictions, step: { loss, inferenceLoss (the step's batch's loss in inference mode), file },
+losses }] }.
 
 spec.json: { model ("module.function"), options (the function's), seed, inputs ("images": channels
 last, made channels first here), arrays ({ name: { dtype, shape } }), predict: { x }, step: { x, y,
@@ -120,16 +122,18 @@ def step_changes(model, initial, counts):
 def compare(folder, spec, start, name, dtype, cast, device):
     model = copy.deepcopy(start).to(device=device, dtype=dtype)
     model.eval()
+    x = model_inputs(spec, array(folder, spec, spec["step"]["x"]), dtype, device)
+    y = array(folder, spec, spec["step"]["y"]).to(device)
     with torch.no_grad(), autocast(device, cast):
         predictions = model(model_inputs(spec, array(folder, spec, spec["predict"]["x"]), dtype, device))
+        # The loss of the step's batch in inference mode: what a model imported from ONNX trains from.
+        inference_loss = loss_of(spec, model(x), y).item()
     predictions = predictions.double().cpu().flatten().tolist()
 
     initial = {key: value.detach().clone().cpu() for key, value in start.state_dict().items()}
     model.train()
     counts, hooks = norm_counts(model)
     optimizer = torch.optim.SGD(model.parameters(), lr=spec["step"]["learningRate"])
-    x = model_inputs(spec, array(folder, spec, spec["step"]["x"]), dtype, device)
-    y = array(folder, spec, spec["step"]["y"]).to(device)
     optimizer.zero_grad()
     with autocast(device, cast):
         scores = model(x)
@@ -140,7 +144,7 @@ def compare(folder, spec, start, name, dtype, cast, device):
         hook.remove()
     file = "step-" + name + ".safetensors"
     save_file(step_changes(model, initial, counts), os.path.join(folder, file))
-    step = {"loss": loss.item(), "file": file}
+    step = {"loss": loss.item(), "inferenceLoss": inference_loss, "file": file}
 
     model = copy.deepcopy(start).to(device=device, dtype=dtype)
     model.train()
@@ -162,6 +166,15 @@ def compare(folder, spec, start, name, dtype, cast, device):
     return {"name": name, "predictions": predictions, "step": step, "losses": losses}
 
 
+def export_onnx(folder, spec, start):
+    """The model in inference mode as PyTorch's current exporter writes it (dynamo, one file, the
+    batch a dimension of its own): model.onnx, for gw.model.import()."""
+    model = copy.deepcopy(start).eval()
+    example = model_inputs(spec, array(folder, spec, spec["predict"]["x"])[:2], torch.float32, "cpu")
+    batch = torch.export.Dim("batch")
+    torch.onnx.export(model, (example,), os.path.join(folder, "model.onnx"), dynamo=True, input_names=["x"], dynamic_shapes={"x": {0: batch}}, external_data=False, verbose=False)
+
+
 def main(folder):
     with open(os.path.join(folder, "spec.json"), encoding="utf-8") as file:
         spec = json.load(file)
@@ -174,6 +187,8 @@ def main(folder):
     torch.manual_seed(spec["seed"])
     start = getattr(importlib.import_module(module), function)(spec["options"])
     save_file({key: value.contiguous() for key, value in start.state_dict().items()}, os.path.join(folder, "initial.safetensors"))
+    if spec.get("onnx"):
+        export_onnx(folder, spec, start)
     runs = [compare(folder, spec, start, *run) for run in runs_here(spec["precisions"])]
     versions = {"torch": torch.__version__, "cuda": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None}
     with open(os.path.join(folder, "results.json"), "w", encoding="utf-8") as file:

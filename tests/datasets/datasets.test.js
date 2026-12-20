@@ -104,6 +104,15 @@ const EXPECTED = {
         assert.equal(data.vocabulary.trimEnd().split("\n").length, 30522);
         assert.ok(data.vocabulary.startsWith("[PAD]\n"));
         assert.equal(data.tokenizer.normalizer.type, "BertNormalizer");
+    },
+    // PyTorch files: zip archives ("PK"), as torch.save() writes them.
+    "mobilenet-v3-small": (data) => {
+        assert.equal(data.pth.length, 10306551);
+        assert.deepEqual([...data.pth.subarray(0, 2)], [0x50, 0x4b]);
+    },
+    "efficientnet-b0": (data) => {
+        assert.equal(data.pth.length, 21444401);
+        assert.deepEqual([...data.pth.subarray(0, 2)], [0x50, 0x4b]);
     }
 };
 

@@ -20,9 +20,9 @@ const DTYPES = new Map([[Float32Array, "float32"], [Float64Array, "float64"], [I
 
 /**
  * Runs the PyTorch side on `spec` (python/zoo.py says what it holds) and `arrays`, { name: { values,
- * shape } }. Gives { results, initial, steps }: results.json; the starting weights, a safetensors
- * file's bytes; and each run's changes in the training step, a safetensors file's bytes by the
- * run's name.
+ * shape } }. Gives { results, initial, steps, onnx }: results.json; the starting weights, a
+ * safetensors file's bytes; each run's changes in the training step, a safetensors file's bytes
+ * by the run's name; and with `spec.onnx` the model's ONNX file's bytes (else null).
  */
 export function runPyTorch(spec, arrays) {
     const folder = mkdtempSync(join(tmpdir(), "gradweaver-zoo-"));
@@ -33,15 +33,17 @@ export function runPyTorch(spec, arrays) {
             shapes[name] = { "dtype": DTYPES.get(values.constructor), shape };
         }
         writeFileSync(join(folder, "spec.json"), JSON.stringify({ ...spec, "arrays": shapes }));
-        // PYTHONDONTWRITEBYTECODE: no __pycache__ next to the scripts.
-        const env = { ...process.env, "PYTHONDONTWRITEBYTECODE": "1" };
+        // PYTHONDONTWRITEBYTECODE: no __pycache__ next to the scripts; PYTHONIOENCODING: what
+        // PyTorch's exporter prints (an emoji) is written on Windows too.
+        const env = { ...process.env, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8" };
         const run = spawnSync(PYTORCH.python, [SCRIPT, folder], { "encoding": "utf8", "timeout": 900000, "windowsHide": true, "maxBuffer": 64 * 1024 * 1024, env });
         if (run.status !== 0) {
             throw new Error(`PyTorch's side failed (${run.error?.message ?? `status ${run.status}`}):\n${run.stderr}`);
         }
         const results = JSON.parse(readFileSync(join(folder, "results.json"), "utf8"));
         const bytes = (file) => new Uint8Array(readFileSync(join(folder, file)));
-        return { results, "initial": bytes("initial.safetensors"), "steps": Object.fromEntries(results.runs.map(({ name, step }) => [name, bytes(step.file)])) };
+        const steps = Object.fromEntries(results.runs.map(({ name, step }) => [name, bytes(step.file)]));
+        return { results, "initial": bytes("initial.safetensors"), steps, "onnx": spec.onnx ? bytes("model.onnx") : null };
     } finally {
         rmSync(folder, { "recursive": true, "force": true });
     }

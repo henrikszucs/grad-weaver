@@ -4,6 +4,8 @@
 // model (tests/zoo/python/) that zoo_reference.py times beside it. Free of Node, so that a page
 // imports it. Each step of the zoo's plan adds its network (docs/plans/2026-12-20-model-zoo.md).
 
+import { efficientnetB0 } from "../../zoo/models/efficientnet.js";
+import { mobilenetV3Small } from "../../zoo/models/mobilenet.js";
 import { resnet } from "../../zoo/models/resnet.js";
 
 // Made-up samples' values, a few of each shape made once and taken in turn: steady, of both signs,
@@ -43,5 +45,33 @@ export const NETWORKS = {
         },
         "sample": (gw) => imageSample(gw, [32, 32, 3], 10),
         "pytorch": { "model": "vision.resnet18", "options": { "classes": 10 }, "inputs": "images", "shape": [32, 32, 3], "classes": 10, "optimizer": { "name": "sgd", "learningRate": 0.02, "momentum": 0.9 } }
+    },
+    "mobilenet-v3-small": {
+        "title": "MobileNetV3-Small (torchvision's) on ImageNet's 224 x 224, 1000 classes",
+        "batch": 128,
+        "cpuBatch": 8,
+        "create": (gw, { dtype = "float32", ...options }) => {
+            const { input, output } = mobilenetV3Small(gw, { "classes": 1000, "size": [224, 224], dtype, "dropout": 0 });
+            return gw.model.create({
+                "inputs": [input], "outputs": [output], ...options,
+                "losses": [new gw.losses.SparseSoftmaxCrossEntropy()], "optimizer": new gw.optimizers.SGD({ "learningRate": 0.01, "momentum": 0.9 })
+            });
+        },
+        "sample": (gw) => imageSample(gw, [224, 224, 3], 1000),
+        "pytorch": { "model": "vision.mobilenet_v3_small", "options": { "classes": 1000 }, "inputs": "images", "shape": [224, 224, 3], "classes": 1000, "optimizer": { "name": "sgd", "learningRate": 0.01, "momentum": 0.9 } }
+    },
+    "efficientnet-b0": {
+        "title": "EfficientNet-B0 (torchvision's) on ImageNet's 224 x 224, 1000 classes",
+        "batch": 64,
+        "cpuBatch": 4,
+        "create": (gw, { dtype = "float32", ...options }) => {
+            const { input, output } = efficientnetB0(gw, { "classes": 1000, "size": [224, 224], dtype, "dropout": 0 });
+            return gw.model.create({
+                "inputs": [input], "outputs": [output], ...options,
+                "losses": [new gw.losses.SparseSoftmaxCrossEntropy()], "optimizer": new gw.optimizers.AdamW({ "learningRate": 0.0003, "epsilon": 1e-8, "weightDecay": 0.01 })
+            });
+        },
+        "sample": (gw) => imageSample(gw, [224, 224, 3], 1000),
+        "pytorch": { "model": "vision.efficientnet_b0", "options": { "classes": 1000 }, "inputs": "images", "shape": [224, 224, 3], "classes": 1000, "optimizer": { "name": "adamw", "learningRate": 0.0003, "epsilon": 1e-8, "weightDecay": 0.01 } }
     }
 };
