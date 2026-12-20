@@ -29,8 +29,7 @@ export class WebGpuDevice {
     features;
     // The GPU's name, as its adapter gives it (gw.backend.listResources()).
     name;
-    // Images into tensors and tensors into textures (pixels.js); tensors from and to the
-    // application's GPUBuffers (buffer-copies.js).
+    // Images into tensors and back (pixels.js); tensors and the application's GPUBuffers (buffer-copies.js).
     pixels;
     bufferCopies;
     // What shaders are built for: { f16, maxWorkgroups, parallelWorkgroups }.
@@ -85,9 +84,13 @@ export class WebGpuDevice {
         this.bufferCopies = new BufferCopies((...copy) => this.copy(...copy));
     }
 
-    // False once the resource was removed or the device was lost.
+    // False once the resource was removed or the device was lost; then `reason` says which.
     get alive() {
-        return !this.#destroyed && this.#lost === null;
+        return this.reason === null;
+    }
+
+    get reason() {
+        return this.#destroyed ? "it was removed" : this.#lost;
     }
 
     // The most buffers one kernel can bind: fused groups are split to fit.
@@ -207,7 +210,7 @@ export class WebGpuDevice {
         try {
             await Promise.all([checked, ...mapped]);
         } catch (error) {
-            const failure = this.alive ? error : new ResourceLostError(this.#resource, this.#lost ?? "it was removed");
+            const failure = this.alive ? error : new ResourceLostError(this.#resource, this.reason);
             reads.forEach((read) => read.reject(failure));
             throw failure;
         }
@@ -240,11 +243,8 @@ export class WebGpuDevice {
     }
 
     #requireAlive() {
-        if (this.#destroyed) {
-            throw new ResourceLostError(this.#resource, "it was removed");
-        }
-        if (this.#lost !== null) {
-            throw new ResourceLostError(this.#resource, this.#lost);
+        if (!this.alive) {
+            throw new ResourceLostError(this.#resource, this.reason);
         }
     }
 }

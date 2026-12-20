@@ -195,8 +195,9 @@ src/
                            functions by meaning, the CUDA 13 profile of their symbols, versions.js: drivers
                            taken and refused, the PTX ISA of each, results.js: CUresult and CudaError);
                            device/ (CudaDevice, with context.js: the GPU's primary context, made current
-                           for each call, instance.js: the GPUs and the choice of one, memory.js: device
-                           and pinned host memory in blocks, stream.js: the stream, submits as events,
+                           for each call, and a fault that ends CUDA for the process, instance.js: the GPUs
+                           and the choice of one, memory.js: device and pinned host memory in blocks,
+                           buffers.js: the buffers, counted, and those freed, stream.js: the stream, submits as events,
                            polled, launches.js: kernels' launches held, and sent as a CUDA graph where the
                            same were sent before, transfers.js: through pinned staging memory, modules.js:
                            PTX compiled by the driver, launches, timing.js: the GPU time of each dispatch

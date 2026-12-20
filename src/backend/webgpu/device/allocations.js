@@ -26,8 +26,9 @@ export class Allocations {
 
     allocate(byteLength) {
         const size = paddedSize(byteLength);
-        if (size > this.#gpu.limits.maxBufferSize || size > this.#gpu.limits.maxStorageBufferBindingSize) {
-            throw new OutOfMemoryError(this.#resource, byteLength);
+        const largest = Math.min(this.#gpu.limits.maxBufferSize, this.#gpu.limits.maxStorageBufferBindingSize);
+        if (size > largest) {
+            throw new OutOfMemoryError(this.#resource, byteLength, { "reason": `the GPU's device holds no buffer that large, at most ${largest} bytes (WebGPU's maxBufferSize and maxStorageBufferBindingSize)` });
         }
         requireRoom(this.#resource, size);
         const buffer = this.#scopes.run(() => this.#gpu.createBuffer({ size, "usage": USAGE_STORAGE | USAGE_COPY_SRC | USAGE_COPY_DST }));

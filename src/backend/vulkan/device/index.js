@@ -59,17 +59,19 @@ export class VulkanDevice {
         this.features = new Set(features);
         this.target = targetOf(physical, this.features);
         this.dtypes = nativeDTypes(this.target);
-        this.#commands = new Commands(context, (reason) => {
-            this.#lost ??= reason;
-        }, () => this.timing);
+        this.#commands = new Commands(context, (reason) => (this.#lost ??= reason), () => this.timing);
         this.#memory = new Blocks(context, { "required": DEVICE_LOCAL, "avoided": HOST_VISIBLE }, BLOCK, (release) => this.#commands.afterWork(release));
         this.#transfers = new Transfers(context, this.#commands, this.target);
         this.#pipelines = new Pipelines(context, this.target.pushBytes);
     }
 
-    // False once the resource was removed or the device was lost.
+    // False once the resource was removed or Vulkan reported the device lost; then `reason` says which.
     get alive() {
-        return !this.#destroyed && this.#lost === null;
+        return this.reason === null;
+    }
+
+    get reason() {
+        return this.#destroyed ? "it was removed" : this.#lost;
     }
 
     // The most buffers one kernel can take: their addresses fill its push constants.
@@ -230,7 +232,7 @@ export class VulkanDevice {
     }
 
     #lostError() {
-        return new ResourceLostError(this.#resource, this.#destroyed ? "it was removed" : this.#lost);
+        return new ResourceLostError(this.#resource, this.reason);
     }
 
     #requireAlive() {

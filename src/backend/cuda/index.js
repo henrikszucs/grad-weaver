@@ -10,6 +10,8 @@
 // on this device runs on the "js" backend's kernels.
 import "../../ops/definitions/index.js";
 import "../js/index.js";
+import { ResourceLostError } from "../../errors.js";
+import { lostInProcess } from "./device/context.js";
 import { CudaDevice } from "./device/index.js";
 import { packedVariables } from "../vulkan/device/packed.js";
 import { gpuFor, listCudaDevices, listGpus, takenByAuto } from "./device/instance.js";
@@ -25,11 +27,12 @@ export default {
     "name": "cuda",
     "interfaceVersion": 1,
     // True where NVIDIA's driver of CUDA 13 has a GPU here; for "auto", where it takes the GPU on
-    // this system (takenByAuto()).
+    // this system (takenByAuto()), and the process can still use CUDA (device/context.js): a
+    // resource asked of "cuda" by name is refused with the reason, and "auto" passes over it.
     async isAvailable({ auto = false } = {}) {
         const gpus = await listGpus();
         if (auto) {
-            return takenByAuto(gpus, globalThis.process?.platform);
+            return lostInProcess() === null && takenByAuto(gpus, globalThis.process?.platform);
         }
         return Array.isArray(gpus) && gpus.length > 0;
     },
@@ -41,9 +44,13 @@ export default {
      * - device:  the GPU: an index into listDevices(), or a name; default: the first
      * - options: { ptx }: the newest PTX ISA its kernels may use ("major.minor", at most the
      *            driver's; default the driver's), as an older driver would take: for tests
-     * A device that calculates below what the backend needs is refused (probe.js).
+     * A device that calculates below what the backend needs is refused (probe.js); and every
+     * device, with a ResourceLostError, once CUDA has reported a fault in the process.
      */
     async createDevice({ resource, device, options = {} }) {
+        if (lostInProcess() !== null) {
+            throw new ResourceLostError(resource, lostInProcess());
+        }
         if (device !== undefined && typeof device !== "number" && typeof device !== "string") {
             throw new TypeError("The \"device\" option of the \"cuda\" backend is the index or the name of a GPU (gw.backend.listDevices(\"cuda\")).");
         }

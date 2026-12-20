@@ -32,8 +32,9 @@ const shareOf = (model, id) => model.distribution().resources.find(({ resource }
 
 test("a machine half as fast gets about a third of each batch, and the training is the same within float32", async () => {
     // Delays long enough to stay above what a busy machine adds to timers (the test runner runs
-    // files side by side), and a share within a band around a third.
-    const machines = [await machine({ "each": 0.003 }), await machine({ "each": 0.006 })];
+    // files side by side), and a share within a band around a third. At 3 and 6 ms a sample, a
+    // full run (npm run test:all, 2026-12-20) once gave the slow one nothing: twice those now.
+    const machines = [await machine({ "each": 0.006 }), await machine({ "each": 0.012 })];
     const model = await modelOn(machines.map(({ id }) => id), BALANCED);
     assert.equal(model.distribution().resources[0].measuring, true);
     const logs = await model.fit(datasetOf(24), { "epochs": 1 });

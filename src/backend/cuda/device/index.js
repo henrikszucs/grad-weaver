@@ -3,14 +3,14 @@
 // ranges of blocks of device memory (memory.js), reached by kernels at their addresses; work is
 // queued on the stream as asked for, launches held until other work comes (launches.js), and
 // submit() records an event to wait for (stream.js); transfers go through pinned staging memory
-// (transfers.js); driver calls run in its context (context.js). A device whose context CUDA
-// reports unusable stays lost: calls throw a ResourceLostError (its resource is added again).
+// (transfers.js); driver calls run in its context (context.js); buffers.js counts the buffers. A
+// device whose context CUDA reports unusable stays lost: calls throw a ResourceLostError; and so
+// does every other device of the process, since CUDA keeps such a fault for the rest of it.
 
-import { requireRoom } from "../../../core/memory-limit.js";
-import { trackBytes, untrackBytes } from "../../../core/memory.js";
-import { OutOfMemoryError, ResourceLostError } from "../../../errors.js";
+import { ResourceLostError } from "../../../errors.js";
 import { layoutOf, NATIVE_DTYPES, storageDType } from "../dtypes.js";
-import { Context } from "./context.js";
+import { Buffers, paddedSize } from "./buffers.js";
+import { Context, loseProcess, lostInProcess } from "./context.js";
 import { deviceMemory } from "./memory.js";
 import { Modules } from "./modules.js";
 import { Stream } from "./stream.js";
@@ -19,9 +19,6 @@ import { Transfers } from "./transfers.js";
 
 // Device memory in blocks of 64 MiB; a buffer of more than half of one has a block of its own.
 const BLOCK = 64 * 2 ** 20;
-
-// Buffer sizes are multiples of 4 bytes, and never 0, as on the other GPUs.
-const paddedSize = (byteLength) => Math.max(4, Math.ceil(byteLength / 4) * 4);
 
 export class CudaDevice {
     // Buffers are GPU memory, not ArrayBuffers: the executable moves values in and out.
@@ -42,8 +39,7 @@ export class CudaDevice {
     #stream;
     #transfers;
     #modules;
-    #sizes = new Map();
-    #freed = new WeakSet();
+    #buffers;
     #destroyed = false;
     #lost = null;
 
@@ -54,12 +50,16 @@ export class CudaDevice {
         this.name = gpu.name;
         this.target = targetOf(gpu, isa);
         MATRIX_FEATURES.filter((name) => this.target[name]).forEach((name) => this.features.add(name));
-        const lose = (reason) => (this.#lost ??= reason);
+        const lose = (reason) => {
+            this.#lost ??= reason;
+            loseProcess(resource, reason);
+        };
         this.#context = new Context(driver, gpu, resource, lose);
         try {
             this.#context.enter();
             this.#stream = new Stream(this.#context, lose);
             this.#memory = deviceMemory(this.#context, BLOCK, () => this.#stream.send());
+            this.#buffers = new Buffers({ resource, "name": gpu.name, "largest": gpu.memory, "memory": this.#memory, "call": (action) => this.#call(action) });
             this.#transfers = new Transfers(this.#context, this.#stream);
             this.#modules = new Modules(this.#context);
         } catch (error) {
@@ -68,9 +68,14 @@ export class CudaDevice {
         }
     }
 
-    // False once the resource was removed or the device was lost.
+    // False once the resource was removed or the device was lost; then `reason` says which: a fault
+    // of its own, or one CUDA reported on another resource of the process (context.js).
     get alive() {
-        return !this.#destroyed && this.#lost === null;
+        return this.reason === null;
+    }
+
+    get reason() {
+        return this.#destroyed ? "it was removed" : this.#lost ?? lostInProcess();
     }
 
     // The bytes of the largest buffer the GPU holds: its memory.
@@ -96,34 +101,19 @@ export class CudaDevice {
     // A buffer: { block, offset, size, address } (memory.js), counted in gw.memory().
     allocate(byteLength) {
         this.#requireAlive();
-        const size = paddedSize(byteLength);
-        if (size > this.largestBuffer) {
-            throw new OutOfMemoryError(this.#resource, byteLength, { "reason": `${this.name} holds no buffer that large` });
-        }
-        requireRoom(this.#resource, size);
-        const buffer = this.#call(() => this.#memory.allocate(size));
-        this.#sizes.set(buffer, size);
-        trackBytes(this.#resource, size);
-        return buffer;
+        return this.#buffers.allocate(byteLength);
     }
 
     // The bytes a buffer of this device takes, as allocate() made it; 0 for one that is not its.
     allocatedBytes(buffer) {
-        return this.#sizes.get(buffer) ?? 0;
+        return this.#buffers.allocatedBytes(buffer);
     }
 
     // Frees a buffer once. Work queued before may still use it: work queued after runs after
-    // that, on the one stream, so its memory may be given out again at once.
+    // that, on the one stream, so its memory may be given out again at once. A lost device's
+    // memory is not given back: CUDA would answer with its fault (context.js).
     free(buffer) {
-        const size = this.#sizes.get(buffer);
-        if (size !== undefined) {
-            this.#sizes.delete(buffer);
-            this.#freed.add(buffer);
-            untrackBytes(this.#resource, size);
-            if (!this.#destroyed) {
-                this.#call(() => this.#memory.release(buffer));
-            }
-        }
+        this.#buffers.free(buffer, this.alive);
     }
 
     // Writes host values of a dtype (its typed array) into a buffer, after the work queued so far.
@@ -207,17 +197,19 @@ export class CudaDevice {
         if (this.#destroyed) {
             return;
         }
+        // A lost device's context may refuse to be made current: the calls below only let go, and
+        // CUDA answers them with its fault.
+        if (this.alive) {
+            this.#context.enter();
+        }
         this.#destroyed = true;
-        this.#context.enter();
         // What runs on the GPU still may use the memory: the device waits for it first, and drops
         // the launches its stream holds.
         this.#stream.launches.destroy();
         this.#context.driver.cu.synchronizeContext();
         const removed = new ResourceLostError(this.#resource, "it was removed");
         this.#transfers.abandon(removed);
-        for (const buffer of [...this.#sizes.keys()]) {
-            this.free(buffer);
-        }
+        this.#buffers.freeAll();
         this.#stream.destroy(removed);
         this.#modules.destroy();
         this.#transfers.destroy();
@@ -236,7 +228,7 @@ export class CudaDevice {
     }
 
     #lostError() {
-        return new ResourceLostError(this.#resource, this.#destroyed ? "it was removed" : this.#lost);
+        return new ResourceLostError(this.#resource, this.reason);
     }
 
     #requireAlive() {
@@ -245,10 +237,7 @@ export class CudaDevice {
         }
     }
 
-    // Throws if one of `buffers` was freed: work would use memory that is no more.
     #requireLive(...buffers) {
-        if (buffers.some((buffer) => this.#freed.has(buffer))) {
-            throw new Error(`A buffer of resource "${this.#resource}" was used after it was freed: a tensor is disposed only after the work that reads it has ended.`);
-        }
+        this.#buffers.requireLive(...buffers);
     }
 }

@@ -1,5 +1,6 @@
-// GPU cases: fixed bugs of the "webgpu" backend, each kept by a case; those of its device and of
-// WebGPU itself skip on the other backends that run the group (webgpuOnly()), the rest run there too.
+// GPU cases: fixed bugs of the "webgpu" backend, each kept by a case, and a value that no buffer of
+// a GPU holds; those of its device and of WebGPU itself skip on the other backends that run the
+// group (webgpuOnly()), the rest run there too.
 
 import gw from "../../../src/index.js";
 import { getResource } from "../../../src/backend/resources.js";
@@ -426,5 +427,41 @@ add("a checkpoint with float64 state of its optimizer (Nadam, accumulated gradie
     } finally {
         await gw.backend.removeResource(gpu);
         await gw.backend.removeResource(cpu);
+    }
+});
+
+// A value that no buffer of the GPU holds: 2^39 float32 values, 2 TiB, more than any GPU's largest
+// buffer ("vulkan" on an RTX 3090 offers 1 TiB, lavapipe 2 GiB; "cuda" the GPU's memory; WebGPU
+// its limits). The step is refused with an OutOfMemoryError before anything is allocated or run,
+// and the resource goes on (step 5 of the hardening plan).
+class Spread extends gw.layers.Layer {
+    static typeName = "testSpread";
+
+    call([x], ops) {
+        return ops.mul(ops.broadcastTo(x, [x.shape[0], 2 ** 39]), 2);
+    }
+}
+
+add("a model whose value no buffer of the GPU holds is refused with OutOfMemoryError, and the resource goes on", async () => {
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
+    const before = gw.memory().bytes[gpu] ?? 0;
+    const input = new gw.layers.Input({ "shape": [1] });
+    const huge = await gw.model.create({ "inputs": [input], "outputs": [new Spread().connect(input)], "resources": [gpu] });
+    const one = new gw.data.Tensor([1], [1, 1]);
+    try {
+        await rejects(huge.predict(one), (error) => error instanceof gw.errors.OutOfMemoryError && error.resource === gpu && /no buffer that large/.test(error.message), "the prediction");
+        await huge.dispose();
+        same(gw.memory().bytes[gpu] ?? 0, before, "the bytes held on the resource");
+        // A model trains on it after.
+        const small = new gw.layers.Input({ "shape": [1] });
+        const model = await gw.model.create({ "inputs": [small], "outputs": [new gw.layers.Dense({ "units": 1 }).connect(small)], "resources": [gpu], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam() });
+        const dataset = new gw.data.Dataset(async (k) => ({ "x": new gw.data.Tensor([k], [1]), "y": new gw.data.Tensor([2 * k], [1]) }), { "batch": 4 });
+        dataset.add(0, 1, 2, 3, 4, 5, 6, 7);
+        const [log] = await model.fit(dataset, { "epochs": 1 });
+        check(Number.isFinite(log.losses.train[0]), "a model trains on the resource after");
+        await model.dispose();
+    } finally {
+        one.dispose();
+        await gw.backend.removeResource(gpu);
     }
 });

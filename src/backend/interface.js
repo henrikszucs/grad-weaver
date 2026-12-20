@@ -22,7 +22,8 @@ export const INTERFACE_VERSION = 1;
 //   runs return Promises (a GPU; "remote").
 // - features: a Set of the optional features kernels may require (such as "shader-f16"); dtypes:
 //   the dtypes it calculates in itself (undefined: every one); threads: a CPU's computing threads.
-// - alive: false once it was removed or lost; destroy() frees everything.
+// - alive: false once it was removed or lost, and then optionally `reason`, why (a
+//   ResourceLostError says it); destroy() frees everything.
 // - allocate(bytes) gives a buffer, counted in gw.memory(), or throws OutOfMemoryError;
 //   free(buffer).
 //

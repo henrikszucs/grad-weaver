@@ -32,8 +32,7 @@ export class WebGlDevice {
     features;
     // The GPU's name, as its renderer gives it (gw.backend.listResources()).
     name;
-    // Images into tensors and back (pixels.js); on WebGL 2, tensors from and to the application's
-    // buffers (buffer-copies.js), else null.
+    // Images into tensors and back (pixels.js); on WebGL 2, tensors and the application's buffers (buffer-copies.js), else null.
     pixels;
     bufferCopies;
     // What shaders are written for: { version, texels (textures.js), maxTextureSize, maxDrawBuffers, maxTextureUnits }.
@@ -85,9 +84,13 @@ export class WebGlDevice {
         this.#unlisten = onContextLost(context, () => (this.#lost = "the WebGL context was lost"));
     }
 
-    // False once the resource was removed or the context was lost.
+    // False once the resource was removed or the context was lost; then `reason` says which.
     get alive() {
         return !this.#destroyed && this.#lost === null && !this.#gl.isContextLost();
+    }
+
+    get reason() {
+        return this.alive ? null : (this.#destroyed ? "it was removed" : (this.#lost ?? "the WebGL context was lost"));
     }
 
     // The most textures one draw reads: fused groups are split to fit.
@@ -95,8 +98,7 @@ export class WebGlDevice {
         return this.#context.limits.maxTextureUnits;
     }
 
-    // True if the device holds every value of the dtype (dtypes.js); the others run on the host,
-    // but for int32 on "webgl", which it holds as indices.
+    // True if the device holds every value of the dtype (dtypes.js), others running on the host; int32 on "webgl" it holds as indices.
     canStore(dtype) {
         const found = layoutOf(dtype, this.target.version);
         return found !== null && !found.indices;
@@ -164,8 +166,7 @@ export class WebGlDevice {
         return values;
     }
 
-    // Copies byteLength's worth of values of one buffer into another, from `sourceOffset` and
-    // into `targetOffset` (bytes, whole values), texel by texel, by a draw (copies.js).
+    // Copies byteLength's worth of values from `sourceOffset` into `targetOffset` (bytes, whole values) by a draw (copies.js).
     copy(source, target, byteLength, sourceOffset = 0, targetOffset = 0) {
         this.#requireAlive(source, target);
         const bytes = bytesPerValue(this.target.texels);
@@ -173,8 +174,7 @@ export class WebGlDevice {
         this.#copies.copy(source, target, Math.ceil(byteLength / bytes), sourceOffset / bytes, targetOffset / bytes);
     }
 
-    // The program of a fragment shader that reads `inputs` textures (programs.js): a handle,
-    // usable once compiled() has resolved. `label` says what it draws, for an error.
+    // The program of a fragment shader reading `inputs` textures (programs.js), once compiled() resolves; `label` names it in an error.
     program(source, inputs, label) {
         this.#requireAlive();
         return this.#programs.get(source, inputs, label);
@@ -245,6 +245,6 @@ export class WebGlDevice {
     }
 
     #lostError() {
-        return new ResourceLostError(this.#resource, this.#destroyed ? "it was removed" : (this.#lost ?? "the WebGL context was lost"));
+        return new ResourceLostError(this.#resource, this.reason ?? "the WebGL context was lost");
     }
 }

@@ -92,10 +92,11 @@ export class Replica {
         return this.#steps[name].plan(batch);
     }
 
-    // Fails once the resource was removed: its memory went with it.
+    // Fails once the resource was removed or lost: its memory went with it. The error says which,
+    // where the device tells why (its `reason`).
     requireResource() {
         if (this.device.alive === false) {
-            throw new ResourceLostError(this.resource, "it was removed");
+            throw new ResourceLostError(this.resource, this.device.reason ?? "it was removed");
         }
     }
 
