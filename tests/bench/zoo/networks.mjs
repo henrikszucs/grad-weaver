@@ -2,9 +2,10 @@
 // tests/zoo/models/ with the loss and optimizer its test trains it with, the batch it trains in on
 // a GPU and on a CPU, made-up samples (speed does not depend on the values), and the PyTorch side's
 // model (tests/zoo/python/) that zoo_reference.py times beside it. Free of Node, so that a page
-// imports it. Each step of the zoo's plan adds its network (docs/plans/2026-12-20-model-zoo.md).
+// imports it. Each step of the zoo's plan adds its network (docs/plans/done/2026-12-20-model-zoo.md).
 
 import { bertClassifier } from "../../zoo/models/bert.js";
+import { ddpmUnet } from "../../zoo/models/ddpm.js";
 import { convnextTiny } from "../../zoo/models/convnext.js";
 import { efficientnetB0 } from "../../zoo/models/efficientnet.js";
 import { gpt2 } from "../../zoo/models/gpt2.js";
@@ -135,6 +136,15 @@ const transitionSample = (gw) => (index) => ({
 // A made-up state, and targets of its actions' values.
 const stateSample = (gw) => (index) => ({ "x": new gw.data.Tensor(states(index, 0), [4]), "y": new gw.data.Tensor(new Float32Array(2), [2]) });
 const DQN_ADAMW = { "name": "adamw", "learningRate": 0.001, "epsilon": 1e-8, "weightDecay": 0.0001 };
+
+// DDPM's U-Net for CIFAR-10 at its paper's size: 128 channels, levels of 1, 2, 2 and 2 times
+// them, two ResNet blocks a level, attention at 16 x 16, groups of 32 (35.7 million weights).
+const DDPM = { "ch": 128, "mults": [1, 2, 2, 2], "blocks": 2, "attention": [16], "resolution": 32, "groups": 32 };
+// A made-up noisy image, its timestep, and the noise to tell.
+const noisedSample = (gw) => (index) => ({
+    "x": [new gw.data.Tensor(madeUp(3072)[index % POOL], [32, 32, 3]), new gw.data.Tensor(Float32Array.of((index * 37) % 1000), [1])],
+    "y": new gw.data.Tensor(madeUp(3072)[(index + 1) % POOL], [32, 32, 3])
+});
 
 // Made-up token ids of sample `index`: `steps` of them, the last `padding` 0 (padding), the others
 // from a pattern within the vocabulary, as zoo_reference.py makes them; and their token types, 0.
@@ -374,6 +384,17 @@ export const NETWORKS = {
         },
         "sample": stateSample,
         "pytorch": { "model": "reinforcement.q_network", "options": DQN, "inputs": "states", "loss": "meanSquaredError", "optimizer": DQN_ADAMW }
+    },
+    "ddpm": {
+        "title": "DDPM's U-Net at its paper's size for CIFAR-10 (35.7 million weights), telling the noise of images of 32 x 32",
+        "batch": 64,
+        "cpuBatch": 2,
+        "create": (gw, { dtype = "float32", ...options }) => {
+            const { inputs, output } = ddpmUnet(gw, { ...DDPM, dtype });
+            return gw.model.create({ inputs, "outputs": [output], ...options, "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.AdamW({ "learningRate": 0.0002, "epsilon": 1e-8, "weightDecay": 0.0001 }) });
+        },
+        "sample": noisedSample,
+        "pytorch": { "model": "diffusion.ddpm_unet", "options": DDPM, "inputs": "images-and-steps", "shape": [32, 32, 3], "loss": "meanSquaredError", "optimizer": { "name": "adamw", "learningRate": 0.0002, "epsilon": 1e-8, "weightDecay": 0.0001 } }
     },
     "gpt2": {
         "title": "GPT-2 small (transformers') learning texts of 256 tokens",

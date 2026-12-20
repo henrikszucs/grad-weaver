@@ -1,4 +1,4 @@
-// The model zoo's benchmark (docs/plans/2026-12-20-model-zoo.md, step 2): each network of the zoo
+// The model zoo's benchmark (docs/plans/done/2026-12-20-model-zoo.md, step 2): each network of the zoo
 // (networks.mjs: the ports of tests/zoo/models/) by the clock on every backend here, beside
 // PyTorch's own implementation of it (zoo_reference.py, on the models of tests/zoo/python/),
 // timed alike (timing.mjs): a training step, as one fit() of many batches whose next is loaded

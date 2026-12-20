@@ -1,0 +1,128 @@
+{
+    "date": "2026-12-20T23:25:05.736Z",
+    "options": {
+        "names": [
+            "ddpm"
+        ],
+        "backends": [
+            "wasm",
+            "webgpu",
+            "vulkan",
+            "cuda"
+        ],
+        "precisions": [
+            "float32",
+            "bfloat16"
+        ],
+        "batches": 20,
+        "runs": 3,
+        "warmUp": 8,
+        "threads": 8,
+        "frameworks": [
+            "gradweaver",
+            "pytorch"
+        ]
+    },
+    "results": [
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "ddpm",
+            "backend": "wasm",
+            "precision": "float32",
+            "batch": 2,
+            "step": 1158.7797049999997,
+            "prediction": 327.8026850000002
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "ddpm",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 64,
+            "step": 236.67837,
+            "prediction": 75.81214000000037
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "ddpm",
+            "backend": "webgpu",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 238.81457000000083,
+            "prediction": 79.95752000000066
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "ddpm",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 64,
+            "step": 242.51500000000087,
+            "prediction": 282.06840500000106
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "ddpm",
+            "backend": "vulkan",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 89.5645199999999,
+            "prediction": 29.681005000000006
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "ddpm",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 64,
+            "step": 267.1035899999988,
+            "prediction": 89.03329999999842
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "ddpm",
+            "backend": "cuda",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 89.97878999999958,
+            "prediction": 29.927804999999353
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "ddpm",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 64,
+            "step": 121.14838500019687,
+            "prediction": 45.10244499979308
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "ddpm",
+            "device": "cuda",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 89.64203499999712,
+            "prediction": 32.982984999762266
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "ddpm",
+            "device": "cpu",
+            "precision": "float32",
+            "batch": 2,
+            "step": 213.41016500009573,
+            "prediction": 50.25659499988251
+        }
+    ]
+}

@@ -1,4 +1,4 @@
-"""The zoo's networks in PyTorch (docs/plans/2026-12-20-model-zoo.md, step 2), as zoo.mjs asks:
+"""The zoo's networks in PyTorch (docs/plans/done/2026-12-20-model-zoo.md, step 2), as zoo.mjs asks:
 each the model that the zoo's tests compare with (tests/zoo/python/: torchvision's), on made-up
 samples of the batch zoo.mjs takes, timed as zoo.mjs times GradWeaver: a training step as the
 mean of `steps` steps in a row (the GPU waited for at their end), the least of `runs`; a
@@ -10,8 +10,8 @@ them (cudnn.benchmark), as training scripts of fixed shapes do. The batch stays 
     python tests/bench/zoo/zoo_reference.py <spec.json>
 
 spec.json: { networks: [{ name, batch, cpuBatch, pytorch: { model, options, inputs ("images",
-"segmentation", "tokens", "text", "pairs", "series", "graph", "table", "ratings", "transitions" or
-"states"), shape, steps,
+"segmentation", "images-and-steps", "tokens", "text", "pairs", "series", "graph", "table",
+"ratings", "transitions" or "states"), shape, steps,
 features,
 nodes, numbers, vocabularies, users, items, padding, vocabulary, classes,
 loss (cross-entropy, "crossEntropyDice": with the Dice loss added, or "meanSquaredError"),
@@ -77,6 +77,11 @@ def inputs_of(spec, batch):
         # A series as the images' values, and a value to forecast.
         values = torch.sin(torch.arange(batch * spec["steps"] * spec["features"], dtype=torch.float32) * 0.37)
         return [values.reshape(batch, spec["steps"], spec["features"])], torch.sin(torch.arange(batch, dtype=torch.float32) * 0.5)[:, None]
+    if spec["inputs"] == "images-and-steps":
+        # Noisy images (channels first), their timesteps, and the noise to tell (channels last).
+        size = math.prod(spec["shape"])
+        images = torch.sin(torch.arange(batch * size, dtype=torch.float32) * 0.37).reshape(batch, *spec["shape"])
+        return [images.permute(0, 3, 1, 2), ((rows * 37) % 1000).float()[:, None]], torch.cos(images)
     if spec["inputs"] in ("images", "segmentation"):
         size = math.prod(spec["shape"])
         images = torch.sin(torch.arange(batch * size, dtype=torch.float32) * 0.37).reshape(batch, *spec["shape"]).permute(0, 3, 1, 2)

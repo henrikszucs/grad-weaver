@@ -1,4 +1,4 @@
-// The zoo's networks in a browser (docs/plans/2026-12-20-model-zoo.md, step 2): each network of
+// The zoo's networks in a browser (docs/plans/done/2026-12-20-model-zoo.md, step 2): each network of
 // networks.mjs on "webgpu" (or the backends named) in headless Chromium, timed as zoo.mjs times them
 // in Node (timing.mjs), in float32: a training step as one fit() of many batches, and a prediction
 // of a batch. Each network on each backend gets a page of its own (zoo-browser-page.mjs), closed

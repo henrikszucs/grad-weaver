@@ -1,4 +1,4 @@
-"""The PyTorch side of a model of the zoo (tests/zoo/; docs/plans/2026-12-20-model-zoo.md): the
+"""The PyTorch side of a model of the zoo (tests/zoo/; docs/plans/done/2026-12-20-model-zoo.md): the
 model as PyTorch's own implementation builds it (a function of a module of this folder: vision.py
 for torchvision's), its starting weights, and what the zoo compares with GradWeaver's, each in
 float64 (the reference), in float32 on the CPU and on CUDA (TF32 off), and in bfloat16 under
@@ -16,7 +16,8 @@ file), step: { loss, inferenceLoss (the step's batch's loss in inference mode), 
 written, decoded }], text }.
 
 spec.json: { model ("module.function"), options (the function's), seed, inputs ("images": channels
-last, made channels first here; "tokens" and "series": as they are), arrays ({ name: { dtype, shape } }),
+last, made channels first here; "images-and-steps": those and timesteps; "tokens" and "series": as
+they are), arrays ({ name: { dtype, shape } }),
 predict: { x }, step: { x, y, learningRate }, run: { x, y, batch, optimizer: { name: "sgd" |
 "adamw", ..., schedule? }, epochs (of its batches, 1 by default) } (a y of several names: the first is the classes, the others the
 targets the port's other losses take, which the loss here makes from them), loss ("crossEntropy":
@@ -67,7 +68,8 @@ def classes_of(folder, spec, names, rows=slice(None)):
 
 
 def model_inputs(spec, x, dtype, device):
-    if spec["inputs"] == "images":
+    # Images channels last made channels first: of "images-and-steps", the images (4 axes) alone.
+    if spec["inputs"] == "images" or (spec["inputs"] == "images-and-steps" and x.dim() == 4):
         x = x.permute(0, 3, 1, 2)
     return x.contiguous().to(device=device, dtype=dtype if x.is_floating_point() else x.dtype)
 

@@ -104,7 +104,7 @@ In a browser, against TensorFlow.js and ONNX Runtime Web: the website's demo "Sp
 
 ### zoo/
 
-The model zoo's networks ([the plan](../../docs/plans/2026-12-20-model-zoo.md)): each the port that the zoo's test compares with PyTorch's own implementation (`tests/zoo/models/`), timed beside that implementation.
+The model zoo's networks ([the plan](../../docs/plans/done/2026-12-20-model-zoo.md)): each the port that the zoo's test compares with PyTorch's own implementation (`tests/zoo/models/`), timed beside that implementation.
 
 | Script | What it measures |
 | --- | --- |
@@ -863,7 +863,7 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 
 ### The model zoo, 2026-12-20
 
-`2026-12-20-zoo.json` (`zoo/zoo.mjs`) and `2026-12-20-zoo-browser.json` (`zoo/zoo-browser.mjs --backends webgpu,wasm`), [the model zoo's](../../docs/plans/2026-12-20-model-zoo.md) step 2, on the machine above (NVIDIA's driver 621.01, Node 26.13, PyTorch 2.14.1, Chromium 159), at commit `f7b69a0e`. ResNet-18 as torchvision builds it, on images of 32 × 32 in batches of 128, milliseconds:
+`2026-12-20-zoo.json` (`zoo/zoo.mjs`) and `2026-12-20-zoo-browser.json` (`zoo/zoo-browser.mjs --backends webgpu,wasm`), [the model zoo's](../../docs/plans/done/2026-12-20-model-zoo.md) step 2, on the machine above (NVIDIA's driver 621.01, Node 26.13, PyTorch 2.14.1, Chromium 159), at commit `f7b69a0e`. ResNet-18 as torchvision builds it, on images of 32 × 32 in batches of 128, milliseconds:
 
 | | float32, a step | float32, a prediction | bfloat16, a step | bfloat16, a prediction |
 | --- | ---: | ---: | ---: | ---: |
@@ -1044,3 +1044,17 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 | PyTorch (CPU, 8 threads) | 0.67 / 0.13 | 0.46 / 0.03 |
 
 - GradWeaver's step is 1.5 to 5.6 times as fast as PyTorch's; an agent's loop gets a state's values in 0.01 ms on `"wasm"` and 0.04 on `"cuda"`.
+
+### The zoo's DDPM U-Net, 2026-12-21
+
+`2026-12-21-zoo-ddpm.json` (`zoo/zoo.mjs ddpm`), the zoo's step 13: DDPM's U-Net at its paper's size for CIFAR-10 (128 channels, levels of 1, 2, 2 and 2 times them, two ResNet blocks each, attention at 16 × 16, groups of 32: 35.7 million weights), telling the noise of made-up images of 32 × 32, batch 64, with the mean squared error and AdamW. Milliseconds a training step / a prediction:
+
+| | float32 | bfloat16 |
+| --- | ---: | ---: |
+| `"cuda"` | 267.1 / 89.0 | 90.0 / 29.9 |
+| `"vulkan"` | 242.5 / 282.1 | 89.6 / 29.7 |
+| `"webgpu"` | 236.7 / 75.8 | 238.8 / 80.0 |
+| PyTorch (CUDA) | 121.2 / 45.1 | 89.6 / 33.0 |
+
+- In bfloat16 `"cuda"` and `"vulkan"` train at PyTorch's pace and predict 1.1 times as fast; in float32 they take 2.0 to 2.2 times as long, the float32 convolutions. `"vulkan"`'s float32 prediction met NVIDIA's Vulkan driver's slow phases.
+- On the CPU (8 threads, batch 2), `"wasm"` takes 1,159 ms a step against PyTorch's 213.

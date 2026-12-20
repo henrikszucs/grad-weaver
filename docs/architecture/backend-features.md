@@ -256,6 +256,17 @@ Everything of `"webgl2"`, and:
 - On Windows, NVIDIA's driver lets `"cuda"` allocate past the GPU's memory, from the host's (its CUDA Sysmem Fallback Policy, on by default): a model larger than the GPU's memory runs, slowly (28 GiB of weights on the 24 GiB RTX 3090: a prediction in 0.55 to 0.87 s), where `"vulkan"` refuses it.
 - Tested in Node.js 26.13 on Windows 11 and in WSL (Ubuntu) on an NVIDIA RTX 3090 (driver 621.01, CUDA 13.5), and each refusal through a stand-in of the driver ([the plan](../plans/2026-12-15-cuda-backend.md), step 5). Not tested: a native Linux, other GPUs, a driver of CUDA 12, Windows' TCC and MCDM modes, several GPUs.
 
+### The GPU backends beside PyTorch
+
+[The model zoo](../plans/done/2026-12-20-model-zoo.md) timed real networks on `"webgpu"`, `"vulkan"` and `"cuda"`, which share their kernels, beside PyTorch's own implementations on the same GPU (`tests/bench/zoo/`). In bfloat16 most train at PyTorch's pace or faster; where they are slower, one kind of work is most of it:
+
+- The depthwise convolutions' kernel gradient (`conv2dKernelGradient.direct`) runs an invocation per weight, each summing over the whole batch and image: 78% of ConvNeXt-Tiny's float32 step on `"cuda"` (4.4 to 8 times PyTorch's time), most of MobileNetV3-Small's and EfficientNet-B0's (3 to 3.6 times).
+- The sums by index (`indexAdd.listed`, a scatter-add): 89% of a graph convolutional network's step (graph networks take 5 to 8 times PyTorch's time).
+- Recurrent layers are unrolled, each step small dispatches: an LSTM or GRU of 200 steps takes 5 to 14 times cuDNN's time, which runs a layer as one kernel.
+- float32 convolutions of few channels on large images run at about 8 TFLOPS: a U-Net and DDPM's U-Net train in about twice PyTorch's float32 time (at PyTorch's pace in bfloat16).
+
+The zoo also found that float32 and bfloat16 runs may part from float64 on one backend and not another where a value lies within rounding of a decision (a ReLU's, a max pool's): a near-tie, not a kernel's error; it compares on batches without one.
+
 ### The backends not planned
 
 `"rocm"`, `"oneapi"`, `"directx"` and `"metal"` are not planned ([decision 15](../plans/2026-11-27-desktop-gpu-acceleration.md#decisions)).
