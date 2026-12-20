@@ -102,6 +102,15 @@ Training on two instances, beside PyTorch's distribution.
 
 In a browser, against TensorFlow.js and ONNX Runtime Web: the website's demo "Speed against other libraries" (`#/demos/speed`, `docs/website/js/demos/speed.js`) times `mnist`, `cifar10`, `mnist-cnn` and `cifar10-cnn` training and predicting in the reader's browser, on each backend it has, with the same starting weights in each library (ONNX Runtime's as an ONNX file written in the page); it loads the other two from the jsDelivr CDN.
 
+### zoo/
+
+The model zoo's networks ([the plan](../../docs/plans/2026-12-20-model-zoo.md)): each the port that the zoo's test compares with PyTorch's own implementation (`tests/zoo/models/`), timed beside that implementation.
+
+| Script | What it measures |
+| --- | --- |
+| `zoo/zoo.mjs` | each network (`networks.mjs`) by the clock on every backend here, timed by `timing.mjs`: a training step as one `fit()` of 20 batches whose next is loaded while one runs, the least of three, after 8 s of warm-up (past NVIDIA's Vulkan driver's stall); a prediction of a batch, its input on the device, each waited for. float32 everywhere and bfloat16 on the GPUs, beside PyTorch timed alike on the zoo's own torchvision models (`zoo_reference.py`: float32 without TF32, bfloat16 under autocast, cuDNN choosing its algorithms by trying them, the batch on the device): a GPU backend beside CUDA, a CPU one beside PyTorch's CPU with as many threads (8) |
+| `zoo/zoo-browser.mjs` | the same networks in float32 on `"webgpu"` (or the backends named) in Chromium (or the engines named), a page each (`zoo-browser-page.mjs`), timed as in Node |
+
 ## The benchmarks
 
 `shared/workloads.mjs` defines them, as data, so that every framework builds the same model. They stay as they are, so that timings can be compared over time; a new benchmark is added, not changed.
@@ -851,3 +860,20 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 | GPT-2 small, a prediction | 26.5 | 27.9 | 97.4 | 563 (a slow phase) |
 
 6 to 12% above those of the evening of 2026-12-17 ([the rest of the gap](../../docs/plans/done/2026-12-17-rest-of-the-gap.md), step 6), and the same as the commit before the plan the same hour: the GPU measures slower that day. On `"vulkan"`, GPT-2 small slows down for seconds at a time from about 15 to 40 s into a run (the plan's step 6, its open question 7): the float32 prediction of 563 ms fell in such a phase.
+
+### The model zoo, 2026-12-20
+
+`2026-12-20-zoo.json` (`zoo/zoo.mjs`) and `2026-12-20-zoo-browser.json` (`zoo/zoo-browser.mjs --backends webgpu,wasm`), [the model zoo's](../../docs/plans/2026-12-20-model-zoo.md) step 2, on the machine above (NVIDIA's driver 621.01, Node 26.13, PyTorch 2.14.1, Chromium 159), at commit `f7b69a0e`. ResNet-18 as torchvision builds it, on images of 32 × 32 in batches of 128, milliseconds:
+
+| | float32, a step | float32, a prediction | bfloat16, a step | bfloat16, a prediction |
+| --- | ---: | ---: | ---: | ---: |
+| `"cuda"` | 5.65 | 1.56 | 3.11 | 0.88 |
+| `"vulkan"` | 5.69 | 1.76 | 3.54 | 1.33 |
+| `"webgpu"` in Node (Dawn) | 5.57 | 2.02 | 5.91 | 2.40 |
+| `"webgpu"` in Chromium | 5.57 | 1.93 | | |
+| PyTorch (CUDA) | 7.02 | 2.78 | 7.24 | 2.75 |
+
+- Every GPU backend trains ResNet-18 1.23 to 1.26 times as fast as PyTorch in float32, and predicts 1.4 to 1.8 times as fast.
+- In bfloat16 `"cuda"` takes 2.3 times less time a step and `"vulkan"` 2.0, on the matrix units. PyTorch's bfloat16 step is no faster than its float32 step at this size: autocast casts every weight in every step, and its step waits on launching kernels from Python. It varies from run to run (9.5 ms in a run before this one, 22 in a short one).
+- `"webgpu"` has no matrix units, so its bfloat16 is no faster than its float32. In Chromium it takes the time it takes in Node.
+- On the CPU, 8 threads, a batch of 32: `"wasm"` takes 119.7 ms a step and 30.2 a prediction, PyTorch 114.4 and 10.9. It trains as fast as PyTorch but predicts 2.8 times as slowly; in Chromium, 121.4 and 31.6.

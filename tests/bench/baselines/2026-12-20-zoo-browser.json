@@ -1,0 +1,45 @@
+{
+    "date": "2026-12-20T17:36:21.137Z",
+    "options": {
+        "names": [
+            "resnet18"
+        ],
+        "backends": [
+            "webgpu",
+            "wasm"
+        ],
+        "engines": [
+            "chromium"
+        ],
+        "batches": 20,
+        "runs": 3,
+        "warmUp": 8,
+        "threads": 8,
+        "headed": false,
+        "limit": 20
+    },
+    "results": [
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.72",
+            "network": "resnet18",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 128,
+            "stage": null,
+            "step": 5.565499999932944,
+            "prediction": 1.9327500000596047
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.72",
+            "network": "resnet18",
+            "backend": "wasm",
+            "precision": "float32",
+            "batch": 32,
+            "stage": null,
+            "step": 121.37050000000745,
+            "prediction": 31.621749999932945
+        }
+    ]
+}

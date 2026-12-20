@@ -18,7 +18,8 @@ export const KINDS = Object.freeze({
     "kernels": "single kernels and ops at given shapes, and where a step's time goes on WebGPU",
     "browser": "the same in Chromium, Firefox and WebKit, on WebGL, WebGPU and \"wasm\"",
     "memory": "\"wasm\" beyond one WebAssembly memory of 4 GiB",
-    "distributed": "training on two instances, beside PyTorch's distribution"
+    "distributed": "training on two instances, beside PyTorch's distribution",
+    "zoo": "the model zoo's networks (tests/zoo/models/): a training step and a prediction on every backend beside PyTorch's own implementation, and in a browser"
 });
 
 // [name (its path below tests/bench/, without the extension of a .mjs), measures, needs, minutes, quick, args]
@@ -60,7 +61,9 @@ const ENTRIES = [
     ["memory/wasm-memory", "a network of 5 GiB of weights on \"wasm\", and what moving between memories costs", [], 10, ["--runs", "1", "--weights", "1"]],
     ["memory/wasm-value", "one value larger than a WebAssembly memory on \"wasm\"", [], 10, ["--runs", "1"]],
     ["distributed/distributed", "training on two GradWeaver instances, and the distribution plan's cost formula", ["build"], 10, ["--steps", "5"]],
-    ["distributed/distributed-compare", "distribution on two processes beside PyTorch's (DDP, local SGD, GPipe)", ["build", "python"], 20, ["--steps", "5", "--runs", "1"]]
+    ["distributed/distributed-compare", "distribution on two processes beside PyTorch's (DDP, local SGD, GPipe)", ["build", "python"], 20, ["--steps", "5", "--runs", "1"]],
+    ["zoo/zoo", "the zoo's networks by the clock on every backend beside PyTorch's own, in float32 and bfloat16: a training step and a prediction", ["gpu", "python"], 5, ["--batches", "5", "--runs", "1", "--warm-up", "2"]],
+    ["zoo/zoo-browser", "the zoo's networks on \"webgpu\" in Chromium (or the backends and engines named)", ["browsers"], 3, ["--batches", "5", "--runs", "1", "--warm-up", "2"]]
 ];
 
 /** The benchmarks: { name, kind, file (below tests/bench/), measures, needs, minutes, quick, args }. */
