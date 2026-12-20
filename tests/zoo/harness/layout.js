@@ -7,7 +7,7 @@
 import { permute } from "../../../src/model/import/convert.js";
 
 // Each kind of variable's name in PyTorch's modules.
-const NAMES = { "kernel": "weight", "bias": "bias", "gamma": "weight", "beta": "bias", "movingMean": "running_mean", "movingVariance": "running_var", "embeddings": "weight", "scale": "weight", "positions": "weight", "token": "weight" };
+const NAMES = { "kernel": "weight", "bias": "bias", "gamma": "weight", "beta": "bias", "movingMean": "running_mean", "movingVariance": "running_var", "embeddings": "weight", "scale": "weight", "positions": "weight", "token": "weight", "att_src": "att_src", "att_dst": "att_dst" };
 
 // The layers whose kernel is a Linear's [out, in] or a convolution's [out, in, ...size] (a
 // transposed one's [in, out, ...size], which comes to the same: ours is [...size, out, in]).

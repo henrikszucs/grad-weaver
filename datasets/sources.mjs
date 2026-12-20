@@ -167,6 +167,27 @@ export const DATASETS = {
             { "name": "beijing+pm2+5+data.zip", "bytes": 2010658, "sha256": "40cdd29c24918e855133dce280ff59779bb0b5852898e05bafcf422a4cc0a175", "urls": ["https://archive.ics.uci.edu/static/public/381/beijing+pm2+5+data.zip"] }
         ]
     },
+    "adult": {
+        "title": "Adult",
+        "description": "48,842 people of the 1994 US census, 6 numbers and 8 categories each, and whether their income was above $50,000",
+        "page": "https://archive.ics.uci.edu/dataset/2/adult",
+        "license": "CC BY 4.0",
+        "cite": "Becker, B. & Kohavi, R. (1996). Adult [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5XW20",
+        "files": [
+            { "name": "adult.zip", "bytes": 620237, "sha256": "7537312dd56c2b98035880805ce99e68183a30ee468aa5329d6df0fbb3cc21bb", "urls": ["https://archive.ics.uci.edu/static/public/2/adult.zip"] }
+        ]
+    },
+    "movielens-100k": {
+        "title": "MovieLens 100K",
+        "description": "100,000 ratings, of 1 to 5 stars, by 943 users of 1,682 films",
+        "page": "https://grouplens.org/datasets/movielens/100k/",
+        "license": "GroupLens's terms: for research, acknowledged, not redistributed",
+        "cite": "Harper, F. M. & Konstan, J. A. (2015). The MovieLens Datasets: History and Context. ACM Transactions on Interactive Intelligent Systems, 5(4), 19:1-19:19. https://doi.org/10.1145/2827872",
+        "onRequest": true,
+        "files": [
+            { "name": "ml-100k.zip", "bytes": 4924029, "sha256": "50d2a982c66986937beb9ffb3aa76efe955bf3d5c6b761f4e3a7cd717c6a3229", "urls": ["https://files.grouplens.org/datasets/movielens/ml-100k.zip"] }
+        ]
+    },
     "cora": {
         "title": "Cora",
         "description": "2,708 machine-learning papers, each the words of a dictionary of 1,433 it holds, and its subject of 7, with the 5,429 citations among them: a graph to classify nodes of",

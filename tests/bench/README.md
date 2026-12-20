@@ -985,3 +985,18 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 
 - The LSTM and the GRU, unrolled (each step ops of the model), train 5 to 14 times slower than cuDNN on the GPUs: 200 steps of small dispatches, where cuDNN runs a recurrent layer as one kernel.
 - The TCN trains 2.7 to 10 times as fast as PyTorch on the GPUs, whose small convolutions wait on their launches.
+
+### The zoo's graph networks, 2026-12-20
+
+`2026-12-20-zoo-graphs.json` (`zoo/zoo.mjs gcn gat`), the zoo's step 9: a graph convolutional network (16 hidden) and a graph attention network (8 heads of 8) on a made-up graph of Cora's size (2,708 nodes of 1,433 features, each linked three ways and to itself), the graph one sample, with AdamW, beside the same written in torch (`tests/zoo/python/graphs.py`). Milliseconds a training step / a prediction:
+
+| | GCN | GAT |
+| --- | ---: | ---: |
+| `"cuda"`, float32 | 10.11 / 3.56 | 21.62 / 6.26 |
+| `"vulkan"`, float32 | 8.02 / 3.49 | 19.57 / 6.11 |
+| `"webgpu"`, float32 | 8.17 / 3.22 | 17.40 / 5.53 |
+| PyTorch (CUDA), float32 | 1.33 / 0.29 | 3.15 / 0.83 |
+| `"wasm"` (8 threads) | 11.55 / 4.37 | 35.31 / 13.91 |
+| PyTorch (CPU, 8 threads) | 6.54 / 2.87 | 36.83 / 9.10 |
+
+- On the GPUs GradWeaver takes 5 to 8 times PyTorch's time: the sums by index (`indexAdd.listed`) are 89% of the GCN's step on `"cuda"`, 3.4 ms of its 3.5 ms prediction (two sums of 19,000 rows).

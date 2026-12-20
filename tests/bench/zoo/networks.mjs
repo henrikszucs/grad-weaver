@@ -8,6 +8,7 @@ import { bertClassifier } from "../../zoo/models/bert.js";
 import { convnextTiny } from "../../zoo/models/convnext.js";
 import { efficientnetB0 } from "../../zoo/models/efficientnet.js";
 import { gpt2 } from "../../zoo/models/gpt2.js";
+import { gat, gcn } from "../../zoo/models/graphs.js";
 import { llama } from "../../zoo/models/llama.js";
 import { mobilenetV3Small } from "../../zoo/models/mobilenet.js";
 import { resnet } from "../../zoo/models/resnet.js";
@@ -61,6 +62,33 @@ const seriesModel = (gw, { input, output }, options) => gw.model.create({
     "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.AdamW({ "learningRate": 0.001, "epsilon": 1e-8, "weightDecay": 0.0001 })
 });
 const SERIES = { "inputs": "series", "steps": 200, "features": 5, "loss": "meanSquaredError", "optimizer": SERIES_ADAMW };
+
+// A made-up graph of Cora's size: 2,708 nodes of 1,433 features and 7 classes, each node linked
+// both ways to those 1, 7 and 31 after it (and so before it), and to itself; the edges ordered by
+// their target, then their source; a graph convolution's weights, 1 / sqrt(degree · degree): 7 each.
+function madeUpGraph(nodes = 2708, features = 1433, classes = 7) {
+    const edges = [];
+    for (let node = 0; node < nodes; node++) {
+        for (const step of [0, 1, 7, 31, nodes - 1, nodes - 7, nodes - 31]) {
+            edges.push([(node + step) % nodes, node]);
+        }
+    }
+    edges.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+    return { nodes, features, classes, "sources": edges.map(([source]) => source), "targets": edges.map(([, target]) => target), "weights": edges.map(() => 1 / 7) };
+}
+const GRAPH = madeUpGraph();
+
+// The made-up graph as the one sample of a step: its nodes' features, and a class each.
+const graphSample = (gw) => () => ({
+    "x": new gw.data.Tensor(madeUp(GRAPH.nodes * GRAPH.features)[0], [GRAPH.nodes, GRAPH.features]),
+    "y": new gw.data.Tensor(Int32Array.from({ "length": GRAPH.nodes }, (_, node) => node % GRAPH.classes), [GRAPH.nodes], { "dtype": "int32" })
+});
+const GRAPH_ADAMW = { "name": "adamw", "learningRate": 0.01, "epsilon": 1e-8, "weightDecay": 0.0005 };
+const graphModel = (gw, { input, output }, options) => gw.model.create({
+    "inputs": [input], "outputs": [output], ...options,
+    "losses": [new gw.losses.SparseSoftmaxCrossEntropy()], "optimizer": new gw.optimizers.AdamW({ "learningRate": 0.01, "epsilon": 1e-8, "weightDecay": 0.0005 })
+});
+const GRAPH_SPEC = { "inputs": "graph", "nodes": GRAPH.nodes, "features": GRAPH.features, "classes": GRAPH.classes, "optimizer": GRAPH_ADAMW };
 
 // Made-up token ids of sample `index`: `steps` of them, the last `padding` 0 (padding), the others
 // from a pattern within the vocabulary, as zoo_reference.py makes them; and their token types, 0.
@@ -228,6 +256,22 @@ export const NETWORKS = {
         "create": (gw, { dtype = "float32", ...options }) => seriesModel(gw, tcn(gw, { "steps": 200, "features": 5, "filters": 32, "levels": 6, "kernel": 3, dtype }), options),
         "sample": (gw) => seriesSample(gw, 200, 5),
         "pytorch": { "model": "sequences.tcn", "options": { "features": 5, "filters": 32, "levels": 6, "kernel": 3 }, ...SERIES }
+    },
+    "gcn": {
+        "title": "A graph convolutional network (16 hidden) classifying a graph of Cora's size",
+        "batch": 1,
+        "cpuBatch": 1,
+        "create": (gw, { dtype = "float32", ...options }) => graphModel(gw, gcn(gw, { "graph": GRAPH, "hidden": 16, dtype }), options),
+        "sample": graphSample,
+        "pytorch": { "model": "graphs.gcn", "options": { "features": GRAPH.features, "hidden": 16, "classes": GRAPH.classes, "sources": GRAPH.sources, "targets": GRAPH.targets, "weights": GRAPH.weights }, ...GRAPH_SPEC }
+    },
+    "gat": {
+        "title": "A graph attention network (8 heads of 8) classifying a graph of Cora's size",
+        "batch": 1,
+        "cpuBatch": 1,
+        "create": (gw, { dtype = "float32", ...options }) => graphModel(gw, gat(gw, { "graph": GRAPH, "heads": 8, "hidden": 8, dtype }), options),
+        "sample": graphSample,
+        "pytorch": { "model": "graphs.gat", "options": { "features": GRAPH.features, "heads": 8, "hidden": 8, "classes": GRAPH.classes, "sources": GRAPH.sources, "targets": GRAPH.targets }, ...GRAPH_SPEC }
     },
     "gpt2": {
         "title": "GPT-2 small (transformers') learning texts of 256 tokens",

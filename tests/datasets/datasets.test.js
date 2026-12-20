@@ -111,6 +111,15 @@ const EXPECTED = {
         assert.deepEqual(data.rows[24], { "No": 25, "year": 2010, "month": 1, "day": 2, "hour": 0, "pm2.5": 129, "DEWP": -16, "TEMP": -4, "PRES": 1020, "cbwd": "SE", "Iws": 1.79, "Is": 0, "Ir": 0 });
         assert.equal(data.rows.filter((row) => row["pm2.5"] === null).length, 2067);
     },
+    "adult": (data) => {
+        assert.deepEqual([data.rows.length, data.testRows.length, data.columns.length], [32561, 16281, 15]);
+        assert.deepEqual(data.rows[0], { "age": 39, "workclass": "State-gov", "fnlwgt": 77516, "education": "Bachelors", "education_num": 13, "marital_status": "Never-married", "occupation": "Adm-clerical", "relationship": "Not-in-family", "race": "White", "sex": "Male", "capital_gain": 2174, "capital_loss": 0, "hours_per_week": 40, "native_country": "United-States", "income": "<=50K" });
+        assert.deepEqual(new Set(data.testRows.map((row) => row.income)), new Set(["<=50K", ">50K"]));
+    },
+    "movielens-100k": (data) => {
+        assert.deepEqual([data.users, data.items, data.ratings.length / 4], [943, 1682, 100000]);
+        assert.deepEqual([...data.ratings.subarray(0, 4)], [196, 242, 3, 881250949]);
+    },
     "cora": (data) => {
         assert.deepEqual([data.count, data.words.length / data.count, data.cites.length / 2, data.classes.length], [2708, 1433, 5429, 7]);
         assert.deepEqual(data.classes, ["Case_Based", "Genetic_Algorithms", "Neural_Networks", "Probabilistic_Methods", "Reinforcement_Learning", "Rule_Learning", "Theory"]);

@@ -10,7 +10,8 @@ them (cudnn.benchmark), as training scripts of fixed shapes do. The batch stays 
     python tests/bench/zoo/zoo_reference.py <spec.json>
 
 spec.json: { networks: [{ name, batch, cpuBatch, pytorch: { model, options, inputs ("images",
-"segmentation", "tokens", "text" or "series"), shape, steps, features, padding, vocabulary, classes,
+"segmentation", "tokens", "text", "series" or "graph"), shape, steps, features, nodes, padding,
+vocabulary, classes,
 loss (cross-entropy, "crossEntropyDice": with the Dice loss added, or "meanSquaredError"),
 optimizer } }], cases ([{ device:
 "cuda" | "cpu", precision: "float32" | "bfloat16" }]),
@@ -51,6 +52,11 @@ def inputs_of(spec, batch):
     ids (a pattern, the last `padding` of each row 0) and their types; or a text's token ids (the
     pattern), whose classes are the same moved by one."""
     classes = torch.arange(batch) % spec.get("classes", 1)
+    if spec["inputs"] == "graph":
+        # A graph a sample: its nodes' features, and a class each.
+        nodes, features = spec["nodes"], spec["features"]
+        values = torch.sin(torch.arange(batch * nodes * features, dtype=torch.float32) * 0.37)
+        return [values.reshape(batch, nodes, features)], (torch.arange(batch * nodes) % spec["classes"]).reshape(batch, nodes)
     if spec["inputs"] == "series":
         # A series as the images' values, and a value to forecast.
         values = torch.sin(torch.arange(batch * spec["steps"] * spec["features"], dtype=torch.float32) * 0.37)

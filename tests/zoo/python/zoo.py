@@ -18,11 +18,11 @@ written, decoded }], text }.
 spec.json: { model ("module.function"), options (the function's), seed, inputs ("images": channels
 last, made channels first here; "tokens" and "series": as they are), arrays ({ name: { dtype, shape } }),
 predict: { x }, step: { x, y, learningRate }, run: { x, y, batch, optimizer: { name: "sgd" |
-"adamw", ..., schedule? } } (a y of several names: the first is the classes, the others the
+"adamw", ..., schedule? }, epochs (of its batches, 1 by default) } (a y of several names: the first is the classes, the others the
 targets the port's other losses take, which the loss here makes from them), loss ("crossEntropy":
 of each sample's classes, or of each step's of a sequence, or each pixel's; "crossEntropyDice":
 that and the Dice loss of the probabilities, added; "meanSquaredError": of the values y holds),
-precisions (those the test compares in: the runs of others are left out), changes (the
+ignoreClass (a class that counts no loss, as PyTorch's ignore_index), precisions (those the test compares in: the runs of others are left out), changes (the
 step's changes written: { keys, a regular expression of the keys, and rows, { key: the first rows
 written of that tensor } }; all by default), generate ({ x, the prompt [1, steps], and length }: a
 language model's `written`, the tokens its write() gives after the prompt; `text`, the prompt and
@@ -83,7 +83,7 @@ def loss_of(spec, scores, y):
     if spec["loss"] == "meanSquaredError":
         return F.mse_loss(scores, y.to(scores.dtype))
     # The classes on the last axis: a sequence's steps (an image's pixels) are samples.
-    entropy = F.cross_entropy(scores.flatten(0, -2), y.long().flatten())
+    entropy = F.cross_entropy(scores.flatten(0, -2), y.long().flatten(), ignore_index=spec.get("ignoreClass", -100))
     if spec["loss"] == "crossEntropy":
         return entropy
     if spec["loss"] == "crossEntropyDice":
@@ -217,7 +217,8 @@ def compare(folder, spec, start, name, dtype, cast, device, text):
     optimizer, scheduler = optimizer_of(run["optimizer"], model.parameters())
     ys = classes_of(folder, spec, run["y"])
     losses = []
-    for begin in range(0, ys.shape[0], run["batch"]):
+    # Its batches, over `epochs` epochs (1 by default; a graph's run takes the one sample, its graph, again).
+    for begin in [begin for _ in range(run.get("epochs", 1)) for begin in range(0, ys.shape[0], run["batch"])]:
         x = inputs_of(folder, spec, run["x"], dtype, device, slice(begin, begin + run["batch"]))
         y = ys[begin:begin + run["batch"]].to(device)
         optimizer.zero_grad()

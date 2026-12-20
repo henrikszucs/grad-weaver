@@ -104,12 +104,12 @@ async function decodedAlong(model, text, prompt) {
     return values;
 }
 
-// The losses of one epoch of training `model` on `data`, batch by batch: of a model of several
-// losses their sum, as the PyTorch side adds them (each weighs 1).
-async function lossesOf(model, data, batch) {
+// The losses of `epochs` epochs of training `model` on `data`, batch by batch: of a model of
+// several losses their sum, as the PyTorch side adds them (each weighs 1).
+async function lossesOf(model, data, batch, epochs = 1) {
     const losses = [];
     const onBatchEnd = (_, logs) => void losses.push(logs.losses.reduce((sum, loss) => sum + loss, 0));
-    await model.fit(datasetOf(data, batch), { "epochs": 1, "callbacks": { onBatchEnd } });
+    await model.fit(datasetOf(data, batch), { epochs, "callbacks": { onBatchEnd } });
     return losses;
 }
 
@@ -120,7 +120,7 @@ async function lossesOf(model, data, batch) {
  * otherwise); `load(model, initial)` puts `initial`, the PyTorch side's starting weights (a
  * safetensors file), into it (importWeights() of PyTorch's layout by default); `data` { predict:
  * { x }, step: { x, y }, run: { x, y } } the arrays, and `spec` the PyTorch side's (its step's
- * learning rate, its run's batch and optimizer, the weights whose changes it writes, and a
+ * learning rate, its run's batch, epochs (1 by default) and optimizer, the weights whose changes it writes, and a
  * language model's: the length of what it writes, and `text`, the reference's prompt and tokens
  * written). Gives { predictions, written, decoded, loss, changes, types, state, losses }:
  * `written` the tokens written after `data.generate.x`, a prompt [1, steps], taking the best
@@ -164,7 +164,7 @@ export async function runOn(resource, { make, load = importAll, initial, data: g
     const trained = await make({ ...options, "optimizer": OPTIMIZERS[spec.run.optimizer.name](spec.run.optimizer) }, { dtype });
     try {
         await load(trained, initial);
-        result.losses = await lossesOf(trained, data.run, spec.run.batch);
+        result.losses = await lossesOf(trained, data.run, spec.run.batch, spec.run.epochs);
     } finally {
         await trained.dispose();
     }
