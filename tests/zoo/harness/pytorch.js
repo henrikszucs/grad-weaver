@@ -1,0 +1,48 @@
+// The PyTorch side of a model of the zoo (python/zoo.py), in a process of its own: it is given a
+// folder with spec.json and the arrays of the batches as raw little-endian values, and writes there
+// the starting weights, each run's changes in the training step and results.json, which this
+// module reads back. The Python is .venvs/pytorch/'s (npm run dependency), or GRADWEAVER_PYTHON
+// (helpers/python.js).
+
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { findPython } from "../../helpers/python.js";
+
+const SCRIPT = fileURLToPath(new URL("../python/zoo.py", import.meta.url));
+
+/** The Python of the zoo, { python, problem }: `problem` says why the zoo skips, or is null. */
+export const PYTORCH = findPython(["torch", "torchvision", "safetensors"], "pytorch");
+
+const DTYPES = new Map([[Float32Array, "float32"], [Float64Array, "float64"], [Int32Array, "int32"]]);
+
+/**
+ * Runs the PyTorch side on `spec` (python/zoo.py says what it holds) and `arrays`, { name: { values,
+ * shape } }. Gives { results, initial, steps }: results.json; the starting weights, a safetensors
+ * file's bytes; and each run's changes in the training step, a safetensors file's bytes by the
+ * run's name.
+ */
+export function runPyTorch(spec, arrays) {
+    const folder = mkdtempSync(join(tmpdir(), "gradweaver-zoo-"));
+    try {
+        const shapes = {};
+        for (const [name, { values, shape }] of Object.entries(arrays)) {
+            writeFileSync(join(folder, `${name}.bin`), new Uint8Array(values.buffer, values.byteOffset, values.byteLength));
+            shapes[name] = { "dtype": DTYPES.get(values.constructor), shape };
+        }
+        writeFileSync(join(folder, "spec.json"), JSON.stringify({ ...spec, "arrays": shapes }));
+        // PYTHONDONTWRITEBYTECODE: no __pycache__ next to the scripts.
+        const env = { ...process.env, "PYTHONDONTWRITEBYTECODE": "1" };
+        const run = spawnSync(PYTORCH.python, [SCRIPT, folder], { "encoding": "utf8", "timeout": 900000, "windowsHide": true, "maxBuffer": 64 * 1024 * 1024, env });
+        if (run.status !== 0) {
+            throw new Error(`PyTorch's side failed (${run.error?.message ?? `status ${run.status}`}):\n${run.stderr}`);
+        }
+        const results = JSON.parse(readFileSync(join(folder, "results.json"), "utf8"));
+        const bytes = (file) => new Uint8Array(readFileSync(join(folder, file)));
+        return { results, "initial": bytes("initial.safetensors"), "steps": Object.fromEntries(results.runs.map(({ name, step }) => [name, bytes(step.file)])) };
+    } finally {
+        rmSync(folder, { "recursive": true, "force": true });
+    }
+}

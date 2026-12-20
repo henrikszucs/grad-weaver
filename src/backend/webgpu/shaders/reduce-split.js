@@ -3,7 +3,7 @@
 // last workgroup of each result to finish (last-workgroup.js). Kernel selection prefers them by
 // cost where that pays (splitPays).
 
-import { perElement, shaderFor, treeCombine, usesOf, WORKGROUP, ZERO } from "../wgsl/index.js";
+import { BYTES, perElement, shaderFor, treeCombine, usesOf, WORKGROUP, ZERO } from "../wgsl/index.js";
 import { columnsOf } from "./groups.js";
 import { keepPartial, LAST_FLAG, lastAdds, lastBindings, levelsOf, onePass, partialAt } from "./last-workgroup.js";
 import { finishOf, reductionGeometry, smallestOf } from "./reduce.js";
@@ -114,8 +114,8 @@ export function reduceSplitPasses(node, target, prologue = null) {
     return {
         "passes": [first, { "source": shader.source(combined), "workgroups": main.workgroups, "count": results }],
         // At least one element, so that the passes have scratch memory to bind even with no
-        // chunks (the plan allocates none for 0 bytes).
-        "scratch": 4 * Math.max(items, 1),
+        // chunks (the plan allocates none for 0 bytes); each of `type`, 8 bytes in f64.
+        "scratch": BYTES[type] * Math.max(items, 1),
         "constants": []
     };
 }

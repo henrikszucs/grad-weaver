@@ -12,6 +12,9 @@ import { floatRounding, tableRounding } from "./rounding.js";
 // Shader the shaders of shaders/ are also built with, through shaderFor()).
 export const ZERO = { "f32": "0.0", "i32": "0i", "u32": "0u", "f64": "f64(0.0)" };
 
+// The bytes of a value of each of those types, in a buffer of them (a kernel's scratch memory).
+export const BYTES = { "f32": 4, "i32": 4, "u32": 4, "f64": 8 };
+
 // Invocations per workgroup, in every kernel but the tiled matmul.
 export const WORKGROUP = 256;
 

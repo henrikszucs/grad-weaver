@@ -4,7 +4,7 @@
 // and stores it. The convolutions' kernel gradient (conv-tiled.js) and the split matmul, with
 // dense and quantizedMatmul (matmul.js), are made of it.
 
-import { perElement, usesOf, ZERO } from "../wgsl/index.js";
+import { BYTES, perElement, usesOf, ZERO } from "../wgsl/index.js";
 import { blockSizes, TILE, tileCount, tiledProduct } from "./tiled.js";
 
 // The partial sums a split product keeps in scratch memory at most: 8 MB of 32-bit values, which
@@ -101,6 +101,7 @@ export function splitProduct(shader, inputs, dtype, product, store, packed = new
             { "source": shader.source(partial.source), "workgroups": partial.workgroups, "count": count * chunks },
             { "source": shader.source(combined), "workgroups": main.workgroups, count }
         ],
-        "scratch": 4 * Math.max(count * chunks, 1)
+        // The partial sums in `type`: 8 bytes each in f64, whose half was written past the end.
+        "scratch": BYTES[type] * Math.max(count * chunks, 1)
     };
 }

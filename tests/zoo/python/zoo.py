@@ -1,0 +1,184 @@
+"""The PyTorch side of a model of the zoo (tests/zoo/; docs/plans/2026-12-20-model-zoo.md): the
+model as PyTorch's own implementation builds it (a function of a module of this folder: vision.py
+for torchvision's), its starting weights, and what the zoo compares with GradWeaver's, each in
+float64 (the reference), in float32 on the CPU and on CUDA (TF32 off), and in bfloat16 under
+autocast (on CUDA where there is one): the predictions of a batch in inference mode, one training
+step of SGD in training mode (each tensor's change), and a short run's losses, step by step. The
+test writes a folder (spec.json, and each array as raw little-endian values, <name>.bin) and runs
+
+    python tests/zoo/python/zoo.py <folder>
+
+which writes into it initial.safetensors (the starting weights, float32), step-<run>.safetensors
+(each tensor's change in the training step, in float64) and results.json: { versions, runs: [{
+name, predictions, step: { loss, file }, losses }] }.
+
+spec.json: { model ("module.function"), options (the function's), seed, inputs ("images": channels
+last, made channels first here), arrays ({ name: { dtype, shape } }), predict: { x }, step: { x, y,
+learningRate }, run: { x, y, batch, optimizer: { name: "sgd" | "adamw", ... } }, loss
+("crossEntropy"), precisions (those the test compares in: the runs of others are left out) }.
+
+A batch normalization keeps the batch's variance in its moving average in GradWeaver (Keras's),
+the unbiased one in PyTorch: each step's change of a running_var is written as GradWeaver's would
+be, from the count of values the layer normalized (the plan's "Where it stands").
+"""
+
+import copy
+import importlib
+import json
+import os
+import sys
+
+import numpy
+import torch
+import torch.nn.functional as F
+from safetensors.torch import save_file
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+DTYPES = {"float32": numpy.float32, "float64": numpy.float64, "int32": numpy.int32}
+
+
+def array(folder, spec, name):
+    info = spec["arrays"][name]
+    values = numpy.fromfile(os.path.join(folder, name + ".bin"), dtype=DTYPES[info["dtype"]])
+    return torch.from_numpy(values.reshape(info["shape"]))
+
+
+def model_inputs(spec, x, dtype, device):
+    if spec["inputs"] == "images":
+        x = x.permute(0, 3, 1, 2)
+    return x.contiguous().to(device=device, dtype=dtype if x.is_floating_point() else x.dtype)
+
+
+def loss_of(spec, scores, y):
+    # A 16-bit model's scores in float32, as autocast takes them to a loss; float64's as they are.
+    if scores.dtype in (torch.float16, torch.bfloat16):
+        scores = scores.float()
+    if spec["loss"] == "crossEntropy":
+        return F.cross_entropy(scores, y.long())
+    raise ValueError("unknown loss " + spec["loss"])
+
+
+def optimizer_of(settings, parameters):
+    if settings["name"] == "sgd":
+        return torch.optim.SGD(parameters, lr=settings["learningRate"], momentum=settings.get("momentum", 0))
+    if settings["name"] == "adamw":
+        betas = (settings.get("beta1", 0.9), settings.get("beta2", 0.999))
+        return torch.optim.AdamW(parameters, lr=settings["learningRate"], betas=betas, eps=settings["epsilon"], weight_decay=settings["weightDecay"])
+    raise ValueError("unknown optimizer " + settings["name"])
+
+
+def runs_here(precisions):
+    """Each run: (name, dtype of the weights, dtype of autocast or None, device), of the
+    precisions the test compares in. float64-cpu is the reference; the others measure how far
+    PyTorch's own runs are from it."""
+    runs = [("float64-cpu", torch.float64, None, "cpu"), ("float32-cpu", torch.float32, None, "cpu")]
+    if torch.cuda.is_available():
+        runs += [("float64-cuda", torch.float64, None, "cuda"), ("float32-cuda", torch.float32, None, "cuda"), ("bfloat16-cuda", torch.float32, torch.bfloat16, "cuda")]
+    else:
+        # bfloat16 under autocast on the CPU takes ten times as long as on CUDA: only without it.
+        runs.append(("bfloat16-cpu", torch.float32, torch.bfloat16, "cpu"))
+    return [run for run in runs if run[0] == "float64-cpu" or run[0].split("-")[0] in precisions]
+
+
+def autocast(device, dtype):
+    return torch.autocast(device_type=device, dtype=dtype, enabled=dtype is not None)
+
+
+def norm_counts(model):
+    """The values each batch normalization normalizes per channel in a forward pass, by module name."""
+    counts = {}
+    hooks = []
+    for name, module in model.named_modules():
+        if isinstance(module, torch.nn.modules.batchnorm._BatchNorm) and module.track_running_stats:
+            def hook(module, args, name=name):
+                counts[name] = args[0].numel() // args[0].shape[1]
+            hooks.append(module.register_forward_pre_hook(hook))
+    return counts, hooks
+
+
+def step_changes(model, initial, counts):
+    """Each floating tensor's change from `initial`, in float64; a running_var's as GradWeaver's."""
+    changes = {}
+    state = model.state_dict()
+    for key, start in initial.items():
+        if not start.is_floating_point():
+            continue
+        before = start.double()
+        after = state[key].detach().double().cpu()
+        module = key.rpartition(".")[0]
+        if key.endswith(".running_var") and module in counts:
+            share = model.get_submodule(module).momentum
+            n = counts[module]
+            # PyTorch's: (1 - share) before + share * unbiased; GradWeaver's takes the batch's.
+            unbiased = (after - (1 - share) * before) / share
+            after = (1 - share) * before + share * unbiased * (n - 1) / n
+        changes[key] = (after - before).contiguous()
+    return changes
+
+
+def compare(folder, spec, start, name, dtype, cast, device):
+    model = copy.deepcopy(start).to(device=device, dtype=dtype)
+    model.eval()
+    with torch.no_grad(), autocast(device, cast):
+        predictions = model(model_inputs(spec, array(folder, spec, spec["predict"]["x"]), dtype, device))
+    predictions = predictions.double().cpu().flatten().tolist()
+
+    initial = {key: value.detach().clone().cpu() for key, value in start.state_dict().items()}
+    model.train()
+    counts, hooks = norm_counts(model)
+    optimizer = torch.optim.SGD(model.parameters(), lr=spec["step"]["learningRate"])
+    x = model_inputs(spec, array(folder, spec, spec["step"]["x"]), dtype, device)
+    y = array(folder, spec, spec["step"]["y"]).to(device)
+    optimizer.zero_grad()
+    with autocast(device, cast):
+        scores = model(x)
+    loss = loss_of(spec, scores, y)
+    loss.backward()
+    optimizer.step()
+    for hook in hooks:
+        hook.remove()
+    file = "step-" + name + ".safetensors"
+    save_file(step_changes(model, initial, counts), os.path.join(folder, file))
+    step = {"loss": loss.item(), "file": file}
+
+    model = copy.deepcopy(start).to(device=device, dtype=dtype)
+    model.train()
+    run = spec["run"]
+    optimizer = optimizer_of(run["optimizer"], model.parameters())
+    xs = array(folder, spec, run["x"])
+    ys = array(folder, spec, run["y"])
+    losses = []
+    for begin in range(0, xs.shape[0], run["batch"]):
+        x = model_inputs(spec, xs[begin:begin + run["batch"]], dtype, device)
+        y = ys[begin:begin + run["batch"]].to(device)
+        optimizer.zero_grad()
+        with autocast(device, cast):
+            scores = model(x)
+        loss = loss_of(spec, scores, y)
+        loss.backward()
+        optimizer.step()
+        losses.append(loss.item())
+    return {"name": name, "predictions": predictions, "step": step, "losses": losses}
+
+
+def main(folder):
+    with open(os.path.join(folder, "spec.json"), encoding="utf-8") as file:
+        spec = json.load(file)
+    # The arithmetic of GradWeaver's backends: no TF32, and no algorithm chosen by its speed.
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cudnn.allow_tf32 = False
+    torch.backends.cudnn.benchmark = False
+    torch.backends.cudnn.deterministic = True
+    module, function = spec["model"].rsplit(".", 1)
+    torch.manual_seed(spec["seed"])
+    start = getattr(importlib.import_module(module), function)(spec["options"])
+    save_file({key: value.contiguous() for key, value in start.state_dict().items()}, os.path.join(folder, "initial.safetensors"))
+    runs = [compare(folder, spec, start, *run) for run in runs_here(spec["precisions"])]
+    versions = {"torch": torch.__version__, "cuda": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None}
+    with open(os.path.join(folder, "results.json"), "w", encoding="utf-8") as file:
+        json.dump({"versions": versions, "runs": runs}, file)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

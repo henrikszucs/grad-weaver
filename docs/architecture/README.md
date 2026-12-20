@@ -417,6 +417,9 @@ tests/
                            (cuda-node.js runs them)
     browser/               what Playwright opens: browser-pages.js (the server, the engines), pages/ (the pages)
     reference/             comparisons with Keras and PyTorch
+    zoo/                   the model zoo: a file per model beside PyTorch's own implementation; harness/ (the
+                           PyTorch side, the comparisons, the backends), python/ (PyTorch's side: zoo.py and
+                           a module per source of models, vision.py for torchvision's), models/ (the ports)
     datasets/, package/, website/   the downloaded datasets; the bundles in dist/; the website
     helpers/               what tests of several categories share
     cases/                 cases that run in several places: conformance/, webgpu/, webgl/; vulkan/, cuda/

@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { targetOf } from "../../../src/backend/cuda/device/target.js";
 import { writePtx } from "../../../src/backend/cuda/ptx/index.js";
 import { compileWgsl } from "../../../src/backend/vulkan/wgsl/index.js";
-import { convTiledShader, normalizeGradPasses, variancePasses } from "../../../src/backend/webgpu/shaders/index.js";
+import { conv2dKernelGradientTiledPasses, convTiledShader, normalizeGradPasses, reduceSplitPasses, variancePasses } from "../../../src/backend/webgpu/shaders/index.js";
 import { onePass } from "../../../src/backend/webgpu/shaders/last-workgroup.js";
 import { columnsOf } from "../../../src/backend/webgpu/shaders/groups.js";
 import { splitting } from "../../../src/backend/webgpu/shaders/split-product.js";
@@ -92,4 +92,25 @@ test("the groups of a reduction over the leading axes are columns, which neighbo
     assert.equal(columnsOf([16, 56, 56, 64], [1, 2], 16 * 64, 56 * 56), null);
     assert.equal(columnsOf([16, 56, 56, 64], [0, 1, 2, 3], 1, 16 * 56 * 56 * 64), null);
     assert.equal(columnsOf([2, 8, 8, 64], [0, 1, 2], 64, 128), null);
+});
+
+test("a split product and a split sum in float64 keep their partial sums in 8 bytes each, and PTX moves a tile's vec4<f64> as two 128-bit halves", () => {
+    // ResNet-18 trained in float64 on "vulkan" and "cuda" (the model zoo, step 1): the scratch
+    // memory of split products and split sums was sized at 4 bytes a value, so float64's partial
+    // sums were written past its end: the device was lost on the RTX 3090, lavapipe crashed, and a
+    // training step changed after a prediction (which moved where its values were). And "cuda"
+    // wrote a tile's vec4<f64> in workgroup memory as one 256-bit load, which ptxas refuses before
+    // sm_100.
+    const f64 = (shape) => ({ shape, "dtype": "float64" });
+    const gradient = { "op": "conv2dKernelGradient", "attrs": { "size": [3, 3], ...SETTINGS }, "inputs": [f64([32, 8, 8, 64]), f64([32, 8, 8, 64])], "output": f64([3, 3, 64, 64]) };
+    const split = conv2dKernelGradientTiledPasses(gradient, TARGET);
+    assert.ok(split.passes.length === 2 && split.passes[0].count > 3 * 3 * 64 * 64, "the sums split into chunks");
+    assert.equal(split.scratch, 8 * split.passes[0].count, "8 bytes a partial sum");
+    const { ptx } = writePtx(compileWgsl(split.passes[0].source, TARGET).words, TARGET);
+    assert.match(ptx, /ld\.shared\.v2\.f64 \{[^}]*\}, \[%\w+\+16\];/, "the second half of a vec4<f64>, 16 bytes on");
+    assert.doesNotMatch(ptx, /\.v4\.(f64|b64|u64|s64) /, "no 256-bit load or store");
+    const sum = { "op": "reduceSum", "attrs": { "axes": [0] }, "inputs": [f64([65536, 4])], "output": f64([4]) };
+    const sums = reduceSplitPasses(sum, TARGET);
+    assert.equal(sums.passes.length, 2, "two passes: f64 has no one-pass sums");
+    assert.equal(sums.scratch, 8 * sums.passes[0].count, "8 bytes a partial sum");
 });

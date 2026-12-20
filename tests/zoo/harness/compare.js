@@ -1,0 +1,62 @@
+// What the zoo compares of a model on one resource (runs.js) with the PyTorch side (pytorch.js):
+// the predictions, the training step's loss and each weight's change, and the run's losses, each
+// against PyTorch's float64 on the CPU by the yardstick of agreement.js: PyTorch's own runs in the
+// model's precision (float64 on CUDA; float32 on the CPU and on CUDA; bfloat16 under autocast).
+
+import gw from "../../../src/index.js";
+import { against, largestDifference, lossesAgainst, normDifference } from "./agreement.js";
+import { inOurLayout, pytorchKeyOf } from "./layout.js";
+
+// PyTorch's run that every other is measured from.
+const REFERENCE = "float64-cpu";
+
+// The Euclidean norm of values.
+const norm = (values) => Math.sqrt(values.reduce((sum, value) => sum + value * value, 0));
+
+/** Each PyTorch run's changes in the training step: run name -> key -> { values, shape }. */
+export async function pytorchChanges(pytorch) {
+    const changes = new Map();
+    for (const [name, bytes] of Object.entries(pytorch.steps)) {
+        const { tensors } = await gw.data.readSafetensors(bytes);
+        const values = new Map();
+        for (const [key, tensor] of Object.entries(tensors)) {
+            values.set(key, { "values": Float64Array.from(await tensor.data()), "shape": [...tensor.shape] });
+            tensor.dispose();
+        }
+        changes.set(name, values);
+    }
+    return changes;
+}
+
+/**
+ * The rows of a model in `precision` on one resource (`ours`, runOn()'s), against `pytorch`
+ * (runPyTorch()'s) and its `changes` (pytorchChanges()'s).
+ */
+export function compareWithPyTorch(ours, pytorch, changes, precision) {
+    const { runs } = pytorch.results;
+    const reference = runs.find(({ name }) => name === REFERENCE);
+    const yardsticks = runs.filter(({ name }) => name !== REFERENCE && name.startsWith(`${precision}-`));
+    const rows = [
+        against("predictions", ours.predictions, reference.predictions, yardsticks.map(({ predictions }) => predictions), largestDifference),
+        against("the step's loss", [ours.loss], [reference.step.loss], yardsticks.map(({ step }) => [step.loss]), largestDifference)
+    ];
+    for (const [name, { shape, values, before }] of ours.changes) {
+        const { key, kernel } = pytorchKeyOf(name, ours.types);
+        const of = (run) => {
+            const tensor = changes.get(run.name).get(key);
+            if (tensor === undefined) {
+                throw new Error(`The PyTorch side's model has no "${key}", where our weight ${name} would be.`);
+            }
+            return inOurLayout(tensor, shape, kernel);
+        };
+        // A state that is not trained (a moving average) is a value kept, in float32 in any
+        // precision: its change measured against the value it is kept with after the step.
+        const measure = ours.state.has(name)
+            ? (changed, base) => norm(changed.map((change, index) => change - base[index])) / norm(base.map((change, index) => before[index] + change))
+            : normDifference;
+        rows.push(against(`a weight's change in the step, ${name}`, values, of(reference), yardsticks.map(of), measure));
+    }
+    // The run's first steps against at least PyTorch's distance in the step's loss, rows[1].
+    rows.push(...lossesAgainst("the run's loss", ours.losses, reference.losses, yardsticks.map(({ losses }) => losses), rows[1].pytorch));
+    return rows;
+}

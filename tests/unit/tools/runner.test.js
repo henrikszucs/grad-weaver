@@ -13,7 +13,7 @@ const FILES = [
     "unit/core/dtype.test.js", "unit/layers/layers.test.js", "unit/layers/layers-conv.test.js", "unit/backends/webgl.test.js",
     "unit/tools/dataset-readers.test.js", "conformance/conformance.test.js", "gpu/webgpu-kernels.test.js", "vulkan/vulkan-device.test.js", "cuda/cuda-device.test.js",
     "browser/browser.test.js", "browser/browser-webgl.test.js", "browser/browser-webgpu.test.js",
-    "reference/keras-conv.test.js", "datasets/datasets.test.js", "package/dist.test.js",
+    "reference/keras-conv.test.js", "zoo/resnet18.test.js", "datasets/datasets.test.js", "package/dist.test.js",
     "website/website.test.js", "website/website-demos.test.js"
 ];
 const DEVELOPMENT = FILES.filter((file) => file.startsWith("unit/") || file.startsWith("conformance/"));
@@ -33,7 +33,7 @@ test("npm test runs the development set, without a build, and says what it left 
     const { files, build, leftOut } = plan([]);
     assert.deepEqual(files, DEVELOPMENT);
     assert.equal(build, false);
-    assert.deepEqual(leftOut.map((category) => category.name), ["gpu", "vulkan", "cuda", "browser", "reference", "datasets", "package", "website"]);
+    assert.deepEqual(leftOut.map((category) => category.name), ["gpu", "vulkan", "cuda", "browser", "reference", "zoo", "datasets", "package", "website"]);
     const lines = summaryLines(plan([]), CATEGORIES, 12.34);
     assert.equal(lines[0], "Ran unit (5 files), conformance (1 file) in 12.3 s.");
     assert.ok(lines.some((line) => /^ {4}gpu +needs a WebGPU adapter/.test(line)), lines.join("\n"));
@@ -46,7 +46,7 @@ test("names pick categories, folders and files below tests/, in the categories' 
     assert.equal(plan(["gpu"]).build, false);
     assert.equal(plan(["package"]).build, true);
     assert.equal(plan(["package", "--no-build"]).build, false);
-    assert.throws(() => plan(["units"]), /"units" names no tests below tests\/; the categories: unit, conformance, gpu, vulkan, cuda, browser, reference, datasets, package, website/);
+    assert.throws(() => plan(["units"]), /"units" names no tests below tests\/; the categories: unit, conformance, gpu, vulkan, cuda, browser, reference, zoo, datasets, package, website/);
     assert.throws(() => plan(["helpers"]), /names no tests/);
 });
 
@@ -57,7 +57,7 @@ test("--all runs every category after a build; --wasm leaves out what the CPU ba
     const wasm = plan(["--all", "--wasm"]);
     assert.equal(wasm.build, false);
     assert.deepEqual(wasm.files.filter((file) => !FILES.slice(0, 7).includes(file)), ["reference/keras-conv.test.js", "datasets/datasets.test.js", "website/website-demos.test.js"]);
-    assert.deepEqual(wasm.wasmLeftOut, ["vulkan", "cuda", "browser", "package", "website but website-demos.test.js"]);
+    assert.deepEqual(wasm.wasmLeftOut, ["vulkan", "cuda", "browser", "zoo", "package", "website but website-demos.test.js"]);
     assert.deepEqual(wasm.leftOut, []);
     assert.deepEqual(plan(["--wasm"]).files, DEVELOPMENT);
 });
@@ -73,8 +73,8 @@ const picks = (changed, exists = () => true) => changedPicks(changed, { "files":
 
 test("--changed: a source file runs what the table says, a path of src/ it does not know the development set, a document nothing", () => {
     const layers = picks(["src/layers/conv.js", "src/layers/dense.js"]);
-    assert.deepEqual([...layers.files].sort(), ["reference/keras-conv.test.js", "unit/layers/layers-conv.test.js", "unit/layers/layers.test.js"]);
-    assert.deepEqual(layers.lines, ["    src/layers/ (2 paths): unit/layers, unit/compiler, unit/model, reference"]);
+    assert.deepEqual([...layers.files].sort(), ["reference/keras-conv.test.js", "unit/layers/layers-conv.test.js", "unit/layers/layers.test.js", "zoo/resnet18.test.js"]);
+    assert.deepEqual(layers.lines, ["    src/layers/ (2 paths): unit (3), reference (1), zoo (1)"]);
     assert.deepEqual([...picks(["src/backend/webgl/device/index.js"]).files].sort(), ["browser/browser-webgl.test.js", "unit/backends/webgl.test.js"]);
     assert.deepEqual([...picks(["src/somewhere-new/index.js"]).files].sort(), [...DEVELOPMENT].sort());
     const documents = picks(["README.md", "docs/plans/a.md", "examples/x/y.mjs", "LICENSE"]);

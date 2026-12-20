@@ -130,6 +130,7 @@ npm run website     # serves docs/website/ at https://localhost:8443/ (self-sign
     | `cuda/` | The CUDA cases in Node (`cases/cuda/`): the `"cuda"` device, its memory and transfers, its launches as graphs, the probe, a kernel's fault, which ends CUDA for the process (`cases/cuda/lost.js`, in a process of its own), the conformance sweep, the groups of `cases/webgpu/` but WebGPU's own, and `cases/vulkan/`'s cases (its sweep at shapes drawn from a seed too) of the compiler, element-wise work and products, run on it; the groups but the sweep and training in Deno and Bun too | Node 26.9 or later, an NVIDIA GPU with a driver of CUDA 13; Deno and Bun for their run | no |
     | `browser/` | The pages Playwright opens (in `browser/pages/`), the built website in each engine | the browsers, `dist/` | no |
     | `reference/` | Comparisons with Keras and PyTorch | `.venvs/` | no |
+    | `zoo/` | The model zoo (`docs/plans/2026-12-20-model-zoo.md`): real architectures on real data beside PyTorch's own implementation, from the same weights; `models/` the ports, `python/` PyTorch's side, `harness/` the comparisons | `.venvs/pytorch/` (with torchvision), `datasets/downloads/` | no |
     | `datasets/` | The downloaded datasets, and training on them | `datasets/downloads/` | no |
     | `package/` | The bundles in `dist/` | `dist/` | no |
     | `website/` | The website: its server, pages, programs, demos and build | `dist/` | no |
@@ -156,6 +157,7 @@ npm run website     # serves docs/website/ at https://localhost:8443/ (self-sign
 - A part whose design changes: its document in `docs/architecture/`, and the plan it came from.
 - A new folder or tool of `src/`, or tests that cover a part from elsewhere: `COVERS` in `tests/categories.js`, what `npm run test:changed` runs for a changed path (`tests/unit/tools/runner.test.js` checks that its targets exist). A new category of tests: its entry in `CATEGORIES` there, and the tables of the categories here and in `docs/architecture/testing-and-tools.md`.
 - An example: `examples/README.md`, the README of each category it belongs to, and `.github/workflows/ci.yml` if it trains in seconds on a CPU.
+- A model of the zoo: its test file in `tests/zoo/`, its port in `tests/zoo/models/` (the public API alone, its layers named as PyTorch's modules), its PyTorch side in a module of `tests/zoo/python/`, a dataset or weights it downloads in `datasets/sources.mjs`, and its row and step in the zoo's plan (`docs/plans/2026-12-20-model-zoo.md`).
 
 ## Source map
 
@@ -195,7 +197,7 @@ src/
 tests/                      run.js (npm test), categories.js (the categories, and what --changed runs), runner/;
                             the categories: unit/ (by part: core/, ops/, compiler/, backends/, layers/, training/,
                             model/, formats/, api/, tools/), conformance/, gpu/, browser/ (pages/), reference/, datasets/,
-                            package/, website/; helpers/, cases/ (conformance/, webgpu/, webgl/); bench/ (not tests)
+                            zoo/, package/, website/; helpers/, cases/ (conformance/, webgpu/, webgl/); bench/ (not tests)
 examples/                   tutorials by category (getting-started/, image/, video/, nlp/, classification/, regression/)
 datasets/                   the datasets' sources, readers and loaders (the files go to datasets/downloads/)
 docs/                       plans/ (designs, done/ the finished ones), architecture/ (how each part is built),

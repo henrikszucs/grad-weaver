@@ -85,14 +85,21 @@ function advance(w, scope, pointer, step, indexId) {
 // [address+offset], as an operand of a load or store.
 const at = (pointer, offset) => `[${pointer.address}${offset === 0 ? "" : `+${offset}`}]`;
 
-// The scalars of a pointer's type moved by one vector instruction, where they are 2 or 4 alike
-// side by side and the address is aligned to all of them; else null.
+// The scalars of a pointer's type moved by vector instructions, where they are 2 or 4 alike side
+// by side and the address is aligned to what one instruction moves: { type, size, width }, the
+// scalars' memory type and bytes, and how many one instruction moves: at most 16 bytes, so a
+// vector of four 8-byte scalars takes two (32 bytes at once need sm_100 or later). Else null.
 function vectorOf(pointer, offsets, align) {
     const scalars = scalarsOf(pointer.type);
     const size = sizeOf(scalars[0]);
     const alike = (scalars.length === 2 || scalars.length === 4) && scalars.every((scalar) => scalar === scalars[0] && scalar.kind !== "bool" && sizeOf(scalar) >= 4);
-    return alike && offsets.every((offset, k) => offset === k * size) && align >= size * scalars.length && (pointer.offset % (size * scalars.length)) === 0 ? memoryType(scalars[0]) : null;
+    const width = Math.min(scalars.length, 16 / size);
+    const bytes = size * width;
+    return alike && offsets.every((offset, k) => offset === k * size) && align >= bytes && (pointer.offset % bytes) === 0 ? { "type": memoryType(scalars[0]), size, width } : null;
 }
+
+// The groups of a vector's registers that one instruction moves each, with their offsets.
+const groupsOf = (regs, { size, width }) => Array.from({ "length": regs.length / width }, (_, k) => ({ "regs": regs.slice(k * width, (k + 1) * width), "offset": k * width * size }));
 
 /** A load through a pointer: the value { type, regs }. `align`: what the load says of its address. */
 export function load(w, pointer, align = 0) {
@@ -105,7 +112,9 @@ export function load(w, pointer, align = 0) {
     const regs = w.regsOf(pointer.type);
     const vector = vectorOf(pointer, offsets, Math.max(pointer.align, align));
     if (vector !== null) {
-        w.emit(`ld.${pointer.space}.v${regs.length}.${vector} {${regs.join(", ")}}, ${at(pointer, pointer.offset)};`);
+        for (const group of groupsOf(regs, vector)) {
+            w.emit(`ld.${pointer.space}.v${vector.width}.${vector.type} {${group.regs.join(", ")}}, ${at(pointer, pointer.offset + group.offset)};`);
+        }
         return { "type": pointer.type, regs };
     }
     scalarsOf(pointer.type).forEach((scalar, k) => {
@@ -129,7 +138,9 @@ export function store(w, pointer, regs, align = 0) {
     const offsets = offsetsOf(w, pointer.type, EXPLICIT.has(pointer.space));
     const vector = vectorOf(pointer, offsets, Math.max(pointer.align, align));
     if (vector !== null) {
-        w.emit(`st.${pointer.space}.v${regs.length}.${vector} ${at(pointer, pointer.offset)}, {${regs.join(", ")}};`);
+        for (const group of groupsOf(regs, vector)) {
+            w.emit(`st.${pointer.space}.v${vector.width}.${vector.type} ${at(pointer, pointer.offset + group.offset)}, {${group.regs.join(", ")}};`);
+        }
         return;
     }
     scalarsOf(pointer.type).forEach((scalar, k) => {

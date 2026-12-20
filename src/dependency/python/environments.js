@@ -13,18 +13,18 @@ import { venvPython } from "./find.js";
 const TORCH_INDEX = { "cpu": "https://download.pytorch.org/whl/cpu", "gpu": "https://download.pytorch.org/whl/cu130" };
 
 /**
- * Each framework: the modules its environment gets (keras comes with tensorflow), those the tests
- * import (`tests`, as tests/reference/ asks findPython() for them), and a script that imports
- * them and says what it found.
+ * Each framework: the modules its environment gets (keras comes with tensorflow; torchvision, whose
+ * models the zoo compares with, tests/zoo/), those the tests of tests/reference/ import (`tests`,
+ * as they ask findPython() for them), and a script that imports them and says what it found.
  */
 export const FRAMEWORKS = {
     "pytorch": {
-        "modules": ["torch", "safetensors", "numpy"],
+        "modules": ["torch", "torchvision", "safetensors", "numpy"],
         "tests": ["torch", "safetensors"],
-        "verify": `import importlib.metadata, numpy, safetensors, torch
+        "verify": `import importlib.metadata, numpy, safetensors, torch, torchvision
 gpu = torch.cuda.get_device_name(0) if torch.version.cuda and torch.cuda.is_available() else "no GPU it can use"
 build = "CUDA %s, %s" % (torch.version.cuda, gpu) if torch.version.cuda else "CPU"
-print("PyTorch %s (%s), safetensors %s, NumPy %s" % (torch.__version__, build, importlib.metadata.version("safetensors"), numpy.__version__))`
+print("PyTorch %s (%s), torchvision %s, safetensors %s, NumPy %s" % (torch.__version__, build, torchvision.__version__, importlib.metadata.version("safetensors"), numpy.__version__))`
     },
     "tensorflow": {
         "modules": ["tensorflow", "keras", "numpy"],
@@ -114,10 +114,13 @@ export function pipSteps(framework, state, gpu, os = process.platform) {
         const index = os === "darwin" ? [] : ["--index-url", TORCH_INDEX[gpu ? "gpu" : "cpu"]];
         const replace = has("torch") && gpu !== null && !state.cuda;
         if (replace) {
-            steps.push(["uninstall", "--yes", "torch"]);
+            steps.push(["uninstall", "--yes", "torch", ...(has("torchvision") ? ["torchvision"] : [])]);
         }
         if (!has("torch") || replace) {
-            steps.push(["install", ...index, "torch"]);
+            steps.push(["install", ...index, "torch", "torchvision"]);
+        } else if (!has("torchvision")) {
+            // torchvision is built for one torch: the one there is named, or pip would replace it.
+            steps.push(["install", ...index, "torchvision", `torch==${state.found.torch.split(" ")[1]}`]);
         }
         const rest = ["safetensors", "numpy"].filter((module) => !has(module));
         if (rest.length > 0) {

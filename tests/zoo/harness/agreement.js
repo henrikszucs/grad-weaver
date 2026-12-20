@@ -1,0 +1,81 @@
+// The zoo's yardstick (the plan's decision 3): a value of GradWeaver's agrees with PyTorch's where
+// its distance from PyTorch's float64 value on the CPU is within FACTOR times PyTorch's own
+// distance from it in the same arithmetic (the largest of its other runs in that precision:
+// float64 on CUDA; float32 on its CPU and on CUDA; bfloat16 under autocast), or within FLOOR. So no
+// tolerance is chosen per model, and a layer defined otherwise than PyTorch's fails by orders of
+// magnitude. Each check gives rows { what, ours, pytorch, passes } for the test's diagnostics.
+
+/** How many times PyTorch's own distance from float64 ours may be. */
+export const FACTOR = 10;
+
+/** The distance that passes whatever PyTorch's is: a few roundings of float32. */
+export const FLOOR = 1e-6;
+
+/** The largest difference of `values` from `reference`, relative to the largest of `reference`. */
+export function largestDifference(values, reference) {
+    let largest = 0;
+    let difference = 0;
+    for (let index = 0; index < reference.length; index++) {
+        largest = Math.max(largest, Math.abs(reference[index]));
+        difference = Math.max(difference, Math.abs(values[index] - reference[index]));
+    }
+    return largest === 0 ? difference : difference / largest;
+}
+
+/** The norm of the difference of `values` from `reference`, relative to the norm of `reference`. */
+export function normDifference(values, reference) {
+    let norm = 0;
+    let difference = 0;
+    for (let index = 0; index < reference.length; index++) {
+        norm += reference[index] ** 2;
+        difference += (values[index] - reference[index]) ** 2;
+    }
+    return Math.sqrt(norm === 0 ? difference : difference / norm);
+}
+
+/** A value of ours against `reference`, PyTorch's own distance the largest of `yardsticks`'. */
+export function against(what, ours, reference, yardsticks, measure) {
+    const distance = measure(ours, reference);
+    const pytorch = Math.max(0, ...yardsticks.map((values) => measure(values, reference)));
+    return { what, "ours": distance, pytorch, "passes": distance <= Math.max(FACTOR * pytorch, FLOOR) };
+}
+
+/**
+ * A run's losses, step by step: each against the largest of PyTorch's distances up to that step,
+ * since a run's losses part more as it goes, and at least `start` (PyTorch's distance in a loss
+ * before any training, as the first steps are: one step's is a sample too few).
+ */
+export function lossesAgainst(what, ours, reference, yardsticks, start = 0) {
+    const relative = (value, step) => Math.abs(value - reference[step]) / Math.max(Math.abs(reference[step]), Number.MIN_VALUE);
+    let envelope = start;
+    return ours.map((loss, step) => {
+        envelope = Math.max(envelope, ...yardsticks.map((losses) => relative(losses[step], step)));
+        const distance = relative(loss, step);
+        return { "what": `${what}, step ${step + 1}`, "ours": distance, "pytorch": envelope, "passes": distance <= Math.max(FACTOR * envelope, FLOOR) };
+    });
+}
+
+// A row as a line: what, our distance, PyTorch's, and how many times it ours is.
+const lineOf = ({ what, ours, pytorch }) => `${what}: ${ours.toExponential(2)} (PyTorch's ${pytorch.toExponential(2)}, ${pytorch === 0 ? "-" : (ours / pytorch).toFixed(2)} times)`;
+
+/** The rows' summary: the worst of each kind (the text before its first comma), as lines. */
+export function summaryOf(rows) {
+    const worst = new Map();
+    for (const row of rows) {
+        const kind = row.what.split(",")[0];
+        const ratio = row.ours / Math.max(row.pytorch, FLOOR / FACTOR);
+        if (!worst.has(kind) || ratio > worst.get(kind).ratio) {
+            worst.set(kind, { row, ratio });
+        }
+    }
+    return [...worst.values()].map(({ row }) => lineOf(row));
+}
+
+/** Fails, naming the rows that do not pass (the worst first, at most ten). */
+export function requireAgreement(rows, label) {
+    const failed = rows.filter(({ passes }) => !passes).sort((a, b) => b.ours / Math.max(b.pytorch, FLOOR) - a.ours / Math.max(a.pytorch, FLOOR));
+    if (failed.length > 0) {
+        const lines = failed.slice(0, 10).map(lineOf);
+        throw new Error(`${label}: ${failed.length} of ${rows.length} values are further from PyTorch's float64 than ${FACTOR} times PyTorch's own:\n    ${lines.join("\n    ")}`);
+    }
+}
