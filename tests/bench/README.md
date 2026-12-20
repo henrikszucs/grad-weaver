@@ -823,3 +823,31 @@ Square products on the matrix units (`matrix-products.mjs`, 2026-12-16; step 4 o
 | every shape | 219.9, 168.5 | 217.4, 182.2 | 164.6, 146.3 | 122.8, 127.0 |
 
 On `"cuda"`, whose launches in a CUDA graph cost about 1 µs, the sums of one pass do not pay, and its target takes one pass for the variance alone (`onePassSaves`). The steps by the clock (`large/large-clock.mjs`), two passes against one, three rounds alternated: ResNet-50 21.67 ms to 21.14 on `"vulkan"`, 21.36 to 21.15 on `"cuda"`; GPT-2 88.18 to 87.95 on `"vulkan"`, 85.62 to 85.87 on `"cuda"` with its sums in one pass too.
+
+### The backends hardened, 2026-12-20
+
+`2026-12-20-hardened-gpu.json` (`compare.mjs --devices gpu --runs 5 --frameworks gradweaver,pytorch`, against `2026-12-16-release-gpu.json`), at the end of [hardening the backends](../../docs/plans/done/2026-12-18-hardening-the-backends.md), on the machine above (NVIDIA's driver 621.01, Node 26.13, PyTorch 2.14.1). Milliseconds per training step:
+
+| Benchmark | `"webgpu"` | `"vulkan"` | `"cuda"` | PyTorch (CUDA) |
+| --- | ---: | ---: | ---: | ---: |
+| `mnist` | 0.71 | 0.56 | 0.51 | 1.00 |
+| `mnist-cnn` | 0.87 | 0.85 | 1.01 | 1.49 |
+| `fashion-mnist` | 0.60 | 0.47 | 0.47 | 1.21 |
+| `cifar10` | 1.28 | 0.98 | 0.91 | 1.45 |
+| `cifar10-cnn` | 1.38 | 1.37 | 1.47 | 1.75 |
+| `cifar100` | 1.17 | 0.89 | 0.97 | 1.43 |
+| `california-housing` | 0.43 | 0.28 | 0.25 | 1.15 |
+| `shakespeare` | 2.20 | 2.13 | 1.99 | 3.79 |
+
+Every GPU backend trains every benchmark faster than PyTorch. Since the release the convolutional networks are slower on `"cuda"` (`mnist-cnn` 0.81 to 1.01 ms, `cifar10-cnn` 1.33 to 1.47), and so they were before the plan: the commit before it, run back to back with this one, takes the same time (the plan's step 8).
+
+The large networks by the clock (`large/large-clock.mjs`, and `--precision none`), in milliseconds:
+
+| | bfloat16, `"cuda"` | bfloat16, `"vulkan"` | float32, `"cuda"` | float32, `"vulkan"` |
+| --- | ---: | ---: | ---: | ---: |
+| ResNet-50, batch 16, a training step | 22.1 | 21.9 | 61.3 | 49.4 |
+| ResNet-50, a prediction | 5.6 | 6.0 | 17.9 | 15.1 |
+| GPT-2 small, batch 4, a training step | 91.2 | 94.9 | 354 | 335 |
+| GPT-2 small, a prediction | 26.5 | 27.9 | 97.4 | 563 (a slow phase) |
+
+6 to 12% above those of the evening of 2026-12-17 ([the rest of the gap](../../docs/plans/done/2026-12-17-rest-of-the-gap.md), step 6), and the same as the commit before the plan the same hour: the GPU measures slower that day. On `"vulkan"`, GPT-2 small slows down for seconds at a time from about 15 to 40 s into a run (the plan's step 6, its open question 7): the float32 prediction of 563 ms fell in such a phase.
