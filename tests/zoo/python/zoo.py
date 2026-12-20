@@ -21,8 +21,10 @@ predict: { x }, step: { x, y, learningRate }, run: { x, y, batch, optimizer: { n
 "adamw", ..., schedule? }, epochs (of its batches, 1 by default) } (a y of several names: the first is the classes, the others the
 targets the port's other losses take, which the loss here makes from them), loss ("crossEntropy":
 of each sample's classes, or of each step's of a sequence, or each pixel's; "crossEntropyDice":
-that and the Dice loss of the probabilities, added; "meanSquaredError": of the values y holds),
-ignoreClass (a class that counts no loss, as PyTorch's ignore_index), precisions (those the test compares in: the runs of others are left out), changes (the
+that and the Dice loss of the probabilities, added; "meanSquaredError" and "huber" (delta): of
+the values y holds),
+ignoreClass (a class that counts no loss, as PyTorch's ignore_index), labelSmoothing (of the
+cross-entropy), precisions (those the test compares in: the runs of others are left out), changes (the
 step's changes written: { keys, a regular expression of the keys, and rows, { key: the first rows
 written of that tensor } }; all by default), generate ({ x, the prompt [1, steps], and length }: a
 language model's `written`, the tokens its write() gives after the prompt; `text`, the prompt and
@@ -82,8 +84,10 @@ def loss_of(spec, scores, y):
         scores = scores.float()
     if spec["loss"] == "meanSquaredError":
         return F.mse_loss(scores, y.to(scores.dtype))
+    if spec["loss"] == "huber":
+        return F.huber_loss(scores, y.to(scores.dtype), delta=spec.get("delta", 1.0))
     # The classes on the last axis: a sequence's steps (an image's pixels) are samples.
-    entropy = F.cross_entropy(scores.flatten(0, -2), y.long().flatten(), ignore_index=spec.get("ignoreClass", -100))
+    entropy = F.cross_entropy(scores.flatten(0, -2), y.long().flatten(), ignore_index=spec.get("ignoreClass", -100), label_smoothing=spec.get("labelSmoothing", 0.0))
     if spec["loss"] == "crossEntropy":
         return entropy
     if spec["loss"] == "crossEntropyDice":

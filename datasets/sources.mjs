@@ -167,6 +167,16 @@ export const DATASETS = {
             { "name": "beijing+pm2+5+data.zip", "bytes": 2010658, "sha256": "40cdd29c24918e855133dce280ff59779bb0b5852898e05bafcf422a4cc0a175", "urls": ["https://archive.ics.uci.edu/static/public/381/beijing+pm2+5+data.zip"] }
         ]
     },
+    "eng-fra": {
+        "title": "English-French pairs",
+        "description": "135,842 pairs of English and French sentences of the Tatoeba project, as PyTorch's tutorial of translation ships them (data.zip: data/eng-fra.txt)",
+        "page": "https://docs.pytorch.org/tutorials/intermediate/seq2seq_translation_tutorial.html",
+        "license": "CC BY 2.0 FR (Tatoeba's sentences)",
+        "cite": "The Tatoeba project, https://tatoeba.org, its pairs as selected by https://www.manythings.org/anki/ and shipped by PyTorch's tutorial \"NLP From Scratch: Translation with a Sequence to Sequence Network and Attention\"",
+        "files": [
+            { "name": "data.zip", "bytes": 2882130, "sha256": "fb317e80248faeb62dc25ef3390ae24ca34b94e276bbc5141fd8862c2200bff5", "urls": ["https://download.pytorch.org/tutorial/data.zip"] }
+        ]
+    },
     "adult": {
         "title": "Adult",
         "description": "48,842 people of the 1994 US census, 6 numbers and 8 categories each, and whether their income was above $50,000",

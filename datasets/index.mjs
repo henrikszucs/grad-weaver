@@ -16,7 +16,8 @@
 // - A series (beijing-pm25): a table, hour by hour; see series.mjs.
 // - A graph (cora): its nodes' features and classes, its edges; see graphs.mjs.
 // - The census's table (adult), see census.mjs; ratings (movielens-100k), see ratings.mjs.
-// - Text (sms-spam, tiny-shakespeare): see their loaders.
+// - Text (sms-spam, tiny-shakespeare): see their loaders; pairs for translation (eng-fra), see
+//   translation.mjs.
 // - Images whose pixels nothing here decodes (oxford-pets): their lists, see pets.mjs.
 // - A tokenizer's files (gpt2-tokenizer, clip-tokenizer, bert-tokenizer): see tokenizers.mjs.
 // - A published model's weights (gpt2, mobilenet-v3-small, efficientnet-b0, convnext-tiny, deit-tiny, bert-mini,
@@ -28,12 +29,13 @@ import { gunzip, readIdx, readRows, readTar, readZip, tableOf, textOf } from "./
 import { loadAdult } from "./census.mjs";
 import { loadCora } from "./graphs.mjs";
 import { loadMovielens100k } from "./ratings.mjs";
+import { loadEngFra } from "./translation.mjs";
 import { loadBeijingPm25 } from "./series.mjs";
 import { DATASETS } from "./sources.mjs";
 import { loadBertTokenizer, loadClipTokenizer, loadGpt2Tokenizer } from "./tokenizers.mjs";
 import { loadBertMiniWeights, loadConvnextTinyWeights, loadDeitTinyWeights, loadEfficientnetB0Weights, loadGpt2Weights, loadMobilenetV3SmallWeights, loadSmollmWeights } from "./weights.mjs";
 
-export { DATASETS, isDownloaded, loadAdult, loadBeijingPm25, loadCora, loadMovielens100k, loadOxfordPets, loadBertMiniWeights, loadBertTokenizer, loadClipTokenizer, loadConvnextTinyWeights, loadDeitTinyWeights, loadEfficientnetB0Weights, loadGpt2Tokenizer, loadGpt2Weights, loadMobilenetV3SmallWeights, loadSmollmWeights };
+export { DATASETS, isDownloaded, loadAdult, loadBeijingPm25, loadCora, loadEngFra, loadMovielens100k, loadOxfordPets, loadBertMiniWeights, loadBertTokenizer, loadClipTokenizer, loadConvnextTinyWeights, loadDeitTinyWeights, loadEfficientnetB0Weights, loadGpt2Tokenizer, loadGpt2Weights, loadMobilenetV3SmallWeights, loadSmollmWeights };
 
 // --- Tables -----------------------------------------------------------------------------------
 
@@ -254,6 +256,7 @@ export const LOADERS = {
     "tiny-shakespeare": loadTinyShakespeare,
     "beijing-pm25": loadBeijingPm25,
     "cora": loadCora,
+    "eng-fra": loadEngFra,
     "adult": loadAdult,
     "movielens-100k": loadMovielens100k,
     "oxford-pets": loadOxfordPets,

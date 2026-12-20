@@ -1015,3 +1015,17 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 | PyTorch (CPU, 8 threads) | 1.16 / 0.14 | 1.03 / 0.15 |
 
 - On the GPUs a small step costs about what PyTorch's does; predictions are faster. On the CPU, `"wasm"`'s step costs about twice PyTorch's.
+
+### The zoo's translator, 2026-12-20
+
+`2026-12-20-zoo-translator.json` (`zoo/zoo.mjs translator`), the zoo's step 11: torch.nn.Transformer of width 256, 8 heads and 3 layers each side, vocabularies of 8,000, made-up pairs of 32 tokens, batch 64, with cross-entropy and label smoothing and AdamW. Milliseconds a training step / a prediction:
+
+| | float32 | bfloat16 |
+| --- | ---: | ---: |
+| `"cuda"` | 16.49 / 4.09 | 9.14 / 2.26 |
+| `"vulkan"` | 16.36 / 4.75 | 10.04 / 3.20 |
+| `"webgpu"` | 18.73 / 5.69 | 20.40 / 7.29 |
+| PyTorch (CUDA) | 13.84 / 4.98 | 15.49 / 5.60 |
+
+- In bfloat16 `"cuda"` and `"vulkan"` train 1.54 to 1.69 times as fast as PyTorch; in float32 they take 1.18 times as long.
+- On the CPU (8 threads, batch 4), `"wasm"` takes 107 ms a step against PyTorch's 39.

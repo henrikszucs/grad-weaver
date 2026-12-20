@@ -14,6 +14,7 @@ import { mobilenetV3Small } from "../../zoo/models/mobilenet.js";
 import { resnet } from "../../zoo/models/resnet.js";
 import { recurrent, tcn } from "../../zoo/models/sequences.js";
 import { tableMlp, twoTower } from "../../zoo/models/tables.js";
+import { translator } from "../../zoo/models/translation.js";
 import { unet } from "../../zoo/models/unet.js";
 import { vit } from "../../zoo/models/vit.js";
 
@@ -110,6 +111,17 @@ const ratingSample = (gw) => (index) => ({
 });
 const SMALL_ADAMW = { "name": "adamw", "learningRate": 0.001, "epsilon": 1e-8, "weightDecay": 0.0001 };
 const smallAdamW = (gw) => new gw.optimizers.AdamW({ "learningRate": 0.001, "epsilon": 1e-8, "weightDecay": 0.0001 });
+
+// A translator of the size of a small one in use: width 256, 8 heads, 3 layers each side,
+// vocabularies of 8,000, 32 steps each.
+const TRANSLATOR = { "sourceVocabulary": 8000, "targetVocabulary": 8000, "sourceSteps": 32, "targetSteps": 32, "width": 256, "heads": 8, "layers": 3, "feedforward": 1024 };
+// A made-up pair: its source's and target's tokens from patterns (no padding), and as classes the
+// target's moved by one.
+const pairSample = (gw) => (index) => {
+    const id = (k, offset) => ((index * 32 + k) * 7919 + offset) % (TRANSLATOR.targetVocabulary - 3) + 3;
+    const tokens = (offset) => new gw.data.Tensor(Int32Array.from({ "length": 32 }, (_, k) => id(k, offset)), [32], { "dtype": "int32" });
+    return { "x": [tokens(13), tokens(29)], "y": new gw.data.Tensor(Int32Array.from({ "length": 32 }, (_, k) => id(k + 1, 29)), [32], { "dtype": "int32" }) };
+};
 
 // Made-up token ids of sample `index`: `steps` of them, the last `padding` 0 (padding), the others
 // from a pattern within the vocabulary, as zoo_reference.py makes them; and their token types, 0.
@@ -315,6 +327,18 @@ export const NETWORKS = {
         },
         "sample": ratingSample,
         "pytorch": { "model": "tables.two_tower", "options": RATINGS, "inputs": "ratings", ...RATINGS, "loss": "meanSquaredError", "optimizer": SMALL_ADAMW }
+    },
+    "translator": {
+        "title": "A translator, torch.nn.Transformer of width 256 and 3 layers each side, of pairs of 32 tokens",
+        "batch": 64,
+        "cpuBatch": 4,
+        "create": (gw, options) => {
+            const { inputs, output } = translator(gw, TRANSLATOR);
+            const loss = new gw.losses.SparseSoftmaxCrossEntropy({ "labelSmoothing": 0.1 });
+            return gw.model.create({ inputs, "outputs": [output], ...options, "losses": [loss], "optimizer": new gw.optimizers.AdamW({ "learningRate": 0.0005, "epsilon": 1e-8, "weightDecay": 0.0001 }) });
+        },
+        "sample": pairSample,
+        "pytorch": { "model": "translation.translator", "options": TRANSLATOR, "inputs": "pairs", "steps": 32, "vocabulary": TRANSLATOR.targetVocabulary, "labelSmoothing": 0.1, "optimizer": { "name": "adamw", "learningRate": 0.0005, "epsilon": 1e-8, "weightDecay": 0.0001 } }
     },
     "gpt2": {
         "title": "GPT-2 small (transformers') learning texts of 256 tokens",

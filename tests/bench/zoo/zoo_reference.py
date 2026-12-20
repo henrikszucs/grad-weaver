@@ -10,7 +10,8 @@ them (cudnn.benchmark), as training scripts of fixed shapes do. The batch stays 
     python tests/bench/zoo/zoo_reference.py <spec.json>
 
 spec.json: { networks: [{ name, batch, cpuBatch, pytorch: { model, options, inputs ("images",
-"segmentation", "tokens", "text", "series", "graph", "table" or "ratings"), shape, steps, features,
+"segmentation", "tokens", "text", "pairs", "series", "graph", "table" or "ratings"), shape, steps,
+features,
 nodes, numbers, vocabularies, users, items, padding, vocabulary, classes,
 loss (cross-entropy, "crossEntropyDice": with the Dice loss added, or "meanSquaredError"),
 optimizer } }], cases ([{ device:
@@ -82,6 +83,10 @@ def inputs_of(spec, batch):
     ids = pattern(at).reshape(batch, steps)
     if spec["inputs"] == "text":
         return [ids], pattern(at + 1).reshape(batch, steps)
+    if spec["inputs"] == "pairs":
+        # A source's and a target's tokens (patterns, no padding), the classes the target's moved by one.
+        pair = lambda at, offset: (at * 7919 + offset) % (vocabulary - 3) + 3
+        return [pair(at, 13).reshape(batch, steps), pair(at, 29).reshape(batch, steps)], pair(at + 1, 29).reshape(batch, steps)
     ids[:, steps - spec["padding"]:] = 0
     return [ids, torch.zeros_like(ids)], classes
 
@@ -100,7 +105,7 @@ def loss_of(spec, scores, y):
     last axis (a text's steps, an image's pixels, are samples), with the Dice loss added."""
     if spec.get("loss") == "meanSquaredError":
         return F.mse_loss(scores, y)
-    loss = F.cross_entropy(scores.flatten(0, -2), y.flatten())
+    loss = F.cross_entropy(scores.flatten(0, -2), y.flatten(), label_smoothing=spec.get("labelSmoothing", 0.0))
     if spec.get("loss") == "crossEntropyDice":
         # As gw.losses.Dice: 1 - 2 Σ y ŷ / (Σ y + Σ ŷ + 1e-7) over each sample, the batch's mean.
         probabilities = scores.softmax(dim=-1)
