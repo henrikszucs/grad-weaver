@@ -157,6 +157,26 @@ export const DATASETS = {
             { "name": "input.txt", "bytes": 1115394, "sha256": "86c4e6aa9db7c042ec79f339dcb96d42b0075e16b8fc2e86bf0ca57e2dc565ed", "urls": ["https://raw.githubusercontent.com/karpathy/char-rnn/6f9487a6fe5b420b7ca9afb0d7c078e37c1d1b4e/data/tinyshakespeare/input.txt"] }
         ]
     },
+    "beijing-pm25": {
+        "title": "Beijing PM2.5",
+        "description": "Beijing's air hour by hour from 2010 to 2014, 43,824 hours: PM2.5 at the US embassy, dew point, temperature, pressure, wind, snow and rain",
+        "page": "https://archive.ics.uci.edu/dataset/381/beijing+pm2+5+data",
+        "license": "CC BY 4.0",
+        "cite": "Chen, S. (2015). Beijing PM2.5 [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5JS49; Liang, X., Zou, T., Guo, B., Li, S., Zhang, H., Zhang, S., Huang, H., & Chen, S. X. (2015). Assessing Beijing's PM2.5 pollution: severity, weather impact, APEC and winter heating. Proceedings of the Royal Society A, 471(2182).",
+        "files": [
+            { "name": "beijing+pm2+5+data.zip", "bytes": 2010658, "sha256": "40cdd29c24918e855133dce280ff59779bb0b5852898e05bafcf422a4cc0a175", "urls": ["https://archive.ics.uci.edu/static/public/381/beijing+pm2+5+data.zip"] }
+        ]
+    },
+    "cora": {
+        "title": "Cora",
+        "description": "2,708 machine-learning papers, each the words of a dictionary of 1,433 it holds, and its subject of 7, with the 5,429 citations among them: a graph to classify nodes of",
+        "page": "https://linqs.org/datasets/#cora",
+        "license": "none stated; published by LINQS for research",
+        "cite": "McCallum, A. K., Nigam, K., Rennie, J., & Seymore, K. (2000). Automating the Construction of Internet Portals with Machine Learning. Information Retrieval, 3, 127-163; Sen, P., Namata, G., Bilgic, M., Getoor, L., Gallagher, B., & Eliassi-Rad, T. (2008). Collective Classification in Network Data. AI Magazine, 29(3), 93-106.",
+        "files": [
+            { "name": "cora.tgz", "bytes": 168052, "sha256": "0d4ed463d1627bb7f3e8420effe8f5545fd492ae8f88dab44ce86cee7b26d7e8", "urls": ["https://linqs-data.soe.ucsc.edu/public/lbc/cora.tgz"] }
+        ]
+    },
     "oxford-pets": {
         "title": "Oxford-IIIT Pets",
         "description": "7,349 photographs of 37 breeds of cats and dogs, each with a trimap of its pixels (pet, background, border) and its breed: images.tar.gz (JPEG) and annotations.tar.gz (the trimaps as PNG, the lists trainval.txt and test.txt), for segmentation",

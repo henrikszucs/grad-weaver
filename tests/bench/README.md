@@ -967,3 +967,21 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 - In bfloat16, `"cuda"` and `"vulkan"` train 1.14 to 1.20 times as fast as PyTorch, and predict as fast.
 - In float32 they take 1.75 to 1.92 times as long: the convolutions are 82% of the step on `"cuda"`, at 8 TFLOPS (22% of float32's peak), few channels of large images.
 - On the CPU (8 threads, batch 2), `"wasm"` takes 409 ms a step against PyTorch's 123.
+
+### The zoo's sequences, 2026-12-20
+
+`2026-12-20-zoo-sequences.json` (`zoo/zoo.mjs lstm gru tcn`), the zoo's step 8: an LSTM and a GRU of 64 units and a temporal convolutional network (6 levels of 32) forecasting from made-up series of 200 steps of 5 values, batch 32, with the mean squared error and AdamW, beside torch.nn's (cuDNN's LSTM and GRU). Milliseconds a training step / a prediction:
+
+| | LSTM | GRU | TCN |
+| --- | ---: | ---: | ---: |
+| `"cuda"`, float32 | 6.75 / 2.84 | 7.14 / 3.06 | 1.58 / 0.30 |
+| `"vulkan"`, float32 | 11.18 / 4.78 | 11.19 / 4.10 | 1.28 / 0.51 |
+| `"webgpu"`, float32 | 15.68 / 9.10 | 16.31 / 9.66 | 1.72 / 0.58 |
+| PyTorch (CUDA), float32 | 1.15 / 0.28 | 1.38 / 0.24 | 4.61 / 1.50 |
+| `"cuda"`, bfloat16 | 8.17 / 3.05 | 9.29 / 3.83 | 0.69 / 0.23 |
+| PyTorch (CUDA), bfloat16 | 2.02 / 0.62 | 2.01 / 0.59 | 6.95 / 1.41 |
+| `"wasm"` (8 threads) | 76.6 / 35.2 | 62.0 / 26.0 | 18.6 / 5.2 |
+| PyTorch (CPU, 8 threads) | 53.8 / 2.2 | 75.9 / 6.0 | 13.2 / 4.0 |
+
+- The LSTM and the GRU, unrolled (each step ops of the model), train 5 to 14 times slower than cuDNN on the GPUs: 200 steps of small dispatches, where cuDNN runs a recurrent layer as one kernel.
+- The TCN trains 2.7 to 10 times as fast as PyTorch on the GPUs, whose small convolutions wait on their launches.

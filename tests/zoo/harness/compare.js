@@ -47,12 +47,15 @@ export function compareWithPyTorch(ours, pytorch, changes, precision) {
     }
     for (const [name, { shape, values, before }] of ours.changes) {
         const { key, kernel } = pytorchKeyOf(name, ours.types, (wanted) => changes.get(REFERENCE).has(wanted));
+        // Of several keys, their tensors one after another.
         const of = (run) => {
-            const tensor = changes.get(run.name).get(key);
-            if (tensor === undefined) {
-                throw new Error(`The PyTorch side's model has no "${key}", where our weight ${name} would be.`);
+            const tensors = [key].flat().map((each) => changes.get(run.name).get(each));
+            if (tensors.includes(undefined)) {
+                throw new Error(`The PyTorch side's model has no "${[key].flat().join("\", \"")}", where our weight ${name} would be.`);
             }
-            return inOurLayout(tensor, shape, kernel);
+            const [first] = tensors;
+            const joined = tensors.length === 1 ? first : { "values": Float64Array.from(tensors.flatMap((tensor) => [...tensor.values])), "shape": [tensors.length, ...first.shape] };
+            return inOurLayout(joined, shape, kernel);
         };
         // A state that is not trained (a moving average) is a value kept, in float32 in any
         // precision: its change measured against the value it is kept with after the step.

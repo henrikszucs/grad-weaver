@@ -24,6 +24,20 @@ const kernelOrder = (rank) => (rank === 2 ? [1, 0] : [...Array.from({ "length": 
 // thirds of in_proj_weight [3 · E, E] (transposed) and of in_proj_bias, output out_proj's.
 const ATTENTION = { "query": 0, "key": 1, "value": 2 };
 
+// The recurrent layers' gates: ours, in Keras's order, are PyTorch's (GRU's r, z, n are our z, r, n).
+const GATES = { "lstm": [0, 1, 2, 3], "gru": [1, 0, 2], "simpleRnn": [0] };
+
+// A recurrent layer's weight: its kernels from PyTorch's [gates · units, inputs] (transposed, the
+// gates reordered); its bias from the input's bias (an LSTM's state bias is held at zero on the
+// PyTorch side, python/sequences.py), or of a GRU from the two, its rows.
+function recurrentKeyOf(layer, variable, type) {
+    const order = GATES[type];
+    if (variable === "bias") {
+        return { "key": type === "gru" ? [`${layer}.bias_ih_l0`, `${layer}.bias_hh_l0`] : `${layer}.bias_ih_l0`, "kernel": ["gateVectors", order] };
+    }
+    return { "key": `${layer}.${variable === "kernel" ? "weight_ih_l0" : "weight_hh_l0"}`, "kernel": ["gates", order] };
+}
+
 // GroupQueryAttention's projections, as Llama's attention holds them, Linear modules of their own
 // (and MultiHeadAttention's, as transformers' newer models hold them).
 const GROUPED = { "query": "q_proj", "key": "k_proj", "value": "v_proj", "output": "o_proj" };
@@ -32,7 +46,9 @@ const GROUPED = { "query": "q_proj", "key": "k_proj", "value": "v_proj", "output
  * The key of our weight `name` ("<layer>/<variable>", an attention's "<layer>/<projection>/
  * <variable>") in PyTorch's state_dict, and how its values there become ours: { key, kernel },
  * `kernel` "kernel", "depthwise", "rows" (the first of a longer table's), ["third", i, bias]
- * (a third of attention's projections) or false (as it is). `types` maps each layer's name to its
+ * (a third of attention's projections), ["gates", order] and ["gateVectors", order] (a
+ * recurrent layer's, its gates reordered), or false (as it is); `key` a list of keys where the
+ * weight is several of PyTorch's tensors, one after another (a GRU's two biases). `types` maps each layer's name to its
  * type (summary()); `has(key)` says whether PyTorch's side has a key, which tells a
  * MultiHeadAttention's two layouts apart (transformers' q_proj, k_proj, v_proj and o_proj, or
  * nn.MultiheadAttention's in_proj).
@@ -55,6 +71,9 @@ export function pytorchKeyOf(name, types, has = () => false) {
     const cut = name.lastIndexOf("/");
     const [layer, variable] = [name.slice(0, cut), name.slice(cut + 1)];
     const own = types.get(layer);
+    if (Object.hasOwn(GATES, own)) {
+        return recurrentKeyOf(layer, variable, own);
+    }
     if (!Object.hasOwn(NAMES, variable) || own === undefined) {
         throw new Error(`The zoo's layout knows no weight "${variable}" of a layer of type ${own} (${name}).`);
     }
@@ -77,6 +96,30 @@ export function inOurLayout({ values, shape }, ourShape, kernel) {
         result = permute(values, shape, kernelOrder(shape.length));
     } else if (kernel === "rows") {
         result = values.subarray(0, size);
+    } else if (Array.isArray(kernel) && kernel[0] === "gates") {
+        // PyTorch's [gates · units, inputs] to our [inputs, gates · units], gate by gate.
+        const order = kernel[1];
+        const [inputs, columns] = ourShape;
+        const units = columns / order.length;
+        result = new Float64Array(size);
+        order.forEach((from, gate) => {
+            for (let unit = 0; unit < units; unit++) {
+                for (let input = 0; input < inputs; input++) {
+                    result[input * columns + gate * units + unit] = values[(from * units + unit) * inputs + input];
+                }
+            }
+        });
+    } else if (Array.isArray(kernel) && kernel[0] === "gateVectors") {
+        // Vectors of gates · units one after another, each's gates reordered.
+        const order = kernel[1];
+        const length = ourShape.at(-1);
+        const units = length / order.length;
+        result = new Float64Array(size);
+        for (let vector = 0; vector < size / length; vector++) {
+            order.forEach((from, gate) => {
+                result.set(values.subarray(vector * length + from * units, vector * length + (from + 1) * units), vector * length + gate * units);
+            });
+        }
     } else if (Array.isArray(kernel)) {
         const [, third, bias] = kernel;
         const part = values.subarray(third * size, (third + 1) * size);

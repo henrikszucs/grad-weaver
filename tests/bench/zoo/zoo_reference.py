@@ -10,8 +10,9 @@ them (cudnn.benchmark), as training scripts of fixed shapes do. The batch stays 
     python tests/bench/zoo/zoo_reference.py <spec.json>
 
 spec.json: { networks: [{ name, batch, cpuBatch, pytorch: { model, options, inputs ("images",
-"segmentation", "tokens" or "text"), shape, steps, padding, vocabulary, classes, loss (cross-entropy,
-or "crossEntropyDice": with the Dice loss added), optimizer } }], cases ([{ device:
+"segmentation", "tokens", "text" or "series"), shape, steps, features, padding, vocabulary, classes,
+loss (cross-entropy, "crossEntropyDice": with the Dice loss added, or "meanSquaredError"),
+optimizer } }], cases ([{ device:
 "cuda" | "cpu", precision: "float32" | "bfloat16" }]),
 threads, steps, runs }. Prints a line of JSON per network and case: { framework, version, network,
 device, precision, batch, step, prediction } (ms), or { ..., error }.
@@ -50,6 +51,10 @@ def inputs_of(spec, batch):
     ids (a pattern, the last `padding` of each row 0) and their types; or a text's token ids (the
     pattern), whose classes are the same moved by one."""
     classes = torch.arange(batch) % spec.get("classes", 1)
+    if spec["inputs"] == "series":
+        # A series as the images' values, and a value to forecast.
+        values = torch.sin(torch.arange(batch * spec["steps"] * spec["features"], dtype=torch.float32) * 0.37)
+        return [values.reshape(batch, spec["steps"], spec["features"])], torch.sin(torch.arange(batch, dtype=torch.float32) * 0.5)[:, None]
     if spec["inputs"] in ("images", "segmentation"):
         size = math.prod(spec["shape"])
         images = torch.sin(torch.arange(batch * size, dtype=torch.float32) * 0.37).reshape(batch, *spec["shape"]).permute(0, 3, 1, 2)
@@ -77,6 +82,21 @@ def optimizer_of(settings, parameters):
     raise ValueError("unknown optimizer " + settings["name"])
 
 
+def loss_of(spec, scores, y):
+    """The loss of a network's spec: the mean squared error, or cross-entropy with the classes on the
+    last axis (a text's steps, an image's pixels, are samples), with the Dice loss added."""
+    if spec.get("loss") == "meanSquaredError":
+        return F.mse_loss(scores, y)
+    loss = F.cross_entropy(scores.flatten(0, -2), y.flatten())
+    if spec.get("loss") == "crossEntropyDice":
+        # As gw.losses.Dice: 1 - 2 Σ y ŷ / (Σ y + Σ ŷ + 1e-7) over each sample, the batch's mean.
+        probabilities = scores.softmax(dim=-1)
+        truth = F.one_hot(y, scores.shape[-1]).to(probabilities.dtype)
+        axes = tuple(range(1, scores.dim()))
+        loss = loss + (1 - 2 * (truth * probabilities).sum(axes) / (truth.sum(axes) + probabilities.sum(axes) + 1e-7)).mean()
+    return loss
+
+
 def measure(network, device, precision, steps, runs):
     spec = network["pytorch"]
     module, function = spec["model"].rsplit(".", 1)
@@ -93,16 +113,7 @@ def measure(network, device, precision, steps, runs):
         optimizer.zero_grad()
         with cast():
             scores = model(*x)
-        # The classes on the last axis: a text's steps (an image's pixels) are samples.
-        scores = scores.float()
-        loss = F.cross_entropy(scores.flatten(0, -2), y.flatten())
-        if spec.get("loss") == "crossEntropyDice":
-            # As gw.losses.Dice: 1 - 2 Σ y ŷ / (Σ y + Σ ŷ + 1e-7) over each sample, the batch's mean.
-            probabilities = scores.softmax(dim=-1)
-            truth = F.one_hot(y, scores.shape[-1]).to(probabilities.dtype)
-            axes = tuple(range(1, scores.dim()))
-            loss = loss + (1 - 2 * (truth * probabilities).sum(axes) / (truth.sum(axes) + probabilities.sum(axes) + 1e-7)).mean()
-        loss.backward()
+        loss_of(spec, scores.float(), y).backward()
         optimizer.step()
 
     def steps_in_a_row():

@@ -105,6 +105,18 @@ const EXPECTED = {
         assert.ok(data.vocabulary.startsWith("[PAD]\n"));
         assert.equal(data.tokenizer.normalizer.type, "BertNormalizer");
     },
+    "beijing-pm25": (data) => {
+        assert.equal(data.rows.length, 43824);
+        assert.deepEqual(data.columns, ["No", "year", "month", "day", "hour", "pm2.5", "DEWP", "TEMP", "PRES", "cbwd", "Iws", "Is", "Ir"]);
+        assert.deepEqual(data.rows[24], { "No": 25, "year": 2010, "month": 1, "day": 2, "hour": 0, "pm2.5": 129, "DEWP": -16, "TEMP": -4, "PRES": 1020, "cbwd": "SE", "Iws": 1.79, "Is": 0, "Ir": 0 });
+        assert.equal(data.rows.filter((row) => row["pm2.5"] === null).length, 2067);
+    },
+    "cora": (data) => {
+        assert.deepEqual([data.count, data.words.length / data.count, data.cites.length / 2, data.classes.length], [2708, 1433, 5429, 7]);
+        assert.deepEqual(data.classes, ["Case_Based", "Genetic_Algorithms", "Neural_Networks", "Probabilistic_Methods", "Reinforcement_Learning", "Rule_Learning", "Theory"]);
+        assert.deepEqual([...data.labels].reduce((counts, label) => (counts[label]++, counts), new Array(7).fill(0)), [298, 418, 818, 426, 217, 180, 351]);
+        assert.ok(data.cites.every((index) => index >= 0 && index < data.count));
+    },
     "oxford-pets": (data) => {
         assert.deepEqual([data.trainval.length, data.test.length], [3680, 3669]);
         assert.deepEqual(data.trainval[0], { "name": "Abyssinian_100", "classId": 1, "species": 1, "breedId": 1 });

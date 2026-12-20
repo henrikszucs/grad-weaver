@@ -11,6 +11,7 @@ import { gpt2 } from "../../zoo/models/gpt2.js";
 import { llama } from "../../zoo/models/llama.js";
 import { mobilenetV3Small } from "../../zoo/models/mobilenet.js";
 import { resnet } from "../../zoo/models/resnet.js";
+import { recurrent, tcn } from "../../zoo/models/sequences.js";
 import { unet } from "../../zoo/models/unet.js";
 import { vit } from "../../zoo/models/vit.js";
 
@@ -46,6 +47,20 @@ const segmentationSample = (gw, shape, classes) => (index) => {
         "y": [new gw.data.Tensor(labels, [height, width], { "dtype": "int32" }), new gw.data.Tensor(oneHot, [height, width, classes])]
     };
 };
+
+// A made-up series of `steps` and `features` (as an image's values) and a value to forecast.
+const seriesSample = (gw, steps, features) => (index) => ({
+    "x": new gw.data.Tensor(madeUp(steps * features)[index % POOL], [steps, features]),
+    "y": new gw.data.Tensor(Float32Array.of(Math.sin(index * 0.5)), [1])
+});
+
+// A forecaster of a series, trained with the mean squared error and Adam, as the zoo's tests.
+const SERIES_ADAMW = { "name": "adamw", "learningRate": 0.001, "epsilon": 1e-8, "weightDecay": 0.0001 };
+const seriesModel = (gw, { input, output }, options) => gw.model.create({
+    "inputs": [input], "outputs": [output], ...options,
+    "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.AdamW({ "learningRate": 0.001, "epsilon": 1e-8, "weightDecay": 0.0001 })
+});
+const SERIES = { "inputs": "series", "steps": 200, "features": 5, "loss": "meanSquaredError", "optimizer": SERIES_ADAMW };
 
 // Made-up token ids of sample `index`: `steps` of them, the last `padding` 0 (padding), the others
 // from a pattern within the vocabulary, as zoo_reference.py makes them; and their token types, 0.
@@ -189,6 +204,30 @@ export const NETWORKS = {
         },
         "sample": (gw) => segmentationSample(gw, [128, 128, 3], 3),
         "pytorch": { "model": "segmentation.unet", "options": { "classes": 3 }, "inputs": "segmentation", "shape": [128, 128, 3], "classes": 3, "loss": "crossEntropyDice", "optimizer": { "name": "adamw", "learningRate": 0.001, "epsilon": 1e-8, "weightDecay": 0.0001 } }
+    },
+    "lstm": {
+        "title": "An LSTM (torch.nn's, 64 units) forecasting from series of 200 steps",
+        "batch": 32,
+        "cpuBatch": 32,
+        "create": (gw, { dtype = "float32", ...options }) => seriesModel(gw, recurrent(gw, { "kind": "LSTM", "steps": 200, "features": 5, "units": 64, dtype }), options),
+        "sample": (gw) => seriesSample(gw, 200, 5),
+        "pytorch": { "model": "sequences.lstm", "options": { "features": 5, "units": 64 }, ...SERIES }
+    },
+    "gru": {
+        "title": "A GRU (torch.nn's, 64 units) forecasting from series of 200 steps",
+        "batch": 32,
+        "cpuBatch": 32,
+        "create": (gw, { dtype = "float32", ...options }) => seriesModel(gw, recurrent(gw, { "kind": "GRU", "steps": 200, "features": 5, "units": 64, dtype }), options),
+        "sample": (gw) => seriesSample(gw, 200, 5),
+        "pytorch": { "model": "sequences.gru", "options": { "features": 5, "units": 64 }, ...SERIES }
+    },
+    "tcn": {
+        "title": "A temporal convolutional network (6 levels of 32) forecasting from series of 200 steps",
+        "batch": 32,
+        "cpuBatch": 32,
+        "create": (gw, { dtype = "float32", ...options }) => seriesModel(gw, tcn(gw, { "steps": 200, "features": 5, "filters": 32, "levels": 6, "kernel": 3, dtype }), options),
+        "sample": (gw) => seriesSample(gw, 200, 5),
+        "pytorch": { "model": "sequences.tcn", "options": { "features": 5, "filters": 32, "levels": 6, "kernel": 3 }, ...SERIES }
     },
     "gpt2": {
         "title": "GPT-2 small (transformers') learning texts of 256 tokens",

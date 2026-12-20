@@ -128,3 +128,26 @@ export function readZip(bytes) {
 export function readRows(text, separator = ",") {
     return text.split(/\r?\n/).filter((line) => line.trim() !== "").map((line) => line.split(separator));
 }
+
+// A value of a table: a number if it reads as one, null for "NA" or nothing, text otherwise.
+function cell(text) {
+    const trimmed = text.trim();
+    if (trimmed === "" || trimmed === "NA") {
+        return null;
+    }
+    const number = Number(trimmed);
+    return Number.isNaN(number) ? trimmed : number;
+}
+
+/** A table, { columns, rows }, of `columns` and rows of texts: an object a row, a value a column. */
+export function tableOf(columns, rows) {
+    return {
+        columns,
+        "rows": rows.map((values) => {
+            if (values.length !== columns.length) {
+                throw new Error(`A row has ${values.length} values instead of ${columns.length}.`);
+            }
+            return Object.fromEntries(columns.map((column, index) => [column, cell(values[index])]));
+        })
+    };
+}

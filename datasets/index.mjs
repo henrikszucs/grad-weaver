@@ -13,6 +13,8 @@
 //   pixels row by row). Pixels go from 0 to maxValue.
 //   train and test are { images, labels, count }: `images` holds the pixels of one image after
 //   the other, `labels` the class of each image (both Uint8Array).
+// - A series (beijing-pm25): a table, hour by hour; see series.mjs.
+// - A graph (cora): its nodes' features and classes, its edges; see graphs.mjs.
 // - Text (sms-spam, tiny-shakespeare): see their loaders.
 // - Images whose pixels nothing here decodes (oxford-pets): their lists, see pets.mjs.
 // - A tokenizer's files (gpt2-tokenizer, clip-tokenizer, bert-tokenizer): see tokenizers.mjs.
@@ -21,36 +23,18 @@
 
 import { fileBytes, isDownloaded } from "./files.mjs";
 import { loadOxfordPets } from "./pets.mjs";
-import { gunzip, readIdx, readRows, readTar, readZip, textOf } from "./readers.mjs";
+import { gunzip, readIdx, readRows, readTar, readZip, tableOf, textOf } from "./readers.mjs";
+import { loadCora } from "./graphs.mjs";
+import { loadBeijingPm25 } from "./series.mjs";
 import { DATASETS } from "./sources.mjs";
 import { loadBertTokenizer, loadClipTokenizer, loadGpt2Tokenizer } from "./tokenizers.mjs";
 import { loadBertMiniWeights, loadConvnextTinyWeights, loadDeitTinyWeights, loadEfficientnetB0Weights, loadGpt2Weights, loadMobilenetV3SmallWeights, loadSmollmWeights } from "./weights.mjs";
 
-export { DATASETS, isDownloaded, loadOxfordPets, loadBertMiniWeights, loadBertTokenizer, loadClipTokenizer, loadConvnextTinyWeights, loadDeitTinyWeights, loadEfficientnetB0Weights, loadGpt2Tokenizer, loadGpt2Weights, loadMobilenetV3SmallWeights, loadSmollmWeights };
+export { DATASETS, isDownloaded, loadBeijingPm25, loadCora, loadOxfordPets, loadBertMiniWeights, loadBertTokenizer, loadClipTokenizer, loadConvnextTinyWeights, loadDeitTinyWeights, loadEfficientnetB0Weights, loadGpt2Tokenizer, loadGpt2Weights, loadMobilenetV3SmallWeights, loadSmollmWeights };
 
 // --- Tables -----------------------------------------------------------------------------------
 
-// A value of a table: a number if it reads as one, null for "NA" or nothing, text otherwise.
-function cell(text) {
-    const trimmed = text.trim();
-    if (trimmed === "" || trimmed === "NA") {
-        return null;
-    }
-    const number = Number(trimmed);
-    return Number.isNaN(number) ? trimmed : number;
-}
-
-function table(columns, rows) {
-    return {
-        columns,
-        "rows": rows.map((values) => {
-            if (values.length !== columns.length) {
-                throw new Error(`A row has ${values.length} values instead of ${columns.length}.`);
-            }
-            return Object.fromEntries(columns.map((column, index) => [column, cell(values[index])]));
-        })
-    };
-}
+const table = tableOf;
 
 /** 150 flowers: sepal_length, sepal_width, petal_length, petal_width (cm), species. */
 export async function loadIris(options) {
@@ -265,6 +249,8 @@ export const LOADERS = {
     "cifar100": loadCifar100,
     "sms-spam": loadSmsSpam,
     "tiny-shakespeare": loadTinyShakespeare,
+    "beijing-pm25": loadBeijingPm25,
+    "cora": loadCora,
     "oxford-pets": loadOxfordPets,
     "gpt2-tokenizer": loadGpt2Tokenizer,
     "gpt2": loadGpt2Weights,

@@ -119,6 +119,20 @@ export function planRun(options, files, categories, changedFiles = null) {
     return { "files": ordered, build, leftOut, wasmLeftOut };
 }
 
+/**
+ * The runs of node --test that `files` (a plan's) take, in order: the files of every category
+ * whose files run side by side as node --test runs them, then those of each category that limits
+ * how many of its files run at once (its `concurrency`: the zoo's, whose files each use the GPU
+ * and many threads), a run each with that limit. Each { files, concurrency }, null for no limit.
+ */
+export function runsOf(files, categories) {
+    const free = files.filter((file) => !categoryOf(file, categories)?.concurrency);
+    const limited = categories.filter((category) => category.concurrency)
+        .map((category) => ({ "files": files.filter((file) => categoryOf(file, categories) === category), "concurrency": category.concurrency }))
+        .filter((run) => run.files.length > 0);
+    return [...(free.length > 0 ? [{ "files": free, "concurrency": null }] : []), ...limited];
+}
+
 /** The lines that say what ran (`counts`: files per category) and what was left out, and how to run it. */
 export function summaryLines(plan, categories, seconds) {
     const counts = new Map();

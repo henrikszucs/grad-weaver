@@ -28,6 +28,8 @@ Every file is checked against the SHA-256 hash in [sources.mjs](sources.mjs) whe
 | `cifar100` | [CIFAR-100](https://www.cs.toronto.edu/~kriz/cifar.html) | 60,000 colour photos of 32 × 32 pixels in 100 classes, grouped into 20 superclasses | 161 MB | none stated |
 | `sms-spam` | [SMS Spam Collection](https://archive.ics.uci.edu/dataset/228/sms+spam+collection) | 5,574 text messages in English, each spam or not | 199 KB | CC BY 4.0 |
 | `tiny-shakespeare` | [Tiny Shakespeare](https://github.com/karpathy/char-rnn) | 1.1 million characters of plays by Shakespeare | 1.1 MB | public domain (the plays) |
+| `beijing-pm25` | [Beijing PM2.5](https://archive.ics.uci.edu/dataset/381/beijing+pm2+5+data) | Beijing's air hour by hour from 2010 to 2014, 43,824 hours: PM2.5, dew point, temperature, pressure, wind, snow and rain | 2.0 MB | CC BY 4.0 |
+| `cora` | [Cora](https://linqs.org/datasets/#cora) | 2,708 machine-learning papers, each the words of a dictionary of 1,433 it holds and its subject of 7, and the 5,429 citations among them: a graph | 164 KB | none stated; for research |
 | `oxford-pets` | [Oxford-IIIT Pets](https://www.robots.ox.ac.uk/~vgg/data/pets/) | 7,349 photos of 37 breeds of cats and dogs, each with a trimap of its pixels (pet, background, border), as JPEG and PNG; only on request | 774 MB | CC BY-SA 4.0; the images' copyright stays with their owners |
 
 | `gpt2-tokenizer` | [GPT-2's tokenizer](https://huggingface.co/openai-community/gpt2) | `vocab.json`, `merges.txt` and `tokenizer.json` of GPT-2's byte-pair encoding, 50,257 tokens | 2.7 MB | MIT |
@@ -92,6 +94,8 @@ CI caches `datasets/downloads/` under a key made from [sources.mjs](sources.mjs)
 - CIFAR-10 and CIFAR-100: Krizhevsky, A. (2009). *Learning Multiple Layers of Features from Tiny Images*. University of Toronto.
 - SMS Spam Collection: Almeida, T. & Hidalgo, J. (2011). SMS Spam Collection [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5CC84
 - Tiny Shakespeare: collected by Andrej Karpathy for char-rnn, https://github.com/karpathy/char-rnn
+- Beijing PM2.5: Chen, S. (2015). Beijing PM2.5 [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5JS49; Liang, X., Zou, T., Guo, B., Li, S., Zhang, H., Zhang, S., Huang, H., & Chen, S. X. (2015). Assessing Beijing's PM2.5 pollution: severity, weather impact, APEC and winter heating. Proceedings of the Royal Society A, 471(2182).
+- Cora: McCallum, A. K., Nigam, K., Rennie, J., & Seymore, K. (2000). Automating the Construction of Internet Portals with Machine Learning. Information Retrieval, 3, 127-163; and as LINQS publishes it, Sen, P., Namata, G., Bilgic, M., Getoor, L., Gallagher, B., & Eliassi-Rad, T. (2008). Collective Classification in Network Data. AI Magazine, 29(3), 93-106. https://linqs.org/datasets/#cora
 - Oxford-IIIT Pets: Parkhi, O. M., Vedaldi, A., Zisserman, A., & Jawahar, C. V. (2012). Cats and Dogs. CVPR 2012. https://www.robots.ox.ac.uk/~vgg/data/pets/
 - GPT-2's tokenizer: Radford, A., Wu, J., Child, R., Luan, D., Amodei, D., & Sutskever, I. (2019). Language Models are Unsupervised Multitask Learners. OpenAI. https://github.com/openai/gpt-2
 - GPT-2 small's weights: the same paper and repository as its tokenizer; the file is `model.safetensors` of https://huggingface.co/openai-community/gpt2

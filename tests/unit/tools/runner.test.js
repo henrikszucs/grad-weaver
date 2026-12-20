@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CATEGORIES, COVERS } from "../../categories.js";
 import { changedPicks, filesOfTarget } from "../../runner/changed.js";
-import { parseArguments, planRun, summaryLines } from "../../runner/plan.js";
+import { parseArguments, planRun, runsOf, summaryLines } from "../../runner/plan.js";
 import { listTestFiles } from "../../runner/repository.js";
 
 const FILES = [
@@ -105,4 +105,15 @@ test("every category has tests, and every target of the table names tests that e
             assert.ok(filesOfTarget(target, files).length > 0, `${entry.prefix}: ${target} names tests`);
         }
     }
+});
+
+test("runsOf: the files of a category that limits how many run at once (the zoo's) take a run of their own, after the others", () => {
+    const zoo = FILES.filter((file) => file.startsWith("zoo/"));
+    const runs = runsOf(["unit/tools/runner.test.js", ...zoo, "conformance/conformance.test.js"], CATEGORIES);
+    assert.deepEqual(runs, [
+        { "files": ["unit/tools/runner.test.js", "conformance/conformance.test.js"], "concurrency": null },
+        { "files": zoo, "concurrency": 2 }
+    ]);
+    assert.deepEqual(runsOf(["unit/tools/runner.test.js"], CATEGORIES), [{ "files": ["unit/tools/runner.test.js"], "concurrency": null }]);
+    assert.deepEqual(runsOf(zoo.slice(0, 1), CATEGORIES), [{ "files": zoo.slice(0, 1), "concurrency": 2 }]);
 });

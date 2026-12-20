@@ -90,7 +90,10 @@ export const CATEGORIES = [
         "requires": "a Python with PyTorch, torchvision, transformers and safetensors (npm run dependency -- --python pytorch), the datasets (npm run dependency -- --datasets)",
         "default": false,
         "build": false,
-        "wasm": false
+        "wasm": false,
+        // Two files at a time, after the other categories' (tests/run.js): each uses the GPU and
+        // many threads, and side by side a dozen took most of the 10 minutes a file has.
+        "concurrency": 2
     },
     {
         "name": "datasets",

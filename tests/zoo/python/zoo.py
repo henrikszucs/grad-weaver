@@ -16,12 +16,13 @@ file), step: { loss, inferenceLoss (the step's batch's loss in inference mode), 
 written, decoded }], text }.
 
 spec.json: { model ("module.function"), options (the function's), seed, inputs ("images": channels
-last, made channels first here; "tokens": as they are), arrays ({ name: { dtype, shape } }),
+last, made channels first here; "tokens" and "series": as they are), arrays ({ name: { dtype, shape } }),
 predict: { x }, step: { x, y, learningRate }, run: { x, y, batch, optimizer: { name: "sgd" |
 "adamw", ..., schedule? } } (a y of several names: the first is the classes, the others the
 targets the port's other losses take, which the loss here makes from them), loss ("crossEntropy":
 of each sample's classes, or of each step's of a sequence, or each pixel's; "crossEntropyDice":
-that and the Dice loss of the probabilities, added), precisions (those the test compares in: the runs of others are left out), changes (the
+that and the Dice loss of the probabilities, added; "meanSquaredError": of the values y holds),
+precisions (those the test compares in: the runs of others are left out), changes (the
 step's changes written: { keys, a regular expression of the keys, and rows, { key: the first rows
 written of that tensor } }; all by default), generate ({ x, the prompt [1, steps], and length }: a
 language model's `written`, the tokens its write() gives after the prompt; `text`, the prompt and
@@ -79,6 +80,8 @@ def loss_of(spec, scores, y):
     # A 16-bit model's scores in float32, as autocast takes them to a loss; float64's as they are.
     if scores.dtype in (torch.float16, torch.bfloat16):
         scores = scores.float()
+    if spec["loss"] == "meanSquaredError":
+        return F.mse_loss(scores, y.to(scores.dtype))
     # The classes on the last axis: a sequence's steps (an image's pixels) are samples.
     entropy = F.cross_entropy(scores.flatten(0, -2), y.long().flatten())
     if spec["loss"] == "crossEntropy":
