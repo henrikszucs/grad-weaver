@@ -10,8 +10,8 @@ them (cudnn.benchmark), as training scripts of fixed shapes do. The batch stays 
     python tests/bench/zoo/zoo_reference.py <spec.json>
 
 spec.json: { networks: [{ name, batch, cpuBatch, pytorch: { model, options, inputs ("images",
-"segmentation", "tokens", "text", "series" or "graph"), shape, steps, features, nodes, padding,
-vocabulary, classes,
+"segmentation", "tokens", "text", "series", "graph", "table" or "ratings"), shape, steps, features,
+nodes, numbers, vocabularies, users, items, padding, vocabulary, classes,
 loss (cross-entropy, "crossEntropyDice": with the Dice loss added, or "meanSquaredError"),
 optimizer } }], cases ([{ device:
 "cuda" | "cpu", precision: "float32" | "bfloat16" }]),
@@ -52,6 +52,13 @@ def inputs_of(spec, batch):
     ids (a pattern, the last `padding` of each row 0) and their types; or a text's token ids (the
     pattern), whose classes are the same moved by one."""
     classes = torch.arange(batch) % spec.get("classes", 1)
+    rows = torch.arange(batch, dtype=torch.int64)
+    if spec["inputs"] == "table":
+        # A row's numbers (from a sine) and each category from a pattern, as networks.mjs makes them.
+        numbers = torch.sin((rows[:, None] * spec["numbers"] + torch.arange(spec["numbers"])) * 0.37).float()
+        return [numbers] + [((rows * 7 + k) % count)[:, None] for k, count in enumerate(spec["vocabularies"])], classes
+    if spec["inputs"] == "ratings":
+        return [((rows * 13) % spec["users"])[:, None], ((rows * 29) % spec["items"])[:, None]], (rows % 5 + 1).float()[:, None]
     if spec["inputs"] == "graph":
         # A graph a sample: its nodes' features, and a class each.
         nodes, features = spec["nodes"], spec["features"]

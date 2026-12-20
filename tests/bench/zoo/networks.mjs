@@ -13,6 +13,7 @@ import { llama } from "../../zoo/models/llama.js";
 import { mobilenetV3Small } from "../../zoo/models/mobilenet.js";
 import { resnet } from "../../zoo/models/resnet.js";
 import { recurrent, tcn } from "../../zoo/models/sequences.js";
+import { tableMlp, twoTower } from "../../zoo/models/tables.js";
 import { unet } from "../../zoo/models/unet.js";
 import { vit } from "../../zoo/models/vit.js";
 
@@ -89,6 +90,26 @@ const graphModel = (gw, { input, output }, options) => gw.model.create({
     "losses": [new gw.losses.SparseSoftmaxCrossEntropy()], "optimizer": new gw.optimizers.AdamW({ "learningRate": 0.01, "epsilon": 1e-8, "weightDecay": 0.0005 })
 });
 const GRAPH_SPEC = { "inputs": "graph", "nodes": GRAPH.nodes, "features": GRAPH.features, "classes": GRAPH.classes, "optimizer": GRAPH_ADAMW };
+
+// Adult's table as the zoo's MLP takes it: 6 numbers, and 8 categories of these many values.
+const TABLE = { "numbers": 6, "vocabularies": [9, 16, 7, 15, 6, 5, 2, 42], "size": 8, "hidden": 64, "classes": 2 };
+// A made-up row of TABLE: its numbers (from a sine), each category from a pattern, and a class.
+const tableSample = (gw) => (index) => ({
+    "x": [
+        new gw.data.Tensor(Float32Array.from({ "length": TABLE.numbers }, (_, k) => Math.sin((index * TABLE.numbers + k) * 0.37)), [TABLE.numbers]),
+        ...TABLE.vocabularies.map((count, k) => new gw.data.Tensor(Int32Array.of((index * 7 + k) % count), [1], { "dtype": "int32" }))
+    ],
+    "y": new gw.data.Tensor(Int32Array.of(index % TABLE.classes), [], { "dtype": "int32" })
+});
+// MovieLens 100K's numbers of users and films, and the zoo's towers.
+const RATINGS = { "users": 943, "items": 1682, "size": 32, "hidden": 64, "out": 32 };
+// A made-up rating: a user and a film from patterns, and its stars.
+const ratingSample = (gw) => (index) => ({
+    "x": [new gw.data.Tensor(Int32Array.of((index * 13) % RATINGS.users), [1], { "dtype": "int32" }), new gw.data.Tensor(Int32Array.of((index * 29) % RATINGS.items), [1], { "dtype": "int32" })],
+    "y": new gw.data.Tensor(Float32Array.of(index % 5 + 1), [1])
+});
+const SMALL_ADAMW = { "name": "adamw", "learningRate": 0.001, "epsilon": 1e-8, "weightDecay": 0.0001 };
+const smallAdamW = (gw) => new gw.optimizers.AdamW({ "learningRate": 0.001, "epsilon": 1e-8, "weightDecay": 0.0001 });
 
 // Made-up token ids of sample `index`: `steps` of them, the last `padding` 0 (padding), the others
 // from a pattern within the vocabulary, as zoo_reference.py makes them; and their token types, 0.
@@ -272,6 +293,28 @@ export const NETWORKS = {
         "create": (gw, { dtype = "float32", ...options }) => graphModel(gw, gat(gw, { "graph": GRAPH, "heads": 8, "hidden": 8, dtype }), options),
         "sample": graphSample,
         "pytorch": { "model": "graphs.gat", "options": { "features": GRAPH.features, "heads": 8, "hidden": 8, "classes": GRAPH.classes, "sources": GRAPH.sources, "targets": GRAPH.targets }, ...GRAPH_SPEC }
+    },
+    "adult-mlp": {
+        "title": "An MLP of Adult's table (6 numbers, 8 embedded categories, two layers of 64): a small step's fixed cost",
+        "batch": 256,
+        "cpuBatch": 256,
+        "create": (gw, { dtype = "float32", ...options }) => {
+            const { inputs, output } = tableMlp(gw, { ...TABLE, dtype });
+            return gw.model.create({ inputs, "outputs": [output], ...options, "losses": [new gw.losses.SparseSoftmaxCrossEntropy()], "optimizer": smallAdamW(gw) });
+        },
+        "sample": tableSample,
+        "pytorch": { "model": "tables.table_mlp", "options": TABLE, "inputs": "table", ...TABLE, "optimizer": SMALL_ADAMW }
+    },
+    "two-tower": {
+        "title": "A two-tower recommender of MovieLens 100K's users and films: a small step's fixed cost",
+        "batch": 512,
+        "cpuBatch": 512,
+        "create": (gw, options) => {
+            const { inputs, output } = twoTower(gw, RATINGS);
+            return gw.model.create({ inputs, "outputs": [output], ...options, "losses": [new gw.losses.MeanSquaredError()], "optimizer": smallAdamW(gw) });
+        },
+        "sample": ratingSample,
+        "pytorch": { "model": "tables.two_tower", "options": RATINGS, "inputs": "ratings", ...RATINGS, "loss": "meanSquaredError", "optimizer": SMALL_ADAMW }
     },
     "gpt2": {
         "title": "GPT-2 small (transformers') learning texts of 256 tokens",

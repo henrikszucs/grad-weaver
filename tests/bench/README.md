@@ -1000,3 +1000,18 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 | PyTorch (CPU, 8 threads) | 6.54 / 2.87 | 36.83 / 9.10 |
 
 - On the GPUs GradWeaver takes 5 to 8 times PyTorch's time: the sums by index (`indexAdd.listed`) are 89% of the GCN's step on `"cuda"`, 3.4 ms of its 3.5 ms prediction (two sums of 19,000 rows).
+
+### The zoo's small networks, 2026-12-20
+
+`2026-12-20-zoo-tables.json` (`zoo/zoo.mjs adult-mlp two-tower`), the zoo's step 10: a small step's fixed cost. An MLP of Adult's table (6 numbers, 8 embedded categories, two layers of 64; batch 256) and a two-tower recommender of MovieLens 100K's users and films (embeddings of 32, towers of 64 and 32; batch 512), made-up rows, with AdamW. Milliseconds a training step / a prediction:
+
+| | MLP of a table | two towers |
+| --- | ---: | ---: |
+| `"cuda"`, float32 | 1.85 / 0.11 | 1.28 / 0.05 |
+| `"vulkan"`, float32 | 2.10 / 0.22 | 1.38 / 0.13 |
+| `"webgpu"`, float32 | 2.28 / 0.40 | 1.63 / 0.25 |
+| PyTorch (CUDA), float32 | 2.06 / 0.30 | 1.13 / 0.20 |
+| `"wasm"` (8 threads) | 2.37 / 0.15 | 2.19 / 0.23 |
+| PyTorch (CPU, 8 threads) | 1.16 / 0.14 | 1.03 / 0.15 |
+
+- On the GPUs a small step costs about what PyTorch's does; predictions are faster. On the CPU, `"wasm"`'s step costs about twice PyTorch's.
