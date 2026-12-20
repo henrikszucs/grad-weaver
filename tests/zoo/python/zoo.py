@@ -15,8 +15,8 @@ predictions, step: { loss, inferenceLoss (the step's batch's loss in inference m
 losses }] }.
 
 spec.json: { model ("module.function"), options (the function's), seed, inputs ("images": channels
-last, made channels first here), arrays ({ name: { dtype, shape } }), predict: { x }, step: { x, y,
-learningRate }, run: { x, y, batch, optimizer: { name: "sgd" | "adamw", ... } }, loss
+last, made channels first here; "tokens": as they are), arrays ({ name: { dtype, shape } }), predict: { x }, step: { x, y,
+learningRate }, run: { x, y, batch, optimizer: { name: "sgd" | "adamw", ..., schedule? } }, loss
 ("crossEntropy"), precisions (those the test compares in: the runs of others are left out) }.
 
 A batch normalization keeps the batch's variance in its moving average in GradWeaver (Keras's),
@@ -27,6 +27,7 @@ be, from the count of values the layer normalized (the plan's "Where it stands")
 import copy
 import importlib
 import json
+import math
 import os
 import sys
 
@@ -52,6 +53,12 @@ def model_inputs(spec, x, dtype, device):
     return x.contiguous().to(device=device, dtype=dtype if x.is_floating_point() else x.dtype)
 
 
+def inputs_of(folder, spec, names, dtype, device, rows=slice(None)):
+    """The model's inputs: the arrays `names` (one name, or a list of them, one per input), their
+    samples `rows`."""
+    return [model_inputs(spec, array(folder, spec, name)[rows], dtype, device) for name in (names if isinstance(names, list) else [names])]
+
+
 def loss_of(spec, scores, y):
     # A 16-bit model's scores in float32, as autocast takes them to a loss; float64's as they are.
     if scores.dtype in (torch.float16, torch.bfloat16):
@@ -61,13 +68,31 @@ def loss_of(spec, scores, y):
     raise ValueError("unknown loss " + spec["loss"])
 
 
+def cosine_rate(schedule, step):
+    """GradWeaver's CosineDecay (as Keras's): a line from initialLearningRate to warmupTarget over
+    warmupSteps, then half a cosine from it down to alpha of it over decaySteps."""
+    initial, decay, alpha = schedule["initialLearningRate"], schedule["decaySteps"], schedule.get("alpha", 0)
+    target, warmup = schedule.get("warmupTarget"), schedule.get("warmupSteps", 0)
+    cosine = lambda rate, done: rate * ((1 - alpha) * 0.5 * (1 + math.cos(math.pi * done)) + alpha)
+    if target is None:
+        return cosine(initial, min(step, decay) / decay)
+    at = min(step, warmup + decay)
+    return (target - initial) * (at / warmup) + initial if at < warmup else cosine(target, (at - warmup) / decay)
+
+
 def optimizer_of(settings, parameters):
+    """The optimizer of `settings`, and its scheduler, or None: a `schedule` (cosine) in place of a
+    learning rate, as GradWeaver's takes one."""
+    schedule = settings.get("schedule")
+    rate = 1.0 if schedule else settings["learningRate"]
     if settings["name"] == "sgd":
-        return torch.optim.SGD(parameters, lr=settings["learningRate"], momentum=settings.get("momentum", 0))
-    if settings["name"] == "adamw":
+        optimizer = torch.optim.SGD(parameters, lr=rate, momentum=settings.get("momentum", 0))
+    elif settings["name"] == "adamw":
         betas = (settings.get("beta1", 0.9), settings.get("beta2", 0.999))
-        return torch.optim.AdamW(parameters, lr=settings["learningRate"], betas=betas, eps=settings["epsilon"], weight_decay=settings["weightDecay"])
-    raise ValueError("unknown optimizer " + settings["name"])
+        optimizer = torch.optim.AdamW(parameters, lr=rate, betas=betas, eps=settings["epsilon"], weight_decay=settings["weightDecay"])
+    else:
+        raise ValueError("unknown optimizer " + settings["name"])
+    return optimizer, (torch.optim.lr_scheduler.LambdaLR(optimizer, lambda step: cosine_rate(schedule, step)) if schedule else None)
 
 
 def runs_here(precisions):
@@ -122,12 +147,12 @@ def step_changes(model, initial, counts):
 def compare(folder, spec, start, name, dtype, cast, device):
     model = copy.deepcopy(start).to(device=device, dtype=dtype)
     model.eval()
-    x = model_inputs(spec, array(folder, spec, spec["step"]["x"]), dtype, device)
+    x = inputs_of(folder, spec, spec["step"]["x"], dtype, device)
     y = array(folder, spec, spec["step"]["y"]).to(device)
     with torch.no_grad(), autocast(device, cast):
-        predictions = model(model_inputs(spec, array(folder, spec, spec["predict"]["x"]), dtype, device))
+        predictions = model(*inputs_of(folder, spec, spec["predict"]["x"], dtype, device))
         # The loss of the step's batch in inference mode: what a model imported from ONNX trains from.
-        inference_loss = loss_of(spec, model(x), y).item()
+        inference_loss = loss_of(spec, model(*x), y).item()
     predictions = predictions.double().cpu().flatten().tolist()
 
     initial = {key: value.detach().clone().cpu() for key, value in start.state_dict().items()}
@@ -136,7 +161,7 @@ def compare(folder, spec, start, name, dtype, cast, device):
     optimizer = torch.optim.SGD(model.parameters(), lr=spec["step"]["learningRate"])
     optimizer.zero_grad()
     with autocast(device, cast):
-        scores = model(x)
+        scores = model(*x)
     loss = loss_of(spec, scores, y)
     loss.backward()
     optimizer.step()
@@ -149,19 +174,20 @@ def compare(folder, spec, start, name, dtype, cast, device):
     model = copy.deepcopy(start).to(device=device, dtype=dtype)
     model.train()
     run = spec["run"]
-    optimizer = optimizer_of(run["optimizer"], model.parameters())
-    xs = array(folder, spec, run["x"])
+    optimizer, scheduler = optimizer_of(run["optimizer"], model.parameters())
     ys = array(folder, spec, run["y"])
     losses = []
-    for begin in range(0, xs.shape[0], run["batch"]):
-        x = model_inputs(spec, xs[begin:begin + run["batch"]], dtype, device)
+    for begin in range(0, ys.shape[0], run["batch"]):
+        x = inputs_of(folder, spec, run["x"], dtype, device, slice(begin, begin + run["batch"]))
         y = ys[begin:begin + run["batch"]].to(device)
         optimizer.zero_grad()
         with autocast(device, cast):
-            scores = model(x)
+            scores = model(*x)
         loss = loss_of(spec, scores, y)
         loss.backward()
         optimizer.step()
+        if scheduler is not None:
+            scheduler.step()
         losses.append(loss.item())
     return {"name": name, "predictions": predictions, "step": step, "losses": losses}
 
@@ -170,7 +196,7 @@ def export_onnx(folder, spec, start):
     """The model in inference mode as PyTorch's current exporter writes it (dynamo, one file, the
     batch a dimension of its own): model.onnx, for gw.model.import()."""
     model = copy.deepcopy(start).eval()
-    example = model_inputs(spec, array(folder, spec, spec["predict"]["x"])[:2], torch.float32, "cpu")
+    [example] = inputs_of(folder, spec, spec["predict"]["x"], torch.float32, "cpu", slice(0, 2))
     batch = torch.export.Dim("batch")
     torch.onnx.export(model, (example,), os.path.join(folder, "model.onnx"), dynamo=True, input_names=["x"], dynamic_shapes={"x": {0: batch}}, external_data=False, verbose=False)
 

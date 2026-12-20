@@ -4,6 +4,7 @@
 // model (tests/zoo/python/) that zoo_reference.py times beside it. Free of Node, so that a page
 // imports it. Each step of the zoo's plan adds its network (docs/plans/2026-12-20-model-zoo.md).
 
+import { bertClassifier } from "../../zoo/models/bert.js";
 import { efficientnetB0 } from "../../zoo/models/efficientnet.js";
 import { mobilenetV3Small } from "../../zoo/models/mobilenet.js";
 import { resnet } from "../../zoo/models/resnet.js";
@@ -24,6 +25,19 @@ const imageSample = (gw, shape, classes) => (index) => ({
     "x": new gw.data.Tensor(madeUp(shape.reduce((a, b) => a * b, 1))[index % POOL], shape),
     "y": new gw.data.Tensor(Int32Array.of(index % classes), [], { "dtype": "int32" })
 });
+
+// Made-up token ids of sample `index`: `steps` of them, the last `padding` 0 (padding), the others
+// from a pattern within the vocabulary, as zoo_reference.py makes them; and their token types, 0.
+const tokenSample = (gw, steps, padding, vocabulary, classes) => (index) => {
+    const ids = Int32Array.from({ "length": steps }, (_, k) => (k < steps - padding ? ((index * steps + k) * 7919 + 13) % (vocabulary - 1000) + 1000 : 0));
+    return {
+        "x": [new gw.data.Tensor(ids, [steps], { "dtype": "int32" }), new gw.data.Tensor(new Int32Array(steps), [steps], { "dtype": "int32" })],
+        "y": new gw.data.Tensor(Int32Array.of(index % classes), [], { "dtype": "int32" })
+    };
+};
+
+// BERT-base's sizes (Devlin et al., 2019), as transformers' BertConfig names them and as the port does.
+const BERT_BASE = { "vocab_size": 30522, "hidden_size": 768, "num_hidden_layers": 12, "num_attention_heads": 12, "intermediate_size": 3072, "max_position_embeddings": 512 };
 
 /**
  * Each network: `title`; `batch` and `cpuBatch`, the samples of a step on a GPU and on a CPU;
@@ -73,5 +87,19 @@ export const NETWORKS = {
         },
         "sample": (gw) => imageSample(gw, [224, 224, 3], 1000),
         "pytorch": { "model": "vision.efficientnet_b0", "options": { "classes": 1000 }, "inputs": "images", "shape": [224, 224, 3], "classes": 1000, "optimizer": { "name": "adamw", "learningRate": 0.0003, "epsilon": 1e-8, "weightDecay": 0.01 } }
+    },
+    "bert-base": {
+        "title": "BERT-base (transformers') classifying texts of 128 tokens, 16 of them padding",
+        "batch": 32,
+        "cpuBatch": 2,
+        "create": (gw, options) => {
+            const { inputs, output } = bertClassifier(gw, { "steps": 128, "width": 768, "layers": 12, "heads": 12, "inner": 3072, "classes": 2 });
+            return gw.model.create({
+                inputs, "outputs": [output], ...options,
+                "losses": [new gw.losses.SparseSoftmaxCrossEntropy()], "optimizer": new gw.optimizers.AdamW({ "learningRate": 0.00002, "epsilon": 1e-8, "weightDecay": 0.01 })
+            });
+        },
+        "sample": (gw) => tokenSample(gw, 128, 16, 30522, 2),
+        "pytorch": { "model": "text.bert_classifier", "options": { "classes": 2, "config": BERT_BASE, "attention": "sdpa" }, "inputs": "tokens", "steps": 128, "padding": 16, "vocabulary": 30522, "classes": 2, "optimizer": { "name": "adamw", "learningRate": 0.00002, "epsilon": 1e-8, "weightDecay": 0.01 } }
     }
 };

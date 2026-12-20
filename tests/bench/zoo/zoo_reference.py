@@ -42,6 +42,19 @@ def warmed(run, device, seconds=3):
         timed(run, device)
 
 
+def inputs_of(spec, batch):
+    """Made-up inputs of `batch` samples, as zoo.mjs's networks make them: images (from a sine,
+    channels first), or token ids (a pattern, the last `padding` of each row 0) and their types."""
+    if spec["inputs"] == "images":
+        size = math.prod(spec["shape"])
+        return [torch.sin(torch.arange(batch * size, dtype=torch.float32) * 0.37).reshape(batch, *spec["shape"]).permute(0, 3, 1, 2)]
+    steps, padding, vocabulary = spec["steps"], spec["padding"], spec["vocabulary"]
+    at = torch.arange(batch * steps, dtype=torch.int64)
+    ids = ((at * 7919 + 13) % (vocabulary - 1000) + 1000).reshape(batch, steps)
+    ids[:, steps - padding:] = 0
+    return [ids, torch.zeros_like(ids)]
+
+
 def optimizer_of(settings, parameters):
     if settings["name"] == "sgd":
         return torch.optim.SGD(parameters, lr=settings["learningRate"], momentum=settings.get("momentum", 0))
@@ -57,11 +70,7 @@ def measure(network, device, precision, steps, runs):
     torch.manual_seed(0)
     model = getattr(importlib.import_module(module), function)(spec["options"]).to(device)
     batch = network["batch"] if device == "cuda" else network["cpuBatch"]
-    size = math.prod(spec["shape"])
-    x = torch.sin(torch.arange(batch * size, dtype=torch.float32) * 0.37).reshape(batch, *spec["shape"])
-    if spec["inputs"] == "images":
-        x = x.permute(0, 3, 1, 2)
-    x = x.contiguous().to(device)
+    x = [tensor.contiguous().to(device) for tensor in inputs_of(spec, batch)]
     y = (torch.arange(batch) % spec["classes"]).to(device)
     optimizer = optimizer_of(spec["optimizer"], model.parameters())
     cast = lambda: torch.autocast(device_type=device, dtype=torch.bfloat16, enabled=precision == "bfloat16")
@@ -69,7 +78,7 @@ def measure(network, device, precision, steps, runs):
     def step():
         optimizer.zero_grad()
         with cast():
-            scores = model(x)
+            scores = model(*x)
         F.cross_entropy(scores.float(), y).backward()
         optimizer.step()
 
@@ -79,7 +88,7 @@ def measure(network, device, precision, steps, runs):
 
     def predict():
         with torch.no_grad(), cast():
-            model(x)
+            model(*x)
 
     def twenty_predictions():
         for _ in range(20):

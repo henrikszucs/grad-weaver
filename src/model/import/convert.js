@@ -37,10 +37,23 @@ export function permute(values, shape, order) {
 
 // A conversion: { keys, expected(shape) -> the shape of each key's tensor for a weight of
 // `shape`, values(tensors, shape) -> { values, dtype } }; tensors are { values, dtype } in the
-// order of keys.
+// order of keys. It may have fits(found, needed), where a tensor's shape may differ from the
+// expected one (default: the same), and needs(needed), that shape in words for the message.
 
 /** The tensor `key` as it is. */
 export const as = (key) => ({ "keys": [key], "expected": (shape) => [shape], "values": ([tensor]) => tensor });
+
+/**
+ * The first rows of the tensor `key`, a table of at least as many rows of the weight's width: a
+ * published model's positions (GPT-2's 1024, BERT's 512) for a model of fewer steps.
+ */
+export const firstRows = (key) => ({
+    "keys": [key],
+    "expected": (shape) => [shape],
+    "fits": (found, needed) => found.length === needed.length && found[0] >= needed[0] && found.slice(1).every((length, axis) => length === needed[axis + 1]),
+    "needs": (needed) => `[${needed[0]} or more, ${needed.slice(1).join(", ")}]`,
+    "values": ([tensor], shape) => ({ "values": tensor.values.subarray(0, shape.reduce((product, length) => product * length, 1)), "dtype": tensor.dtype })
+});
 
 /** A weight the file holds as codes and a scale per channel (a quantized export). */
 export const dequantized = (codes, scale) => ({

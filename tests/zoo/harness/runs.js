@@ -7,10 +7,14 @@ import gw from "../../../src/index.js";
 
 const DTYPES = new Map([[Float32Array, "float32"], [Float64Array, "float64"], [Int32Array, "int32"]]);
 
+// An array, { values, shape }, or each of a list of them (the inputs of a model of several), made
+// by `make`.
+const each = (arrays, make) => (Array.isArray(arrays) ? arrays.map(make) : make(arrays));
+
 // The data's float arrays in float64, for a model in float64: { predict, step, run } of { x, y }.
 function inFloat64(data) {
     const wide = ({ values, shape }) => ({ "values": values instanceof Float32Array ? Float64Array.from(values) : values, shape });
-    return Object.fromEntries(Object.entries(data).map(([part, arrays]) => [part, Object.fromEntries(Object.entries(arrays).map(([name, array]) => [name, wide(array)]))]));
+    return Object.fromEntries(Object.entries(data).map(([part, arrays]) => [part, Object.fromEntries(Object.entries(arrays).map(([name, array]) => [name, each(array, wide)]))]));
 }
 
 // A tensor of an array, { values, shape }.
@@ -22,18 +26,21 @@ function sampleOf({ values, shape }, index) {
     return new gw.data.Tensor(values.slice(index * size, (index + 1) * size), shape.slice(1), { "dtype": DTYPES.get(values.constructor) });
 }
 
-// A dataset of the samples of `x` and `y`, in their order, in batches of `batch`.
+// A dataset of the samples of `x` (one array, or one an input) and `y`, in their order, in batches.
 function datasetOf({ x, y }, batch) {
-    const sample = async (index) => ({ "x": sampleOf(x, index), "y": sampleOf(y, index) });
+    const sample = async (index) => ({ "x": each(x, (array) => sampleOf(array, index)), "y": sampleOf(y, index) });
     const dataset = new gw.data.Dataset(sample, { batch });
-    dataset.add(...Array.from({ "length": x.shape[0] }, (_, index) => index));
+    dataset.add(...Array.from({ "length": y.shape[0] }, (_, index) => index));
     return dataset;
 }
 
+// The learning rate of a run's optimizer: a number, or its `schedule` (CosineDecay's options).
+const rateOf = ({ learningRate, schedule }) => (schedule ? new gw.optimizers.schedules.CosineDecay(schedule) : learningRate);
+
 // The optimizers a run may take, from its settings (as python/zoo.py makes PyTorch's).
 const OPTIMIZERS = {
-    "sgd": ({ learningRate, momentum = 0 }) => new gw.optimizers.SGD({ learningRate, momentum }),
-    "adamw": ({ learningRate, beta1 = 0.9, beta2 = 0.999, epsilon, weightDecay }) => new gw.optimizers.AdamW({ learningRate, beta1, beta2, epsilon, weightDecay })
+    "sgd": (settings) => new gw.optimizers.SGD({ "learningRate": rateOf(settings), "momentum": settings.momentum ?? 0 }),
+    "adamw": ({ beta1 = 0.9, beta2 = 0.999, epsilon, weightDecay, ...rate }) => new gw.optimizers.AdamW({ "learningRate": rateOf(rate), beta1, beta2, epsilon, weightDecay })
 };
 
 // The model's weights by name, each { shape, values } in float64: the masters, where a weight has
@@ -75,13 +82,13 @@ export async function runOn(resource, { make, initial, data: given, spec, precis
     const model = await make({ ...options, "optimizer": new gw.optimizers.SGD({ "learningRate": spec.step.learningRate }) }, { dtype });
     try {
         await model.importWeights(initial, { "layout": "pytorch" });
-        const input = tensorOf(data.predict.x);
-        const output = await model.predict(input);
-        result.predictions = Float64Array.from(await output.data());
-        input.dispose();
-        output.dispose();
+        const input = each(data.predict.x, tensorOf);
+        // Of several inputs, predict() gives every output: the model's one is the first.
+        const outputs = [await model.predict(input)].flat();
+        result.predictions = Float64Array.from(await outputs[0].data());
+        [input, outputs].flat().forEach((tensor) => tensor.dispose());
         const before = await weightsOf(model);
-        [result.loss] = await lossesOf(model, data.step, data.step.x.shape[0]);
+        [result.loss] = await lossesOf(model, data.step, data.step.y.shape[0]);
         const after = await weightsOf(model);
         result.changes = new Map([...after].map(([name, { shape, values }]) => {
             const was = before.get(name).values;

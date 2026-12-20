@@ -1,0 +1,33 @@
+{
+    "date": "2026-12-20T18:50:59.798Z",
+    "options": {
+        "names": [
+            "bert-base"
+        ],
+        "backends": [
+            "webgpu"
+        ],
+        "engines": [
+            "chromium"
+        ],
+        "batches": 20,
+        "runs": 3,
+        "warmUp": 8,
+        "threads": 8,
+        "headed": false,
+        "limit": 20
+    },
+    "results": [
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.72",
+            "network": "bert-base",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 32,
+            "stage": null,
+            "step": 193.98499999977648,
+            "prediction": 62.72874999977648
+        }
+    ]
+}

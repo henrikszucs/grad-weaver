@@ -19,6 +19,7 @@ const HUB = "https://huggingface.co";
 const GPT2 = `${HUB}/openai-community/gpt2/resolve/607a30d783dfa663caf39e06633721c8d4cfcd7e/`;
 const CLIP = `${HUB}/openai/clip-vit-base-patch32/resolve/3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268/`;
 const BERT = `${HUB}/google-bert/bert-base-uncased/resolve/86b5e0934494bd15c9632b12f734a8a67f723594/`;
+const BERT_MINI = `${HUB}/google/bert_uncased_L-4_H-256_A-4/resolve/387825ce42dbb39b87911cdf8e383ee3b25184f8/`;
 // torchvision's published weights, whose names hold the start of their SHA-256.
 const TORCHVISION = "https://download.pytorch.org/models/";
 const FASHION_MIRRORS = [
@@ -220,6 +221,18 @@ export const DATASETS = {
         "onRequest": true,
         "files": [
             { "name": "efficientnet_b0_rwightman-7f5810bc.pth", "bytes": 21444401, "sha256": "7f5810bc96def8f7552d5b7e68d53c4786f81167d28291b21c0d90e1fca14934", "urls": [`${TORCHVISION}efficientnet_b0_rwightman-7f5810bc.pth`] }
+        ]
+    },
+    "bert-mini": {
+        "title": "BERT-Mini's weights",
+        "description": "Google's BERT-Mini (uncased; 4 layers, width 256, 4 heads), 11 million parameters in float32, as a PyTorch file and its config.json; BERT's uncased vocabulary is bert-tokenizer's",
+        "page": "https://huggingface.co/google/bert_uncased_L-4_H-256_A-4",
+        "license": "Apache-2.0",
+        "cite": "Turc, I., Chang, M.-W., Lee, K., & Toutanova, K. (2019). Well-Read Students Learn Better: On the Importance of Pre-training Compact Models. arXiv:1908.08962",
+        "onRequest": true,
+        "files": [
+            { "name": "config.json", "bytes": 383, "sha256": "61716a972c73e9cc1d6f1165e27e577c1f4012a3cc480e431f427a78d5071ece", "urls": [`${BERT_MINI}config.json`] },
+            { "name": "pytorch_model.bin", "bytes": 45088961, "sha256": "01671831dfec6818302153919efbfd6ee4ad91dd9fba7f3649bdd6cb7b0f16e4", "urls": [`${BERT_MINI}pytorch_model.bin`] }
         ]
     }
 };

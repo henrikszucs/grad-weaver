@@ -7,25 +7,41 @@
 import { permute } from "../../../src/model/import/convert.js";
 
 // Each kind of variable's name in PyTorch's modules.
-const NAMES = { "kernel": "weight", "bias": "bias", "gamma": "weight", "beta": "bias", "movingMean": "running_mean", "movingVariance": "running_var", "embeddings": "weight", "scale": "weight" };
+const NAMES = { "kernel": "weight", "bias": "bias", "gamma": "weight", "beta": "bias", "movingMean": "running_mean", "movingVariance": "running_var", "embeddings": "weight", "scale": "weight", "positions": "weight" };
 
 // The layers whose kernel is a Linear's [out, in] or a convolution's [out, in, ...size] (a
 // transposed one's [in, out, ...size], which comes to the same: ours is [...size, out, in]).
 const KERNELS = new Set(["dense", "conv1d", "conv2d", "conv3d", "conv1dTranspose", "conv2dTranspose", "conv3dTranspose"]);
 
-// The axes of PyTorch's kernel in our order: axis i of ours is axis order[i] of PyTorch's.
-const kernelOrder = (rank) => (rank === 2 ? [1, 0] : [...Array.from({ "length": rank - 2 }, (_, axis) => axis + 2), 1, 0]);
-
 // A depthwise convolution's kernel: PyTorch's [channels · multiplier, 1, ...size] is [channels,
 // multiplier, ...size] (its outputs channel by channel), ours [...size, channels, multiplier].
 const DEPTHWISE = new Set(["depthwiseConv1d", "depthwiseConv2d"]);
 
+// The axes of PyTorch's kernel in our order: axis i of ours is axis order[i] of PyTorch's.
+const kernelOrder = (rank) => (rank === 2 ? [1, 0] : [...Array.from({ "length": rank - 2 }, (_, axis) => axis + 2), 1, 0]);
+
+// MultiHeadAttention's projections, as nn.MultiheadAttention holds them: query, key and value the
+// thirds of in_proj_weight [3 · E, E] (transposed) and of in_proj_bias, output out_proj's.
+const ATTENTION = { "query": 0, "key": 1, "value": 2 };
+
 /**
- * The key of our weight `name` ("<layer>/<variable>") in PyTorch's state_dict, and whether its
- * values there are a kernel in PyTorch's layout: { key, kernel }. `types` maps each layer's name
- * to its type (summary()).
+ * The key of our weight `name` ("<layer>/<variable>", an attention's "<layer>/<projection>/
+ * <variable>") in PyTorch's state_dict, and how its values there become ours: { key, kernel },
+ * `kernel` "kernel", "depthwise", "rows" (the first of a longer table's), ["third", i, bias]
+ * (a third of attention's projections) or false (as it is). `types` maps each layer's name to its
+ * type (summary()).
  */
 export function pytorchKeyOf(name, types) {
+    const parts = name.split("/");
+    const projected = parts.length >= 3 && types.get(parts.slice(0, -2).join("/")) === "multiHeadAttention";
+    if (projected) {
+        const [projection, variable] = parts.slice(-2);
+        const module = parts.slice(0, -2).join("/");
+        if (projection === "output") {
+            return { "key": `${module}.out_proj.${variable === "kernel" ? "weight" : "bias"}`, "kernel": variable === "kernel" && "kernel" };
+        }
+        return { "key": `${module}.in_proj_${variable === "kernel" ? "weight" : "bias"}`, "kernel": ["third", ATTENTION[projection], variable === "bias"] };
+    }
     const cut = name.lastIndexOf("/");
     const [layer, variable] = [name.slice(0, cut), name.slice(cut + 1)];
     const type = types.get(layer);
@@ -33,15 +49,15 @@ export function pytorchKeyOf(name, types) {
         throw new Error(`The zoo's layout knows no weight "${variable}" of a layer of type ${type} (${name}).`);
     }
     const kernel = variable === "kernel" ? (KERNELS.has(type) && "kernel") || (DEPTHWISE.has(type) && "depthwise") || false : false;
-    return { "key": `${layer}.${NAMES[variable]}`, kernel };
+    return { "key": `${layer}.${NAMES[variable]}`, "kernel": type === "positionEmbedding" ? "rows" : kernel };
 }
 
 /**
  * The values of `tensor` (PyTorch's, its values a Float64Array) in the layout of our weight of
- * `shape`, as importWeights() converts them: a kernel's axes in our order (`kernel` "kernel" or
- * "depthwise", pytorchKeyOf()'s); anything else as it is.
+ * `shape`, as importWeights() converts them, by `kernel` (pytorchKeyOf()'s).
  */
 export function inOurLayout({ values, shape }, ourShape, kernel) {
+    const size = ourShape.reduce((product, length) => product * length, 1);
     let result = values;
     if (kernel === "depthwise") {
         const rank = ourShape.length;
@@ -49,8 +65,14 @@ export function inOurLayout({ values, shape }, ourShape, kernel) {
         result = permute(values, split, [...Array.from({ "length": rank - 2 }, (_, axis) => axis + 2), 0, 1]);
     } else if (kernel === "kernel") {
         result = permute(values, shape, kernelOrder(shape.length));
+    } else if (kernel === "rows") {
+        result = values.subarray(0, size);
+    } else if (Array.isArray(kernel)) {
+        const [, third, bias] = kernel;
+        const part = values.subarray(third * size, (third + 1) * size);
+        result = bias ? part : permute(part, [ourShape[1], ourShape[0]], [1, 0]);
     }
-    if (result.length !== ourShape.reduce((product, length) => product * length, 1)) {
+    if (result.length !== size) {
         throw new Error(`PyTorch's tensor of shape [${shape}] does not fit our weight of shape [${ourShape}].`);
     }
     return result;

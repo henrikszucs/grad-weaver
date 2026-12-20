@@ -65,12 +65,12 @@ function fitOf(built, weights, file, layout, names) {
     const used = new Set([...conversions.values()].flatMap(({ keys }) => keys));
     const extra = [...entries.keys()].filter((key) => !used.has(key) && !consumed(key));
     let mismatch = null;
-    for (const [name, { keys, expected }] of conversions) {
+    for (const [name, { keys, expected, fits = sameShape, needs = formatShape }] of conversions) {
         const { shape } = weights.get(name);
         expected(shape).forEach((needed, index) => {
             const found = entries.get(keys[index]).shape;
-            if (mismatch === null && !sameShape(found, needed)) {
-                mismatch = `importWeights(): variable "${name}" has shape ${formatShape(shape)} in this model, so "${keys[index]}" needs shape ${formatShape(needed)}${layout === "pytorch" ? " in PyTorch's layout" : ""}, but has ${formatShape(found)} in the file.`;
+            if (mismatch === null && !fits(found, needed)) {
+                mismatch = `importWeights(): variable "${name}" has shape ${formatShape(shape)} in this model, so "${keys[index]}" needs shape ${needs(needed)}${layout === "pytorch" ? " in PyTorch's layout" : ""}, but has ${formatShape(found)} in the file.`;
             }
         });
     }

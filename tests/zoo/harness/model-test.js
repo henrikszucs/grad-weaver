@@ -21,11 +21,13 @@ import { runOn } from "./runs.js";
  * datasets/sources.mjs); `spec`, the PyTorch side's (python/zoo.py); `data()`, the batches, {
  * predict: { x }, step: { x, y }, run: { x, y } } of { values, shape } (an async function: it reads
  * the datasets); `make(options, { dtype })`, the port as a model (runs.js); `loss()`, its loss;
- * `onnx`, whether the model also comes in through PyTorch's ONNX export; and `known`, the cases
+ * `onnx`, whether the model also comes in through PyTorch's ONNX export; `known`, the cases
  * recorded in the zoo's plan, [{ backend (all where not given), precision, what, factor, reason }]
- * (withKnown() of agreement.js), whose rows are reported each time.
+ * (withKnown() of agreement.js), whose rows are reported each time; and `float64` false for a
+ * model of integer inputs (token ids), which compile.precision "float64" does not make calculate
+ * in float64 (the plan's open question 7): it is compared in float32 and bfloat16.
  */
-export async function modelTest(title, { needs, spec, data, make, loss, onnx = false, known = [] }) {
+export async function modelTest(title, { needs, spec, data, make, loss, onnx = false, known = [], float64 = true }) {
     const missing = [];
     for (const name of needs) {
         if (!(await isDownloaded(name))) {
@@ -39,15 +41,28 @@ export async function modelTest(title, { needs, spec, data, make, loss, onnx = f
     const label = title.split(" (")[0];
     test(title, { skip }, async (context) => {
         const batches = await data();
-        const arrays = { "predict-x": batches.predict.x, "step-x": batches.step.x, "step-y": batches.step.y, "run-x": batches.run.x, "run-y": batches.run.y };
+        // The arrays for the PyTorch side, by name, and the spec naming them: a part's inputs
+        // "<part>-x" (or "<part>-x0", "<part>-x1", ... of several), its classes "<part>-y".
+        const arrays = {};
+        const named = {};
+        for (const part of ["predict", "step", "run"]) {
+            const inputs = [batches[part].x].flat();
+            const names = inputs.map((_, index) => (Array.isArray(batches[part].x) ? `${part}-x${index}` : `${part}-x`));
+            inputs.forEach((array, index) => { arrays[names[index]] = array; });
+            named[part] = { ...spec[part], "x": Array.isArray(batches[part].x) ? names : names[0] };
+            if (batches[part].y) {
+                arrays[`${part}-y`] = batches[part].y;
+                named[part].y = `${part}-y`;
+            }
+        }
         const backends = await zooBackends();
-        const pytorch = runPyTorch({ ...spec, "precisions": precisionsOf(backends), onnx }, arrays);
+        const pytorch = runPyTorch({ ...spec, ...named, "precisions": precisionsOf(backends), onnx }, arrays);
         const changes = await pytorchChanges(pytorch);
         for (const { backend, options, "skip": absent } of backends) {
             await context.test(`on "${backend}"`, { "skip": absent }, async (each) => {
                 const resource = await gw.backend.addResource({ backend, options });
                 try {
-                    for (const precision of precisionsOn(backend)) {
+                    for (const precision of precisionsOn(backend).filter((each) => float64 || each !== "float64")) {
                         const ours = await runOn(resource, { make, "initial": pytorch.initial, "data": batches, spec, precision });
                         const cases = known.filter((entry) => entry.precision === precision && (entry.backend ?? backend) === backend);
                         const rows = withKnown(compareWithPyTorch(ours, pytorch, changes, precision), cases);

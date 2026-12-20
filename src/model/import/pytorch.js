@@ -7,7 +7,7 @@
 // where the file has no key of the Embedding's (GPT-2's `lm_head.weight` for `wte.weight`).
 
 import { TIED } from "../../layers/layer.js";
-import { as, at, blocks, kernel, stacked, summed, vectorBlocks } from "./convert.js";
+import { as, at, blocks, firstRows, kernel, stacked, summed, vectorBlocks } from "./convert.js";
 
 // nn.Linear and the convolutions: a kernel and a bias.
 const projection = (module) => ({ "kernel": kernel(at(module, "weight")), "bias": as(at(module, "bias")) });
@@ -69,6 +69,8 @@ const LAYOUTS = {
     "groupNormalization": affine,
     "rmsNormalization": (module) => ({ "scale": as(at(module, "weight")) }),
     "embedding": (module) => ({ "embeddings": as(at(module, "weight")) }),
+    // An nn.Embedding of positions, of which a model of fewer steps takes the first rows.
+    "positionEmbedding": (module) => ({ "positions": firstRows(at(module, "weight")) }),
     "multiHeadAttention": (module, suffix, has) => attention(module, has),
     "simpleRnn": (module, suffix) => recurrent(module, suffix, "simpleRnn"),
     "lstm": (module, suffix) => recurrent(module, suffix, "lstm"),

@@ -113,6 +113,10 @@ const EXPECTED = {
     "efficientnet-b0": (data) => {
         assert.equal(data.pth.length, 21444401);
         assert.deepEqual([...data.pth.subarray(0, 2)], [0x50, 0x4b]);
+    },
+    "bert-mini": (data) => {
+        assert.equal(data.bin.length, 45088961);
+        assert.deepEqual([data.config.hidden_size, data.config.num_hidden_layers, data.config.num_attention_heads, data.config.vocab_size], [256, 4, 4, 30522]);
     }
 };
 

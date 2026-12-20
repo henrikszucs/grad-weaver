@@ -179,3 +179,15 @@ test("importWeights() with PyTorch's layout names a layer it has no layout for, 
     model.dispose();
     gru.dispose();
 });
+
+test("importWeights() with PyTorch's layout: a PositionEmbedding takes the first rows of a longer table of positions, and refuses a shorter one", async () => {
+    // A published model's table of positions (BERT's 512 rows, GPT-2's 1024) for fewer steps.
+    const tokens = new L.Input({ "shape": [3, 2] });
+    const model = await create([tokens], new L.PositionEmbedding({ "name": "positions" }).connect(tokens));
+    const table = Array.from({ "length": 5 * 2 }, (_, index) => index / 10);
+    await model.importWeights(await fileOf({ "positions.weight": [[5, 2], table] }), { "layout": "pytorch" });
+    assert.deepEqual(Array.from((await weightsOf(model))["positions/positions"]), table.slice(0, 6).map(Math.fround));
+    await assert.rejects(model.importWeights(await fileOf({ "positions.weight": [[2, 2], table.slice(0, 4)] }), { "layout": "pytorch" }), /"positions\.weight" needs shape \[3 or more, 2\] in PyTorch's layout, but has \[2, 2\]/);
+    await assert.rejects(model.importWeights(await fileOf({ "positions.weight": [[5, 3], table.concat(table).slice(0, 15)] }), { "layout": "pytorch" }), /needs shape \[3 or more, 2\]/);
+    model.dispose();
+});

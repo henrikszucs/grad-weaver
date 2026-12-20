@@ -142,13 +142,13 @@ test("every planned command has a form a script can run where it may run, and su
 });
 
 test("the pip commands of the environments: PyTorch's own index, CUDA builds where there is a GPU", () => {
-    assert.deepEqual(pipSteps("pytorch", null, null, "linux"), [["install", "--index-url", "https://download.pytorch.org/whl/cpu", "torch", "torchvision"], ["install", "safetensors", "numpy"]]);
-    const cpuBuild = { "found": { "torch": "torch 2.9.0+cpu", "torchvision": "torchvision 0.24.0+cpu", "safetensors": "x", "numpy": "y" }, "cuda": false };
+    assert.deepEqual(pipSteps("pytorch", null, null, "linux"), [["install", "--index-url", "https://download.pytorch.org/whl/cpu", "torch", "torchvision"], ["install", "safetensors", "numpy", "transformers==5.27.1"]]);
+    const cpuBuild = { "found": { "torch": "torch 2.9.0+cpu", "torchvision": "torchvision 0.24.0+cpu", "safetensors": "x", "numpy": "y", "transformers": "z" }, "cuda": false };
     assert.deepEqual(pipSteps("pytorch", cpuBuild, null, "linux"), []);
     assert.deepEqual(pipSteps("pytorch", cpuBuild, "RTX", "win32"), [["uninstall", "--yes", "torch", "torchvision"], ["install", "--index-url", "https://download.pytorch.org/whl/cu130", "torch", "torchvision"]]);
     assert.deepEqual(pipSteps("pytorch", null, null, "darwin")[0], ["install", "torch", "torchvision"]);
     // torchvision added beside the torch there, which is named so that pip keeps it.
-    const withoutVision = { "found": { "torch": "torch 2.9.0+cpu", "safetensors": "x", "numpy": "y" }, "cuda": false };
+    const withoutVision = { "found": { "torch": "torch 2.9.0+cpu", "safetensors": "x", "numpy": "y", "transformers": "z" }, "cuda": false };
     assert.deepEqual(pipSteps("pytorch", withoutVision, null, "linux"), [["install", "--index-url", "https://download.pytorch.org/whl/cpu", "torchvision", "torch==2.9.0+cpu"]]);
     assert.deepEqual(pipSteps("tensorflow", null, "RTX", "linux"), [["install", "tensorflow[and-cuda]"]]);
     assert.deepEqual(pipSteps("tensorflow", null, "RTX", "win32"), [["install", "tensorflow"]]);

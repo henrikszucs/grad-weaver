@@ -39,29 +39,34 @@ export async function stepTime(model, network, batch, { batches, runs, warmUp = 
 
 /** The ms of a prediction of a batch on `resource` of `backend`. */
 export async function predictionTime(model, network, batch, resource, backend) {
-    // The batch: the made-up samples' inputs one after another.
+    // The batch: the made-up samples' inputs one after another, of each input (a sample's x is a
+    // tensor, or one per input).
     const samples = Array.from({ "length": batch }, (_, index) => network.sample(gw)(index));
-    const values = await Promise.all(samples.map(({ x }) => x.data()));
-    const shape = [batch, ...samples[0].x.shape];
-    const joined = new values[0].constructor(values.reduce((size, each) => size + each.length, 0));
-    values.reduce((at, each) => (joined.set(each, at), at + each.length), 0);
-    const { dtype } = samples[0].x;
-    samples.forEach(({ x, y }) => [x, y].forEach((tensor) => tensor.dispose()));
-    const onHost = new gw.data.Tensor(joined, shape, { dtype });
+    const inputs = [samples[0].x].flat().length;
+    const onHost = [];
+    for (let input = 0; input < inputs; input++) {
+        const parts = samples.map(({ x }) => [x].flat()[input]);
+        const values = await Promise.all(parts.map((part) => part.data()));
+        const joined = new values[0].constructor(values.reduce((size, each) => size + each.length, 0));
+        values.reduce((at, each) => (joined.set(each, at), at + each.length), 0);
+        onHost.push(new gw.data.Tensor(joined, [batch, ...parts[0].shape], { "dtype": parts[0].dtype }));
+    }
+    samples.forEach(({ x, y }) => [x, y].flat().forEach((tensor) => tensor.dispose()));
     const gpu = PROBED.has(backend);
-    const input = gpu ? await onHost.to(resource) : onHost;
+    const placed = gpu ? await Promise.all(onHost.map((tensor) => tensor.to(resource))) : onHost;
+    const input = inputs === 1 ? placed[0] : placed;
     const { device } = getResource(resource);
     const probe = gpu ? device.allocate(device.byteLength("float32", 1)) : null;
     const once = async () => {
-        const output = await model.predict(input);
+        const output = [await model.predict(input)].flat();
         if (gpu) {
-            output.dispose();
+            output.forEach((tensor) => tensor.dispose());
             const read = device.read(probe, "float32", 1);
             await device.submit();
             await read;
         } else {
-            await output.data();
-            output.dispose();
+            await output[0].data();
+            output.forEach((tensor) => tensor.dispose());
         }
     };
     for (const start = performance.now(); performance.now() - start < 3000;) {
@@ -77,8 +82,8 @@ export async function predictionTime(model, network, batch, resource, backend) {
     }
     if (gpu) {
         device.free(probe);
-        input.dispose();
+        placed.forEach((tensor) => tensor.dispose());
     }
-    onHost.dispose();
+    onHost.forEach((tensor) => tensor.dispose());
     return Math.min(...times);
 }

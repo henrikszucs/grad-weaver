@@ -15,3 +15,9 @@ export const loadMobilenetV3SmallWeights = async (options) => ({ "pth": await fi
 
 /** EfficientNet-B0's weights, torchvision's: { pth }, the bytes of the PyTorch file (21 MB). */
 export const loadEfficientnetB0Weights = async (options) => ({ "pth": await fileBytes("efficientnet-b0", "efficientnet_b0_rwightman-7f5810bc.pth", options) });
+
+/** BERT-Mini's weights, Google's: { bin, config }, the PyTorch file's bytes (45 MB) and its config.json parsed. */
+export const loadBertMiniWeights = async (options) => ({
+    "bin": await fileBytes("bert-mini", "pytorch_model.bin", options),
+    "config": JSON.parse(new TextDecoder().decode(await fileBytes("bert-mini", "config.json", options)))
+});

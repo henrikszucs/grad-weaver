@@ -896,3 +896,19 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 - PyTorch trains both 3.0 to 3.6 times as fast in float32, and 2.3 to 3.3 times in bfloat16 on `"cuda"` and `"vulkan"`. Its predictions are 1.1 to 1.3 times as fast.
 - Most of the gap is the depthwise convolutions' kernel gradient, which runs directly (`conv2dKernelGradient.direct`): an invocation per weight, each summing over the whole batch and image. That is 76 of 119 ms of GPU in MobileNetV3's step on `"cuda"`, and 216 of 315 in EfficientNet's.
 - On the CPU (8 threads, batches of 8 and 4), `"wasm"` takes 148 and 405 ms a step against PyTorch's 58 and 174.
+
+### The zoo's BERT, 2026-12-20
+
+`2026-12-20-zoo-bert.json` (`zoo/zoo.mjs bert-base`) and `2026-12-20-zoo-bert-browser.json`, the zoo's step 4: BERT-base classifying texts of 128 tokens (16 of them padding), batch 32, beside transformers' with PyTorch's scaled dot-product attention. Milliseconds a training step / a prediction:
+
+| | float32 | bfloat16 |
+| --- | ---: | ---: |
+| `"cuda"` | 201.2 / 63.4 | 67.4 / 19.4 |
+| `"vulkan"` | 190.8 / 61.0 | 68.6 / 19.7 |
+| `"webgpu"` in Node (Dawn) | 190.7 / 62.6 | 198.6 / 67.6 |
+| `"webgpu"` in Chromium | 194.0 / 62.7 | |
+| PyTorch (CUDA) | 143.9 / 46.5 | 67.0 / 19.9 |
+
+- In bfloat16, `"cuda"` and `"vulkan"` train and predict at PyTorch's pace.
+- In float32 they take 1.33 to 1.40 times as long, the float32 products that the faster-than-PyTorch plan tracks.
+- On the CPU (8 threads, batch 2), `"wasm"` takes 2.1 s a step against PyTorch's 0.52.
