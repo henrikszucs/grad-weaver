@@ -11,6 +11,7 @@ import { gpt2 } from "../../zoo/models/gpt2.js";
 import { llama } from "../../zoo/models/llama.js";
 import { mobilenetV3Small } from "../../zoo/models/mobilenet.js";
 import { resnet } from "../../zoo/models/resnet.js";
+import { unet } from "../../zoo/models/unet.js";
 import { vit } from "../../zoo/models/vit.js";
 
 // Made-up samples' values, a few of each shape made once and taken in turn: steady, of both signs,
@@ -29,6 +30,22 @@ const imageSample = (gw, shape, classes) => (index) => ({
     "x": new gw.data.Tensor(madeUp(shape.reduce((a, b) => a * b, 1))[index % POOL], shape),
     "y": new gw.data.Tensor(Int32Array.of(index % classes), [], { "dtype": "int32" })
 });
+
+// A made-up image of `shape` [height, width, channels] and a class of `classes` for each of its
+// pixels (a pattern, as zoo_reference.py makes them), as the classes and one-hot, the targets of
+// a segmentation's cross-entropy and Dice loss.
+const segmentationSample = (gw, shape, classes) => (index) => {
+    const [height, width] = shape;
+    const labels = Int32Array.from({ "length": height * width }, (_, k) => (index + 7 * k) % classes);
+    const oneHot = new Float32Array(labels.length * classes);
+    labels.forEach((label, k) => {
+        oneHot[k * classes + label] = 1;
+    });
+    return {
+        "x": new gw.data.Tensor(madeUp(shape.reduce((a, b) => a * b, 1))[index % POOL], shape),
+        "y": [new gw.data.Tensor(labels, [height, width], { "dtype": "int32" }), new gw.data.Tensor(oneHot, [height, width, classes])]
+    };
+};
 
 // Made-up token ids of sample `index`: `steps` of them, the last `padding` 0 (padding), the others
 // from a pattern within the vocabulary, as zoo_reference.py makes them; and their token types, 0.
@@ -158,6 +175,20 @@ export const NETWORKS = {
         "create": (gw, { dtype = "float32", ...options }) => visionModel(gw, vit(gw, { "classes": 1000, "size": [224, 224], dtype }), options),
         "sample": (gw) => imageSample(gw, [224, 224, 3], 1000),
         "pytorch": { "model": "vision.vit", "options": { "classes": 1000, "size": 224, "config": DEIT_TINY, "attention": "sdpa" }, "inputs": "images", "shape": [224, 224, 3], "classes": 1000, "optimizer": VISION_ADAMW }
+    },
+    "unet": {
+        "title": "A U-Net (as its paper describes it) segmenting images of 128 x 128 into 3 classes",
+        "batch": 16,
+        "cpuBatch": 2,
+        "create": (gw, { dtype = "float32", ...options }) => {
+            const { input, outputs } = unet(gw, { "classes": 3, "size": [128, 128], dtype });
+            return gw.model.create({
+                "inputs": [input], outputs, ...options,
+                "losses": [new gw.losses.SparseSoftmaxCrossEntropy(), new gw.losses.Dice()], "optimizer": new gw.optimizers.AdamW({ "learningRate": 0.001, "epsilon": 1e-8, "weightDecay": 0.0001 })
+            });
+        },
+        "sample": (gw) => segmentationSample(gw, [128, 128, 3], 3),
+        "pytorch": { "model": "segmentation.unet", "options": { "classes": 3 }, "inputs": "segmentation", "shape": [128, 128, 3], "classes": 3, "loss": "crossEntropyDice", "optimizer": { "name": "adamw", "learningRate": 0.001, "epsilon": 1e-8, "weightDecay": 0.0001 } }
     },
     "gpt2": {
         "title": "GPT-2 small (transformers') learning texts of 256 tokens",

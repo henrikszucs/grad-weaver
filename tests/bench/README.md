@@ -951,3 +951,19 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 - ConvNeXt-Tiny trains 4.4 to 4.9 times as long as PyTorch in float32, 7.2 to 8.0 times in bfloat16. The depthwise convolutions' kernel gradient (`conv2dKernelGradient.direct`) is 820 of the 1,052 ms of GPU of a float32 step on `"cuda"` (`large-profile.mjs`'s count, on the zoo's network); without it, the step would take about PyTorch's time.
 - DeiT-tiny takes 1.22 to 1.37 times as long as PyTorch to train. `"vulkan"`'s float32 prediction of it took 623 ms in this run and 91 ms timed alone: NVIDIA's Vulkan driver's slow phases.
 - On the CPU (8 threads, batches of 2 and 4), `"wasm"` takes 917 and 555 ms a step against PyTorch's 174 and 88.
+
+### The zoo's U-Net, 2026-12-20
+
+`2026-12-20-zoo-unet.json` (`zoo/zoo.mjs unet`) and `2026-12-20-zoo-unet-browser.json`, the zoo's step 7: the U-Net of `tests/zoo/python/segmentation.py` (widths 32 to 512) segmenting made-up images of 128 × 128 into 3 classes, batch 16, with cross-entropy and the Dice loss and AdamW. Milliseconds a training step / a prediction:
+
+| | float32 | bfloat16 |
+| --- | ---: | ---: |
+| `"cuda"` | 43.5 / 13.8 | 14.5 / 4.3 |
+| `"vulkan"` | 39.7 / 13.3 | 13.9 / 4.3 |
+| `"webgpu"` in Node | 40.4 / 13.1 | 41.2 / 13.7 |
+| `"webgpu"` in Chromium | 40.9 / 13.3 | |
+| PyTorch (CUDA) | 22.7 / 6.7 | 16.6 / 4.5 |
+
+- In bfloat16, `"cuda"` and `"vulkan"` train 1.14 to 1.20 times as fast as PyTorch, and predict as fast.
+- In float32 they take 1.75 to 1.92 times as long: the convolutions are 82% of the step on `"cuda"`, at 8 TFLOPS (22% of float32's peak), few channels of large images.
+- On the CPU (8 threads, batch 2), `"wasm"` takes 409 ms a step against PyTorch's 123.

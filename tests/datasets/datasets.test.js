@@ -105,6 +105,11 @@ const EXPECTED = {
         assert.ok(data.vocabulary.startsWith("[PAD]\n"));
         assert.equal(data.tokenizer.normalizer.type, "BertNormalizer");
     },
+    "oxford-pets": (data) => {
+        assert.deepEqual([data.trainval.length, data.test.length], [3680, 3669]);
+        assert.deepEqual(data.trainval[0], { "name": "Abyssinian_100", "classId": 1, "species": 1, "breedId": 1 });
+        assert.equal(new Set([...data.trainval, ...data.test].map(({ classId }) => classId)).size, 37);
+    },
     // PyTorch files: zip archives ("PK"), as torch.save() writes them.
     "mobilenet-v3-small": (data) => {
         assert.equal(data.pth.length, 10306551);

@@ -29,11 +29,15 @@ function sampleOf({ values, shape }, index) {
     return new gw.data.Tensor(values.slice(index * size, (index + 1) * size), shape.slice(1), { "dtype": DTYPES.get(values.constructor) });
 }
 
-// A dataset of the samples of `x` (one array, or one an input) and `y`, in their order, in batches.
+// The samples in arrays (one, or a list of them): the first's first axis.
+const countOf = (arrays) => [arrays].flat()[0].shape[0];
+
+// A dataset of the samples of `x` (one array, or one an input) and `y` (one, or one a loss), in
+// their order, in batches.
 function datasetOf({ x, y }, batch) {
-    const sample = async (index) => ({ "x": each(x, (array) => sampleOf(array, index)), "y": sampleOf(y, index) });
+    const sample = async (index) => ({ "x": each(x, (array) => sampleOf(array, index)), "y": each(y, (array) => sampleOf(array, index)) });
     const dataset = new gw.data.Dataset(sample, { batch });
-    dataset.add(...Array.from({ "length": y.shape[0] }, (_, index) => index));
+    dataset.add(...Array.from({ "length": countOf(y) }, (_, index) => index));
     return dataset;
 }
 
@@ -100,10 +104,12 @@ async function decodedAlong(model, text, prompt) {
     return values;
 }
 
-// The losses of one epoch of training `model` on `data`, batch by batch.
+// The losses of one epoch of training `model` on `data`, batch by batch: of a model of several
+// losses their sum, as the PyTorch side adds them (each weighs 1).
 async function lossesOf(model, data, batch) {
     const losses = [];
-    await model.fit(datasetOf(data, batch), { "epochs": 1, "callbacks": { "onBatchEnd": (_, logs) => void losses.push(logs.losses[0]) } });
+    const onBatchEnd = (_, logs) => void losses.push(logs.losses.reduce((sum, loss) => sum + loss, 0));
+    await model.fit(datasetOf(data, batch), { "epochs": 1, "callbacks": { onBatchEnd } });
     return losses;
 }
 
@@ -146,7 +152,7 @@ export async function runOn(resource, { make, load = importAll, initial, data: g
             result.decoded = await decodedAlong(model, spec.generate.text, data.generate.x.values.length);
         }
         const before = await weightsOf(model, chosen);
-        [result.loss] = await lossesOf(model, data.step, data.step.y.shape[0]);
+        [result.loss] = await lossesOf(model, data.step, countOf(data.step.y));
         const after = await weightsOf(model, chosen);
         result.changes = new Map([...after].map(([name, { shape, values }]) => {
             const was = before.get(name).values;

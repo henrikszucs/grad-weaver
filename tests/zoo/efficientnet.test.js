@@ -1,7 +1,7 @@
 // EfficientNet-B0 as torchvision builds it, ported (models/efficientnet.js), with torchvision's
 // published ImageNet weights and a new last layer of 100 scores (PyTorch's initialization, seeded),
 // beside torchvision's own on CIFAR-100's images made twice as large (64 x 64, ImageNet's
-// normalization): the predictions of 16 test images, one training step of SGD, and 30 steps of
+// normalization): the predictions of 16 test images, one training step of SGD, and 15 steps of
 // fine-tuning with AdamW, in float64, float32 and bfloat16 (harness/model-test.js); and the same
 // model through PyTorch's ONNX export and gw.model.import(): its predictions, and its fine-tuning
 // from inference mode. Dropout and stochastic depth at 0, since a step that draws cannot be compared.
@@ -15,7 +15,8 @@ import { modelTest } from "./harness/model-test.js";
 import { efficientnetB0 } from "./models/efficientnet.js";
 
 const BATCH = 32;
-const STEPS = 30;
+// A run of 15 steps: the zoo's heaviest files run side by side within the runner's 10 minutes each.
+const STEPS = 15;
 
 await modelTest("EfficientNet-B0 (torchvision's, its published weights) predicts, takes a training step and fine-tunes as PyTorch's, also through ONNX", {
     "needs": ["cifar100", "efficientnet-b0"],

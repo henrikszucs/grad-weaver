@@ -18,8 +18,10 @@ written, decoded }], text }.
 spec.json: { model ("module.function"), options (the function's), seed, inputs ("images": channels
 last, made channels first here; "tokens": as they are), arrays ({ name: { dtype, shape } }),
 predict: { x }, step: { x, y, learningRate }, run: { x, y, batch, optimizer: { name: "sgd" |
-"adamw", ..., schedule? } }, loss ("crossEntropy": of each sample's classes, or of each step's of a
-sequence), precisions (those the test compares in: the runs of others are left out), changes (the
+"adamw", ..., schedule? } } (a y of several names: the first is the classes, the others the
+targets the port's other losses take, which the loss here makes from them), loss ("crossEntropy":
+of each sample's classes, or of each step's of a sequence, or each pixel's; "crossEntropyDice":
+that and the Dice loss of the probabilities, added), precisions (those the test compares in: the runs of others are left out), changes (the
 step's changes written: { keys, a regular expression of the keys, and rows, { key: the first rows
 written of that tensor } }; all by default), generate ({ x, the prompt [1, steps], and length }: a
 language model's `written`, the tokens its write() gives after the prompt; `text`, the prompt and
@@ -56,6 +58,11 @@ def array(folder, spec, name):
     return torch.from_numpy(values.reshape(info["shape"]))
 
 
+def classes_of(folder, spec, names, rows=slice(None)):
+    """The classes, an array of `names` (one name, or a list whose first it is), its samples `rows`."""
+    return array(folder, spec, names[0] if isinstance(names, list) else names)[rows]
+
+
 def model_inputs(spec, x, dtype, device):
     if spec["inputs"] == "images":
         x = x.permute(0, 3, 1, 2)
@@ -72,9 +79,18 @@ def loss_of(spec, scores, y):
     # A 16-bit model's scores in float32, as autocast takes them to a loss; float64's as they are.
     if scores.dtype in (torch.float16, torch.bfloat16):
         scores = scores.float()
+    # The classes on the last axis: a sequence's steps (an image's pixels) are samples.
+    entropy = F.cross_entropy(scores.flatten(0, -2), y.long().flatten())
     if spec["loss"] == "crossEntropy":
-        # The classes on the last axis: a sequence's steps are samples, as many as their classes.
-        return F.cross_entropy(scores.flatten(0, -2), y.long().flatten())
+        return entropy
+    if spec["loss"] == "crossEntropyDice":
+        # As gw.losses.Dice (Keras's): 1 - 2 Σ y ŷ / (Σ y + Σ ŷ + 1e-7) over each sample's values,
+        # the mean over the batch.
+        probabilities = scores.softmax(dim=-1)
+        truth = F.one_hot(y.long(), scores.shape[-1]).to(probabilities.dtype)
+        axes = tuple(range(1, scores.dim()))
+        dice = 1 - 2 * (truth * probabilities).sum(axes) / (truth.sum(axes) + probabilities.sum(axes) + 1e-7)
+        return entropy + dice.mean()
     raise ValueError("unknown loss " + spec["loss"])
 
 
@@ -162,7 +178,7 @@ def compare(folder, spec, start, name, dtype, cast, device, text):
     model = copy.deepcopy(start).to(device=device, dtype=dtype)
     model.eval()
     x = inputs_of(folder, spec, spec["step"]["x"], dtype, device)
-    y = array(folder, spec, spec["step"]["y"]).to(device)
+    y = classes_of(folder, spec, spec["step"]["y"]).to(device)
     with torch.no_grad(), autocast(device, cast):
         predictions = model(*inputs_of(folder, spec, spec["predict"]["x"], dtype, device))
         # The loss of the step's batch in inference mode: what a model imported from ONNX trains from.
@@ -196,7 +212,7 @@ def compare(folder, spec, start, name, dtype, cast, device, text):
     model.train()
     run = spec["run"]
     optimizer, scheduler = optimizer_of(run["optimizer"], model.parameters())
-    ys = array(folder, spec, run["y"])
+    ys = classes_of(folder, spec, run["y"])
     losses = []
     for begin in range(0, ys.shape[0], run["batch"]):
         x = inputs_of(folder, spec, run["x"], dtype, device, slice(begin, begin + run["batch"]))

@@ -151,7 +151,7 @@ export const COVERS = [
     { "prefix": "src/activations/", "run": ["unit/layers", "unit/compiler", "unit/model"] },
     { "prefix": "src/initializers/", "run": ["unit/layers", "unit/model", "reference/keras-initializers.test.js"] },
     { "prefix": "src/regularizers/", "run": ["unit/training", "unit/layers", "unit/model", "reference/keras-regularizers.test.js"] },
-    { "prefix": "src/losses/", "run": ["unit/training", "unit/compiler", "unit/model", "reference/keras-losses.test.js"] },
+    { "prefix": "src/losses/", "run": ["unit/training", "unit/compiler", "unit/model", "reference/keras-losses.test.js", "zoo"] },
     { "prefix": "src/metrics/", "run": ["unit/training", "unit/layers", "unit/model"] },
     { "prefix": "src/optimizers/", "run": ["unit/training", "unit/model", "reference/keras-optimizers.test.js", "zoo"] },
     { "prefix": "src/model/", "run": ["unit"] },

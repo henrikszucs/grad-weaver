@@ -1,0 +1,33 @@
+{
+    "date": "2026-12-20T21:21:46.033Z",
+    "options": {
+        "names": [
+            "unet"
+        ],
+        "backends": [
+            "webgpu"
+        ],
+        "engines": [
+            "chromium"
+        ],
+        "batches": 20,
+        "runs": 3,
+        "warmUp": 8,
+        "threads": 8,
+        "headed": false,
+        "limit": 20
+    },
+    "results": [
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.72",
+            "network": "unet",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 16,
+            "stage": null,
+            "step": 40.88249999992549,
+            "prediction": 13.296999999880791
+        }
+    ]
+}

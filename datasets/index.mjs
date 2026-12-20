@@ -14,17 +14,19 @@
 //   train and test are { images, labels, count }: `images` holds the pixels of one image after
 //   the other, `labels` the class of each image (both Uint8Array).
 // - Text (sms-spam, tiny-shakespeare): see their loaders.
+// - Images whose pixels nothing here decodes (oxford-pets): their lists, see pets.mjs.
 // - A tokenizer's files (gpt2-tokenizer, clip-tokenizer, bert-tokenizer): see tokenizers.mjs.
 // - A published model's weights (gpt2, mobilenet-v3-small, efficientnet-b0, convnext-tiny, deit-tiny, bert-mini,
 //   smollm-135m): see weights.mjs.
 
 import { fileBytes, isDownloaded } from "./files.mjs";
+import { loadOxfordPets } from "./pets.mjs";
 import { gunzip, readIdx, readRows, readTar, readZip, textOf } from "./readers.mjs";
 import { DATASETS } from "./sources.mjs";
 import { loadBertTokenizer, loadClipTokenizer, loadGpt2Tokenizer } from "./tokenizers.mjs";
 import { loadBertMiniWeights, loadConvnextTinyWeights, loadDeitTinyWeights, loadEfficientnetB0Weights, loadGpt2Weights, loadMobilenetV3SmallWeights, loadSmollmWeights } from "./weights.mjs";
 
-export { DATASETS, isDownloaded, loadBertMiniWeights, loadBertTokenizer, loadClipTokenizer, loadConvnextTinyWeights, loadDeitTinyWeights, loadEfficientnetB0Weights, loadGpt2Tokenizer, loadGpt2Weights, loadMobilenetV3SmallWeights, loadSmollmWeights };
+export { DATASETS, isDownloaded, loadOxfordPets, loadBertMiniWeights, loadBertTokenizer, loadClipTokenizer, loadConvnextTinyWeights, loadDeitTinyWeights, loadEfficientnetB0Weights, loadGpt2Tokenizer, loadGpt2Weights, loadMobilenetV3SmallWeights, loadSmollmWeights };
 
 // --- Tables -----------------------------------------------------------------------------------
 
@@ -263,6 +265,7 @@ export const LOADERS = {
     "cifar100": loadCifar100,
     "sms-spam": loadSmsSpam,
     "tiny-shakespeare": loadTinyShakespeare,
+    "oxford-pets": loadOxfordPets,
     "gpt2-tokenizer": loadGpt2Tokenizer,
     "gpt2": loadGpt2Weights,
     "clip-tokenizer": loadClipTokenizer,

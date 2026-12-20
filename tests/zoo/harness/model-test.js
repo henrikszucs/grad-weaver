@@ -48,7 +48,8 @@ export async function modelTest(title, { needs, spec, data, make, load, loss, on
     test(title, { skip }, async (context) => {
         const batches = await data();
         // The arrays for the PyTorch side, by name, and the spec naming them: a part's inputs
-        // "<part>-x" (or "<part>-x0", "<part>-x1", ... of several), its classes "<part>-y".
+        // "<part>-x" (or "<part>-x0", "<part>-x1", ... of several), its targets "<part>-y" (or
+        // "<part>-y0", ... of a model of several losses).
         const arrays = {};
         const named = {};
         for (const part of ["predict", "step", "run", "generate"].filter((each) => batches[each])) {
@@ -57,8 +58,10 @@ export async function modelTest(title, { needs, spec, data, make, load, loss, on
             inputs.forEach((array, index) => { arrays[names[index]] = array; });
             named[part] = { ...spec[part], "x": Array.isArray(batches[part].x) ? names : names[0] };
             if (batches[part].y) {
-                arrays[`${part}-y`] = batches[part].y;
-                named[part].y = `${part}-y`;
+                const several = Array.isArray(batches[part].y);
+                const targets = [batches[part].y].flat().map((array, index) => [several ? `${part}-y${index}` : `${part}-y`, array]);
+                targets.forEach(([name, array]) => { arrays[name] = array; });
+                named[part].y = several ? targets.map(([name]) => name) : targets[0][0];
             }
         }
         const backends = await zooBackends();

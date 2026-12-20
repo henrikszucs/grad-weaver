@@ -157,6 +157,18 @@ export const DATASETS = {
             { "name": "input.txt", "bytes": 1115394, "sha256": "86c4e6aa9db7c042ec79f339dcb96d42b0075e16b8fc2e86bf0ca57e2dc565ed", "urls": ["https://raw.githubusercontent.com/karpathy/char-rnn/6f9487a6fe5b420b7ca9afb0d7c078e37c1d1b4e/data/tinyshakespeare/input.txt"] }
         ]
     },
+    "oxford-pets": {
+        "title": "Oxford-IIIT Pets",
+        "description": "7,349 photographs of 37 breeds of cats and dogs, each with a trimap of its pixels (pet, background, border) and its breed: images.tar.gz (JPEG) and annotations.tar.gz (the trimaps as PNG, the lists trainval.txt and test.txt), for segmentation",
+        "page": "https://www.robots.ox.ac.uk/~vgg/data/pets/",
+        "license": "CC BY-SA 4.0; the images' copyright stays with their owners",
+        "cite": "Parkhi, O. M., Vedaldi, A., Zisserman, A., & Jawahar, C. V. (2012). Cats and Dogs. CVPR 2012.",
+        "onRequest": true,
+        "files": [
+            { "name": "annotations.tar.gz", "bytes": 19173078, "sha256": "52425fb6de5c424942b7626b428656fcbd798db970a937df61750c0f1d358e91", "urls": ["https://thor.robots.ox.ac.uk/pets/annotations.tar.gz", "https://www.robots.ox.ac.uk/~vgg/data/pets/data/annotations.tar.gz"] },
+            { "name": "images.tar.gz", "bytes": 791918971, "sha256": "67195c5e1c01f1ab5f9b6a5d22b8c27a580d896ece458917e61d459337fa318d", "urls": ["https://thor.robots.ox.ac.uk/pets/images.tar.gz", "https://www.robots.ox.ac.uk/~vgg/data/pets/data/images.tar.gz"] }
+        ]
+    },
     "gpt2-tokenizer": {
         "title": "GPT-2's tokenizer",
         "description": "The vocabulary and merges of GPT-2's byte-pair encoding, 50,257 tokens, and its tokenizer.json",

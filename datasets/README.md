@@ -28,6 +28,7 @@ Every file is checked against the SHA-256 hash in [sources.mjs](sources.mjs) whe
 | `cifar100` | [CIFAR-100](https://www.cs.toronto.edu/~kriz/cifar.html) | 60,000 colour photos of 32 × 32 pixels in 100 classes, grouped into 20 superclasses | 161 MB | none stated |
 | `sms-spam` | [SMS Spam Collection](https://archive.ics.uci.edu/dataset/228/sms+spam+collection) | 5,574 text messages in English, each spam or not | 199 KB | CC BY 4.0 |
 | `tiny-shakespeare` | [Tiny Shakespeare](https://github.com/karpathy/char-rnn) | 1.1 million characters of plays by Shakespeare | 1.1 MB | public domain (the plays) |
+| `oxford-pets` | [Oxford-IIIT Pets](https://www.robots.ox.ac.uk/~vgg/data/pets/) | 7,349 photos of 37 breeds of cats and dogs, each with a trimap of its pixels (pet, background, border), as JPEG and PNG; only on request | 774 MB | CC BY-SA 4.0; the images' copyright stays with their owners |
 
 | `gpt2-tokenizer` | [GPT-2's tokenizer](https://huggingface.co/openai-community/gpt2) | `vocab.json`, `merges.txt` and `tokenizer.json` of GPT-2's byte-pair encoding, 50,257 tokens | 2.7 MB | MIT |
 | `clip-tokenizer` | [CLIP's tokenizer](https://huggingface.co/openai/clip-vit-base-patch32) | The same files of CLIP's byte-pair encoding, 49,408 tokens | 3.4 MB | MIT |
@@ -45,6 +46,8 @@ The last ten are no datasets. Three are the vocabulary files that language model
 `gpt2` is a published model's weights, for [examples/nlp/gpt2/](../examples/nlp/gpt2/) and its test against PyTorch (`tests/reference/gpt2.test.js`). At 548 MB (523 MiB) it is larger than everything else together, so it is marked `onRequest` in [sources.mjs](sources.mjs): `npm run dependency -- --datasets` and its `--check` leave it out, the 370 MB above do not count it, and CI does not fetch it. It comes when it is named (`npm run dependency -- gpt2`) or when `loadGpt2Weights()` is called without it, in 8 pieces at once, each tried again where its connection breaks; the whole file is held in memory while it is checked and saved, and a download that is stopped starts over.
 
 `mobilenet-v3-small`, `efficientnet-b0` and `convnext-tiny` are torchvision's published weights, PyTorch files (`.pth`) that `importWeights()` reads, for [the model zoo](../docs/plans/2026-12-20-model-zoo.md) (`tests/zoo/`), whose PyTorch side loads the same files. They are on request too (`npm run dependency -- mobilenet-v3-small efficientnet-b0 convnext-tiny`), and so are `smollm-135m`, `bert-mini` and `deit-tiny`, SmolLM-135M, Google's BERT-Mini and Facebook's DeiT-tiny at pinned revisions of their repositories on the Hugging Face Hub, whose folders transformers loads from (`from_pretrained`). Their names hold the start of their SHA-256, as torchvision checks them; the downloads were checked against it.
+
+`oxford-pets` is on request too (774 MB). GradWeaver decodes neither its JPEGs nor its PNGs, so its loader gives the lists of its parts (`pets.mjs`), and the zoo's PyTorch side decodes the images it takes (`tests/zoo/python/pets.py`). Its archives' MD5s are those torchvision checks.
 
 Iris, digits, MNIST, Fashion-MNIST, CIFAR-10 and CIFAR-100 come with a fixed split into training and test data, which the loaders keep. For the others, a test set is the user's choice.
 
@@ -89,6 +92,7 @@ CI caches `datasets/downloads/` under a key made from [sources.mjs](sources.mjs)
 - CIFAR-10 and CIFAR-100: Krizhevsky, A. (2009). *Learning Multiple Layers of Features from Tiny Images*. University of Toronto.
 - SMS Spam Collection: Almeida, T. & Hidalgo, J. (2011). SMS Spam Collection [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5CC84
 - Tiny Shakespeare: collected by Andrej Karpathy for char-rnn, https://github.com/karpathy/char-rnn
+- Oxford-IIIT Pets: Parkhi, O. M., Vedaldi, A., Zisserman, A., & Jawahar, C. V. (2012). Cats and Dogs. CVPR 2012. https://www.robots.ox.ac.uk/~vgg/data/pets/
 - GPT-2's tokenizer: Radford, A., Wu, J., Child, R., Luan, D., Amodei, D., & Sutskever, I. (2019). Language Models are Unsupervised Multitask Learners. OpenAI. https://github.com/openai/gpt-2
 - GPT-2 small's weights: the same paper and repository as its tokenizer; the file is `model.safetensors` of https://huggingface.co/openai-community/gpt2
 - CLIP's tokenizer: Radford, A., Kim, J. W., Hallacy, C., et al. (2021). Learning Transferable Visual Models From Natural Language Supervision. arXiv:2103.00020. https://github.com/openai/CLIP
