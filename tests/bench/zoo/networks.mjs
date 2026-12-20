@@ -14,6 +14,7 @@ import { mobilenetV3Small } from "../../zoo/models/mobilenet.js";
 import { resnet } from "../../zoo/models/resnet.js";
 import { recurrent, tcn } from "../../zoo/models/sequences.js";
 import { tableMlp, twoTower } from "../../zoo/models/tables.js";
+import { dqnError, qNetwork } from "../../zoo/models/reinforcement.js";
 import { translator } from "../../zoo/models/translation.js";
 import { unet } from "../../zoo/models/unet.js";
 import { vit } from "../../zoo/models/vit.js";
@@ -122,6 +123,18 @@ const pairSample = (gw) => (index) => {
     const tokens = (offset) => new gw.data.Tensor(Int32Array.from({ "length": 32 }, (_, k) => id(k, offset)), [32], { "dtype": "int32" });
     return { "x": [tokens(13), tokens(29)], "y": new gw.data.Tensor(Int32Array.from({ "length": 32 }, (_, k) => id(k + 1, 29)), [32], { "dtype": "int32" }) };
 };
+
+// DQN's Q-network of the zoo's cart-pole: 4 numbers, 2 actions, 64 units twice, discount 0.99.
+const DQN = { "features": 4, "actions": 2, "hidden": 64, "gamma": 0.99 };
+const states = (index, offset) => Float32Array.from({ "length": 4 }, (_, k) => Math.sin((index * 4 + k + offset) * 0.37) * 0.05);
+// A made-up transition: a state, the next, and (action, reward 1, not done); its error's target 0.
+const transitionSample = (gw) => (index) => ({
+    "x": [new gw.data.Tensor(states(index, 0), [4]), new gw.data.Tensor(states(index, 1), [4]), new gw.data.Tensor(Float32Array.of(index % 2, 1, 0), [3])],
+    "y": new gw.data.Tensor(new Float32Array(1), [1])
+});
+// A made-up state, and targets of its actions' values.
+const stateSample = (gw) => (index) => ({ "x": new gw.data.Tensor(states(index, 0), [4]), "y": new gw.data.Tensor(new Float32Array(2), [2]) });
+const DQN_ADAMW = { "name": "adamw", "learningRate": 0.001, "epsilon": 1e-8, "weightDecay": 0.0001 };
 
 // Made-up token ids of sample `index`: `steps` of them, the last `padding` 0 (padding), the others
 // from a pattern within the vocabulary, as zoo_reference.py makes them; and their token types, 0.
@@ -339,6 +352,28 @@ export const NETWORKS = {
         },
         "sample": pairSample,
         "pytorch": { "model": "translation.translator", "options": TRANSLATOR, "inputs": "pairs", "steps": 32, "vocabulary": TRANSLATOR.targetVocabulary, "labelSmoothing": 0.1, "optimizer": { "name": "adamw", "learningRate": 0.0005, "epsilon": 1e-8, "weightDecay": 0.0001 } }
+    },
+    "dqn": {
+        "title": "DQN's learning step on a cart-pole's transitions (64 units twice, Huber's loss of the error)",
+        "batch": 64,
+        "cpuBatch": 64,
+        "create": (gw, { dtype = "float32", ...options }) => {
+            const { inputs, output } = dqnError(gw, { ...DQN, dtype });
+            return gw.model.create({ inputs, "outputs": [output], ...options, "losses": [new gw.losses.Huber()], "optimizer": smallAdamW(gw) });
+        },
+        "sample": transitionSample,
+        "pytorch": { "model": "reinforcement.td_error", "options": DQN, "inputs": "transitions", "loss": "huber", "optimizer": DQN_ADAMW }
+    },
+    "q-act": {
+        "title": "DQN's Q-network on one state, as an agent's loop asks it a step (its prediction); and a step of one",
+        "batch": 1,
+        "cpuBatch": 1,
+        "create": (gw, options) => {
+            const { input, output } = qNetwork(gw, DQN);
+            return gw.model.create({ "inputs": [input], "outputs": [output], ...options, "losses": [new gw.losses.MeanSquaredError()], "optimizer": smallAdamW(gw) });
+        },
+        "sample": stateSample,
+        "pytorch": { "model": "reinforcement.q_network", "options": DQN, "inputs": "states", "loss": "meanSquaredError", "optimizer": DQN_ADAMW }
     },
     "gpt2": {
         "title": "GPT-2 small (transformers') learning texts of 256 tokens",

@@ -1029,3 +1029,18 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 
 - In bfloat16 `"cuda"` and `"vulkan"` train 1.54 to 1.69 times as fast as PyTorch; in float32 they take 1.18 times as long.
 - On the CPU (8 threads, batch 4), `"wasm"` takes 107 ms a step against PyTorch's 39.
+
+### The zoo's DQN, 2026-12-21
+
+`2026-12-21-zoo-dqn.json` (`zoo/zoo.mjs dqn q-act`), the zoo's step 12: DQN's learning step (its temporal-difference error on 64 made-up transitions of a cart-pole, Huber's loss, AdamW) and the Q-network alone on one state, as an agent's loop asks it a step (its prediction; its step a step of one). Milliseconds a training step / a prediction:
+
+| | DQN, batch 64 | Q-network, one state |
+| --- | ---: | ---: |
+| `"cuda"`, float32 | 0.27 / 0.06 | 0.07 / 0.04 |
+| `"vulkan"`, float32 | 0.40 / 0.16 | 0.15 / 0.11 |
+| `"webgpu"`, float32 | 0.52 / 0.30 | 0.25 / 0.31 |
+| PyTorch (CUDA), float32 | 1.52 / 0.33 | 0.97 / 0.10 |
+| `"wasm"` (8 threads) | 0.46 / 0.20 | 0.15 / 0.01 |
+| PyTorch (CPU, 8 threads) | 0.67 / 0.13 | 0.46 / 0.03 |
+
+- GradWeaver's step is 1.5 to 5.6 times as fast as PyTorch's; an agent's loop gets a state's values in 0.01 ms on `"wasm"` and 0.04 on `"cuda"`.

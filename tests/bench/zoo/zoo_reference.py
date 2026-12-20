@@ -10,7 +10,8 @@ them (cudnn.benchmark), as training scripts of fixed shapes do. The batch stays 
     python tests/bench/zoo/zoo_reference.py <spec.json>
 
 spec.json: { networks: [{ name, batch, cpuBatch, pytorch: { model, options, inputs ("images",
-"segmentation", "tokens", "text", "pairs", "series", "graph", "table" or "ratings"), shape, steps,
+"segmentation", "tokens", "text", "pairs", "series", "graph", "table", "ratings", "transitions" or
+"states"), shape, steps,
 features,
 nodes, numbers, vocabularies, users, items, padding, vocabulary, classes,
 loss (cross-entropy, "crossEntropyDice": with the Dice loss added, or "meanSquaredError"),
@@ -58,6 +59,13 @@ def inputs_of(spec, batch):
         # A row's numbers (from a sine) and each category from a pattern, as networks.mjs makes them.
         numbers = torch.sin((rows[:, None] * spec["numbers"] + torch.arange(spec["numbers"])) * 0.37).float()
         return [numbers] + [((rows * 7 + k) % count)[:, None] for k, count in enumerate(spec["vocabularies"])], classes
+    if spec["inputs"] in ("transitions", "states"):
+        # Made-up states of a cart-pole (and the next, and the transition: action, reward 1, not done).
+        state = lambda offset: torch.sin((rows[:, None] * 4 + torch.arange(4) + offset) * 0.37).float() * 0.05
+        if spec["inputs"] == "states":
+            return [state(0)], torch.zeros(batch, 2)
+        transition = torch.stack([(rows % 2).float(), torch.ones(batch), torch.zeros(batch)], dim=1)
+        return [state(0), state(1), transition], torch.zeros(batch, 1)
     if spec["inputs"] == "ratings":
         return [((rows * 13) % spec["users"])[:, None], ((rows * 29) % spec["items"])[:, None]], (rows % 5 + 1).float()[:, None]
     if spec["inputs"] == "graph":
@@ -105,6 +113,8 @@ def loss_of(spec, scores, y):
     last axis (a text's steps, an image's pixels, are samples), with the Dice loss added."""
     if spec.get("loss") == "meanSquaredError":
         return F.mse_loss(scores, y)
+    if spec.get("loss") == "huber":
+        return F.huber_loss(scores, y)
     loss = F.cross_entropy(scores.flatten(0, -2), y.flatten(), label_smoothing=spec.get("labelSmoothing", 0.0))
     if spec.get("loss") == "crossEntropyDice":
         # As gw.losses.Dice: 1 - 2 Σ y ŷ / (Σ y + Σ ŷ + 1e-7) over each sample, the batch's mean.
