@@ -7,7 +7,8 @@
 // and set back; phases, averages, a shared BatchNormalization and weights in PyTorch's layout;
 // a residual network and a small Transformer trained in float32, bfloat16 and float16, on the
 // matrix units where the device has them; and how training uses the GPU: loading the next batch
-// while a step runs, steps that follow each other, and removing the resource during fit().
+// while a step runs, steps that follow each other, round after round of batch sizes on the same
+// memory of the GPU, and removing the resource during fit().
 
 import gw from "../../../src/index.js";
 import { getResource } from "../../../src/backend/registry.js";
@@ -19,6 +20,7 @@ import { Tensor } from "../../../src/core/tensor/index.js";
 import { caseList, check, same, rejects, agree, gpuBackend, newGraph } from "./checks.js";
 import { accumulatedTrainingAgrees } from "../../helpers/accumulated-models.js";
 import { generationAgrees, rotaryTrainingAgrees } from "../../helpers/generation-models.js";
+import { countedMemory } from "../../helpers/held-memory.js";
 import { classMetricsAgree } from "../../helpers/metric-models.js";
 import { mixedTrainingAgrees } from "../../helpers/mixed-precision-models.js";
 import { pytorchImportAgrees } from "../../helpers/file-models.js";
@@ -1211,6 +1213,55 @@ add("without a callback after every batch, steps follow each other on the GPU, w
     } finally {
         await gw.backend.removeResource(gpu);
     }
+});
+
+// A long run: a model trained round after round of batch sizes (more than an executable keeps the
+// plans of: core/runtime/executable/prepared-plans.js), evaluated and predicting after each epoch.
+// On "vulkan" and "cuda" its values are 3 to 33 MiB (a hidden layer of 262,144 units), so that the
+// larger have blocks of their own and the rest share them; "webgpu" makes a buffer of each value,
+// and a narrow layer serves (SwiftShader, in software, took minutes for the wide one). What the GPU
+// holds after an epoch is counted where its memory is made and freed (blocks, staging memory, the
+// frees that wait for work: helpers/held-memory.js). Once the blocks have settled, in the first two
+// rounds, it is what it held after the same epoch of the round before, and never more than in those
+// (step 6 of the hardening plan).
+add("a model trained round after round of batch sizes, evaluated and predicting after each epoch, holds the same memory of the GPU in each round", async () => {
+    const counter = await countedMemory(gpuBackend.name);
+    const { tensors } = gw.memory();
+    let gpu = null;
+    let model = null;
+    const probe = new Tensor(waveSamples(4).flatMap(({ x }) => x), [4, 8]);
+    const rounds = [];
+    try {
+        gpu = await gw.backend.addResource({ "backend": gpuBackend.name, ...counter.options });
+        const input = new gw.layers.Input({ "shape": [8] });
+        const units = gpuBackend.name === "webgpu" ? 4096 : 262144;
+        const hidden = new gw.layers.Dense({ units, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 1 }) }).connect(input);
+        const output = new gw.layers.Dense({ "units": 2, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 2 }) }).connect(new gw.layers.LayerNormalization().connect(hidden));
+        model = await gw.model.create({ "inputs": [input], "outputs": [output], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }), "resources": [gpu] });
+        const samples = waveSamples(48);
+        for (let round = 0; round < 4; round++) {
+            const held = [];
+            for (const batch of [8, 16, 5, 32, 3, 12]) {
+                await model.fit(arrayDataset(samples, { batch }), { "epochs": 1 });
+                await model.evaluate(arrayDataset(samples, { "batch": batch + 1 }));
+                const predicted = await model.predict(probe);
+                await predicted.data();
+                predicted.dispose();
+                held.push(counter.held());
+            }
+            rounds.push(held);
+        }
+    } finally {
+        probe.dispose();
+        await model?.dispose();
+        if (gpu !== null) {
+            await gw.backend.removeResource(gpu);
+        }
+        counter.restore();
+    }
+    same(rounds[3], rounds[2], `the bytes held after each epoch of the fourth round and of the third (the first two: ${rounds[0]}; ${rounds[1]})`);
+    check(Math.max(...rounds[3]) <= Math.max(...rounds[0], ...rounds[1]), `the most held in the fourth round, ${Math.max(...rounds[3])} bytes, is no more than in the first two`);
+    check(gw.memory().tensors === tensors, `${gw.memory().tensors - tensors} tensor(s) left behind`);
 });
 
 add("removing the GPU resource during fit() stops it with ResourceLostError", async () => {
