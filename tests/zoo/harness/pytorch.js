@@ -14,15 +14,25 @@ import { findPython } from "../../helpers/python.js";
 const SCRIPT = fileURLToPath(new URL("../python/zoo.py", import.meta.url));
 
 /** The Python of the zoo, { python, problem }: `problem` says why the zoo skips, or is null. */
-export const PYTORCH = findPython(["torch", "torchvision", "safetensors"], "pytorch");
+export const PYTORCH = findPython(["torch", "torchvision", "safetensors", "transformers"], "pytorch");
 
 const DTYPES = new Map([[Float32Array, "float32"], [Float64Array, "float64"], [Int32Array, "int32"]]);
 
+// The float64 values of a file of them, one after another (little-endian, as this machine's).
+function float64sOf(file) {
+    const bytes = readFileSync(file);
+    const values = new Float64Array(bytes.byteLength / 8);
+    new Uint8Array(values.buffer).set(bytes);
+    return values;
+}
+
 /**
  * Runs the PyTorch side on `spec` (python/zoo.py says what it holds) and `arrays`, { name: { values,
- * shape } }. Gives { results, initial, steps, onnx }: results.json; the starting weights, a
- * safetensors file's bytes; each run's changes in the training step, a safetensors file's bytes
- * by the run's name; and with `spec.onnx` the model's ONNX file's bytes (else null).
+ * shape } }. Gives { results, initial, steps, onnx }: results.json, each run's predictions (and a
+ * language model's scores along a text, `decoded`) read from their file (a Float64Array); the
+ * starting weights, a safetensors file's bytes; each run's
+ * changes in the training step, a safetensors file's bytes by the run's name; and with
+ * `spec.onnx` the model's ONNX file's bytes (else null).
  */
 export function runPyTorch(spec, arrays) {
     const folder = mkdtempSync(join(tmpdir(), "gradweaver-zoo-"));
@@ -34,13 +44,18 @@ export function runPyTorch(spec, arrays) {
         }
         writeFileSync(join(folder, "spec.json"), JSON.stringify({ ...spec, "arrays": shapes }));
         // PYTHONDONTWRITEBYTECODE: no __pycache__ next to the scripts; PYTHONIOENCODING: what
-        // PyTorch's exporter prints (an emoji) is written on Windows too.
-        const env = { ...process.env, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8" };
+        // PyTorch's exporter prints (an emoji) is written on Windows too; HF_HUB_OFFLINE:
+        // transformers reads the files given and downloads nothing.
+        const env = { ...process.env, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8", "HF_HUB_OFFLINE": "1" };
         const run = spawnSync(PYTORCH.python, [SCRIPT, folder], { "encoding": "utf8", "timeout": 900000, "windowsHide": true, "maxBuffer": 64 * 1024 * 1024, env });
         if (run.status !== 0) {
             throw new Error(`PyTorch's side failed (${run.error?.message ?? `status ${run.status}`}):\n${run.stderr}`);
         }
         const results = JSON.parse(readFileSync(join(folder, "results.json"), "utf8"));
+        for (const run of results.runs) {
+            run.predictions = float64sOf(join(folder, run.predictions));
+            run.decoded = run.decoded && float64sOf(join(folder, run.decoded));
+        }
         const bytes = (file) => new Uint8Array(readFileSync(join(folder, file)));
         const steps = Object.fromEntries(results.runs.map(({ name, step }) => [name, bytes(step.file)]));
         return { results, "initial": bytes("initial.safetensors"), steps, "onnx": spec.onnx ? bytes("model.onnx") : null };

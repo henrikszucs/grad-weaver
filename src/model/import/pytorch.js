@@ -52,6 +52,13 @@ function attention(module, has) {
     };
 }
 
+// Grouped-query attention as Llama's, Mistral's and Qwen's attention modules hold it ("self_attn"):
+// q_proj, k_proj, v_proj and o_proj, Linear modules, with biases where the layer has them.
+const groupedAttention = (module) => Object.fromEntries([["query", "q"], ["key", "k"], ["value", "v"], ["output", "o"]].flatMap(([name, letter]) => [
+    [`${name}/kernel`, kernel(at(module, `${letter}_proj.weight`))],
+    [`${name}/bias`, as(at(module, `${letter}_proj.bias`))]
+]));
+
 // Layer type -> (module, suffix, has) -> { local variable name -> a conversion, or a function of
 // the variable that gives one or says why there is none }.
 const LAYOUTS = {
@@ -72,6 +79,7 @@ const LAYOUTS = {
     // An nn.Embedding of positions, of which a model of fewer steps takes the first rows.
     "positionEmbedding": (module) => ({ "positions": firstRows(at(module, "weight")) }),
     "multiHeadAttention": (module, suffix, has) => attention(module, has),
+    "groupQueryAttention": groupedAttention,
     "simpleRnn": (module, suffix) => recurrent(module, suffix, "simpleRnn"),
     "lstm": (module, suffix) => recurrent(module, suffix, "lstm"),
     "gru": (module, suffix) => recurrent(module, suffix, "gru")

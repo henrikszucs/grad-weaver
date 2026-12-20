@@ -6,6 +6,8 @@
 
 import { bertClassifier } from "../../zoo/models/bert.js";
 import { efficientnetB0 } from "../../zoo/models/efficientnet.js";
+import { gpt2 } from "../../zoo/models/gpt2.js";
+import { llama } from "../../zoo/models/llama.js";
 import { mobilenetV3Small } from "../../zoo/models/mobilenet.js";
 import { resnet } from "../../zoo/models/resnet.js";
 
@@ -36,8 +38,33 @@ const tokenSample = (gw, steps, padding, vocabulary, classes) => (index) => {
     };
 };
 
+// Made-up token ids of sample `index` for a language model: `steps` of them from the pattern of
+// tokenSample(), and as its classes the same moved by one (each step's next token), as
+// zoo_reference.py makes them.
+const textSample = (gw, steps, vocabulary) => (index) => {
+    const id = (k) => ((index * steps + k) * 7919 + 13) % (vocabulary - 1000) + 1000;
+    return {
+        "x": new gw.data.Tensor(Int32Array.from({ "length": steps }, (_, k) => id(k)), [steps], { "dtype": "int32" }),
+        "y": new gw.data.Tensor(Int32Array.from({ "length": steps }, (_, k) => id(k + 1)), [steps], { "dtype": "int32" })
+    };
+};
+
 // BERT-base's sizes (Devlin et al., 2019), as transformers' BertConfig names them and as the port does.
 const BERT_BASE = { "vocab_size": 30522, "hidden_size": 768, "num_hidden_layers": 12, "num_attention_heads": 12, "intermediate_size": 3072, "max_position_embeddings": 512 };
+
+// SmolLM-135M's sizes (its config.json), as transformers' LlamaConfig names them; the port's defaults.
+const SMOLLM = {
+    "vocab_size": 49152, "hidden_size": 576, "intermediate_size": 1536, "num_hidden_layers": 30, "num_attention_heads": 9, "num_key_value_heads": 3,
+    "rms_norm_eps": 1e-5, "rope_theta": 10000, "max_position_embeddings": 2048, "tie_word_embeddings": true
+};
+
+// A language model's model from its layers ({ input, output }): the loss of each step's next token,
+// and AdamW as a fine-tuning has it.
+const languageModel = (gw, { input, output }, options) => gw.model.create({
+    "inputs": [input], "outputs": [output], ...options,
+    "losses": [new gw.losses.SparseSoftmaxCrossEntropy()], "optimizer": new gw.optimizers.AdamW({ "learningRate": 0.0001, "epsilon": 1e-8, "weightDecay": 0.01 })
+});
+const LANGUAGE_OPTIMIZER = { "name": "adamw", "learningRate": 0.0001, "epsilon": 1e-8, "weightDecay": 0.01 };
 
 /**
  * Each network: `title`; `batch` and `cpuBatch`, the samples of a step on a GPU and on a CPU;
@@ -101,5 +128,21 @@ export const NETWORKS = {
         },
         "sample": (gw) => tokenSample(gw, 128, 16, 30522, 2),
         "pytorch": { "model": "text.bert_classifier", "options": { "classes": 2, "config": BERT_BASE, "attention": "sdpa" }, "inputs": "tokens", "steps": 128, "padding": 16, "vocabulary": 30522, "classes": 2, "optimizer": { "name": "adamw", "learningRate": 0.00002, "epsilon": 1e-8, "weightDecay": 0.01 } }
+    },
+    "gpt2": {
+        "title": "GPT-2 small (transformers') learning texts of 256 tokens",
+        "batch": 8,
+        "cpuBatch": 1,
+        "create": (gw, options) => languageModel(gw, gpt2(gw, { "steps": 256 }), options),
+        "sample": (gw) => textSample(gw, 256, 50257),
+        "pytorch": { "model": "text.gpt2", "options": { "attention": "sdpa" }, "inputs": "text", "steps": 256, "vocabulary": 50257, "optimizer": LANGUAGE_OPTIMIZER }
+    },
+    "smollm-135m": {
+        "title": "SmolLM-135M (transformers' Llama) learning texts of 256 tokens",
+        "batch": 8,
+        "cpuBatch": 1,
+        "create": (gw, options) => languageModel(gw, llama(gw, { "steps": 256 }), options),
+        "sample": (gw) => textSample(gw, 256, 49152),
+        "pytorch": { "model": "text.llama", "options": { "config": SMOLLM, "attention": "sdpa" }, "inputs": "text", "steps": 256, "vocabulary": 49152, "optimizer": LANGUAGE_OPTIMIZER }
     }
 };

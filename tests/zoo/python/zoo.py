@@ -8,16 +8,24 @@ test writes a folder (spec.json, and each array as raw little-endian values, <na
 
     python tests/zoo/python/zoo.py <folder>
 
-which writes into it initial.safetensors (the starting weights, float32), step-<run>.safetensors
-(each tensor's change in the training step, in float64), with `onnx` model.onnx (the model in
-inference mode, as PyTorch's exporter writes it) and results.json: { versions, runs: [{ name,
-predictions, step: { loss, inferenceLoss (the step's batch's loss in inference mode), file },
-losses }] }.
+which writes into it initial.safetensors (the starting weights, float32), predictions-<run>.bin
+(the predictions, float64 values one after another), step-<run>.safetensors (each tensor's change
+in the training step, in float64), with `onnx` model.onnx (the model in inference mode, as
+PyTorch's exporter writes it) and results.json: { versions, runs: [{ name, predictions (the
+file), step: { loss, inferenceLoss (the step's batch's loss in inference mode), file }, losses,
+written, decoded }], text }.
 
 spec.json: { model ("module.function"), options (the function's), seed, inputs ("images": channels
-last, made channels first here; "tokens": as they are), arrays ({ name: { dtype, shape } }), predict: { x }, step: { x, y,
-learningRate }, run: { x, y, batch, optimizer: { name: "sgd" | "adamw", ..., schedule? } }, loss
-("crossEntropy"), precisions (those the test compares in: the runs of others are left out) }.
+last, made channels first here; "tokens": as they are), arrays ({ name: { dtype, shape } }),
+predict: { x }, step: { x, y, learningRate }, run: { x, y, batch, optimizer: { name: "sgd" |
+"adamw", ..., schedule? } }, loss ("crossEntropy": of each sample's classes, or of each step's of a
+sequence), precisions (those the test compares in: the runs of others are left out), changes (the
+step's changes written: { keys, a regular expression of the keys, and rows, { key: the first rows
+written of that tensor } }; all by default), generate ({ x, the prompt [1, steps], and length }: a
+language model's `written`, the tokens its write() gives after the prompt; `text`, the prompt and
+the reference's tokens written; and `decoded`, the scores of a forward pass along that text after
+the prompt, a row per token, in decoded-<run>.bin as the predictions, which the decoding pass
+gives a step at a time) }.
 
 A batch normalization keeps the batch's variance in its moving average in GradWeaver (Keras's),
 the unbiased one in PyTorch: each step's change of a running_var is written as GradWeaver's would
@@ -29,6 +37,7 @@ import importlib
 import json
 import math
 import os
+import re
 import sys
 
 import numpy
@@ -64,7 +73,8 @@ def loss_of(spec, scores, y):
     if scores.dtype in (torch.float16, torch.bfloat16):
         scores = scores.float()
     if spec["loss"] == "crossEntropy":
-        return F.cross_entropy(scores, y.long())
+        # The classes on the last axis: a sequence's steps are samples, as many as their classes.
+        return F.cross_entropy(scores.flatten(0, -2), y.long().flatten())
     raise ValueError("unknown loss " + spec["loss"])
 
 
@@ -124,12 +134,14 @@ def norm_counts(model):
     return counts, hooks
 
 
-def step_changes(model, initial, counts):
-    """Each floating tensor's change from `initial`, in float64; a running_var's as GradWeaver's."""
+def step_changes(model, initial, counts, chosen):
+    """Each floating tensor's change from `initial`, in float64; a running_var's as GradWeaver's.
+    `chosen`: the spec's `changes`, which tensors (and of which only the first rows)."""
     changes = {}
     state = model.state_dict()
+    keys, rows = re.compile(chosen.get("keys", "")), chosen.get("rows", {})
     for key, start in initial.items():
-        if not start.is_floating_point():
+        if not start.is_floating_point() or not keys.search(key):
             continue
         before = start.double()
         after = state[key].detach().double().cpu()
@@ -140,11 +152,13 @@ def step_changes(model, initial, counts):
             # PyTorch's: (1 - share) before + share * unbiased; GradWeaver's takes the batch's.
             unbiased = (after - (1 - share) * before) / share
             after = (1 - share) * before + share * unbiased * (n - 1) / n
-        changes[key] = (after - before).contiguous()
+        changes[key] = (after - before)[:rows.get(key)].contiguous()
     return changes
 
 
-def compare(folder, spec, start, name, dtype, cast, device):
+def compare(folder, spec, start, name, dtype, cast, device, text):
+    """A run's results; `text` the reference's prompt and tokens written (None for the reference,
+    which takes its own)."""
     model = copy.deepcopy(start).to(device=device, dtype=dtype)
     model.eval()
     x = inputs_of(folder, spec, spec["step"]["x"], dtype, device)
@@ -153,7 +167,14 @@ def compare(folder, spec, start, name, dtype, cast, device):
         predictions = model(*inputs_of(folder, spec, spec["predict"]["x"], dtype, device))
         # The loss of the step's batch in inference mode: what a model imported from ONNX trains from.
         inference_loss = loss_of(spec, model(*x), y).item()
-    predictions = predictions.double().cpu().flatten().tolist()
+        if spec.get("generate"):
+            [prompt] = inputs_of(folder, spec, spec["generate"]["x"], dtype, device)
+            written = model.write(prompt, spec["generate"]["length"]).cpu().tolist()
+            text = text if text is not None else prompt[0].tolist() + written
+            decoded = model(torch.tensor([text], device=device))[0, prompt.shape[1] - 1:len(text) - 1]
+    file = "predictions-" + name + ".bin"
+    predictions.double().cpu().contiguous().numpy().tofile(os.path.join(folder, file))
+    predictions = file
 
     initial = {key: value.detach().clone().cpu() for key, value in start.state_dict().items()}
     model.train()
@@ -168,7 +189,7 @@ def compare(folder, spec, start, name, dtype, cast, device):
     for hook in hooks:
         hook.remove()
     file = "step-" + name + ".safetensors"
-    save_file(step_changes(model, initial, counts), os.path.join(folder, file))
+    save_file(step_changes(model, initial, counts, spec.get("changes", {})), os.path.join(folder, file))
     step = {"loss": loss.item(), "inferenceLoss": inference_loss, "file": file}
 
     model = copy.deepcopy(start).to(device=device, dtype=dtype)
@@ -189,7 +210,12 @@ def compare(folder, spec, start, name, dtype, cast, device):
         if scheduler is not None:
             scheduler.step()
         losses.append(loss.item())
-    return {"name": name, "predictions": predictions, "step": step, "losses": losses}
+    result = {"name": name, "predictions": predictions, "step": step, "losses": losses}
+    if spec.get("generate"):
+        result["decoded"] = "decoded-" + name + ".bin"
+        decoded.double().cpu().contiguous().numpy().tofile(os.path.join(folder, result["decoded"]))
+        result.update(written=written, text=text)
+    return result
 
 
 def export_onnx(folder, spec, start):
@@ -215,10 +241,13 @@ def main(folder):
     save_file({key: value.contiguous() for key, value in start.state_dict().items()}, os.path.join(folder, "initial.safetensors"))
     if spec.get("onnx"):
         export_onnx(folder, spec, start)
-    runs = [compare(folder, spec, start, *run) for run in runs_here(spec["precisions"])]
+    # The reference runs first: the others' scores along a text are along its.
+    runs = []
+    for run in runs_here(spec["precisions"]):
+        runs.append(compare(folder, spec, start, *run, runs[0].get("text") if runs else None))
     versions = {"torch": torch.__version__, "cuda": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None}
     with open(os.path.join(folder, "results.json"), "w", encoding="utf-8") as file:
-        json.dump({"versions": versions, "runs": runs}, file)
+        json.dump({"versions": versions, "runs": runs, "text": runs[0].get("text")}, file)
 
 
 if __name__ == "__main__":

@@ -117,6 +117,11 @@ const EXPECTED = {
     "bert-mini": (data) => {
         assert.equal(data.bin.length, 45088961);
         assert.deepEqual([data.config.hidden_size, data.config.num_hidden_layers, data.config.num_attention_heads, data.config.vocab_size], [256, 4, 4, 30522]);
+    },
+    "smollm-135m": (data) => {
+        assert.equal(data.safetensors.length, 538090408);
+        assert.deepEqual([data.config.hidden_size, data.config.num_hidden_layers, data.config.num_key_value_heads, Object.keys(data.vocabulary).length], [576, 30, 3, 49152]);
+        assert.equal(data.tokenizer.model.type, "BPE");
     }
 };
 

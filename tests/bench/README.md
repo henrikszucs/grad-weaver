@@ -912,3 +912,23 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 - In bfloat16, `"cuda"` and `"vulkan"` train and predict at PyTorch's pace.
 - In float32 they take 1.33 to 1.40 times as long, the float32 products that the faster-than-PyTorch plan tracks.
 - On the CPU (8 threads, batch 2), `"wasm"` takes 2.1 s a step against PyTorch's 0.52.
+
+### The zoo's language models, 2026-12-20
+
+`2026-12-20-zoo-language.json` (`zoo/zoo.mjs gpt2 smollm-135m`) and `2026-12-20-zoo-language-browser.json` (`zoo-browser.mjs gpt2 smollm-135m`), the zoo's step 5: GPT-2 small and SmolLM-135M learning texts of 256 tokens in batches of 8 with AdamW, beside transformers' 5.27.1 with PyTorch's scaled dot-product attention. Milliseconds a training step / a prediction:
+
+| | GPT-2 small | SmolLM-135M |
+| --- | ---: | ---: |
+| `"cuda"`, float32 | 140.1 / 44.1 | 191.7 / 62.9 |
+| `"vulkan"`, float32 | 136.2 / 49.0 | 182.8 / 70.4 |
+| `"webgpu"` in Node, float32 | 140.9 / 44.9 | 185.5 / 64.2 |
+| `"webgpu"` in Chromium, float32 | 148.1 / 47.5 | 201.3 / 66.4 |
+| PyTorch (CUDA), float32 | 115.4 / 35.5 | 156.6 / 44.6 |
+| `"cuda"`, bfloat16 | 47.7 / 13.6 | 67.2 / 20.0 |
+| `"vulkan"`, bfloat16 | 49.8 / 14.7 | 71.9 / 23.6 |
+| `"webgpu"` in Node, bfloat16 | 144.7 / 47.4 | 192.1 / 68.4 |
+| PyTorch (CUDA), bfloat16 | 74.5 / 20.9 | 97.6 / 27.3 |
+
+- In bfloat16, `"cuda"` and `"vulkan"` train GPT-2 1.50 to 1.56 times as fast as transformers' and SmolLM 1.36 to 1.45 times, and predict 1.16 to 1.54 times as fast.
+- In float32 they take 1.17 to 1.22 times as long, the float32 products as in BERT's.
+- On the CPU (8 threads, batch 1), `"wasm"` takes 3.8 and 3.9 s a step against PyTorch's 0.57 and 0.69.

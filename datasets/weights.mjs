@@ -17,6 +17,21 @@ export const loadMobilenetV3SmallWeights = async (options) => ({ "pth": await fi
 export const loadEfficientnetB0Weights = async (options) => ({ "pth": await fileBytes("efficientnet-b0", "efficientnet_b0_rwightman-7f5810bc.pth", options) });
 
 /** BERT-Mini's weights, Google's: { bin, config }, the PyTorch file's bytes (45 MB) and its config.json parsed. */
+/**
+ * SmolLM-135M's weights and tokenizer: { safetensors, config, vocabulary, merges, tokenizer }: the
+ * weights' bytes (538 MB), config.json, vocab.json and tokenizer.json parsed, the text of merges.txt.
+ */
+export const loadSmollmWeights = async (options) => {
+    const text = async (file) => new TextDecoder().decode(await fileBytes("smollm-135m", file, options));
+    return {
+        "safetensors": await fileBytes("smollm-135m", "model.safetensors", options),
+        "config": JSON.parse(await text("config.json")),
+        "vocabulary": JSON.parse(await text("vocab.json")),
+        "merges": await text("merges.txt"),
+        "tokenizer": JSON.parse(await text("tokenizer.json"))
+    };
+};
+
 export const loadBertMiniWeights = async (options) => ({
     "bin": await fileBytes("bert-mini", "pytorch_model.bin", options),
     "config": JSON.parse(new TextDecoder().decode(await fileBytes("bert-mini", "config.json", options)))

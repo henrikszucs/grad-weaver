@@ -55,6 +55,30 @@ export function lossesAgainst(what, ours, reference, yardsticks, start = 0) {
     });
 }
 
+/**
+ * The tokens a language model writes after a prompt, taking the best each time (`written`),
+ * against the reference's (`reference.written`): they agree where they are the same, or where they
+ * part at a near-tie, a token whose best two scores along the reference's text
+ * (`reference.decoded`, a row per token) are nearer than FACTOR times PyTorch's own largest
+ * difference in a score along it (its runs' `decoded`): there, another arithmetic may take the
+ * other, and texts written in bfloat16 part from float64's within a few tokens, PyTorch's too. The
+ * row's distances are the shares of the tokens not written as the reference's, from the first that
+ * differs: ours, and the largest of PyTorch's runs'.
+ */
+export function writtenAgainst(what, written, reference, yardsticks) {
+    const parted = (tokens) => reference.written.findIndex((token, index) => tokens[index] !== token);
+    const unwritten = (tokens) => (parted(tokens) === -1 ? 0 : (reference.written.length - parted(tokens)) / reference.written.length);
+    const at = parted(written);
+    let passes = at === -1;
+    if (!passes) {
+        const size = reference.decoded.length / reference.written.length;
+        const [best, second] = [...reference.decoded.subarray(at * size, (at + 1) * size)].sort((a, b) => b - a);
+        const error = Math.max(0, ...yardsticks.map(({ decoded }) => decoded.reduce((most, value, index) => Math.max(most, Math.abs(value - reference.decoded[index])), 0)));
+        passes = best - second <= FACTOR * error;
+    }
+    return { what, "ours": unwritten(written), "pytorch": Math.max(0, ...yardsticks.map(({ "written": tokens }) => unwritten(tokens))), passes };
+}
+
 // A row as a line: what, our distance, PyTorch's, and how many times it ours is.
 const lineOf = ({ what, ours, pytorch }) => `${what}: ${ours.toExponential(2)} (PyTorch's ${pytorch.toExponential(2)}, ${pytorch === 0 ? "-" : (ours / pytorch).toFixed(2)} times)`;
 

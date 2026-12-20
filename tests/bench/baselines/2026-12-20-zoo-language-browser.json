@@ -1,0 +1,45 @@
+{
+    "date": "2026-12-20T19:53:47.042Z",
+    "options": {
+        "names": [
+            "gpt2",
+            "smollm-135m"
+        ],
+        "backends": [
+            "webgpu"
+        ],
+        "engines": [
+            "chromium"
+        ],
+        "batches": 20,
+        "runs": 3,
+        "warmUp": 8,
+        "threads": 8,
+        "headed": false,
+        "limit": 20
+    },
+    "results": [
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.72",
+            "network": "gpt2",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 8,
+            "stage": null,
+            "step": 148.09049999974667,
+            "prediction": 47.49050000011921
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.72",
+            "network": "smollm-135m",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 8,
+            "stage": null,
+            "step": 201.3320000000298,
+            "prediction": 66.4097500000149
+        }
+    ]
+}

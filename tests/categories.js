@@ -85,9 +85,9 @@ export const CATEGORIES = [
     },
     {
         "name": "zoo",
-        "summary": "the model zoo: real architectures on real data beside PyTorch's own implementation (torchvision's), from the same weights: predictions, a training step, a short run",
+        "summary": "the model zoo: real architectures on real data beside PyTorch's own implementation (torchvision's, transformers'), from the same weights: predictions, a training step, a short run, text written",
         "needs": ["python:pytorch", "datasets"],
-        "requires": "a Python with PyTorch, torchvision and safetensors (npm run dependency -- --python pytorch), the datasets (npm run dependency -- --datasets)",
+        "requires": "a Python with PyTorch, torchvision, transformers and safetensors (npm run dependency -- --python pytorch), the datasets (npm run dependency -- --datasets)",
         "default": false,
         "build": false,
         "wasm": false
@@ -159,7 +159,7 @@ export const COVERS = [
     { "prefix": "src/model/pytorch/", "run": ["unit/model", "unit/api", "reference/pytorch.test.js", "reference/pytorch-recurrent.test.js", "reference/pytorch-import.test.js"] },
     { "prefix": "src/model/safetensors/", "run": ["unit/model", "unit/api", "reference/pytorch.test.js", "reference/pytorch-import.test.js", "reference/keras-import.test.js"] },
     { "prefix": "src/model/import/", "run": ["unit/model", "reference/pytorch-import.test.js", "reference/keras-import.test.js", "zoo"] },
-    { "prefix": "src/model/generation/", "run": ["unit/model", "gpu/webgpu-training.test.js", "browser/browser-webgl.test.js"] },
+    { "prefix": "src/model/generation/", "run": ["unit/model", "gpu/webgpu-training.test.js", "browser/browser-webgl.test.js", "zoo/gpt2.test.js", "zoo/smollm.test.js"] },
     { "prefix": "src/precision/", "run": ["unit/model", "unit/compiler", "gpu/webgpu-precision.test.js"] },
     { "prefix": "src/data/", "run": ["unit/model", "unit/core", "gpu/webgpu-tensor-datasets.test.js"] },
     { "prefix": "src/data/tokenizers/", "run": ["unit/model/tokenizers.test.js", "unit/model/tokenizers-wordpiece.test.js", "unit/model/tokenizer-fixtures.test.js", "unit/api", "datasets/tokenizers.test.js", "reference/tokenizers.test.js"] },

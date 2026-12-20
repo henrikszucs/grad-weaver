@@ -24,6 +24,9 @@ const kernelOrder = (rank) => (rank === 2 ? [1, 0] : [...Array.from({ "length": 
 // thirds of in_proj_weight [3 · E, E] (transposed) and of in_proj_bias, output out_proj's.
 const ATTENTION = { "query": 0, "key": 1, "value": 2 };
 
+// GroupQueryAttention's projections, as Llama's attention holds them: Linear modules of their own.
+const GROUPED = { "query": "q_proj", "key": "k_proj", "value": "v_proj", "output": "o_proj" };
+
 /**
  * The key of our weight `name` ("<layer>/<variable>", an attention's "<layer>/<projection>/
  * <variable>") in PyTorch's state_dict, and how its values there become ours: { key, kernel },
@@ -33,8 +36,12 @@ const ATTENTION = { "query": 0, "key": 1, "value": 2 };
  */
 export function pytorchKeyOf(name, types) {
     const parts = name.split("/");
-    const projected = parts.length >= 3 && types.get(parts.slice(0, -2).join("/")) === "multiHeadAttention";
-    if (projected) {
+    const type = parts.length >= 3 ? types.get(parts.slice(0, -2).join("/")) : undefined;
+    if (type === "groupQueryAttention") {
+        const [projection, variable] = parts.slice(-2);
+        return { "key": `${parts.slice(0, -2).join("/")}.${GROUPED[projection]}.${NAMES[variable]}`, "kernel": variable === "kernel" && "kernel" };
+    }
+    if (type === "multiHeadAttention") {
         const [projection, variable] = parts.slice(-2);
         const module = parts.slice(0, -2).join("/");
         if (projection === "output") {
@@ -44,12 +51,12 @@ export function pytorchKeyOf(name, types) {
     }
     const cut = name.lastIndexOf("/");
     const [layer, variable] = [name.slice(0, cut), name.slice(cut + 1)];
-    const type = types.get(layer);
-    if (!Object.hasOwn(NAMES, variable) || type === undefined) {
-        throw new Error(`The zoo's layout knows no weight "${variable}" of a layer of type ${type} (${name}).`);
+    const own = types.get(layer);
+    if (!Object.hasOwn(NAMES, variable) || own === undefined) {
+        throw new Error(`The zoo's layout knows no weight "${variable}" of a layer of type ${own} (${name}).`);
     }
-    const kernel = variable === "kernel" ? (KERNELS.has(type) && "kernel") || (DEPTHWISE.has(type) && "depthwise") || false : false;
-    return { "key": `${layer}.${NAMES[variable]}`, "kernel": type === "positionEmbedding" ? "rows" : kernel };
+    const kernel = variable === "kernel" ? (KERNELS.has(own) && "kernel") || (DEPTHWISE.has(own) && "depthwise") || false : false;
+    return { "key": `${layer}.${NAMES[variable]}`, "kernel": own === "positionEmbedding" ? "rows" : kernel };
 }
 
 /**

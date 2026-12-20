@@ -20,6 +20,7 @@ const GPT2 = `${HUB}/openai-community/gpt2/resolve/607a30d783dfa663caf39e0663372
 const CLIP = `${HUB}/openai/clip-vit-base-patch32/resolve/3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268/`;
 const BERT = `${HUB}/google-bert/bert-base-uncased/resolve/86b5e0934494bd15c9632b12f734a8a67f723594/`;
 const BERT_MINI = `${HUB}/google/bert_uncased_L-4_H-256_A-4/resolve/387825ce42dbb39b87911cdf8e383ee3b25184f8/`;
+const SMOLLM = `${HUB}/HuggingFaceTB/SmolLM-135M/resolve/1d461723eec654e65efdc40cf49301c89c0c92f4/`;
 // torchvision's published weights, whose names hold the start of their SHA-256.
 const TORCHVISION = "https://download.pytorch.org/models/";
 const FASHION_MIRRORS = [
@@ -233,6 +234,21 @@ export const DATASETS = {
         "files": [
             { "name": "config.json", "bytes": 383, "sha256": "61716a972c73e9cc1d6f1165e27e577c1f4012a3cc480e431f427a78d5071ece", "urls": [`${BERT_MINI}config.json`] },
             { "name": "pytorch_model.bin", "bytes": 45088961, "sha256": "01671831dfec6818302153919efbfd6ee4ad91dd9fba7f3649bdd6cb7b0f16e4", "urls": [`${BERT_MINI}pytorch_model.bin`] }
+        ]
+    },
+    "smollm-135m": {
+        "title": "SmolLM-135M's weights and tokenizer",
+        "description": "Hugging Face's SmolLM-135M, a Llama of 30 layers, width 576, 9 query and 3 key-value heads: model.safetensors (float32) and config.json, and its byte-pair tokenizer's vocab.json, merges.txt and tokenizer.json",
+        "page": "https://huggingface.co/HuggingFaceTB/SmolLM-135M",
+        "license": "Apache-2.0",
+        "cite": "Allal, L. B., Lozhkov, A., Bakouch, E., von Werra, L., & Wolf, T. (2024). SmolLM - blazingly fast and remarkably powerful. Hugging Face. https://huggingface.co/blog/smollm",
+        "onRequest": true,
+        "files": [
+            { "name": "config.json", "bytes": 724, "sha256": "a1fe6f43e20f7a6c6dbc6380222af9526b5cef262446391a281c038249e3e3b7", "urls": [`${SMOLLM}config.json`] },
+            { "name": "model.safetensors", "bytes": 538090408, "sha256": "c7a387d6fe81ca6dd304aeb809bda3932ff1bbef3ca41c9484502f2f448dc093", "urls": [`${SMOLLM}model.safetensors`] },
+            { "name": "vocab.json", "bytes": 800662, "sha256": "82b84012e3add4d01d12ba14442026e49b8cbbaead1f79ecf3d919784f82dc79", "urls": [`${SMOLLM}vocab.json`] },
+            { "name": "merges.txt", "bytes": 466391, "sha256": "0b54e8aa4e53d5383e2e4bc635a56b43f9647f7b13832d5d9ecd8f82dac4f510", "urls": [`${SMOLLM}merges.txt`] },
+            { "name": "tokenizer.json", "bytes": 2104556, "sha256": "9ca9acddb6525a194ec8ac7a87f24fbba7232a9a15ffa1af0c1224fcd888e47c", "urls": [`${SMOLLM}tokenizer.json`] }
         ]
     }
 };

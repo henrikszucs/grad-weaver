@@ -191,3 +191,22 @@ test("importWeights() with PyTorch's layout: a PositionEmbedding takes the first
     await assert.rejects(model.importWeights(await fileOf({ "positions.weight": [[5, 3], table.concat(table).slice(0, 15)] }), { "layout": "pytorch" }), /needs shape \[3 or more, 2\]/);
     model.dispose();
 });
+
+test("importWeights() with PyTorch's layout: a GroupQueryAttention reads Llama's q_proj, k_proj, v_proj and o_proj, transposed", async () => {
+    const input = new L.Input({ "shape": [3, 4] });
+    const model = await create([input], new L.GroupQueryAttention({ "headDim": 2, "queryHeads": 2, "keyValueHeads": 1, "useBias": false, "name": "self_attn" }).connect(input));
+    const matrix = (rows, columns, base) => Array.from({ "length": rows * columns }, (_, index) => base + index / 100);
+    const file = await fileOf({
+        "self_attn.q_proj.weight": [[4, 4], matrix(4, 4, 1)],
+        "self_attn.k_proj.weight": [[2, 4], matrix(2, 4, 2)],
+        "self_attn.v_proj.weight": [[2, 4], matrix(2, 4, 3)],
+        "self_attn.o_proj.weight": [[4, 4], matrix(4, 4, 4)]
+    });
+    await model.importWeights(file, { "layout": "pytorch" });
+    const weights = await weightsOf(model);
+    assert.deepEqual(weights["self_attn/query/kernel"], transposed(matrix(4, 4, 1), 4, 4).map(Math.fround));
+    assert.deepEqual(weights["self_attn/key/kernel"], transposed(matrix(2, 4, 2), 2, 4).map(Math.fround));
+    assert.deepEqual(weights["self_attn/value/kernel"], transposed(matrix(2, 4, 3), 2, 4).map(Math.fround));
+    assert.deepEqual(weights["self_attn/output/kernel"], transposed(matrix(4, 4, 4), 4, 4).map(Math.fround));
+    model.dispose();
+});

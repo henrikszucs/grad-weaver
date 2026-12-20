@@ -9,8 +9,9 @@ them (cudnn.benchmark), as training scripts of fixed shapes do. The batch stays 
 
     python tests/bench/zoo/zoo_reference.py <spec.json>
 
-spec.json: { networks: [{ name, batch, cpuBatch, pytorch: { model, options, inputs, shape,
-classes, optimizer } }], cases ([{ device: "cuda" | "cpu", precision: "float32" | "bfloat16" }]),
+spec.json: { networks: [{ name, batch, cpuBatch, pytorch: { model, options, inputs ("images",
+"tokens" or "text"), shape, steps, padding, vocabulary, classes, optimizer } }], cases ([{ device:
+"cuda" | "cpu", precision: "float32" | "bfloat16" }]),
 threads, steps, runs }. Prints a line of JSON per network and case: { framework, version, network,
 device, precision, batch, step, prediction } (ms), or { ..., error }.
 """
@@ -43,16 +44,21 @@ def warmed(run, device, seconds=3):
 
 
 def inputs_of(spec, batch):
-    """Made-up inputs of `batch` samples, as zoo.mjs's networks make them: images (from a sine,
-    channels first), or token ids (a pattern, the last `padding` of each row 0) and their types."""
+    """Made-up inputs of `batch` samples and their classes, as zoo.mjs's networks make them: images
+    (from a sine, channels first); token ids (a pattern, the last `padding` of each row 0) and
+    their types; or a text's token ids (the pattern), whose classes are the same moved by one."""
+    classes = torch.arange(batch) % spec.get("classes", 1)
     if spec["inputs"] == "images":
         size = math.prod(spec["shape"])
-        return [torch.sin(torch.arange(batch * size, dtype=torch.float32) * 0.37).reshape(batch, *spec["shape"]).permute(0, 3, 1, 2)]
-    steps, padding, vocabulary = spec["steps"], spec["padding"], spec["vocabulary"]
-    at = torch.arange(batch * steps, dtype=torch.int64)
-    ids = ((at * 7919 + 13) % (vocabulary - 1000) + 1000).reshape(batch, steps)
-    ids[:, steps - padding:] = 0
-    return [ids, torch.zeros_like(ids)]
+        return [torch.sin(torch.arange(batch * size, dtype=torch.float32) * 0.37).reshape(batch, *spec["shape"]).permute(0, 3, 1, 2)], classes
+    steps, vocabulary = spec["steps"], spec["vocabulary"]
+    pattern = lambda at: (at * 7919 + 13) % (vocabulary - 1000) + 1000
+    at = (torch.arange(batch, dtype=torch.int64)[:, None] * steps + torch.arange(steps, dtype=torch.int64)).flatten()
+    ids = pattern(at).reshape(batch, steps)
+    if spec["inputs"] == "text":
+        return [ids], pattern(at + 1).reshape(batch, steps)
+    ids[:, steps - spec["padding"]:] = 0
+    return [ids, torch.zeros_like(ids)], classes
 
 
 def optimizer_of(settings, parameters):
@@ -70,8 +76,9 @@ def measure(network, device, precision, steps, runs):
     torch.manual_seed(0)
     model = getattr(importlib.import_module(module), function)(spec["options"]).to(device)
     batch = network["batch"] if device == "cuda" else network["cpuBatch"]
-    x = [tensor.contiguous().to(device) for tensor in inputs_of(spec, batch)]
-    y = (torch.arange(batch) % spec["classes"]).to(device)
+    inputs, classes = inputs_of(spec, batch)
+    x = [tensor.contiguous().to(device) for tensor in inputs]
+    y = classes.to(device)
     optimizer = optimizer_of(spec["optimizer"], model.parameters())
     cast = lambda: torch.autocast(device_type=device, dtype=torch.bfloat16, enabled=precision == "bfloat16")
 
@@ -79,7 +86,8 @@ def measure(network, device, precision, steps, runs):
         optimizer.zero_grad()
         with cast():
             scores = model(*x)
-        F.cross_entropy(scores.float(), y).backward()
+        # The classes on the last axis: a text's steps are samples, as many as their classes.
+        F.cross_entropy(scores.float().flatten(0, -2), y.flatten()).backward()
         optimizer.step()
 
     def steps_in_a_row():

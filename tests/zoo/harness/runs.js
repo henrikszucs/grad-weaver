@@ -1,9 +1,12 @@
 // A model of the zoo on one resource, as its test describes it, each time from the PyTorch side's
-// starting weights: its predictions on a batch; one training step of SGD, its loss and each
-// weight's change (in float64); and a short run's losses, step by step, with the model's own
-// optimizer. On the batches the PyTorch side takes, in the same order.
+// starting weights: its predictions on a batch (and a language model's tokens written after a
+// prompt); one training step of SGD, its loss and each weight's change (in float64), of the
+// weights whose changes the PyTorch side writes (its spec's `changes`); and a short run's losses,
+// step by step, with the model's own optimizer. On the batches the PyTorch side takes, in the same
+// order.
 
 import gw from "../../../src/index.js";
+import { pytorchKeyOf } from "./layout.js";
 
 const DTYPES = new Map([[Float32Array, "float32"], [Float64Array, "float64"], [Int32Array, "int32"]]);
 
@@ -43,17 +46,55 @@ const OPTIMIZERS = {
     "adamw": ({ beta1 = 0.9, beta2 = 0.999, epsilon, weightDecay, ...rate }) => new gw.optimizers.AdamW({ "learningRate": rateOf(rate), beta1, beta2, epsilon, weightDecay })
 };
 
-// The model's weights by name, each { shape, values } in float64: the masters, where a weight has
-// one (a 16-bit model's), which are what the optimizer changes, as PyTorch's autocast keeps its
-// parameters in float32.
-async function weightsOf(model) {
-    const weights = await model.getWeights({ "weights": "master" });
+// The weights whose changes are compared, by name, each the rows of it compared (undefined: all):
+// those whose keys in PyTorch's state_dict the spec's `changes` chooses, { keys (a regular
+// expression; all by default), rows ({ key: the first rows written }) }.
+function chosenWeights(layers, types, { keys = "", rows = {} } = {}) {
+    const chosen = new Map();
+    const pattern = new RegExp(keys);
+    for (const { name } of layers.flatMap(({ weights }) => weights)) {
+        const { key } = pytorchKeyOf(name, types);
+        if (pattern.test(key)) {
+            chosen.set(name, rows[key]);
+        }
+    }
+    return chosen;
+}
+
+// The `chosen` weights of the model by name, each { shape, values } in float64 (of a weight with
+// rows chosen, those): the masters, where a weight has one (a 16-bit model's), which are what the
+// optimizer changes, as PyTorch's autocast keeps its parameters in float32.
+async function weightsOf(model, chosen) {
+    const weights = await model.getWeights({ "weights": "master", "names": [...chosen.keys()] });
     const entries = [];
     for (const [name, tensor] of Object.entries(weights)) {
-        entries.push([name, { "shape": [...tensor.shape], "values": Float64Array.from(await tensor.data()) }]);
+        const rows = chosen.get(name) ?? tensor.shape[0];
+        const shape = [rows, ...tensor.shape.slice(1)];
+        const values = await tensor.data();
+        entries.push([name, { shape, "values": Float64Array.from(values.subarray(0, shape.reduce((product, length) => product * length, 1))) }]);
         tensor.dispose();
     }
     return new Map(entries);
+}
+
+// The scores that the decoding pass gives along `text` (token ids) after its first `prompt`, one
+// step at a time: fed the prompt, then each token after it but the last, a row of scores after
+// each, one after another in float64.
+async function decodedAlong(model, text, prompt) {
+    const decoder = model.decoder();
+    const rows = [];
+    try {
+        for (let at = prompt; at < text.length; at++) {
+            const scores = await decoder.feed(at === prompt ? text.slice(0, prompt) : [text[at - 1]]);
+            rows.push(await scores.data());
+            scores.dispose();
+        }
+    } finally {
+        await decoder.dispose();
+    }
+    const values = new Float64Array(rows.reduce((size, row) => size + row.length, 0));
+    rows.reduce((offset, row) => (values.set(row, offset), offset + row.length), 0);
+    return values;
 }
 
 // The losses of one epoch of training `model` on `data`, batch by batch.
@@ -69,10 +110,15 @@ async function lossesOf(model, data, batch) {
  * float64 for a model in float64, which computes in float64 only from float64 inputs, float32
  * otherwise), `initial` is the PyTorch side's starting weights (a safetensors file), `data` {
  * predict: { x }, step: { x, y }, run: { x, y } } the arrays, and `spec` the PyTorch side's (its
- * step's learning rate, its run's batch and optimizer). Gives { predictions, loss, changes, types,
- * state, losses }: `changes` each weight's { shape, values, before }, its change in the step and
- * its values before it; `types` each layer's type; `state` the weights that are not trained (batch
- * normalization's averages, which a model keeps in float32 in any precision).
+ * step's learning rate, its run's batch and optimizer, the weights whose changes it writes, and
+ * a language model's: the length of what it writes, and `text`, the reference's prompt and tokens
+ * written). Gives { predictions, written, decoded, loss, changes, types, state, losses }: `written`
+ * the tokens written after `data.generate.x`, a prompt [1, steps], taking the best each time, and
+ * `decoded` the decoding pass's scores along `spec.generate.text` after the prompt (only with
+ * that prompt); `changes` each chosen weight's { shape,
+ * values, before }, its change in the step and its values before it; `types` each layer's type;
+ * `state` the weights that are not trained (batch normalization's averages, which a model keeps
+ * in float32 in any precision).
  */
 export async function runOn(resource, { make, initial, data: given, spec, precision }) {
     const options = { "resources": [resource], "compile": precision === "float32" ? undefined : { precision } };
@@ -82,21 +128,26 @@ export async function runOn(resource, { make, initial, data: given, spec, precis
     const model = await make({ ...options, "optimizer": new gw.optimizers.SGD({ "learningRate": spec.step.learningRate }) }, { dtype });
     try {
         await model.importWeights(initial, { "layout": "pytorch" });
+        const { layers } = model.summary();
+        result.types = new Map(layers.map(({ name, type }) => [name, type]));
+        result.state = new Set(layers.flatMap(({ weights }) => weights.filter(({ trainable }) => !trainable).map(({ name }) => name)));
+        const chosen = chosenWeights(layers, result.types, spec.changes);
         const input = each(data.predict.x, tensorOf);
         // Of several inputs, predict() gives every output: the model's one is the first.
         const outputs = [await model.predict(input)].flat();
         result.predictions = Float64Array.from(await outputs[0].data());
         [input, outputs].flat().forEach((tensor) => tensor.dispose());
-        const before = await weightsOf(model);
+        if (data.generate) {
+            result.written = await model.generate(Array.from(data.generate.x.values), { "length": spec.generate.length, "temperature": 0 });
+            result.decoded = await decodedAlong(model, spec.generate.text, data.generate.x.values.length);
+        }
+        const before = await weightsOf(model, chosen);
         [result.loss] = await lossesOf(model, data.step, data.step.y.shape[0]);
-        const after = await weightsOf(model);
+        const after = await weightsOf(model, chosen);
         result.changes = new Map([...after].map(([name, { shape, values }]) => {
             const was = before.get(name).values;
             return [name, { shape, "values": values.map((value, index) => value - was[index]), "before": was }];
         }));
-        const { layers } = model.summary();
-        result.types = new Map(layers.map(({ name, type }) => [name, type]));
-        result.state = new Set(layers.flatMap(({ weights }) => weights.filter(({ trainable }) => !trainable).map(({ name }) => name)));
     } finally {
         await model.dispose();
     }

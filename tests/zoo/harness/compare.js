@@ -1,10 +1,11 @@
 // What the zoo compares of a model on one resource (runs.js) with the PyTorch side (pytorch.js):
-// the predictions, the training step's loss and each weight's change, and the run's losses, each
+// the predictions (and a language model's tokens written), the training step's loss and each
+// chosen weight's change, and the run's losses, each
 // against PyTorch's float64 on the CPU by the yardstick of agreement.js: PyTorch's own runs in the
 // model's precision (float64 on CUDA; float32 on the CPU and on CUDA; bfloat16 under autocast).
 
 import gw from "../../../src/index.js";
-import { against, largestDifference, lossesAgainst, normDifference } from "./agreement.js";
+import { against, largestDifference, lossesAgainst, normDifference, writtenAgainst } from "./agreement.js";
 import { inOurLayout, pytorchKeyOf } from "./layout.js";
 
 // PyTorch's run that every other is measured from.
@@ -40,6 +41,10 @@ export function compareWithPyTorch(ours, pytorch, changes, precision) {
         against("predictions", ours.predictions, reference.predictions, yardsticks.map(({ predictions }) => predictions), largestDifference),
         against("the step's loss", [ours.loss], [reference.step.loss], yardsticks.map(({ step }) => [step.loss]), largestDifference)
     ];
+    if (ours.written) {
+        rows.push(against("the decoding pass's scores", ours.decoded, reference.decoded, yardsticks.map(({ decoded }) => decoded), largestDifference));
+        rows.push(writtenAgainst("the tokens written", ours.written, reference, yardsticks));
+    }
     for (const [name, { shape, values, before }] of ours.changes) {
         const { key, kernel } = pytorchKeyOf(name, ours.types);
         const of = (run) => {

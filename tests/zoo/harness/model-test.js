@@ -3,7 +3,8 @@
 // precision compared with it (runs.js, compare.js), and where the model also comes in through
 // PyTorch's ONNX export, the imported model too (onnx.js); each comparison's worst rows as the
 // test's diagnostics. Skipped where a dataset or weights file is not downloaded (a plain skip),
-// or where no Python has torch, torchvision and safetensors (a failure under GRADWEAVER_STRICT).
+// or where no Python has torch, torchvision, transformers and safetensors (a failure under
+// GRADWEAVER_STRICT).
 
 import { test } from "node:test";
 import { isDownloaded } from "../../../datasets/index.mjs";
@@ -20,7 +21,9 @@ import { runOn } from "./runs.js";
  * Defines the test `title` of a model: `needs`, the datasets and weights it reads (names of
  * datasets/sources.mjs); `spec`, the PyTorch side's (python/zoo.py); `data()`, the batches, {
  * predict: { x }, step: { x, y }, run: { x, y } } of { values, shape } (an async function: it reads
- * the datasets); `make(options, { dtype })`, the port as a model (runs.js); `loss()`, its loss;
+ * the datasets), and for a language model generate: { x }, a prompt [1, steps], whose tokens
+ * written it compares (`spec.generate.length` of them); `make(options, { dtype })`, the port as a
+ * model (runs.js), with `generation: true` for a language model; `loss()`, its loss;
  * `onnx`, whether the model also comes in through PyTorch's ONNX export; `known`, the cases
  * recorded in the zoo's plan, [{ backend (all where not given), precision, what, factor, reason }]
  * (withKnown() of agreement.js), whose rows are reported each time; and `float64` false for a
@@ -36,7 +39,7 @@ export async function modelTest(title, { needs, spec, data, make, loss, onnx = f
     }
     const skip = missing.length > 0 ? `not downloaded: ${missing.join(", ")} (npm run dependency -- ${missing.join(" ")})` : PYTORCH.problem ?? false;
     if (missing.length === 0) {
-        requireOnStrict("a Python with PyTorch, torchvision and safetensors is here", PYTORCH.problem);
+        requireOnStrict("a Python with PyTorch, torchvision, transformers and safetensors is here", PYTORCH.problem);
     }
     const label = title.split(" (")[0];
     test(title, { skip }, async (context) => {
@@ -45,7 +48,7 @@ export async function modelTest(title, { needs, spec, data, make, loss, onnx = f
         // "<part>-x" (or "<part>-x0", "<part>-x1", ... of several), its classes "<part>-y".
         const arrays = {};
         const named = {};
-        for (const part of ["predict", "step", "run"]) {
+        for (const part of ["predict", "step", "run", "generate"].filter((each) => batches[each])) {
             const inputs = [batches[part].x].flat();
             const names = inputs.map((_, index) => (Array.isArray(batches[part].x) ? `${part}-x${index}` : `${part}-x`));
             inputs.forEach((array, index) => { arrays[names[index]] = array; });
@@ -56,14 +59,17 @@ export async function modelTest(title, { needs, spec, data, make, loss, onnx = f
             }
         }
         const backends = await zooBackends();
-        const pytorch = runPyTorch({ ...spec, ...named, "precisions": precisionsOf(backends), onnx }, arrays);
+        const precisions = precisionsOf(backends).filter((each) => float64 || each !== "float64");
+        const pytorch = runPyTorch({ ...spec, ...named, precisions, onnx }, arrays);
         const changes = await pytorchChanges(pytorch);
+        // A language model's scores along a text are along the reference's (python/zoo.py).
+        const ourSpec = spec.generate ? { ...spec, "generate": { ...spec.generate, "text": pytorch.results.text } } : spec;
         for (const { backend, options, "skip": absent } of backends) {
             await context.test(`on "${backend}"`, { "skip": absent }, async (each) => {
                 const resource = await gw.backend.addResource({ backend, options });
                 try {
                     for (const precision of precisionsOn(backend).filter((each) => float64 || each !== "float64")) {
-                        const ours = await runOn(resource, { make, "initial": pytorch.initial, "data": batches, spec, precision });
+                        const ours = await runOn(resource, { make, "initial": pytorch.initial, "data": batches, "spec": ourSpec, precision });
                         const cases = known.filter((entry) => entry.precision === precision && (entry.backend ?? backend) === backend);
                         const rows = withKnown(compareWithPyTorch(ours, pytorch, changes, precision), cases);
                         summaryOf(rows).forEach((line) => each.diagnostic(`${precision}: ${line}`));

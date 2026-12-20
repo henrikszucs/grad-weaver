@@ -62,8 +62,8 @@ const ENTRIES = [
     ["memory/wasm-value", "one value larger than a WebAssembly memory on \"wasm\"", [], 10, ["--runs", "1"]],
     ["distributed/distributed", "training on two GradWeaver instances, and the distribution plan's cost formula", ["build"], 10, ["--steps", "5"]],
     ["distributed/distributed-compare", "distribution on two processes beside PyTorch's (DDP, local SGD, GPipe)", ["build", "python"], 20, ["--steps", "5", "--runs", "1"]],
-    ["zoo/zoo", "the zoo's networks by the clock on every backend beside PyTorch's own, in float32 and bfloat16: a training step and a prediction", ["gpu", "python"], 5, ["--batches", "5", "--runs", "1", "--warm-up", "2"]],
-    ["zoo/zoo-browser", "the zoo's networks on \"webgpu\" in Chromium (or the backends and engines named)", ["browsers"], 3, ["--batches", "5", "--runs", "1", "--warm-up", "2"]]
+    ["zoo/zoo", "the zoo's networks by the clock on every backend beside PyTorch's own, in float32 and bfloat16: a training step and a prediction", ["gpu", "python"], 35, ["--batches", "5", "--runs", "1", "--warm-up", "2"]],
+    ["zoo/zoo-browser", "the zoo's networks on \"webgpu\" in Chromium (or the backends and engines named)", ["browsers"], 8, ["--batches", "5", "--runs", "1", "--warm-up", "2"]]
 ];
 
 /** The benchmarks: { name, kind, file (below tests/bench/), measures, needs, minutes, quick, args }. */

@@ -116,7 +116,7 @@ function pytorchRows(options) {
     try {
         const networks = options.names.map((name) => ({ name, "batch": NETWORKS[name].batch, "cpuBatch": NETWORKS[name].cpuBatch, "pytorch": NETWORKS[name].pytorch }));
         writeFileSync(join(folder, "spec.json"), JSON.stringify({ networks, cases, "threads": options.threads, "steps": options.batches, "runs": options.runs }));
-        const run = spawnSync(python, [REFERENCE, join(folder, "spec.json")], { "encoding": "utf8", "windowsHide": true, "timeout": 3600000, "env": { ...process.env, "PYTHONDONTWRITEBYTECODE": "1" } });
+        const run = spawnSync(python, [REFERENCE, join(folder, "spec.json")], { "encoding": "utf8", "windowsHide": true, "timeout": 3600000, "env": { ...process.env, "PYTHONDONTWRITEBYTECODE": "1", "HF_HUB_OFFLINE": "1" } });
         if (run.status !== 0) {
             console.log(`  PyTorch failed (${run.error?.message ?? `status ${run.status}`}): ${run.stderr.trim().split("\n").slice(-3).join(" ")}`);
         }
