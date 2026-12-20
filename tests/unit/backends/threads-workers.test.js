@@ -95,6 +95,23 @@ test("a worker that ends by itself fails the job that is waited for asynchronous
     pool.destroy();
 });
 
+// The kind of job in which the workers of threads-workers/dying-inside.mjs end; here it has only
+// its units.
+defineJob("test.endsInside", { "units": (job) => job.units, "work": () => Infinity, "run": () => {} });
+
+// A worker that ends in the middle of a chunk (step 7 of the hardening plan) is heard of where the
+// job is waited for asynchronously: its end comes to the event loop, which the wait leaves free.
+// A thread that blocks in Atomics.wait hears of it never (the limit, written in cpu-backends.md).
+test("a worker that ends in the middle of a chunk fails the job that is waited for asynchronously, and later ones", async () => {
+    const pool = await ThreadPool.create(3, "js", true, moduleAt("dying-inside.mjs"));
+    const began = new Int32Array(new SharedArrayBuffer(4));
+    await assert.rejects(pool.run("test.endsInside", { "units": 8, began }, new Float32Array(1)), /A thread of the "js" backend ended, and its resource's threads with it: it exited \(code 9\)/);
+    assert.equal(Atomics.load(began, 0), 1, "a worker was inside a chunk when it ended");
+    const { job, output } = sumsJob();
+    await assert.rejects(pool.run("reduce", job, output), /A thread of the "js" backend ended/);
+    pool.destroy();
+});
+
 // The kind of job that the workers of threads-workers/failing.mjs fail; here it has only its units.
 defineJob("test.fails", { "units": (job) => job.units, "work": () => Infinity, "run": () => {} });
 

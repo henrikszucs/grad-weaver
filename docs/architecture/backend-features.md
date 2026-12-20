@@ -179,7 +179,7 @@ Only what the code and the documents show; nothing here is a plan.
 
 - Fused groups need `new Function` (note 9), and threads `SharedArrayBuffer` (note 2).
 - Kernels faster than the reference exist for the products, the convolutions, the reductions, `resample`, softmax, normalization, max pooling's gradient and attention (the table above has their names and dtypes); every other op runs the reference kernel.
-- A worker thread killed in the middle of a chunk while the calling thread blocks is waited for without end ([cpu-backends.md](cpu-backends.md)).
+- A worker thread killed in the middle of a chunk while the calling thread blocks is waited for without end, which stays so: nothing a blocked thread can read tells it ([cpu-backends.md](cpu-backends.md)). Where the job is waited for asynchronously (a page's main thread), the job fails.
 - Not done, by [the core plan](../plans/2026-11-27-core-architecture.md): fused reductions (a group that ends in `reduceSum`), integer kernels for quantized models, a public conformance check and public thread jobs for the kernels of plugins, a compile cache kept between runs. These hold for every backend.
 - Tested in Node.js, and in Chromium, Firefox and WebKit (on a cross-origin isolated page, on three threads). Bun and Deno run only the platform example, in CI, which has yet to run since they were added to it (2026-12-08); macOS, Android and iOS are not tested.
 
