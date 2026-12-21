@@ -37,6 +37,8 @@ export function targetOf(physical, features) {
         "parallelWorkgroups": PARALLEL_WORKGROUPS,
         "splitWorkgroups": SPLIT_WORKGROUPS,
         "largestBlock": physical.limits.maxComputeSharedMemorySize >= LARGE_TILES_BYTES ? 8 : 4,
+        // The workgroup memory a kernel may take, as "cuda"'s target has it (attention-tiles.js asks).
+        "sharedPerBlock": physical.limits.maxComputeSharedMemorySize,
         "signedZeroInfNanPreserve": physical.signedZeroInfNanPreserve,
         "denormPreserve": physical.denormPreserve,
         "deviceFence": true,
