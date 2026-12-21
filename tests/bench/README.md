@@ -1166,3 +1166,19 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 - The translator, whose heads of 32 numbers take attention by tiles, trains faster than PyTorch. The other four have heads of 64 at 128 to 256 tokens, where attention is its decomposition (`fusesWell()`), and gain only what the products' blocks give. Kept whole there (an experiment, not committed: the plan's open question 5), their steps took 2 to 9% less on `"cuda"` and `"vulkan"`, and 2 to 7% more on `"webgpu"`.
 - BERT-base's prediction on `"vulkan"` in the file (217.2 ms) caught NVIDIA's driver's slow phase: 56.8 ms timed alone right after.
 - GPT-2 small at 1,024 tokens, batch 4 (`large/large-clock.mjs gpt2 --backends cuda --precision none` beside `large/large_reference.py --networks gpt2 --devices cuda --precision float32`, with and without `--guide`): a training step 246.1 ms on `"cuda"` (327.6 at the plan's start), PyTorch's 204.1 with its guide's fused AdamW and 212.5 without; a prediction 75.0 ms (89.5), PyTorch's 66.1. `large/large.mjs`: a step 248.5 ms on `"vulkan"` (312.2) and 248.8 on `"cuda"`. `large/large-profile.mjs gpt2 --backend cuda`: of the step's 249.8 ms of GPU, the products 171.8 (17.7 TFLOPS), attention 45.4 (its gradient 38.1, its forward 7.4; 107 at the plan's start).
+
+### Attention kept whole per backend, 2026-12-21
+
+`2026-12-21-zoo-attention.json` (`zoo/zoo.mjs bert-base deit-tiny gpt2 smollm-135m translator --backends cuda,vulkan,webgpu --precisions float32`), [attention kept whole per backend](../../docs/plans/done/2026-12-21-attention-per-backend.md), step 3: float32 attention with heads of up to 64 numbers one op at every length where a kernel of the device pays for it (the tiled ones of `"vulkan"` and `"cuda"`, the CPUs'), its decomposition elsewhere (`"webgpu"`), the gradient's form chosen as a step is compiled; beside PyTorch on CUDA the same hour (TF32 off; NVIDIA's driver 621.01, Node 26.13, PyTorch 2.14.1), at commit `c18e1dad`. Milliseconds a training step (the predictions are in the file), and the change since `2026-12-21-zoo-float32.json` (`"webgpu"`: since `2026-12-21-zoo-gaps.json`):
+
+| | `"cuda"` | `"vulkan"` | `"webgpu"` | PyTorch | `"cuda"` since | `"vulkan"` since | `"webgpu"` since |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| BERT-base | 156.5 | 159.3 | 168.7 | 137.1 | -3% | -3% | -1% |
+| DeiT-tiny | 139.9 | 136.8 | 128.3 | 114.1 | -5% | -9% | -3% |
+| GPT-2 small (256 tokens) | 120.9 | 124.1 | 132.0 | 116.0 | -6% | -6% | -1% |
+| SmolLM-135M | 161.4 | 155.5 | 168.9 | 157.6 | -9% | -9% | -3% |
+| the translator | 14.3 | 14.7 | 17.7 | 15.9 | 0% | +2% | +1% |
+
+- The four with heads of 64 at 128 to 256 tokens now run attention and its gradient as one op each on `"cuda"` and `"vulkan"` (the tiled kernels), where they were its decomposition: their steps 3 to 9% shorter, their predictions 7 to 34% (DeiT-tiny's now faster than PyTorch's on both). SmolLM-135M trains at PyTorch's pace on `"vulkan"` (0.99 times its time), GPT-2 at 1.04 times on `"cuda"`; BERT-base and DeiT-tiny take 1.14 and 1.20 times (DeiT-tiny 1.12 on `"webgpu"`, whose step is the shortest of the three). The translator's heads of 32 took the tiles already.
+- `"webgpu"` lowers both ops there, as before for the forward pass (its predictions unchanged), and the gradient is `attentionGrad`'s decomposition rather than the decomposition's derivatives: its steps 1 to 3% shorter.
+- The CPUs take attention whole at every length too (their kernels, a head at a time): a small GPT-2's training steps (the zoo's port: width 128, two heads of 64, two layers, batch 4) are 30 to 33% shorter on `"js"` and 24 to 40% on `"wasm"` (8 threads) at 128 to 512 tokens. GPT-2 small at 1,024 tokens (`large/large-clock.mjs gpt2 --backends cuda --precision none`) is as it was: 247.0 ms a step, 75.0 a prediction.

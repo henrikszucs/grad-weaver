@@ -1,8 +1,8 @@
 # Plan: attention kept whole per backend
 
-**Status:** in progress: the owner asked on 2026-12-21 to go with it ([open question 5 of float32 products and attention](done/2026-12-21-float32-products-and-attention.md#open-questions)), each step committed and pushed; the [decisions](#decisions-proposed) stand as proposed until changed. Step 1 done (2026-12-21, [what was found](#step-1-measured-what-was-found-2026-12-21)): the CPUs' attention kernels beat its decomposition at heads of 64 and 128 to 512 tokens (steps 22 to 36% shorter), so the CPUs keep them at every length; `"webgpu"`'s row kernels lose from 256 tokens (29 and 55% longer steps), and `attentionGrad` lowered costs what the decomposition's derivatives did: the row kernels cost Infinity outside `fusesWell()`. Step 2 done (2026-12-21, [what was found](#step-2-the-change-what-was-found-2026-12-21)): `oneOp()` where attention can be one op, a cost of Infinity of the row kernels outside `fusesWell()`, which the compiler heeds as it keeps composite ops, and a slice of a concat that is one of its parts made that part; every category passes on every backend. Next: step 3, measured again.
+**Status:** done (2026-12-21): every step, its findings below. The owner asked on 2026-12-21 to go with it ([open question 5 of float32 products and attention](2026-12-21-float32-products-and-attention.md#open-questions)), each step committed and pushed; the [decisions](#decisions-proposed) stood as proposed. Step 1 done (2026-12-21, [what was found](#step-1-measured-what-was-found-2026-12-21)): the CPUs' attention kernels beat its decomposition at heads of 64 and 128 to 512 tokens (steps 22 to 36% shorter), so the CPUs keep them at every length; `"webgpu"`'s row kernels lose from 256 tokens (29 and 55% longer steps), and `attentionGrad` lowered costs what the decomposition's derivatives did: the row kernels cost Infinity outside `fusesWell()`. Step 2 done (2026-12-21, [what was found](#step-2-the-change-what-was-found-2026-12-21)): `oneOp()` where attention can be one op, a cost of Infinity of the row kernels outside `fusesWell()`, which the compiler heeds as it keeps composite ops, and a slice of a concat that is one of its parts made that part; every category passes on every backend. Step 3 done (2026-12-21, [what was found](#step-3-measured-again-what-was-found-2026-12-21)): the zoo's float32 transformers with heads of 64 train 3 to 9% faster on `"cuda"` and `"vulkan"` and predict 7 to 34% faster, SmolLM-135M at PyTorch's pace and GPT-2 small (256 tokens) at 1.04 times; `"webgpu"`'s steps 1 to 3% shorter; on the CPUs a small GPT-2's steps 24 to 40% shorter.
 **Date:** 2026-12-21
-**Related:** [float32 products and attention](done/2026-12-21-float32-products-and-attention.md) (the tiled kernels of attention and its gradient on `"vulkan"` and `"cuda"`, and [its step 6](done/2026-12-21-float32-products-and-attention.md#step-6-measured-again-what-was-found-2026-12-21), which measured this as an experiment), [faster than PyTorch](2026-12-16-faster-than-pytorch.md) (the transformers' float32 rows).
+**Related:** [float32 products and attention](2026-12-21-float32-products-and-attention.md) (the tiled kernels of attention and its gradient on `"vulkan"` and `"cuda"`, and [its step 6](2026-12-21-float32-products-and-attention.md#step-6-measured-again-what-was-found-2026-12-21), which measured this as an experiment), [faster than PyTorch](../2026-12-16-faster-than-pytorch.md) (the transformers' float32 rows).
 
 ## Goal
 
@@ -48,6 +48,25 @@ A small GPT-2 (the zoo's port: width 128, two heads of 64, two layers, a vocabul
 - **A slice of a concat that is one of its parts is that part** (`partOfConcat()` of `src/core/compiler/program/simplify.js`), exact in every dtype: `attentionGrad` lowered joins its three gradients, which attention's gradient rule cuts apart.
 - **Tests**: through the public API, a plugin's composite op whose general kernel costs Infinity is its decomposition, and stays whole where a kernel with limits takes it at a finite cost (`tests/unit/api/extensions.test.js`); the simplification (`tests/unit/compiler/slices.test.js`); `oneOp()` and the graph's form at heads of 16, 64 and 80 (`tests/unit/ops/graph.test.js`); autodiff through the decomposition at heads of 65, and the ONNX import's wide head at 80 numbers, where they were 33 and 48. A GPU case (`tests/cases/webgpu/kernels.js`, on `"webgpu"`, `"vulkan"` and `"cuda"`): heads of 64 over 40 and 50 positions, causal and with a mask per position, kept whole by the tiled kernels where the device takes them and lowered elsewhere, as the interpreter's; with the row kernels' cost always 1 it fails on `"webgpu"`.
 - **Every category passes**: `GRADWEAVER_STRICT=1 npm run test:all` on Node 26, the zoo's 95 among them (but a timing test of distribution, `tests/unit/model/balanced.test.js`, which gave the slow machine too small a share under the run's load, as its comment records of 2026-12-20, and passed alone three times out of three); `npm run test:wasm`; in WSL the `vulkan` category on lavapipe, which lowers heads of 64 (its 32 KB hold no tiles of them), and the `cuda` one.
+
+### Step 3: measured again, what was found (2026-12-21)
+
+At commit `c18e1dad`, beside PyTorch the same hour (TF32 off; `tests/bench/baselines/2026-12-21-zoo-attention.json`, [tests/bench/README.md](../../../tests/bench/README.md#attention-kept-whole-per-backend-2026-12-21)), milliseconds a training step:
+
+| | `"cuda"` | `"vulkan"` | `"webgpu"` | PyTorch | times PyTorch's, the fastest backend |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| BERT-base | 160.6 → 156.5 | 164.6 → 159.3 | 170.5 → 168.7 | 137.1 | 1.17 → 1.14 |
+| DeiT-tiny | 147.6 → 139.9 | 150.8 → 136.8 | 132.5 → 128.3 | 114.1 | 1.16 → 1.12 (`"webgpu"`) |
+| GPT-2 small (256 tokens) | 128.9 → 120.9 | 132.1 → 124.1 | 133.4 → 132.0 | 116.0 | 1.11 → 1.04 |
+| SmolLM-135M | 177.1 → 161.4 | 171.5 → 155.5 | 173.6 → 168.9 | 157.6 | 1.09 → 0.99 |
+| the translator | 14.3 → 14.3 | 14.4 → 14.7 | 17.6 → 17.7 | 15.9 | 0.87 → 0.90 |
+
+(`"cuda"` and `"vulkan"` from float32 products and attention's step 6, `"webgpu"` from that morning's `2026-12-21-zoo-gaps.json`.)
+
+- **On `"cuda"` and `"vulkan"`** the four with heads of 64 at 128 to 256 tokens take attention and its gradient by tiles: their steps 3 to 9% shorter, their predictions 7 to 34% (DeiT-tiny's now faster than PyTorch's on both), as the experiment had them. SmolLM-135M trains at PyTorch's pace on `"vulkan"`, GPT-2 small at 1.04 times its time on `"cuda"`; BERT-base and DeiT-tiny take 1.14 and 1.20 times on these backends. The translator's heads of 32 took the tiles already.
+- **On `"webgpu"`** the forward pass is lowered as before (its predictions as they were), and the gradient is `attentionGrad`'s decomposition: steps 1 to 3% shorter than that morning's.
+- **The CPUs**: step 1's small GPT-2, its steps 30 to 33% shorter on `"js"` and 24 to 40% on `"wasm"` (8 threads) at 128 to 512 tokens. GPT-2 small at 1,024 tokens, whose attention was one op already, as it was: 247.0 ms a step on `"cuda"` and 75.0 a prediction.
+- **By the goal**: the steps on `"cuda"` and `"vulkan"` took what the experiment measured, `"webgpu"`'s and the CPUs' less than before, and every category passes on every backend: done.
 
 ## Decisions (proposed)
 
