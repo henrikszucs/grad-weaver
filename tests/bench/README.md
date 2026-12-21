@@ -110,6 +110,7 @@ The model zoo's networks ([the plan](../../docs/plans/done/2026-12-20-model-zoo.
 | --- | --- |
 | `zoo/zoo.mjs` | each network (`networks.mjs`) by the clock on every backend here, timed by `timing.mjs`: a training step as one `fit()` of 20 batches whose next is loaded while one runs, the least of three, after 8 s of warm-up (past NVIDIA's Vulkan driver's stall); a prediction of a batch, its input on the device, each waited for. float32 everywhere and bfloat16 on the GPUs, beside PyTorch timed alike on the zoo's own torchvision models (`zoo_reference.py`: float32 without TF32, bfloat16 under autocast, cuDNN choosing its algorithms by trying them, the batch on the device): a GPU backend beside CUDA, a CPU one beside PyTorch's CPU with as many threads (8) |
 | `zoo/zoo-browser.mjs` | the same networks in float32 on `"webgpu"` (or the backends named) in Chromium (or the engines named), a page each (`zoo-browser-page.mjs`), timed as in Node |
+| `zoo/zoo-kernels.mjs` | where a training step of those networks spends its GPU time on `"cuda"` (or `"vulkan"`), kernel by kernel: each dispatch timed by the device, as `large-clock.mjs --kernels` times the large networks', grouped by kernel (how many, how many under 5 µs, their GPU time and share). `"cuda"`'s events overstate small kernels, so a step of many (the recurrent layers') sums to more than its time by the clock; `"vulkan"`'s timestamps do not |
 
 ## The benchmarks
 

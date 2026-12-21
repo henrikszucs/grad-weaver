@@ -1,0 +1,146 @@
+# Plan: The kernels the zoo found slow, and float32 (depthwise convolutions, sums by index, recurrent layers, float32 products)
+
+**Status:** in progress: the owner asked on 2026-12-21 for this plan and for its start, after the [model zoo](done/2026-12-20-model-zoo.md), each step committed and pushed; the [decisions](#decisions-proposed) stand as proposed until changed. Step 1 done (2026-12-21, [what was found](#step-1-measured-what-was-found-2026-12-21)): the large networks in float32 beside PyTorch (GPT-2 small 1.5 to 1.6 times its time, ResNet-50 1.07 to 1.32), the zoo's slowest networks kernel by kernel (one kernel each for the depthwise convolutions and the sums by index, 52 to 94% of their steps; copies for the recurrent layers), the regression confirmed (`"cuda"` 8 to 18% slower on the convolutional benchmarks than at the release). Next: step 2, the regression bisected.
+**Date:** 2026-12-21
+**Related:** [faster than PyTorch](2026-12-16-faster-than-pytorch.md) (the goal table; this plan is its next work, as [closing the gap](done/2026-12-17-closing-the-gap.md) and [the rest of the gap](done/2026-12-17-rest-of-the-gap.md) were), [the model zoo](done/2026-12-20-model-zoo.md) (the networks, their benchmark, the speed findings of its steps), [hardening the backends](done/2026-12-18-hardening-the-backends.md) (step 8: the regression of the convolutional benchmarks on `"cuda"`), `tests/bench/README.md`.
+
+## Goal
+
+The owner's first priority before the release is the desktop backends as close to PyTorch as they can be (`"vulkan"` and `"cuda"`), the second the web's (`"webgpu"`). The model zoo trained twenty published architectures beside PyTorch's own and timed each: in bfloat16 eleven of them train as fast as PyTorch or faster, but some families are several times slower in both precisions, and float32 is slower nearly everywhere. Those families are what a user porting a model meets first. The kernels they wait on are WGSL that `"webgpu"`, `"vulkan"` and `"cuda"` share, so making them faster serves both priorities at once.
+
+**Done when** each part below has its training steps at PyTorch's speed or faster on `"cuda"` and `"vulkan"` (the zoo's benchmark and `large-clock.mjs` beside PyTorch the same hour), or has been measured and its outcome recorded here; and the zoo's tests still pass on every backend.
+
+## Where it stands
+
+**The zoo's benchmark** (`tests/bench/zoo/zoo.mjs`, the baselines of 2026-12-20 and 2026-12-21): a training step on the faster of `"cuda"` and `"vulkan"`, as a multiple of PyTorch's on CUDA (TF32 off in float32; autocast in bfloat16). Above 1, GradWeaver is slower:
+
+| Network | float32 | bfloat16 | What its time waits on |
+| --- | ---: | ---: | --- |
+| GAT, GCN (Cora) | 6.2, 6.1 | 5.9, 5.2 | sums by index (`indexAdd.listed`: 89% of the GCN's step on `"cuda"`) |
+| LSTM, GRU (200 steps) | 5.9, 5.2 | 4.0, 4.6 | the unrolled recurrent layers: many small kernels a step |
+| ConvNeXt-Tiny | 4.4 | 7.3 | depthwise convolutions' kernel gradient (78% of its step) |
+| EfficientNet-B0, MobileNetV3-Small | 3.5, 3.3 | 3.1, 2.3 | depthwise convolutions |
+| DDPM's U-Net, the U-Net | 2.0, 1.8 | 1.0, 0.8 | float32 convolutions (8 TFLOPS on few channels) |
+| BERT-base, DeiT-tiny | 1.33, 1.32 | 1.01, 1.32 | float32 products and attention; DeiT's attention of few tokens |
+| GPT-2 small, SmolLM-135M, the translator | 1.17 to 1.18 | 0.59 to 0.69 | float32 products and attention |
+| ResNet-18, the TCN, DQN, the MLP, the two towers | 0.08 to 1.13 | 0.09 to 1.03 | at PyTorch's speed or faster |
+
+**The large networks in float32** (the [goal table](2026-12-16-faster-than-pytorch.md#goal)), by the clock the same hour, 2026-12-21 (`large-clock.mjs --precision none`; `large_reference.py --precision float32`, TF32 off, with and without `--guide`):
+
+| | `"cuda"` | `"vulkan"` | PyTorch | PyTorch, its guide's settings |
+| --- | ---: | ---: | ---: | ---: |
+| ResNet-50, batch 16: a training step | 57.7 ms | 47.1 ms | 43.8 ms | 213.5 ms (channels last in float32) |
+| its prediction | 16.8 ms | 14.5 ms | 14.5 ms | 23.9 ms |
+| GPT-2 small, batch 4 of 1,024 tokens: a training step | 335.2 ms | 320.9 ms | 214.9 ms | 207.8 ms (AdamW fused) |
+| its prediction | 92.0 ms | 839.8 ms (a slow phase of NVIDIA's driver) | 67.1 ms | 66.9 ms |
+
+So GPT-2 small trains 1.5 to 1.6 times slower than PyTorch in float32, ResNet-50 1.07 times on `"vulkan"` and 1.32 on `"cuda"`, whose convolutions are slower than `"vulkan"`'s from the same kernels (see the regression below). GradWeaver's float32 products reach about half of what cuBLAS's do (step 1 of faster than PyTorch), its attention takes 2.2 times PyTorch's time. Mixed precision closed that gap on the matrix units; float32 keeps float32's arithmetic ([decision 2](2026-12-16-faster-than-pytorch.md#decisions)), so its kernels themselves must get faster.
+
+**A regression.** Since the release was prepared (2026-12-16, `02b3a889`), the convolutional benchmarks on `"cuda"` got slower: `mnist-cnn` 0.81 ms a step to 1.01, `cifar10-cnn` 1.33 to 1.47 (`compare.mjs --devices gpu`, the hardening plan's step 8). The commit before the hardening (`65bea3ea`) is as slow, so the speed work of 2026-12-16 and 2026-12-17 brought it.
+
+## How to measure, and what misleads
+
+- **Beside PyTorch, the same hour.** The same commit measured 6 to 12% slower on 2026-12-20 than on the evening of 2026-12-17: only runs side by side compare (`zoo.mjs` runs both; `large-clock.mjs` beside `large_reference.py`).
+- **The zoo's benchmark** times a training step as one `fit()` of many batches, the next loaded while one runs, as PyTorch's side is timed (`timing.mjs`), after 8 seconds of warm-up.
+- **NVIDIA's Vulkan driver** stalls once a few seconds into a process and slows long kernels 8 to 25 times for seconds in long runs (the hardening plan's open question 7): a run that caught it is repeated, and GPT-2's runs on `"vulkan"` are short.
+- **An old commit** is measured from a worktree of its own with its own `dist/`, back to back with the new one, alternating.
+
+## Part 1: depthwise convolutions
+
+A depthwise convolution (`groups` equal to the channels: MobileNet, EfficientNet, ConvNeXt) runs today on the kernels of any grouped convolution (`conv2d.direct`, `conv2dTranspose.direct`, `conv2dKernelGradient.direct` of `shaders/conv.js`): the tiled and split kernels take one group only. The kernel's gradient gives each of the kernel's elements (7 × 7 × 96 in ConvNeXt's first stage) one invocation, which adds over every position of the batch alone: a few thousand invocations, each with tens of thousands of terms. PyTorch's cuDNN has kernels of its own for depthwise convolutions.
+
+1. **The kernel's gradient with split sums**: the positions divided among workgroups, each adding its part of every tap of a few channels (channels last: neighbouring invocations read neighbouring channels), and the parts added up, by the last workgroup to finish as split sums are on `"vulkan"` and `"cuda"` (the rest of the gap's step 1), in a second pass on `"webgpu"`.
+2. **The forward and the input's gradient** with a tile of the image read once into workgroup memory for all of a channel's taps, where each output reads its taps from memory today.
+3. **Measured kernel by kernel** at the shapes of ConvNeXt-Tiny, EfficientNet-B0 and MobileNetV3 (`tests/bench/kernels/depthwise.mjs` has the CPU's), beside PyTorch's.
+
+## Part 2: sums by index
+
+`indexAdd` and `scatterAdd` (a graph's messages summed at their nodes; an embedding's gradient) add along lists of each row's positions (`indexAddListedPasses`, `scatterAddListedPasses` of `shaders/gather.js` and `pick.js`). The lists are made by a pass where each row's invocation reads every index: rows times indices reads, 36 million for Cora's 2,708 nodes and 13,264 edges, each invocation reading all of them in turn.
+
+1. **The lists in time linear in the indices**: the positions sorted by their row on the GPU, by a stable radix sort whose digits are as wide as the rows need (Cora's take two passes of eight bits), each row's slice then added in the order of its positions: the order of today's lists, so the same results. No atomic additions of floats ([decision 2](#decisions-proposed)).
+2. **Measured** at the GCN's and GAT's shapes and at GPT-2's embedding gradient (50,257 rows, 4,096 indices), beside PyTorch's `index_add_` (deterministic) and the kernels of today.
+
+A sort on the GPU is also what `sort` and `topK` need (the zoo's [open question 2](done/2026-12-20-model-zoo.md#open-questions)); this part builds it for the lists only ([open question 1](#open-questions)).
+
+## Part 3: recurrent layers
+
+A recurrent layer is unrolled when its graph is built (`src/layers/recurrent/recurrent.js`): the input's part of every gate is already one product for all steps, but each step adds its state's product, its gates' element-wise work and the slices and joins between them, forward and backward. The LSTM's 200 steps take 6.75 ms on `"cuda"` in float32 where cuDNN's take 1.15: 34 µs a step, about what a dozen small kernels cost.
+
+1. **Measured first**: a step's kernels, their count and GPU time, and the gaps between them, on `"cuda"` and `"vulkan"`.
+2. **Then what the measurement names**: the gates' element-wise work fused into the store of the state's product (the template's epilogues on `"vulkan"` and `"cuda"`), the slices of the projected input read in place, the weights' gradients of all steps in one product after the loop; a cell as one kernel if those do not reach cuDNN's pace ([open question 2](#open-questions)).
+
+## Part 4: float32 products and attention
+
+GPT-2 small's float32 products reach 16.5 TFLOPS, cuBLAS's 24.2 (68% of the RTX 3090's 35.6); its attention takes 2.2 times PyTorch's (step 1 of faster than PyTorch). The transformers of the zoo are 1.17 to 1.33 times PyTorch in float32.
+
+1. **The template of products in float32** (faster than PyTorch's step 5 left it for 16-bit operands): a tile of results per invocation held in registers, operands read as vectors, workgroup memory in two stages so that loads overlap the sums, the following element-wise work in the store, as cuBLAS's SIMT kernels and CUTLASS's are built. On `"webgpu"` too, where WGSL allows it.
+2. **Attention in float32 by tiles**: FlashAttention-2's division of the work (a block of queries a workgroup, the keys in tiles through workgroup memory, the softmax online), where an invocation takes one row of a head today; the backward pass recomputing the scores.
+
+## Part 5: float32 convolutions
+
+ResNet-50's float32 step is 1.2 to 1.5 times PyTorch's, the U-Nets' 1.8 to 2.0; on the first layers' few channels the convolutions reach 8 TFLOPS. The convolutions on the template of Part 4 (as the 16-bit ones are on the matrix units' template), and the layers of few channels measured apart: a kernel of their own, or their channels padded to a multiple of 4.
+
+## Part 6: the regression on `"cuda"`
+
+`mnist-cnn` and `cifar10-cnn` back to the release's speed on `"cuda"`: the commits between `02b3a889` and `65bea3ea` bisected (old commits measured back to back with the new one), then the cause fixed or, where it buys more elsewhere, its cost recorded.
+
+## Part 7: GPT-2 small in bfloat16
+
+Level with PyTorch on the evening of 2026-12-17 (81.5 ms against 81.4 to 81.6), and measured 6 to 12% slower on 2026-12-20, with the GPU slower that day too. Measured beside PyTorch again, then what remains of its gap: attention's forward pass (0.21 ms a call against PyTorch's) and its dropout (faster than PyTorch's steps 5 to 8 named them).
+
+## Steps
+
+Each step is committed and pushed when it is done, with its findings here; the zoo's tests run on every backend before each commit that changes a kernel.
+
+1. **Measured**: the large networks in float32 beside PyTorch the same hour; the zoo's slowest networks kernel by kernel on `"cuda"` (depthwise, graphs, recurrent); the regression confirmed back to back with `02b3a889`. **Done when** the numbers are in [Where it stands](#where-it-stands) and each part knows its kernels.
+2. **Part 6**, the regression. **Done when** `mnist-cnn` and `cifar10-cnn` on `"cuda"` take the release's time again, measured back to back, or the cause is named and its trade recorded.
+3. **Part 1**, depthwise convolutions. **Done when** ConvNeXt-Tiny, EfficientNet-B0 and MobileNetV3-Small train at PyTorch's speed or faster in both precisions, or their kernels are measured and the rest recorded.
+4. **Part 2**, sums by index. **Done when** the GCN and the GAT train at PyTorch's speed or faster, or likewise.
+5. **Part 3**, recurrent layers. **Done when** the LSTM and the GRU train within twice cuDNN's time, or likewise.
+6. **Part 4**, float32 products and attention. **Done when** GPT-2 small's float32 step is under PyTorch's (TF32 off), or likewise.
+7. **Part 5**, float32 convolutions. **Done when** ResNet-50's float32 step is under PyTorch's, or likewise.
+8. **Part 7**, GPT-2 small in bfloat16. **Done when** its step is under PyTorch's the same hour, or likewise.
+9. **Measured again**: the zoo's benchmark and the large networks beside PyTorch; [faster than PyTorch](2026-12-16-faster-than-pytorch.md)'s goal table, the README's numbers and `tests/bench/README.md` brought up to date. **Done when** they are.
+
+### Step 1: measured, what was found (2026-12-21)
+
+The large networks in float32 are in [Where it stands](#where-it-stands). The zoo's slowest networks, kernel by kernel, by a benchmark of this step (`tests/bench/zoo/zoo-kernels.mjs`: a step's dispatches each timed by the device on `"cuda"`, grouped by kernel), each at its benchmark's batch:
+
+| Network | float32: the step's GPU time, the kernel that waits most | bfloat16 |
+| --- | --- | --- |
+| ConvNeXt-Tiny, batch 64 | 993 ms; `conv2dKernelGradient.direct` 774 (78%), 18 dispatches of 43 ms | 580 ms; the same 432 (75%) |
+| EfficientNet-B0, batch 64 | 294 ms; the same 201 (68%), 16 dispatches; element-wise work (`generated`, 519 dispatches) 33 (11%) | 187 ms; 113 (61%); element-wise 37 (20%) |
+| MobileNetV3-Small, batch 128 | 112 ms; the same 72 (64%), 11 dispatches; element-wise 13 (11%) | 66 ms; 34 (52%); element-wise 13 (20%) |
+| GCN, Cora | 7.00 ms; `indexAdd.listed` 6.36 (91%) | 7.05 ms; 6.36 (90%) |
+| GAT, Cora | 19.9 ms; `indexAdd.listed` 18.6 (94%) | 20.0 ms; 18.7 (93%) |
+| LSTM, 200 steps, batch 32 | `concat.copy` 1,000 dispatches and `slice.copy` 999: 57% of the dispatches' time; the products 25% | the copies 61% |
+| GRU, likewise | `concat.copy` and `slice.copy` 1,402 each: 67% | 60% |
+| The U-Net, batch 16 | 42.8 ms; the tiled convolutions 32 (75%: kernel gradient 12.1, forward 10.5, input gradient 9.4) | 16.1 ms, on the matrix units |
+| DDPM's U-Net, batch 64 | 271 ms; the tiled convolutions 202 (75%: kernel gradient 72, forward with its bias 68, input gradient 61) | 103 ms |
+
+What it says for each part:
+
+- **Part 1** comes down to one kernel: the depthwise convolutions' kernel gradient is 52 to 78% of these networks' steps, their forward pass and input gradient 1 to 2%. Without it, ConvNeXt's float32 step would be about PyTorch's (226 ms), EfficientNet's and MobileNet's within 1.1 times. Their many small element-wise kernels (squeeze-and-excitation, swish) come next, 11 to 20%.
+- **Part 2** too: `indexAdd.listed` is 90 to 94% of the graph networks' steps, the rest of them under 1 ms. Without it both would train faster than PyTorch.
+- **Part 3** is copies more than arithmetic: five slices and joins a time step, and the products a quarter of the time. `"cuda"`'s events overstate small kernels (these dispatches add up to 36 ms where the step takes 6.75 by the clock), so the shares are indicative; `"vulkan"`'s timestamps measure them in step 5.
+- **Part 5**: the float32 convolutions are three quarters of the U-Nets' steps, in about equal parts forward, input gradient and kernel gradient.
+- **Part 6, the regression, confirmed** (`train.mjs mnist-cnn cifar10-cnn --runs 5`, the release's commit `02b3a889` from a worktree of its own with its `dist/`, and this one, alternating, twice): `mnist-cnn` on `"cuda"` 0.85 and 0.82 ms a step at the release, 0.98 and 0.98 now (18% slower); `cifar10-cnn` 1.35 and 1.36, now 1.47 and 1.46 (8%); on `"vulkan"` 2 to 3% (0.83 to 0.85, 1.33 to 1.36). The planned peak memory of a step grew too, 70.8 MB to 75.6 and 107.2 to 113.9. Mostly `"cuda"`'s, so most likely a kernel the work of 2026-12-16 and 2026-12-17 made, which `"cuda"` runs slower than `"vulkan"`, or a launch more a step; step 2 bisects.
+
+## Decisions (proposed)
+
+1. **The CPU's results stay bit for bit**: the compiled step and the interpreter agree, and a layer whose graph changes (Part 3) gives the values it gave; a GPU's agree within float32's precision.
+2. **Results the same from run to run**: no atomic additions of floats (as the rest of the gap's decision 2); integer atomics, whose sums are exact, may count.
+3. **The kernels are WGSL that `"webgpu"`, `"vulkan"` and `"cuda"` share**, as [faster than PyTorch's decision 1](2026-12-16-faster-than-pytorch.md#decisions) has it: a path for one backend alone only where the shared one has been measured and does not reach.
+4. **Measured beside PyTorch the same hour**, and every change of a kernel against the kernel it replaces, back to back.
+5. **The zoo is the safety net**: its tests on every backend before each commit that changes a kernel, beside the conformance sweep and the GPU cases.
+
+## Open questions
+
+1. **`sort` and `topK` as ops** on the radix sort of Part 2: here, or in a plan of their own with beam search?
+2. **A recurrent cell as one op** (its decomposition the reference, a fused kernel on the GPUs), or a whole sequence in one dispatch where its state fits a workgroup, if Part 3's fusions do not reach cuDNN's pace.
+3. **TF32 as an option** ([faster than PyTorch's open question 1](2026-12-16-faster-than-pytorch.md#open-questions)): the float32 rows here keep float32's arithmetic, as PyTorch's do with TF32 off.
+
+## Risks
+
+- **Float32 products are where libraries spend years**: Part 4 may stop short of cuBLAS; its condition then is the measurement and what is left, recorded.
+- **A shared kernel tuned for one GPU** may lose elsewhere: `"webgpu"` in browsers and lavapipe run it too, so each change is measured on `"webgpu"` here and checked on lavapipe.
