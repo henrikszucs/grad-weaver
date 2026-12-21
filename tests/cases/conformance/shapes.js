@@ -27,7 +27,9 @@ export const SHAPE_CASES = [
     ]],
     ["concat", [
         { "name": "columns", "inputs": [x([2, 3]), x([2, 1]), x([2, 0])], "attrs": { "axis": 1 } },
-        { "name": "rows", "inputs": [x([1, 4]), x([3, 4])], "attrs": { "axis": 0 } }
+        { "name": "rows", "inputs": [x([1, 4]), x([3, 4])], "attrs": { "axis": 0 } },
+        // More inputs than a dispatch of the GPUs joins (7), empty ones among them.
+        { "name": "many", "inputs": [1, 2, 0, 3, 1, 1, 4, 0, 2, 1, 5, 1, 0, 2, 3, 1].map((width) => x([3, width, 2])), "attrs": { "axis": 1 } }
     ]],
     ["slice", [
         { "name": "middle", "inputs": [x([4, 6])], "attrs": { "axis": 1, "start": 1, "size": 3 } },

@@ -1077,3 +1077,20 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 
 - In float32 the three train at PyTorch's pace: `"vulkan"` 0.91 to 1.11 times its speed, `"cuda"` 0.86 to 0.97, `"webgpu"` 0.83 to 1.07; on 2026-12-20 they took 3.3 to 4.4 times as long. In bfloat16 `"vulkan"` reaches 0.91 and 0.97 of PyTorch's speed with EfficientNet and MobileNet (from 0.30 and 0.43), ConvNeXt 0.64 (from 0.14).
 - What waits now: ConvNeXt's layer normalizations' gradient (`normalizeGrad.groups`, 29 ms of its bfloat16 step's 163 of GPU on `"cuda"`) and its MLP's products; EfficientNet's and MobileNet's many small element-wise kernels (36 to 46% of their GPU time, `tests/bench/zoo/zoo-kernels.mjs`).
+
+### Recurrent layers, 2026-12-21
+
+`2026-12-21-zoo-recurrent.json` (`zoo/zoo.mjs lstm gru --backends cuda,vulkan,webgpu`), [the zoo's gaps and float32](../../docs/plans/2026-12-21-zoo-gaps-and-float32.md), step 5: a concat of many inputs joins 7 a dispatch, where it took one each. Windows of 200 hours of Beijing's PM2.5, batch 32, a training step in milliseconds (a prediction after the slash):
+
+| | LSTM | GRU |
+| --- | ---: | ---: |
+| `"cuda"`, float32 | 5.70 / 2.64 | 5.80 / 2.95 |
+| `"vulkan"`, float32 | 8.14 / 4.14 | 8.22 / 4.27 |
+| `"webgpu"` in Node, float32 | 12.52 / 8.56 | 12.81 / 9.94 |
+| PyTorch (CUDA, cuDNN), float32 | 1.46 / 0.27 | 1.44 / 0.23 |
+| `"cuda"`, bfloat16 | 7.08 / 2.93 | 7.99 / 3.66 |
+| `"vulkan"`, bfloat16 | 7.94 / 3.45 | 7.97 / 4.04 |
+| `"webgpu"` in Node, bfloat16 | 13.49 / 8.92 | 15.48 / 11.09 |
+| PyTorch (CUDA, cuDNN), bfloat16 | 2.06 / 0.76 | 2.00 / 0.67 |
+
+- 15 to 30% faster than on 2026-12-20 (the LSTM's float32 step 6.75 ms on `"cuda"`, 11.18 on `"vulkan"`, 15.68 on `"webgpu"`), still 4 to 6 times cuDNN's on the desktop backends: a step is 2,653 dispatches (the GRU's 3,068), nearly all under 5 µs, a dozen a time step, where cuDNN's are few.

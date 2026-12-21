@@ -57,34 +57,49 @@ export function sliceShader(node, target) {
     return { "source": shader.source(lines), "workgroups": main.workgroups, count };
 }
 
-// Copies one input of a concat into its place in the result. A concat runs one of these per
-// input, so that it binds two buffers at a time however many inputs it has. `offset` is where
-// the input starts along the axis.
-function concatPartShader(input, output, along, offset, target) {
+// The inputs of a concat one dispatch copies, at most: with the result, the 8 storage buffers a
+// shader stage has on any WebGPU device. A recurrent layer's 200 steps joined took 200 dispatches,
+// a fifth of the 1,000 that a training step of 3,424 spent joining (docs/plans/2026-12-21-zoo-gaps-and-float32.md).
+const JOINED = 7;
+
+// Copies some inputs of a concat (`parts`: { input, offset }, where each starts along the axis)
+// into their places in the result: an invocation per element of them, which finds its input by
+// the elements before it.
+function concatPartShader(parts, output, along, target) {
     const shader = shaderFor(target);
     const inner = sizeOf(output.shape.slice(along + 1));
-    const part = input.shape[along] * inner;
     const total = output.shape[along] * inner;
-    const count = sizeOf(input.shape);
+    const count = parts.reduce((sum, { input }) => sum + sizeOf(input.shape), 0);
     const main = perElement(count, shader.maxWorkgroups);
-    const lines = [
-        ...shader.buffers([input.dtype], [output.dtype]),
-        "",
-        ...main.lines,
-        `    output0[(i / ${part}u) * ${total}u + ${offset * inner}u + i % ${part}u] = input0[i];`,
-        "}"
-    ];
+    let before = 0;
+    const copies = parts.flatMap(({ input, offset }, k) => {
+        const part = input.shape[along] * inner;
+        const size = sizeOf(input.shape);
+        const lines = [
+            `${k === 0 ? "" : "} else "}if (i < ${before + size}u) {`,
+            `        let j = i - ${before}u;`,
+            `        output0[(j / ${part}u) * ${total}u + ${offset * inner}u + j % ${part}u] = input${k}[j];`
+        ];
+        before += size;
+        return lines.map((line, n) => (n === 0 ? `    ${line}` : line));
+    });
+    const lines = [...shader.buffers(parts.map(({ input }) => input.dtype), [output.dtype]), "", ...main.lines, ...copies, "    }", "}"];
     return { "source": shader.source(lines), "workgroups": main.workgroups, count };
 }
 
-// concat: a dispatch per input (concatPartShader()), each binding that input and the result.
+// concat: a dispatch per JOINED inputs (concatPartShader()), each binding them and the result.
+// An empty input copies nothing, and is left out (its sizes would divide by 0).
 export function concatPasses(node, target) {
     const along = normalizeAxis(node.attrs.axis, node.output.shape.length);
     let offset = 0;
-    const passes = node.inputs.map((input, index) => {
-        const part = concatPartShader(input, node.output, along, offset, target);
+    const parts = node.inputs.map((input, index) => {
         offset += input.shape[along];
-        return { ...part, "inputs": [index] };
-    });
+        return { input, index, "offset": offset - input.shape[along] };
+    }).filter(({ input }) => sizeOf(input.shape) > 0);
+    const passes = [];
+    for (let first = 0; first < parts.length; first += JOINED) {
+        const group = parts.slice(first, first + JOINED);
+        passes.push({ ...concatPartShader(group, node.output, along, target), "inputs": group.map(({ index }) => index) });
+    }
     return { passes, "scratch": 0 };
 }
