@@ -6,10 +6,10 @@
 // it is 2.5 ulps, and NVIDIA's Vulkan driver divides by a reciprocal, subnormal numbers flushed,
 // where div.rn's corrections and call took ten instructions and more. An integer narrower than 32 bits is
 // held extended in a 32-bit register, and extended again after an operation (normalize()). A
-// division or remainder of an integer of 32 bits or fewer by a constant is written as NVIDIA's
-// compiler writes it before PTX, which ptxas does not (it made a % 256 a division, with its float
-// reciprocal and corrections): by a power of two a shift and a mask; unsigned by another constant
-// a multiply-high (byConstant()).
+// division or remainder of an integer of 32 bits or fewer by a power of two is a shift and a mask
+// (byConstant()), which ptxas did not make of it (a % 256 became a division, with its float
+// reciprocal and corrections); by another constant it is ptxas's, which divides by an immediate
+// better than a multiply-high written here did.
 
 import { Op } from "../../vulkan/spirv/enums.js";
 import { bitType, opType, scalarOf } from "./types.js";
@@ -38,35 +38,27 @@ const integerType = (scalar, kind) => (kind === "b" ? bitType(scalar) : opType(s
 
 /**
  * The lines of an unsigned or signed division or remainder (`name` "div" or "rem") of `a`, an
- * integer of 32 bits or fewer, by the constant `d` (2 or more; signed: a power of two) into `reg`,
- * or null where it has none here. Unsigned by a constant that is no power of two: Granlund and
- * Montgomery's (1994, figure 4.1), exact for every 32-bit value: with l = ceil(log2 d) and
- * m = floor(2^32 (2^l - d) / d) + 1, t = mulhi(m, a), the quotient is (t + ((a - t) >> 1)) >> (l - 1).
- * Signed, toward zero: a plus (a's sign bit, shifted down to the bits below the power) shifted.
+ * integer of 32 bits or fewer, by `d`, a power of two of 2 or more, into `reg`: unsigned a shift or
+ * a mask; signed, toward zero, a plus (a's sign bit, shifted down to the bits below the power)
+ * shifted. By a constant that is no power of two, ptxas divides by the immediate better than a
+ * multiply-high written here (Granlund and Montgomery's, 2026-12-17 to 2026-12-21): with those,
+ * the tiled float32 convolutions of mnist-cnn took a fifth longer on "cuda" (its input gradient
+ * 0.24 ms a step, 0.19 left to ptxas), and ResNet-50's bfloat16 ones as long.
  */
 function byConstant(w, name, signed, a, d, reg) {
-    const u32 = { "kind": "int", "width": 32, "signed": false };
     const power = Math.log2(d);
-    const temp = () => w.reg(u32);
-    const emit = (...lines) => lines.forEach((line) => w.emit(line));
-    if (Number.isInteger(power)) {
-        if (!signed) {
-            w.emit(name === "div" ? `shr.u32 ${reg}, ${a}, ${power};` : `and.b32 ${reg}, ${a}, ${d - 1};`);
-            return;
-        }
-        const [sign, bias, quotient] = [temp(), temp(), name === "div" ? reg : temp()];
-        emit(`shr.s32 ${sign}, ${a}, 31;`, `shr.u32 ${sign}, ${sign}, ${32 - power};`, `add.u32 ${bias}, ${a}, ${sign};`, `shr.s32 ${quotient}, ${bias}, ${power};`);
-        if (name === "rem") {
-            emit(`shl.b32 ${quotient}, ${quotient}, ${power};`, `sub.u32 ${reg}, ${a}, ${quotient};`);
-        }
+    if (!signed) {
+        w.emit(name === "div" ? `shr.u32 ${reg}, ${a}, ${power};` : `and.b32 ${reg}, ${a}, ${d - 1};`);
         return;
     }
-    const l = Math.ceil(Math.log2(d));
-    const m = Number((2n ** 32n * (2n ** BigInt(l) - BigInt(d))) / BigInt(d) + 1n);
-    const [t, half, quotient] = [temp(), temp(), name === "div" ? reg : temp()];
-    emit(`mul.hi.u32 ${t}, ${a}, ${m};`, `sub.u32 ${half}, ${a}, ${t};`, `shr.u32 ${half}, ${half}, 1;`, `add.u32 ${half}, ${half}, ${t};`, `shr.u32 ${quotient}, ${half}, ${l - 1};`);
+    const temp = () => w.reg({ "kind": "int", "width": 32, "signed": false });
+    const [sign, bias, quotient] = [temp(), temp(), name === "div" ? reg : temp()];
+    for (const line of [`shr.s32 ${sign}, ${a}, 31;`, `shr.u32 ${sign}, ${sign}, ${32 - power};`, `add.u32 ${bias}, ${a}, ${sign};`, `shr.s32 ${quotient}, ${bias}, ${power};`]) {
+        w.emit(line);
+    }
     if (name === "rem") {
-        emit(`mul.lo.u32 ${quotient}, ${quotient}, ${d};`, `sub.u32 ${reg}, ${a}, ${quotient};`);
+        w.emit(`shl.b32 ${quotient}, ${quotient}, ${power};`);
+        w.emit(`sub.u32 ${reg}, ${a}, ${quotient};`);
     }
 }
 
@@ -126,11 +118,10 @@ export function arithmetic(w, scope, { opcode, type, result, operands }) {
             define((k, reg) => (w.emit(`mov.${bitType(scalar)} ${reg}, ${one[k]};`), reg));
             return true;
         }
-        // By a constant: shifts, masks and multiplies (byConstant()); unsigned by any, signed by a
-        // power of two.
+        // By a power of two: shifts and masks (byConstant()); by another constant ptxas's own.
         const constant = Number(w.immediate(operands[1]));
         const folded = (name === "div" || name === "rem") && scalar.width <= 32 && Number.isInteger(constant) && constant >= 2
-            && (kind === "u" || Number.isInteger(Math.log2(constant)));
+            && Number.isInteger(Math.log2(constant));
         if (folded) {
             define((k, reg) => (byConstant(w, name, kind === "s", a[k], constant, reg), normalize(w, scalar, reg), reg));
             return true;

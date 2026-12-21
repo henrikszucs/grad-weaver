@@ -119,9 +119,9 @@ add("integers as WGSL has them: by 0 and the most negative by -1, signed remaind
     same(toUint, Array.from(floats, (x) => (Number.isNaN(x) ? 0 : Math.max(0, Math.min(4294967040, Math.trunc(x))))), "f32 to u32: saturated, NaN 0");
 }));
 
-// Divisions and remainders by constants, which "cuda"'s writer of PTX makes shifts, masks and
-// multiplies (byConstant() in src/backend/cuda/ptx/arithmetic.js): unsigned by powers of two and
-// by others, small and large; signed by powers of two, toward zero.
+// Divisions and remainders by constants: by powers of two "cuda"'s writer of PTX makes them shifts
+// and masks (byConstant() in src/backend/cuda/ptx/arithmetic.js), signed ones toward zero; by
+// others, small and large, ptxas divides by the immediate.
 add("integers divided by constants: unsigned by any, signed by powers of two, as the host divides them", () => onDevice(async (device) => {
     const unsigned = [3, 7, 10, 255, 256, 641, 1000, 65535, 1000003, 2 ** 31 - 1, 2 ** 31 + 1, 4294967295];
     const powers = [2, 8, 256];
