@@ -80,13 +80,13 @@ export function partsOf(points, share) {
 
 /** What a network may get of a point, by name: how it is written, and how it is calculated. */
 export const INPUTS = {
-    "x1": { "text": "x₁", "says": "the place from left to right", "of": (x) => x },
-    "x2": { "text": "x₂", "says": "the place from bottom to top", "of": (_, y) => y },
-    "x1x1": { "text": "x₁²", "says": "x₁ times itself", "of": (x) => x * x },
-    "x2x2": { "text": "x₂²", "says": "x₂ times itself", "of": (_, y) => y * y },
-    "x1x2": { "text": "x₁x₂", "says": "x₁ times x₂", "of": (x, y) => x * y },
-    "sin1": { "text": "sin x₁", "says": "a wave from left to right", "of": (x) => Math.sin(x) },
-    "sin2": { "text": "sin x₂", "says": "a wave from bottom to top", "of": (_, y) => Math.sin(y) }
+    "x": { "text": "x", "says": "the place from left to right", "of": (x) => x },
+    "y": { "text": "y", "says": "the place from bottom to top", "of": (_, y) => y },
+    "xx": { "text": "x²", "says": "x times itself", "of": (x) => x * x },
+    "yy": { "text": "y²", "says": "y times itself", "of": (_, y) => y * y },
+    "xy": { "text": "x · y", "says": "x times y", "of": (x, y) => x * y },
+    "sinx": { "text": "sin x", "says": "a wave from left to right", "of": (x) => Math.sin(x) },
+    "siny": { "text": "sin y", "says": "a wave from bottom to top", "of": (_, y) => Math.sin(y) }
 };
 
 /** The inputs `names` of points: a column of numbers for each. */

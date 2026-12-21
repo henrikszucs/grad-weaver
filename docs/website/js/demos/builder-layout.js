@@ -11,14 +11,14 @@ export const MOST = { "layers": 4, "neurons": 8 };
 
 /** Where the builder starts, and what the examples under it set. */
 export const START = {
-    "problem": "circle", "noise": 0, "names": ["x1", "x2"], "layers": [4, 2], "activation": "tanh",
+    "problem": "circle", "noise": 0, "names": ["x", "y"], "layers": [4, 2], "activation": "tanh",
     "rate": 0.03, "optimizer": "sgd", "regularizer": "none", "batch": 10, "share": 0.5
 };
 
 const EXAMPLES = [
     ["A network without a hidden layer", { "problem": "circle", "layers": [] }, "It can only draw a straight border, so it never gets the circle."],
-    ["Help it with better inputs", { "problem": "circle", "layers": [], "names": ["x1x1", "x2x2"] }, "Still no hidden layer, but now it gets x₁² and x₂². With them, the circle is easy."],
-    ["The spiral", { "problem": "spiral", "layers": [8, 8], "names": ["x1", "x2", "sin1", "sin2"], "optimizer": "adam" }, "The hardest one. It needs many neurons, the two waves as inputs, and a good optimizer."],
+    ["Help it with better inputs", { "problem": "circle", "layers": [], "names": ["xx", "yy"] }, "Still no hidden layer, but now it gets x² and y². With them, the circle is easy."],
+    ["The spiral", { "problem": "spiral", "layers": [8, 8], "names": ["x", "y", "sinx", "siny"], "optimizer": "adam" }, "The hardest one. It needs many neurons, the two waves as inputs, and a good optimizer."],
     ["Learning by heart", { "problem": "circle", "layers": [8, 8], "noise": 0.8, "share": 0.2, "optimizer": "adam" }, "Few and noisy points, and a large network: the training loss falls while the test loss rises. This is overfitting."]
 ];
 /** What the example at `index` sets, all else as at the start. */
@@ -44,7 +44,11 @@ export const LAYOUT = `<h2 class="h6">1. Choose a problem</h2>
         <span class="small-text">Click or draw in the large picture below.</span>
     </nav>
     <h2 class="h6">2. Build the network</h2>
-    <p>Click an input to use it or not. Add layers, and add neurons with + and −.</p>
+    <p>
+        The network gets the place of a point as two numbers: <b>x</b> says how far right it is, and
+        <b>y</b> how far up. The other inputs are made from these two. Click an input to use it or
+        not. Add layers, and add neurons with + and −.
+    </p>
     <nav class="wrap demo-controls">
         <div class="net-layers"><button class="circle border small" data-shallower aria-label="One hidden layer less"><i>remove</i></button>
             <span data-depth></span>
@@ -135,7 +139,7 @@ export function neuronInWords(node, { names, weights }) {
 
 /** The answer at a place in words. */
 export function answerInWords({ x, y }, answer, kind) {
-    const where = `At x₁ = ${number(x)}, x₂ = ${number(y)}, the network says`;
+    const where = `At x = ${number(x)}, y = ${number(y)}, the network says`;
     if (kind === "numbers") {
         return `${where} ${number(answer)}.`;
     }

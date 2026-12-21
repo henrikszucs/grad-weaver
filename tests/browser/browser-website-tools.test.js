@@ -104,7 +104,7 @@ for (const engine of ENGINES) {
         await page.click("[data-play]");
         assert.ok(Number(/Right on (\d+) %/.exec(await text("numbers"))[1]) >= 90, await text("numbers"));
         await page.hover("[data-node=\"1:0\"]");
-        assert.match(await text("note"), /^Neuron 1 of layer 1\. Its weights: x₁: /);
+        assert.match(await text("note"), /^Neuron 1 of layer 1\. Its weights: x: /);
         await page.hover(".net-map");
         assert.match(await text("note"), /the network says (blue|orange)/);
     }));

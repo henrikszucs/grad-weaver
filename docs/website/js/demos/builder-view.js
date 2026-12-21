@@ -24,6 +24,36 @@ const head = (index, units) => `<div class="net-head"><b>Layer ${index + 1}</b><
 
 const neuron = (layer, unit, label, text = "") => `<button class="net-node" data-node="${layer}:${unit}" aria-label="${escape(label)}"><canvas width="${PLACES}" height="${PLACES}"></canvas>${text}<small></small></button>`;
 
+// The axes of the large picture: x from left to right, y from bottom to top.
+function drawAxes(context, size, unit, color) {
+    context.strokeStyle = color;
+    context.lineWidth = unit;
+    context.globalAlpha = 0.35;
+    context.beginPath();
+    context.moveTo(0, size / 2);
+    context.lineTo(size, size / 2);
+    context.moveTo(size / 2, 0);
+    context.lineTo(size / 2, size);
+    context.stroke();
+    context.globalAlpha = 1;
+}
+
+// The names of the axes, each on a small label at its end, over the points.
+function nameAxes(context, size, unit, { color, backgroundColor }) {
+    const [width, height, gap] = [28 * unit, 18 * unit, 3 * unit];
+    context.font = `600 ${13 * unit}px system-ui, sans-serif`;
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    for (const [name, x, y] of [["x →", size - width - gap, (size - height) / 2], ["y ↑", (size - width) / 2, gap]]) {
+        context.fillStyle = backgroundColor;
+        context.beginPath();
+        context.roundRect(x, y, width, height, 4 * unit);
+        context.fill();
+        context.fillStyle = color;
+        context.fillText(name, x + width / 2, y + height / 2);
+    }
+}
+
 /**
  * Draws into `body` (an element of its own) and returns { lay(network), show(network), look(node),
  * probe(place) }. A network here is { names (of its inputs), layers (neurons in each), activation,
@@ -109,6 +139,7 @@ export function networkView(body) {
         context.imageSmoothingQuality = "high";
         context.drawImage(small, 0, 0, size, size);
         const unit = size / map.clientWidth;
+        drawAxes(context, size, unit, getComputedStyle(body).color);
         const [training, testing] = state.points;
         for (const [points, ring] of [[training, "#fff"], [state.tests ? testing : [], "#000"]]) {
             for (const { x, y, value } of points) {
@@ -122,6 +153,7 @@ export function networkView(body) {
                 context.stroke();
             }
         }
+        nameAxes(context, size, unit, getComputedStyle(columns.querySelector(".net-node > span")));
         if (state.place !== null) {
             const { x, y } = state.place;
             context.beginPath();
