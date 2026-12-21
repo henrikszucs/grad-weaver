@@ -1,0 +1,87 @@
+# Plan: float32 products and attention at PyTorch's pace
+
+**Status:** in progress: the owner asked on 2026-12-21 for this plan and for its start, with the ideas recommended to them ([what is next](done/2026-12-21-zoo-gaps-and-float32.md#step-10-measured-again-what-was-found-2026-12-21)), each step committed and pushed; the [decisions](#decisions-proposed) stand as proposed until changed. Next: step 1.
+**Date:** 2026-12-21
+**Related:** [faster than PyTorch](2026-12-16-faster-than-pytorch.md) (its goal table's float32 rows, of which GPT-2 small's is the one left), [the zoo's gaps and float32](done/2026-12-21-zoo-gaps-and-float32.md) (its step 6 measured this gap and named its two fixes; its step 7 made the convolutions' loads cheap, which this plan's template serves too), [the model zoo](done/2026-12-20-model-zoo.md) (the transformers whose float32 steps wait on the same kernels).
+
+## Goal
+
+The owner's first priority before the release is the desktop backends as close to PyTorch as they can be, the second the web's (`"webgpu"`). After [the zoo's gaps](done/2026-12-21-zoo-gaps-and-float32.md), ResNet-50 trains faster than PyTorch in both precisions and GPT-2 small in bfloat16 within 1%, but float32's transformers do not: GPT-2 small's float32 step takes 1.6 times PyTorch's, and the zoo's transformers 1.14 to 1.31 times. Their time is two kernels': the tiled product (`src/backend/webgpu/shaders/tiled.js`), at about 40% of the RTX 3090's float32 peak where cuBLAS reaches 55 to 70%, and attention's float32 kernels, which give an invocation each row. Both are WGSL that `"webgpu"`, `"vulkan"` and `"cuda"` share, so making them faster serves both priorities.
+
+**Done when** GPT-2 small's float32 training step on `"cuda"` takes at most 1.2 times PyTorch's (TF32 off, the same hour), its products one at a time at most 1.15 times cuBLAS's, and the zoo's transformers in float32 at PyTorch's pace or faster; or each part has been measured and its outcome recorded here. The zoo's tests pass on every backend throughout.
+
+## Where it stands
+
+Measured on 2026-12-21 ([the zoo's gaps](done/2026-12-21-zoo-gaps-and-float32.md), steps 6, 7 and 10), on the RTX 3090:
+
+| | `"cuda"` | `"vulkan"` | PyTorch (TF32 off) |
+| --- | ---: | ---: | ---: |
+| GPT-2 small, batch 4 of 1,024 tokens, a float32 training step | 327.6 ms | 312.2 ms (`large.mjs`) | 207.2 ms (fused AdamW), 214.0 |
+| its prediction | 89.5 ms | | 67.0 ms |
+| its products one at a time (`large-products.mjs`) | 205.9 to 208.5 ms | 199.5 ms | 153 ms (cuBLAS) |
+| its attention (`large-profile.mjs`) | the gradient 88 ms, the forward 19 ms | | |
+| the zoo's transformers, a float32 step, times PyTorch's | BERT-base 1.31, DeiT-tiny 1.26, GPT-2 small (128 tokens) 1.17, SmolLM-135M 1.14, the translator 0.92 | | |
+
+**The products' kernel**, from the SASS that `ptxas` makes of it (Triton's `ptxas` and `cuobjdump` in WSL; step 7 of the zoo's gaps), at GPT-2's shapes:
+
+- **Blocks of 8 × 8** (each invocation 64 results; the products of 768 × 3072 and the vocabulary's): 130 registers, so one workgroup of 256 invocations fits a multiprocessor, where 128 would let two. A step of 16 along the sum issues 1,288 instructions for its 1,024 multiply-adds (80%), but between its two barriers nothing hides the loads of the next tile.
+- **Blocks of 4 × 4** (the products of 768 × 768): 57 registers, four workgroups a multiprocessor, but 400 instructions for 256 multiply-adds (64%), and the reads of workgroup memory near its limit: each multiply-add's operands come from workgroup memory twice as often as in a block of 8 × 8.
+- **Loads a step ahead in registers** (the zoo's gaps, step 6) changed nothing on either backend; `ptxas` had moved such loads down to their stores in the matrix units' template, which is why that template loads the next tile at the end of the step before on `"cuda"` (`docs/architecture/vulkan.md`).
+
+**Attention in float32** (`shaders/attention.js`, `attention-grad.js`) follows FlashAttention's memory: no score of every pair is stored, the softmax kept online. But each invocation takes one row of one head and walks the other sequence's tile in workgroup memory alone, so each value read from there is used once, where the products use each 4 to 8 times: attention's gradient reaches about 2 TFLOPS.
+
+## How to measure, and what misleads
+
+- **Beside PyTorch, the same hour**: `large-clock.mjs --precision none` beside `large_reference.py --precision float32` (with and without `--guide`); the zoo's `zoo.mjs` runs both.
+- **One kernel against the one it replaces, back to back**: `large-products.mjs` (the products one at a time, beside cuBLAS), `large-profile.mjs` (a step's dispatches by kernel), `kernels/large-kernels.mjs` and a worktree of the commit before for an old kernel.
+- **GPT-2's float32 training on `"vulkan"` loses its device** in `large-clock.mjs` and `large-profile.mjs` on this machine since 2026-12-21 (NVIDIA's driver, [the zoo's gaps, step 10](done/2026-12-21-zoo-gaps-and-float32.md#step-10-measured-again-what-was-found-2026-12-21)): measure `"vulkan"` with `large.mjs` and `large-products.mjs`, which run, and never retry a lost device on the RTX 3090 (each resets the display); a kernel that may fault is checked on lavapipe in WSL first.
+- **The SASS** tells registers, spills and the instructions of a step, not where time goes; a kernel is kept for its time, measured.
+
+## Part 1: the product template
+
+1. **Blocks of 8 × 8 in at most 128 registers**, so that two workgroups share a multiprocessor: the indices that the loads work out each step (55 `LEA` and 48 `IMAD` a step) made cheaper (a pointer advanced along the sum, offsets in 32 bits); on `"cuda"`, `ptxas` told how many workgroups to fit (`.minnctapersm`, `.maxntid`), which only that backend has (a path of its own only as [decision 3](#decisions-proposed) allows).
+2. **The next tile in workgroup memory while this one is summed** (two stages): where workgroup memory allows (`"vulkan"` and `"cuda"` have 48 KB; `"webgpu"` 16 KB, where a block of 4 × 4 fits two stages and one of 8 × 8 does not), one barrier a step instead of two.
+3. **Fewer reads of workgroup memory a multiply-add**: the invocations of a subgroup arranged so that more of their reads are the same values (4 × 8 rather than 2 × 16), and blocks of 8 × 8 chosen for more products once they pay.
+4. **Measured at every product of GPT-2 small and the zoo's transformers**, both backends, beside cuBLAS; and at the convolutions of ResNet-50, which use the same template, so that they keep their pace.
+
+## Part 2: attention in float32 by tiles
+
+FlashAttention-2's division of the work: a workgroup takes a block of queries of one head, loads the keys and values a tile at a time into workgroup memory, and works out the tile's scores as a small product, each invocation a block of them in registers; the softmax online, each row's largest score and sum carried across the tiles; the result accumulated as the product of the weights and the values' tile.
+
+1. **The forward pass** (`attention`, with its causal and padding masks, and `attentionDropout`'s draws).
+2. **The gradient**: the scores worked out again from the statistics of the forward pass (as today); a workgroup per block of keys accumulating their gradients and the values' over the blocks of queries, and the queries' gradient in a pass of its own, so that no sum is shared by two workgroups (no atomic additions of floats, [decision 2](#decisions-proposed)).
+3. **Measured** at GPT-2's 1,024 tokens and the zoo's 128 to 256, against today's kernels, which stay where they are faster (few tokens).
+
+## Steps
+
+Each step is committed and pushed when it is done, with its findings here; the zoo's tests run on every backend before each commit that changes a kernel.
+
+1. **Measured**: the float32 products of GPT-2 small and the zoo's transformers one at a time beside cuBLAS, their blocks and SASS (registers, spills, a step's instructions), and attention's kernels at 128 to 1,024 tokens. **Done when** each kernel's limit is named and each part knows what to try first.
+2. **Part 1, items 1 and 2**: blocks of 8 × 8 in 128 registers, two stages of workgroup memory. **Done when** the products one at a time are measured against today's, each change kept or recorded.
+3. **Part 1, items 3 and 4**: fewer reads of workgroup memory, the choice of blocks. **Done when** GPT-2's products one at a time take at most 1.15 times cuBLAS's on `"cuda"`, or the template's limit is measured and recorded.
+4. **Part 2, item 1**: attention's forward pass by tiles. **Done when** it is measured against today's at 128 to 1,024 tokens and kept where faster.
+5. **Part 2, items 2 and 3**: attention's gradient by tiles. **Done when** GPT-2's attention gradient at 1,024 tokens takes at most half of today's 88 ms, or likewise.
+6. **Measured again**: GPT-2 small and the zoo's transformers beside PyTorch, [faster than PyTorch](2026-12-16-faster-than-pytorch.md)'s goal table and `tests/bench/README.md` brought up to date. **Done when** they are.
+
+## Decisions (proposed)
+
+1. **The CPU's results stay bit for bit**, and the GPUs' agree with them within float32's precision: the products and attention keep float32's arithmetic, in another order.
+2. **Results the same from run to run**: no atomic additions of floats.
+3. **The kernels are WGSL that `"webgpu"`, `"vulkan"` and `"cuda"` share**: a path for one backend alone (a hint to `ptxas`, two stages where `"webgpu"`'s 16 KB do not allow them) only where the shared one has been measured and does not reach.
+4. **Measured beside PyTorch the same hour**, and every kernel against the one it replaces, back to back.
+5. **The zoo is the safety net**: its tests on every backend before each commit that changes a kernel, beside the conformance sweep and the GPU cases.
+
+## Open questions
+
+These were put to the owner on 2026-12-21 and stay theirs; this plan does not decide them:
+
+1. **A recurrent cell as one op** (its decomposition the reference, a fused kernel on the GPUs): the LSTM and the GRU take about 5 times PyTorch's time, a dozen small dispatches each time step ([the zoo's gaps, open question 2](done/2026-12-21-zoo-gaps-and-float32.md#open-questions)).
+2. **Winograd for 3 × 3 convolutions** ([faster than PyTorch's open question 3](2026-12-16-faster-than-pytorch.md#open-questions)): less exact, what cuDNN runs; the U-Nets' float32 steps wait on those convolutions (1.6 times PyTorch's).
+3. **TF32 as an option of `compile`** ([faster than PyTorch's open question 1](2026-12-16-faster-than-pytorch.md#open-questions)): PyTorch's float32 benchmarks keep it off, so it changes no comparison, but users could ask for it.
+4. **The release**: whether "close to PyTorch" is close enough for 0.1.0 with GPT-2's float32 step where it is, or the release waits for this plan.
+
+## Risks
+
+- **Matching cuBLAS is a known hard problem**: its kernels are tuned per GPU by people who know the hardware's undocumented details, and without a profiler of the GPU's counters (Nsight Compute is not here) a step's limit is inferred from the SASS and from times. The realistic outcome may be GPT-2's float32 step at 1.1 to 1.2 times PyTorch's.
+- **Two compilers**: NVIDIA's Vulkan compiler and `ptxas` treat the same WGSL differently (step 7 of the zoo's gaps found a choice faster on one and slower on the other); each change is measured on both.
+- **`"webgpu"`'s limits** (16 KB of workgroup memory, 256 invocations, no say over registers) may keep it on today's template while the desktop backends move on.
