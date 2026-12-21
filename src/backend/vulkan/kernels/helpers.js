@@ -11,15 +11,19 @@ import { elementwiseShader } from "./elementwise.js";
 // Device -> source -> pipeline handle.
 const pipelines = new WeakMap();
 
-/** The pipeline of a shader's source on a device, compiled once. */
-export function pipelineOf(device, source) {
+/**
+ * The pipeline of a shader's source on a device, compiled once; `occupancy`, where a pass asks for
+ * it, the workgroups a multiprocessor should fit, which "cuda" tells ptxas and "vulkan" has no say
+ * over (a source always asks for the same).
+ */
+export function pipelineOf(device, source, occupancy = null) {
     if (!pipelines.has(device)) {
         pipelines.set(device, new Map());
     }
     const known = pipelines.get(device);
     if (!known.has(source)) {
         const { words } = compileWgsl(source, device.target);
-        known.set(source, device.pipeline(words));
+        known.set(source, device.pipeline(words, occupancy));
     }
     return known.get(source);
 }
@@ -54,7 +58,7 @@ export function dispatcherOf(device, pipeline, workgroups) {
 /**
  * A kernel of `op` that runs one compute shader or several in turn, as WebGPU's passesKernel()
  * (../../webgpu/kernels/helpers.js), whose shaders it compiles: `build(node, target)` returns
- * { passes: [{ source, workgroups, count, inputs, result }], scratch, constants }. A pass binds
+ * { passes: [{ source, workgroups, count, inputs, result, occupancy }], scratch, constants }. A pass binds
  * the node's inputs (those of its `inputs`, if it has them), the constants, those it writes last
  * (`written`: a split sum's counters, ../../webgpu/shaders/last-workgroup.js), the scratch memory
  * if there is any, then the result (unless its `result` is false); a pass of no invocations does
@@ -74,7 +78,7 @@ export function passesKernel(op, build, { dtypes = (dtype) => supports(op, dtype
             const { passes, scratch, constants = [] } = build(node, device.target);
             const every = node.inputs.map((_, index) => index);
             const prepared = passes.filter((pass) => pass.count > 0).map((pass) => ({
-                "dispatch": dispatcherOf(device, pipelineOf(device, pass.source), pass.workgroups),
+                "dispatch": dispatcherOf(device, pipelineOf(device, pass.source, pass.occupancy ?? null), pass.workgroups),
                 "inputs": pass.inputs ?? every,
                 "result": pass.result ?? true
             }));

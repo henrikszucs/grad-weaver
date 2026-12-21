@@ -33,17 +33,33 @@ export function blockSizes(M, N, largest = 4) {
     return largest >= 8 && M >= 128 && N >= 128 ? [{ "rows": 8, "columns": 8 }, ...sizes] : sizes;
 }
 
+// A block of 8 x 8 asks for two workgroups a multiprocessor, which "cuda" tells ptxas (in 128
+// registers, where it took 130 and one fitted): GPT-2's float32 products of such blocks took 8 to
+// 12% less time; "vulkan" and "webgpu" have no say, and asked of every kernel it made the products
+// of 4 x 4 and the split ones 7 to 19% slower (docs/plans/2026-12-21-float32-products-and-attention.md, step 2).
+const OCCUPANCY = 2;
+
+// From this many terms a product's sums are long enough that blocks of 8 x 8 pay with as few tiles
+// as blocks of 4 x 4 (see blockingOf()).
+const LONG_SUM = 2048;
+
 /**
  * The block of results each invocation of an M x N product computes, { rows, columns }: the
  * largest that makes `workgroups` workgroups (the device's parallelWorkgroups) of a product of
  * `layers` layers (a batch of products), or single results. Larger blocks use every loaded value
- * more often; more workgroups keep more of a GPU busy, which wins for a small product.
+ * more often; more workgroups keep more of a GPU busy, which wins for a small product. `K`: the
+ * terms of each sum.
  */
-export function blockingOf(M, N, layers, workgroups, largest = 4) {
+export function blockingOf(M, N, layers, workgroups, largest = 4, K = 0) {
     const sizes = blockSizes(M, N, largest);
-    // A block of 8 x 8 holds a workgroup to its multiprocessor longer: it pays only with four times
-    // the workgroups (a product of 4096 x 768 x 3072 4% faster, of 4096 x 768 x 768 15% slower).
-    const enough = (blocks) => tileCount(M, N, blocks) * layers >= workgroups * (blocks.rows === 8 ? 4 : 1);
+    // A block of 8 x 8 holds a workgroup to its multiprocessor longer (one fits it: 130 registers
+    // on "cuda"), and starts and stores more for each tile: over sums shorter than LONG_SUM it pays
+    // only with four times the workgroups (a product of 4096 x 768 x 3072 4% faster, of
+    // 4096 x 768 x 768 15% slower; ResNet-50's convolutions, sums of 64 to 4,608 terms, 2 to 5%
+    // slower with as many as 4 x 4 needs). Over longer ones it pays with as many: GPT-2's weights'
+    // gradients, sums of 4,096 terms into 768 x 3,072, took 18% less time on "vulkan" and "cuda"
+    // (2026-12-21, docs/plans/2026-12-21-float32-products-and-attention.md, step 2).
+    const enough = (blocks) => tileCount(M, N, blocks) * layers >= workgroups * (blocks.rows === 8 && K < LONG_SUM ? 4 : 1);
     return sizes.find(enough) ?? sizes.at(-1);
 }
 
@@ -70,9 +86,10 @@ export function blockingOf(M, N, layers, workgroups, largest = 4) {
  * - blocks:           { rows, columns } of each invocation; default blockingOf()
  * - store:            the lines that store `sum`, element (m, n) of product `p` (and `part`)
  * - maxWorkgroups, parallelWorkgroups: the device's (see Shader)
- * Returns { lines, workgroups }.
+ * Returns { lines, workgroups, occupancy }: with blocks of 8 x 8, the workgroups a multiprocessor
+ * should fit (OCCUPANCY), else null.
  */
-export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlongN, products = 1, chunks = 1, chunk = K, store, maxWorkgroups, parallelWorkgroups, largestBlock = 4, blocks = blockingOf(M, N, products * chunks, parallelWorkgroups, largestBlock) }) {
+export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlongN, products = 1, chunks = 1, chunk = K, store, maxWorkgroups, parallelWorkgroups, largestBlock = 4, blocks = blockingOf(M, N, products * chunks, parallelWorkgroups, largestBlock, chunk) }) {
     const zero = ZERO[type];
     const { rows, columns } = blocks;
     // Blocks of 4 x 4 or 8 x 8: each invocation's rows and columns are neighbours, held in workgroup
@@ -219,6 +236,7 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlon
             "    }",
             "}"
         ],
-        "workgroups": grid
+        "workgroups": grid,
+        "occupancy": rows === 8 ? OCCUPANCY : null
     };
 }

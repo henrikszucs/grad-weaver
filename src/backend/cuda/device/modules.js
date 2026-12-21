@@ -36,9 +36,12 @@ export class Modules {
         this.#pointerOf = pointerOf;
     }
 
-    /** The kernel of a SPIR-V module, written as PTX for `target`: { kernel, block } for dispatch(). */
-    pipeline(words, target) {
-        const { ptx, workgroupSize } = writePtx(words, target);
+    /**
+     * The kernel of a SPIR-V module, written as PTX for `target`: { kernel, block } for dispatch();
+     * `occupancy`, where the kernel asks for it, the blocks a multiprocessor should fit (writePtx()).
+     */
+    pipeline(words, target, occupancy = null) {
+        const { ptx, workgroupSize } = writePtx(words, target, occupancy);
         return { "kernel": this.kernel(ptx, "main"), "block": workgroupSize };
     }
 

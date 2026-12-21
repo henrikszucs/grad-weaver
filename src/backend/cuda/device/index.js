@@ -144,9 +144,10 @@ export class CudaDevice {
 
     // The kernel of a SPIR-V module (the "vulkan" backend's kernels'), written as PTX: a handle for
     // dispatch(). The driver compiles it as it is asked for, so the device has no compiled().
-    pipeline(words) {
+    // `occupancy`: the workgroups a multiprocessor should fit, where the kernel asks (Modules).
+    pipeline(words, occupancy = null) {
         this.#requireAlive();
-        return this.#call(() => this.#modules.pipeline(words, this.target));
+        return this.#call(() => this.#modules.pipeline(words, this.target, occupancy));
     }
 
     // Queues a run of a pipeline over a grid of workgroups, with its push constants (bytes);

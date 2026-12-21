@@ -149,12 +149,14 @@ export class Writer {
      * The kernel's text: `.entry name` with its parameter of `paramBytes` bytes of push constants,
      * launched in blocks of `block` threads ([x, y, z]), which ptxas is told (.reqntid): not
      * knowing them, it kept GPT-2's products of a transposed B to 127 registers, each fragment
-     * loaded into the same ones in turn, and they took 10% longer than with them.
+     * loaded into the same ones in turn, and they took 10% longer than with them. `occupancy`,
+     * where a kernel asks for it, is how many blocks a multiprocessor should fit (.minnctapersm),
+     * which bounds the registers ptxas gives each thread.
      */
-    text(name, paramBytes, block) {
+    text(name, paramBytes, block, occupancy = null) {
         const declarations = [...this.#classes].map(([prefix, declaration]) => `    .reg ${declaration} ${prefix}<${this.#counters.get(prefix)}>;`);
         return [
-            `.visible .entry ${name}(.param .align 8 .b8 constants[${Math.max(paramBytes, 8)}]) .reqntid ${block.join(", ")}`,
+            `.visible .entry ${name}(.param .align 8 .b8 constants[${Math.max(paramBytes, 8)}]) .reqntid ${block.join(", ")}${occupancy === null ? "" : ` .minnctapersm ${occupancy}`}`,
             "{",
             ...declarations,
             ...this.arrays,

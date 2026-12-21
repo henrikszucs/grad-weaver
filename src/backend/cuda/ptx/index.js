@@ -32,9 +32,10 @@ export function isaFor([major, minor], newest) {
 /**
  * PTX of a SPIR-V module's entry point, as kernel `main`: { ptx, workgroupSize, paramBytes } (its
  * workgroup's size, and the bytes of its one parameter, the push constants). `target` is
- * { capability: [major, minor], isa } of the device.
+ * { capability: [major, minor], isa } of the device; `occupancy`, where the kernel asks for it,
+ * the workgroups a multiprocessor should fit (Writer.text()).
  */
-export function writePtx(words, target) {
+export function writePtx(words, target, occupancy = null) {
     const module = readModule(words);
     const w = new Writer(module, target.capability);
     declareGlobals(w);
@@ -45,6 +46,6 @@ export function writePtx(words, target) {
     const pushConstants = [...module.variables.values()].find((variable) => variable.type.pointee.kind === "struct");
     const paramBytes = 8 * (pushConstants?.type.pointee.members.length ?? 0);
     const [major, minor] = target.capability;
-    const ptx = [`.version ${isaFor(target.capability, target.isa)}`, `.target sm_${major}${minor}`, ".address_size 64", "", ...w.declarations, w.text("main", paramBytes, module.workgroupSize), ""].join("\n");
+    const ptx = [`.version ${isaFor(target.capability, target.isa)}`, `.target sm_${major}${minor}`, ".address_size 64", "", ...w.declarations, w.text("main", paramBytes, module.workgroupSize, occupancy), ""].join("\n");
     return { ptx, "workgroupSize": module.workgroupSize, paramBytes };
 }
