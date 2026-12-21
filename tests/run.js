@@ -1,6 +1,7 @@
 // The test runner, `npm test`: picks categories of tests/categories.js (the development set unless
-// told otherwise), builds dist/ where a picked category tests it, runs node --test on their files,
-// and ends by saying what it ran and what it left out, and how to run that. `node tests/run.js
+// told otherwise), builds dist/ where a picked category tests it, runs node --test on their files
+// (each test within ten minutes, each file's process ended with its tests: testArguments()), and
+// ends by saying what it ran and what it left out, and how to run that. `node tests/run.js
 // --help` says how to pick. The files of a category that limits how many run at once (the zoo's)
 // run after the others, in a run of their own. Imports nothing from node_modules/.
 
@@ -9,11 +10,8 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { CATEGORIES, COVERS } from "./categories.js";
 import { changedPicks } from "./runner/changed.js";
-import { categoryOf, parseArguments, planRun, runsOf, summaryLines, USAGE } from "./runner/plan.js";
+import { categoryOf, parseArguments, planRun, runsOf, summaryLines, testArguments, USAGE } from "./runner/plan.js";
 import { changedPaths, importersOf, listTestFiles, ROOT } from "./runner/repository.js";
-
-// Each test file may take this long (browsers, Python and the GPU take minutes); --test-timeout=... overrides it.
-const TIMEOUT = "--test-timeout=600000";
 
 function fail(message) {
     console.error(`tests/run.js: ${message}`);
@@ -83,17 +81,12 @@ if (plan.build) {
     }
 }
 
-const args = options.wasm ? ["--import", "./tests/helpers/on-wasm.js", "--test"] : ["--test"];
-if (!options.passThrough.some((arg) => arg.startsWith("--test-timeout"))) {
-    args.push(TIMEOUT);
-}
 // A run of node --test, or one per category that limits how many of its files run at once
-// (runsOf()): the given options of node --test after the limit, so that they win.
+// (runsOf()), with the arguments of testArguments().
 const start = performance.now();
 let status = 0;
 for (const run of runsOf(plan.files, CATEGORIES)) {
-    const limit = run.concurrency === null ? [] : [`--test-concurrency=${run.concurrency}`];
-    const result = spawnSync(process.execPath, [...args, ...limit, ...options.passThrough, ...run.files.map((file) => `tests/${file}`)], { "cwd": ROOT, "stdio": "inherit" });
+    const result = spawnSync(process.execPath, [...testArguments(options, run), ...run.files.map((file) => `tests/${file}`)], { "cwd": ROOT, "stdio": "inherit" });
     status ||= result.status ?? 1;
 }
 console.log("");

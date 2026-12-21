@@ -9,7 +9,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { createWebsiteServer } from "../../src/website/index.js";
-import { launch } from "./browser-pages.js";
+import { closeAll, launch } from "./browser-pages.js";
 
 const BUILT = join(resolve(import.meta.dirname, "..", ".."), "dist", "website");
 const built = existsSync(join(BUILT, "index.html")) && existsSync(join(BUILT, "sw.js"));
@@ -49,8 +49,7 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
             await page.click(".gate-front [data-load]");
             assert.equal((await library).status(), 200, "the demo loads the library");
         } finally {
-            await browser.close();
-            server.close();
+            await closeAll(browser, server);
         }
     });
 }
@@ -136,8 +135,7 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
             assert.equal(await svg.innerHTML(), left, "an animation whose page was left stops");
             assert.deepEqual(errors, [], "no errors on the page");
         } finally {
-            await browser.close();
-            server.close();
+            await closeAll(browser, server);
         }
     });
 }

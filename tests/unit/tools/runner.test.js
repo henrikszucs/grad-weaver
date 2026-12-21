@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CATEGORIES, COVERS } from "../../categories.js";
 import { changedPicks, filesOfTarget } from "../../runner/changed.js";
-import { parseArguments, planRun, runsOf, summaryLines } from "../../runner/plan.js";
+import { parseArguments, planRun, runsOf, summaryLines, testArguments } from "../../runner/plan.js";
 import { listTestFiles } from "../../runner/repository.js";
 
 const FILES = [
@@ -116,4 +116,10 @@ test("runsOf: the files of a category that limits how many run at once (the zoo'
     ]);
     assert.deepEqual(runsOf(["unit/tools/runner.test.js"], CATEGORIES), [{ "files": ["unit/tools/runner.test.js"], "concurrency": null }]);
     assert.deepEqual(runsOf(zoo.slice(0, 1), CATEGORIES), [{ "files": zoo.slice(0, 1), "concurrency": 2 }]);
+});
+
+test("testArguments: each test within ten minutes unless given a limit, each file's process ended with its tests, the run's limit of files, then node --test's options", () => {
+    assert.deepEqual(testArguments(parseArguments([]), { "files": [], "concurrency": null }), ["--test", "--test-timeout=600000", "--test-force-exit"]);
+    assert.deepEqual(testArguments(parseArguments(["--wasm", "--test-timeout=1000", "--test-only"]), { "files": [], "concurrency": 2 }),
+        ["--import", "./tests/helpers/on-wasm.js", "--test", "--test-force-exit", "--test-concurrency=2", "--test-timeout=1000", "--test-only"]);
 });

@@ -261,6 +261,11 @@ def main(folder):
     torch.backends.cudnn.allow_tf32 = False
     torch.backends.cudnn.benchmark = False
     torch.backends.cudnn.deterministic = True
+    # The same sums from one run to the next, since PyTorch's runs are the yardstick: index_add_
+    # on CUDA sums by atomics in any order (the graph networks' distances in bfloat16 moved by ten
+    # times between runs, failing one now and then), and in a fixed order with this. An op with no
+    # such way runs as before and warns on stderr, which a run that succeeds does not show.
+    torch.use_deterministic_algorithms(True, warn_only=True)
     module, function = spec["model"].rsplit(".", 1)
     torch.manual_seed(spec["seed"])
     start = getattr(importlib.import_module(module), function)(spec["options"])

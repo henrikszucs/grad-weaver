@@ -1,6 +1,7 @@
 // What tests/run.js does, as pure functions: its arguments read into options, and the options into
 // a plan (the test files to run, whether to build first, what is left out and why), from the list
-// of test files and the categories of tests/categories.js. No file system, no processes: the
+// of test files and the categories of tests/categories.js, and into the arguments of each run of
+// node --test (testArguments()). No file system, no processes: the
 // runner's test (unit/tools/runner.test.js) calls these with lists of its own.
 
 // The runner's own options; any other that starts with --test goes to node --test, and so does
@@ -131,6 +132,22 @@ export function runsOf(files, categories) {
         .map((category) => ({ "files": files.filter((file) => categoryOf(file, categories) === category), "concurrency": category.concurrency }))
         .filter((run) => run.files.length > 0);
     return [...(free.length > 0 ? [{ "files": free, "concurrency": null }] : []), ...limited];
+}
+
+// Each test may take this long (browsers, Python and the GPU take minutes); --test-timeout=... overrides it.
+const TIMEOUT = "--test-timeout=600000";
+
+/**
+ * The arguments of node --test for `run` (one of runsOf()'s), before its files: "wasm" the CPU
+ * backend with --wasm; each test within TIMEOUT, unless `options` give a limit; each file's process
+ * ended once its tests have (--test-force-exit), since a test past its limit is left waiting, and
+ * what it opened (a server, a browser) would keep its process, and the run, waiting for ever; the
+ * run's limit of files at once; then the options of node --test given, so that they win.
+ */
+export function testArguments(options, run) {
+    const limit = options.passThrough.some((arg) => arg.startsWith("--test-timeout")) ? [] : [TIMEOUT];
+    const concurrency = run.concurrency === null ? [] : [`--test-concurrency=${run.concurrency}`];
+    return [...(options.wasm ? ["--import", "./tests/helpers/on-wasm.js"] : []), "--test", ...limit, "--test-force-exit", ...concurrency, ...options.passThrough];
 }
 
 /** The lines that say what ran (`counts`: files per category) and what was left out, and how to run it. */

@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { createWebsiteServer } from "../../src/website/index.js";
-import { launch } from "./browser-pages.js";
+import { closeAll, launch } from "./browser-pages.js";
 
 const BUILT = join(resolve(import.meta.dirname, "..", ".."), "dist", "website");
 const built = existsSync(join(BUILT, "index.html")) && existsSync(join(BUILT, "sw.js"));
@@ -32,8 +32,7 @@ async function onSite(context, engine, use) {
         await use(page, `http://127.0.0.1:${port}/`);
         assert.deepEqual(errors, [], "no errors on the pages");
     } finally {
-        await browser.close();
-        server.close();
+        await closeAll(browser, server);
     }
 }
 

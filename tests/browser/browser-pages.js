@@ -92,6 +92,26 @@ export async function launch(context, args = [], engine = "chromium") {
     return null;
 }
 
+// How long a browser may take to close: one that stopped answering (WebKit did, under the load of a
+// whole run) would hold its test to the test's limit and hide the error that ended it. A browser
+// left open ends with the test's process (the runner's --test-force-exit; Playwright kills the
+// browsers it started as the process exits).
+const CLOSING = 30 * 1000;
+
+/** Closes `browser`, waiting CLOSING for it at most, and then `server` (anything with close()). */
+export async function closeAll(browser, server) {
+    let timer;
+    const late = new Promise((resolve) => {
+        timer = setTimeout(resolve, CLOSING);
+    });
+    try {
+        await Promise.race([browser.close(), late]);
+    } finally {
+        clearTimeout(timer);
+        server.close();
+    }
+}
+
 /**
  * Opens a page of tests/browser/pages/ that runs cases and reads its window.outcome: { results, ... },
  * { skipped } or { error }. Each result becomes a subtest; `describe(outcome)` says what ran them.
@@ -128,8 +148,7 @@ export async function runCases(context, file, args, describe, engine = "chromium
             });
         }
     } finally {
-        await browser.close();
-        server.close();
+        await closeAll(browser, server);
     }
 }
 
@@ -158,8 +177,7 @@ export async function checkPage(context, file, failure, engine = "chromium") {
             throw new Error(failure);
         }
     } finally {
-        await browser.close();
-        server.close();
+        await closeAll(browser, server);
     }
 }
 

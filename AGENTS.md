@@ -31,7 +31,7 @@ npm run build       # node ./src/build/index.js: bundles and minifies src/index.
 npm test            # the development set: tests/unit/ and tests/conformance/, which need only Node; nothing is built (about 30 s)
 npm test unit/layers   # categories, or folders or files below tests/; --list says what each category holds and needs
 npm run test:changed   # (npm test -- --changed) what the changes since HEAD, untracked files included, can have touched, and why
-npm run test:all    # every category, after a build: what CI runs (10 minutes at most per test file)
+npm run test:all    # every category, after a build: what CI runs (10 minutes at most per test)
 npm run test:wasm   # every category again with "wasm" as the CPU backend (preloads tests/helpers/on-wasm.js), but those it changes nothing for; does not build
 npm run lint        # eslint . (config: eslint.config.mjs); npm run lint -- --fix fixes what it can
 npm run bench       # builds first, then training speed per backend on the datasets (tests/bench/training/train.mjs)
