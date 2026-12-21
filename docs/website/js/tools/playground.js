@@ -1,17 +1,13 @@
 // The code playground (#/tools/playground): an editor of JavaScript, coloured as the pages' code
-// is, and the output of the program it runs. A program runs in a worker of its own
-// (playground-worker.js), with "gradweaver" taken from the site's copy of the library (lib/,
-// about 0.8 MB, fetched at the first run and kept for offline use). The worker ends when the
-// program has run, when Stop is pressed, and when the page is left: whatever the program made
-// goes with it. The code is kept in localStorage; a lesson's program opened here (code.js) takes
+// is, and the output of the program it runs, in a worker of its own (runner.js). The program ends
+// when it has run, when Stop is pressed, and when the page is left. The code is kept in localStorage; a lesson's program opened here (code.js) takes
 // its place.
 
 import { highlightJs, PLAYGROUND_PROGRAM } from "../code.js";
+import { runProgram } from "./runner.js";
 import { SNIPPETS } from "./snippets.js";
 
 const KEPT = "gradweaver-playground-code";
-const LIBRARY = new URL("lib/gradweaver.mjs", document.baseURI).href;
-const WORKER = new URL("./playground-worker.js", import.meta.url);
 // The output keeps its last lines: a program that prints without end does not fill the memory.
 const LINES = 2000;
 // "Run as I type" waits this long after the last key.
@@ -57,7 +53,7 @@ export function mount(body) {
     body.innerHTML = LAYOUT;
     const find = (name) => body.querySelector(`[data-${name}]`);
     const [editor, shownCode, output, status] = [find("code"), body.querySelector(".playground-editor code"), find("output"), find("status")];
-    let worker = null;
+    let end = null;
     let typing = 0;
     let escaped = false;
 
@@ -80,8 +76,8 @@ export function mount(body) {
         output.scrollTop = output.scrollHeight;
     };
     const stop = (message) => {
-        worker?.terminate();
-        worker = null;
+        end?.();
+        end = null;
         find("stop").hidden = true;
         if (message !== undefined) {
             status.textContent = message;
@@ -91,30 +87,9 @@ export function mount(body) {
     function run() {
         stop();
         output.replaceChildren();
-        const own = new Worker(WORKER, { "type": "module" });
-        worker = own;
         find("stop").hidden = false;
         status.textContent = "Running…";
-        own.addEventListener("message", ({ "data": { kind, text } }) => {
-            if (own !== worker) {
-                return;
-            }
-            if (kind === "done") {
-                stop(`Done in ${text} s.`);
-            } else if (kind === "failed") {
-                print(text, "error");
-                stop("Stopped by the error above.");
-            } else {
-                print(text, kind);
-            }
-        });
-        own.addEventListener("error", (event) => {
-            event.preventDefault();
-            if (own === worker) {
-                print(event.message || "The program could not be started.", "error");
-            }
-        });
-        own.postMessage({ "code": editor.value, "library": LIBRARY });
+        end = runProgram(editor.value, { print, "ended": stop });
     }
 
     editor.addEventListener("input", () => {

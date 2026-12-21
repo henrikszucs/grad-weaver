@@ -3,7 +3,7 @@
 A network large enough to learn a rule is often large enough to learn its training samples by
 heart. Regularization is the name for the ways to keep it to the rule: more data, a smaller
 network, dropout, weight decay, noise and label smoothing. This lesson explains each, and
-compares them on points like those of the last lesson.
+compares them on points like those of the lesson on overfitting.
 </p>
 <h2 class="h6" id="idea">Learning the rule, not the samples</h2>
 <p>
@@ -36,7 +36,7 @@ a seeded generator, as the programs here make their data, for runs that repeat.
 <p>
 <strong>A smaller network</strong> has less capacity: fewer weights to store the noise with.
 It is the plainest fix, and the size that is just right takes trials: a network too small
-underfits. The last lesson's network had 128 units in each hidden layer; the program below also
+underfits. The network of the lesson on overfitting had 128 units in each hidden layer; the program below also
 tries 16.
 </p>
 <h2 class="h6" id="dropout">Dropout</h2>
@@ -131,8 +131,8 @@ yes-or-no targets. A yes-or-no answer counts as 2 classes: with 0.1, a target of
 <h2 class="h6" id="comparison">Comparing them</h2>
 <p>
 The program below makes 20 training points near the curve <var>y</var> = sin(2<var>x</var>),
-with the noise of the last lesson, and 200 validation points. It trains the network of the
-last lesson, two hidden layers of 128 units, five times for 1000 epochs: as it is, with 16
+with the noise of that lesson, and 200 validation points. It trains its
+network, two hidden layers of 128 units, five times for 1000 epochs: as it is, with 16
 units, with dropout, with weight decay, and with noise on its input. Each time it measures
 both sets with <code>evaluate()</code>. The optimizer is always <code>AdamW</code>; with a
 weight decay of 0, it is Adam.
@@ -212,7 +212,7 @@ dropout          training 0.0550, validation 0.1230
 weight decay     training 0.0780, validation 0.1244
 input noise      training 0.0574, validation 0.1377</code></pre>
 <p>
-The noise of the points has a mean square of 0.083 (as in the last lesson): no network can do
+The noise of the points has a mean square of 0.083 (as in the lesson on overfitting): no network can do
 better than that on new points, and a training loss below it means some noise was learned.
 </p>
 <ul>

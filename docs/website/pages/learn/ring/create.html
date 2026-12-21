@@ -1,0 +1,172 @@
+<h1 class="h4">Make new points</h1>
+<p class="lead">
+    Everything is ready. Start with pure noise, ask the network what the noise is, take a little of
+    it away, and repeat.
+</p>
+
+<h2 class="h6" id="program">The program</h2>
+<p>
+    It trains the network, then makes 150 new points in 49 steps.
+</p>
+<pre><code class="language-js" data-run>import gw from "gradweaver";
+
+// Random numbers that are the same on every run.
+function randomFrom(seed) {
+    return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    };
+}
+const random = randomFrom(1);
+
+// Random numbers around 0, most of them small: this is what "noise" means here.
+const noise = () =&gt; Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
+
+// The data: points on a ring.
+function ringPoint() {
+    const angle = random() * 2 * Math.PI;
+    return [Math.cos(angle), Math.sin(angle)];
+}
+
+// How much of the point is left at each step, and how much noise there is: at step 0 it is all
+// point, at the last step it is all noise.
+const STEPS = 50;
+const keep = (step) =&gt; Math.cos(step / STEPS * Math.PI / 2);
+const add = (step) =&gt; Math.sin(step / STEPS * Math.PI / 2);
+
+// Points as text: a map from -2 to 2, with a sign where there are points.
+function show(points) {
+    for (let row = 0; row &lt; 13; row++) {
+        console.log(Array.from({ "length": 26 }, (_, column) =&gt; {
+            const count = points.filter(([x, y]) =&gt; Math.floor((x + 2) * 6.5) === column &amp;&amp; Math.floor((y + 2) * 3.25) === row).length;
+            return count === 0 ? "·" : (count &lt; 3 ? "o" : "█");
+        }).join(""));
+    }
+}
+
+// The network reads a noisy point and the step, and answers with the noise that is in it.
+function numbersOf([x, y], step) {
+    return [x, y, keep(step), add(step)];
+}
+const dataset = new gw.data.Dataset(async ({ input, answer }) =&gt; ({
+    "x": new gw.data.Tensor(new Float32Array(input), [4]),
+    "y": new gw.data.Tensor(new Float32Array(answer), [2])
+}), { "batch": 64, "shuffle": true, "seed": 1 });
+for (let i = 0; i &lt; 6000; i++) {
+    const [point, step, added] = [ringPoint(), 1 + Math.floor(random() * STEPS), [noise(), noise()]];
+    const noisy = point.map((value, axis) =&gt; keep(step) * value + add(step) * added[axis]);
+    dataset.add({ "input": numbersOf(noisy, step), "answer": added });
+}
+const input = new gw.layers.Input({ "shape": [4] });
+const first = new gw.layers.Dense({ "units": 64, "activation": "relu" }).connect(input);
+const second = new gw.layers.Dense({ "units": 64, "activation": "relu" }).connect(first);
+const output = new gw.layers.Dense({ "units": 2 }).connect(second);
+const model = await gw.model.create({
+    "inputs": [input],
+    "outputs": [output],
+    "losses": [new gw.losses.MeanSquaredError()],
+    "optimizer": new gw.optimizers.Adam({ "learningRate": 0.003 })
+});
+
+await model.fit(dataset, { "epochs": 30 });
+
+// Start with 150 points of pure noise, and go back from the last step to step 0.
+let points = Array.from({ "length": 150 }, () =&gt; [noise(), noise()]);
+console.log("pure noise");
+show(points);
+for (let step = STEPS - 1; step &gt; 0; step--) {
+    using x = new gw.data.Tensor(new Float32Array(points.flatMap((point) =&gt; numbersOf(point, step))), [points.length, 4]);
+    using y = await model.predict(x);
+    const found = await y.data();
+    points = points.map((point, i) =&gt; point.map((value, axis) =&gt; {
+        // Take the noise away to guess the clean point, then put a little less noise back.
+        const clean = (value - add(step) * found[2 * i + axis]) / keep(step);
+        return keep(step - 1) * clean + add(step - 1) * found[2 * i + axis];
+    }));
+}
+console.log("after the last step");
+show(points);
+const distances = points.map(([x, y]) =&gt; Math.hypot(x, y));
+console.log(`${distances.filter((distance) =&gt; distance &gt; 0.8 &amp;&amp; distance &lt; 1.2).length} of 150 points are on the ring`);
+await model.dispose();</code></pre>
+<pre class="output"><code>pure noise
+··························
+·█··o····o·oo··oo··o······
+···oo····oo··o···o········
+·····o·····oo·o··o········
+······oo··oo·o·███···o····
+·····o··oooooo█oo█o·······
+···o·█o█ooooo█·o·█·oo·o···
+··ooo···o····ooo█o···o····
+o·····ooo·oooo█··o█·······
+····oo··o·o···ooooo···o···
+·········ooo·ooo·····o····
+·····o····················
+······o·o·················
+after the last step
+··························
+··························
+··········o·█o············
+········█████████o········
+·······██···o····█········
+······██··········█·······
+······█···········█·······
+······oo·o········oo······
+·······ooo······ooo·······
+··········oo██oooo········
+··························
+··························
+··························
+144 of 150 points are on the ring</code></pre>
+
+<h2 class="h6" id="what-happened">What happens in each step</h2>
+<ol>
+    <li>
+        The network says which noise is in each point.
+    </li>
+    <li>
+        Take all of it away: this is a first guess of the clean point.
+    </li>
+    <li>
+        Put a little less noise back than before. Now the point is one step closer to the ring.
+    </li>
+</ol>
+<p>
+    Why put noise back at all? The first guess is bad, because the network cannot know much at the
+    start. Small steps let it correct itself.
+</p>
+<p>
+    At the end, 144 of 150 points are on the ring. The network was never told what a ring is. It
+    only learned to see noise.
+</p>
+
+<h2 class="h6" id="pictures">From here to pictures</h2>
+<p>
+    An image generator does the same, with a few changes: a picture instead of a point, a much
+    larger network that looks at the picture with convolutions or attention, and a text that tells
+    it what to draw. Try the <a class="link" href="#/demos/diffusion">Clothing from noise</a> demo:
+    it makes small pictures of clothes in your browser.
+</p>
+
+<div class="try-it">
+    <p><strong>Try it</strong></p>
+    <ul>
+        <li>Use only 10 steps (<code>STEPS = 10</code>). Is it still a ring?</li>
+        <li>Change <code>ringPoint</code> so that the points form two small rings.</li>
+    </ul>
+</div>
+
+<div class="in-short">
+    <p><strong>In short</strong></p>
+    <ul>
+        <li>Ask for the noise, take it away, put a little less back, repeat.</li>
+        <li>Small steps let the network correct its first, bad guesses.</li>
+        <li>The same idea, made larger, draws pictures from words.</li>
+    </ul>
+</div>
+<p>
+    You have reached the end of the lessons. The <a class="link"
+    href="#/docs/getting-started">docs</a> help you build something of your own.
+</p>

@@ -1,0 +1,135 @@
+<h1 class="h4">Train the network</h1>
+<p class="lead">
+    Now a small convolutional network learns to name the shapes. It looks at a picture piece by
+    piece, as the lesson on <a class="link" href="#/learn/images">images</a> explains.
+</p>
+
+<h2 class="h6" id="network">The network</h2>
+<ol>
+    <li>
+        The first layer looks at 3 × 3 pixels at a time, and finds <strong>edges</strong>.
+    </li>
+    <li>
+        Pooling makes the picture smaller, and keeps the strongest signs.
+    </li>
+    <li>
+        The second layer combines edges, and can find <strong>corners</strong> and curves.
+    </li>
+    <li>
+        The last layer gives each of the three shapes a score. The highest score is the answer.
+    </li>
+</ol>
+
+<h2 class="h6" id="program">The program</h2>
+<pre><code class="language-js" data-run>import gw from "gradweaver";
+
+// Random numbers that are the same on every run.
+function randomFrom(seed) {
+    return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    };
+}
+const random = randomFrom(1);
+
+const SIZE = 16;
+const SHAPES = ["circle", "square", "triangle"];
+
+// Is the place (x, y) inside the shape? The middle of the shape is (0, 0), its size is 1.
+const INSIDE = {
+    "circle": (x, y) =&gt; x * x + y * y &lt;= 1,
+    "square": (x, y) =&gt; Math.abs(x) &lt;= 0.85 &amp;&amp; Math.abs(y) &lt;= 0.85,
+    "triangle": (x, y) =&gt; y &lt;= 0.8 &amp;&amp; y &gt;= 2 * Math.abs(x) - 1
+};
+
+// A picture: SIZE x SIZE numbers, from 0 (dark) to about 1 (bright), with the shape somewhere on it.
+function draw(shape, turned = 0) {
+    const radius = 3 + random() * 3;
+    const [middleX, middleY] = [6 + random() * 3, 6 + random() * 3];
+    const angle = (random() * 2 - 1) * turned;
+    return Float32Array.from({ "length": SIZE * SIZE }, (_, i) =&gt; {
+        const [x, y] = [(i % SIZE - middleX) / radius, (Math.floor(i / SIZE) - middleY) / radius];
+        const inside = INSIDE[shape](x * Math.cos(angle) + y * Math.sin(angle), y * Math.cos(angle) - x * Math.sin(angle));
+        return (inside ? 0.7 : 0) + random() * 0.3;
+    });
+}
+
+function datasetOf(pictures) {
+    const dataset = new gw.data.Dataset(async ({ pixels, shape }) =&gt; ({
+        "x": new gw.data.Tensor(pixels, [SIZE, SIZE, 1]),
+        "y": new gw.data.Tensor(new Int32Array([SHAPES.indexOf(shape)]), [])
+    }), { "batch": 32, "shuffle": true, "seed": 1 });
+    dataset.add(...pictures);
+    return dataset;
+}
+const make = (count, turned) =&gt; Array.from({ "length": count }, (_, i) =&gt; {
+    const shape = SHAPES[i % 3];
+    return { "pixels": draw(shape, turned), shape };
+});
+
+// Two convolutions look for edges and corners; pooling makes the picture smaller in between.
+async function createModel() {
+    const input = new gw.layers.Input({ "shape": [SIZE, SIZE, 1] });
+    const edges = new gw.layers.Conv2D({ "filters": 8, "kernelSize": 3, "activation": "relu" }).connect(input);
+    const smaller = new gw.layers.MaxPooling2D({ "poolSize": 2 }).connect(edges);
+    const corners = new gw.layers.Conv2D({ "filters": 16, "kernelSize": 3, "activation": "relu" }).connect(smaller);
+    const list = new gw.layers.Flatten().connect(new gw.layers.MaxPooling2D({ "poolSize": 2 }).connect(corners));
+    const scores = new gw.layers.Dense({ "units": SHAPES.length }).connect(list);
+    return gw.model.create({
+        "inputs": [input],
+        "outputs": [scores],
+        "losses": [new gw.losses.SparseSoftmaxCrossEntropy()],
+        "metrics": [new gw.metrics.SparseCategoricalAccuracy()],
+        "optimizer": new gw.optimizers.Adam({ "learningRate": 0.005 })
+    });
+}
+
+// Train on 600 pictures, and test after every second round on 150 pictures it never learns from.
+const model = await createModel();
+await model.fit(datasetOf(make(600)), {
+    "epochs": 8,
+    "validationData": datasetOf(make(150)),
+    "callbacks": {
+        "onEpochEnd": (epoch, logs) =&gt; {
+            if (epoch % 2 === 1) {
+                console.log(`round ${epoch + 1}: ${(100 * logs.metrics.val[0]).toFixed(0)} % right on new pictures`);
+            }
+        }
+    }
+});
+await model.dispose();</code></pre>
+<pre class="output"><code>round 2: 88 % right on new pictures
+round 4: 91 % right on new pictures
+round 6: 96 % right on new pictures
+round 8: 98 % right on new pictures</code></pre>
+<p>
+    After 8 rounds, the network names 98 % of the pictures correctly, and it never learned from any
+    of these. If it only guessed, it would be right for about 33 %.
+</p>
+<p class="note">
+    <i>info</i>
+    <span>
+        A round is one pass through all training pictures. In the program it is called an epoch.
+    </span>
+</p>
+
+<div class="try-it">
+    <p><strong>Try it</strong></p>
+    <ul>
+        <li>Train with 100 pictures instead of 600. How good is it now?</li>
+        <li>Take away the second convolution: connect <code>Flatten</code> to <code>smaller</code>. Are edges alone enough?</li>
+    </ul>
+</div>
+
+<div class="in-short">
+    <p><strong>In short</strong></p>
+    <ul>
+        <li>The first layer finds edges, the second one corners, the last one decides.</li>
+        <li>Always compare with guessing: here 33 %.</li>
+    </ul>
+</div>
+<p>
+    Next: <a class="link" href="#/learn/shapes/mistakes">Study the mistakes</a>.
+</p>

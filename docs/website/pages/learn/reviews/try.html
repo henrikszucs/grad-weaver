@@ -1,0 +1,135 @@
+<h1 class="h4">Try your own sentences</h1>
+<p class="lead">
+    The network got every test review right. Does it really understand them? Ask it, and you will
+    find out quickly.
+</p>
+
+<h2 class="h6" id="program">The program</h2>
+<p>
+    It trains the network, then asks it about five new sentences. Open it in the playground to
+    write your own.
+</p>
+<pre><code class="language-js" data-run>import gw from "gradweaver";
+
+// Random numbers that are the same on every run.
+function randomFrom(seed) {
+    return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    };
+}
+const random = randomFrom(1);
+
+// The reviews are made by the program: a film, and one or two opinions about it.
+const FILMS = ["the film", "the story", "the music", "the acting", "the ending"];
+const GOOD = ["was wonderful", "was great", "was funny", "was beautiful", "made me smile", "was a joy"];
+const BAD = ["was boring", "was awful", "was too long", "was a mess", "made me sleep", "was weak"];
+const pick = (list) =&gt; list[Math.floor(random() * list.length)];
+function makeReview() {
+    const good = random() &lt; 0.5;
+    const opinion = () =&gt; `${pick(FILMS)} ${pick(good ? GOOD : BAD)}`;
+    return { "text": random() &lt; 0.5 ? opinion() : `${opinion()} and ${opinion()}`, good };
+}
+
+// Words to numbers (session 1): 0 fills empty places, 1 stands for a word it has never seen.
+const LENGTH = 12;
+const wordsOf = (text) =&gt; text.toLowerCase().match(/[a-z]+/g) ?? [];
+const reviews = Array.from({ "length": 500 }, makeReview);
+const vocabulary = ["(empty)", "(unknown)", ...new Set(reviews.flatMap(({ text }) =&gt; wordsOf(text)))];
+function numbersOf(text) {
+    const numbers = wordsOf(text).slice(0, LENGTH).map((word) =&gt; Math.max(vocabulary.indexOf(word), 1));
+    return [...numbers, ...Array(LENGTH - numbers.length).fill(0)];
+}
+
+// The network: each word becomes 8 numbers, their average describes the review, and one neuron
+// gives a score: above 0 means good, below 0 means bad.
+function datasetOf(list) {
+    const dataset = new gw.data.Dataset(async ({ text, good }) =&gt; ({
+        "x": new gw.data.Tensor(new Int32Array(numbersOf(text)), [LENGTH], { "dtype": "int32" }),
+        "y": new gw.data.Tensor(new Float32Array([good ? 1 : 0]), [1])
+    }), { "batch": 25, "shuffle": true, "seed": 1 });
+    dataset.add(...list);
+    return dataset;
+}
+const input = new gw.layers.Input({ "shape": [LENGTH], "dtype": "int32" });
+const words = new gw.layers.Embedding({ "inputDim": vocabulary.length, "outputDim": 8 }).connect(input);
+const average = new gw.layers.GlobalAveragePooling1D().connect(words);
+const output = new gw.layers.Dense({ "units": 1 }).connect(average);
+const model = await gw.model.create({
+    "inputs": [input],
+    "outputs": [output],
+    "losses": [new gw.losses.BinaryCrossEntropy()],
+    "metrics": [new gw.metrics.BinaryAccuracy()],
+    "optimizer": new gw.optimizers.Adam({ "learningRate": 0.02 })
+});
+
+await model.fit(datasetOf(reviews), { "epochs": 10 });
+
+// Your own sentences: change them, and run the program again.
+const SENTENCES = [
+    "The music was beautiful",
+    "The ending was a mess",
+    "The story was great and the acting was awful",
+    "The film was not boring",
+    "My cat slept on the sofa"
+];
+using x = new gw.data.Tensor(new Int32Array(SENTENCES.flatMap(numbersOf)), [SENTENCES.length, LENGTH], { "dtype": "int32" });
+using y = await model.predict(x);
+const scores = await y.data();
+// The sigmoid turns a score into a chance between 0 and 1.
+const chance = (score) =&gt; 1 / (1 + Math.exp(-score));
+SENTENCES.forEach((sentence, i) =&gt; console.log(`${String(Math.round(100 * chance(scores[i]))).padStart(3)} % good: ${sentence}`));
+await model.dispose();</code></pre>
+<pre class="output"><code> 99 % good: The music was beautiful
+  2 % good: The ending was a mess
+ 60 % good: The story was great and the acting was awful
+  3 % good: The film was not boring
+ 51 % good: My cat slept on the sofa</code></pre>
+
+<h2 class="h6" id="what-happened">What it understands, and what not</h2>
+<ul>
+    <li>
+        <strong>Clear opinions</strong> are easy: 99 % and 2 %.
+    </li>
+    <li>
+        <strong>Two opinions in one sentence</strong> give something in the middle, 60 %. That is
+        not a bad answer.
+    </li>
+    <li>
+        <strong>"The film was not boring"</strong> gets 3 %, which is wrong. The network has never
+        seen the word "not". And even if it knew the word, it only takes an average: it does not
+        know which word "not" belongs to.
+    </li>
+    <li>
+        <strong>The cat on the sofa</strong> gets 51 %. "My", "cat" and "slept" mean nothing to it.
+        It cannot say "this is not a review".
+    </li>
+</ul>
+<p>
+    To understand "not boring", a network must look at how words stand together. That is what <a
+    class="link" href="#/learn/sequences">recurrent networks</a> and <a class="link"
+    href="#/learn/attention">Transformers</a> do.
+</p>
+
+<div class="try-it">
+    <p><strong>Try it</strong></p>
+    <ul>
+        <li>Write a sentence that fools the network.</li>
+        <li>Add <code>"was not boring"</code> to the good opinions and <code>"was not great"</code> to the bad ones. Does it learn what "not" does?</li>
+    </ul>
+</div>
+
+<div class="in-short">
+    <p><strong>In short</strong></p>
+    <ul>
+        <li>A good test result means: good on texts like these.</li>
+        <li>This network counts kind and unkind words. It does not understand sentences.</li>
+        <li>Look for sentences that fool your model. They show you what to improve.</li>
+    </ul>
+</div>
+<p>
+    Next: <a class="link" href="#/learn/diffusion">Pictures out of noise</a>, networks that make
+    something new.
+</p>

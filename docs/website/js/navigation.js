@@ -1,6 +1,6 @@
 // The side navigation of the documentation, the lessons and the demos: a column beside the page
 // on large screens, and the same links in a drawer on others, which the header's menu button
-// opens. Its groups fold, and a documentation page with subpages has a submenu of them. The router
+// opens. Its groups fold, and a page with subpages has a submenu of them. The router
 // marks where one is: the link of the page shown (of a demo, every link to it: one demo may be in
 // several groups), opening its group and submenu.
 
@@ -13,7 +13,7 @@ const menu = document.getElementById("side-menu");
 const drawer = document.getElementById("side-drawer");
 const drawerTitle = document.getElementById("side-title");
 
-const link = (href, path, icon, title) => `<a class="wave" href="${href}" data-path="${escape(path)}">${icon === null ? "" : `<i>${icon}</i>`}<span>${escape(title)}</span></a>`;
+const link = (href, path, icon, title, description = null) => `<a class="wave" href="${href}" data-path="${escape(path)}"${description === null ? "" : ` title="${escape(description)}"`}>${icon === null ? "" : `<i>${icon}</i>`}<span>${escape(title)}</span></a>`;
 
 const group = (title, open, entries) => `<details class="side-group"${open ? " open" : ""}><summary>${escape(title)}${CHEVRON}</summary><div class="side-pages">${entries}</div></details>`;
 
@@ -23,7 +23,7 @@ const group = (title, open, entries) => `<details class="side-group"${open ? " o
  * them, folded at first.
  */
 function bookNavigation(book, groups, pages) {
-    const pageLink = (doc) => link(`#/${book}/${doc.path}`, doc.path, doc.icon, doc.title);
+    const pageLink = (doc) => link(`#/${book}/${doc.path}`, doc.path, doc.icon, doc.title, doc.description);
     return groups.map(({ "group": title, open = false, "pages": entries }) => group(title, open, entries.map(({ slug }) => {
         const page = pages.find((doc) => doc.path === slug);
         const children = pages.filter((doc) => doc.parent === page);
@@ -52,7 +52,7 @@ function demosNavigation() {
 }
 
 const AREAS = {
-    "learn": { "title": "Learn", "build": () => link("#/learn", "", "school", "All lessons") + bookNavigation("learn", LESSONS, LESSON_PAGES) },
+    "learn": { "title": "Learn", "build": () => bookNavigation("learn", LESSONS, LESSON_PAGES) },
     "docs": { "title": "Documentation", "build": () => bookNavigation("docs", DOCS, DOC_PAGES) },
     "demos": { "title": "Demos", "build": demosNavigation }
 };
@@ -66,7 +66,7 @@ export function startNavigation() {
 
 /**
  * Shows the navigation of the route's area, or none, and marks the page shown in it: a page of a
- * book (and the page whose subpage it is), a demo, or the list of all lessons or all demos.
+ * book (and the page whose subpage it is), a demo, or the list of all demos.
  * Returns whether a navigation is shown.
  */
 export function markSide(route) {

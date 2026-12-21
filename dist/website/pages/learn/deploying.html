@@ -294,26 +294,6 @@ page, the library and the model file are saved on the device (by a service worke
 browser's cache), the page works without a network. This site's demos do that: they save the
 library and their networks when they first load them, and work offline afterwards.
 </p>
-<h2 class="h6" id="looking-back">Looking back</h2>
-<p>
-These lessons went from what AI is, and the idea of learning a rule from examples, to the networks
-behind today's language models and image generators:
-</p>
-<ul>
-<li><strong>The basics:</strong> data as tensors, a model as a rule with parameters, a loss that says how wrong it is, gradient descent that makes it less wrong, and layers with activations that learn curves and classes.</li>
-<li><strong>Training well:</strong> validation to see overfitting, regularization against it, optimizers and learning rates, and what lets deep networks train.</li>
-<li><strong>The kinds of networks:</strong> convolutions for pictures, embeddings and recurrent layers for sequences, attention and the Transformer, and generative models.</li>
-<li><strong>Using them:</strong> saving, exporting, smaller files, and running on the hardware there is.</li>
-</ul>
-<p>
-From here, the <a class="link" href="#/docs/getting-started">documentation</a> describes every
-part of GradWeaver, with the <a class="link" href="#/docs/api">API overview</a> as a map. The
-<a class="link" href="#/demos">demos</a> run trained networks in the browser, and train them
-there too. The repository's
-<a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/examples/README.md">examples</a>
-work through real tasks, from handwritten digits to a small Transformer that writes like
-Shakespeare.
-</p>
 <div class="in-short">
 <p><strong>In short</strong></p>
 <ul>
@@ -324,3 +304,10 @@ Shakespeare.
 <li>In a browser, the model runs on the visitor's device, and offline once its files are saved.</li>
 </ul>
 </div>
+<p>
+Next: <a class="link" href="#/learn/images">Images: convolutional networks</a>, the start of
+computer vision. You can also go on with <a class="link" href="#/learn/nlp">language</a> or
+<a class="link" href="#/learn/diffusion-models">diffusion</a>. In the documentation:
+<a class="link" href="#/docs/saving">Saving and smaller models</a> and
+<a class="link" href="#/docs/backends">Backends and devices</a>.
+</p>

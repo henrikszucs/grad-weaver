@@ -191,15 +191,15 @@ async function addressesOf() {
     const { DOC_PAGES, LESSON_PAGES, LESSONS } = await import("../../docs/website/js/routes.js");
     const { NEWS } = await import("../../docs/website/js/news.js");
     const books = { "docs": DOC_PAGES.map((page) => page.path), "learn": LESSON_PAGES.map((page) => page.path) };
-    const overview = { "learn": [...LESSONS.map((level) => level.id), ...idsOf(read("learn"))] };
+    const groups = { "docs": [], "learn": LESSONS.map((group) => group.id) };
     return (address) => {
         const [area, ...parts] = address.split("/");
         if (Object.hasOwn(books, area)) {
             const paths = books[area];
             const target = [parts.slice(0, 2).join("/"), parts[0]].find((each) => paths.includes(each) && parts.length - each.split("/").length <= 1);
-            // A book alone shows its overview, or its first page; an overview has sections.
+            // A book alone shows its first page, and a group of the lessons its first lesson.
             if (target === undefined) {
-                return parts.length === 0 || (Object.hasOwn(overview, area) && parts.length === 1 && overview[area].includes(parts[0]));
+                return parts.length === 0 || (parts.length === 1 && groups[area].includes(parts[0]));
             }
             const section = parts[target.split("/").length];
             return section === undefined || idsOf(read(`${area}/${target}`)).includes(section);
@@ -236,12 +236,23 @@ test("every page of the documentation and of the lessons has its file, and every
     const { DOC_PAGES, LESSON_PAGES, LESSONS } = await import("../../docs/website/js/routes.js");
     checkBook("docs", DOC_PAGES);
     checkBook("learn", LESSON_PAGES);
-    // The Learn page's sections are its levels' and its own: no lesson's slug is one of them.
-    const ids = [...LESSONS.map((level) => level.id), ...idsOf(read("learn"))];
-    assert.equal(new Set(ids).size, ids.length, "the Learn page's ids are unique");
+    // A group of the lessons has an address, #/learn/<id>: no lesson's slug is one.
+    const ids = LESSONS.map((group) => group.id);
+    assert.equal(new Set(ids).size, ids.length, "the groups' ids are unique");
     for (const lesson of LESSON_PAGES) {
         assert.ok(!ids.includes(lesson.path), `#/learn/${lesson.path} is only the lesson's`);
         assert.ok(lesson.description, `${lesson.path} says what it teaches`);
+        // A project, a lesson with sessions, has the place where they are listed; no other has.
+        const sessions = LESSON_PAGES.some((each) => each.parent === lesson);
+        assert.equal(read(`learn/${lesson.path}`).includes("data-session-list"), sessions, `${lesson.path} lists its sessions`);
+    }
+});
+
+test("every lesson ends with a link to the next one", async () => {
+    const { LESSON_PAGES } = await import("../../docs/website/js/routes.js");
+    for (const [index, lesson] of LESSON_PAGES.entries()) {
+        const next = /Next: <a class="link"\s+href="#\/learn\/([^"]+)"/.exec(read(`learn/${lesson.path}`))?.[1];
+        assert.equal(next, LESSON_PAGES[index + 1]?.path, lesson.path);
     }
 });
 

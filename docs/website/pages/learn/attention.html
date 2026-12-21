@@ -178,7 +178,7 @@ const context = new gw.layers.MultiHeadAttention({ "heads": 4, "keyDim": 16 }).c
 </p>
 <p>
     A model that writes text guesses each token from the tokens before it
-    (<a class="link" href="#/learn/generative-models">Generative models</a>). It trains on whole
+    (<a class="link" href="#/learn/writing-text">Writing text</a>). It trains on whole
     sentences at once, a guess at every position, so position 3 must not look at position 4,
     whose token is the answer it has to guess. A <strong>causal mask</strong> forbids it:
     with <code>"causal": true</code>, step <var>t</var> may look at positions 0 to <var>t</var>
@@ -463,6 +463,6 @@ epoch 5: loss 0.000, validation accuracy 1.000
     </ul>
 </div>
 <p>
-    Next: <a class="link" href="#/learn/generative-models">Generative models</a>, which use such
-    networks to write text and make pictures.
+    Next: <a class="link" href="#/learn/writing-text">Writing text</a>, a small model that writes
+    one letter at a time.
 </p>

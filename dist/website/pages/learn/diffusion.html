@@ -1,8 +1,7 @@
-<h1 class="h4">Generative models</h1>
+<h1 class="h4">Pictures out of noise</h1>
 <p class="lead">
-The networks of the earlier lessons give an answer about their input: a class, a number. A
-generative model makes new data instead: a sentence, a picture. This lesson writes text one
-character at a time, and shows how diffusion turns noise into pictures.
+How can a computer draw a picture that nobody has drawn before? Many image generators start
+with random dots and clean them up, step by step. This is called diffusion.
 </p>
 <h2 class="h6" id="making">Making instead of naming</h2>
 <p>
@@ -18,169 +17,12 @@ learned, so that likely things come out often and unlikely ones rarely. Each dra
 something new. With a random-number generator that starts from a seed, as in the programs
 here, the same seed gives the same draws, and so the same result.
 </p>
-<h2 class="h6" id="next-token">Text, one token at a time</h2>
-<p>
-A model that predicts the next token (<a class="link" href="#/learn/sequences">Sequences</a>)
-is already a generative model. Given some text, it gives a score for every token of its
-vocabulary, and softmax turns the scores into chances: after "the cat sat on the", "mat" is
-likely, "of" is not. To write:
-</p>
-<ol>
-<li>Give the model the text so far, and get the chances of the next token.</li>
-<li>Draw a token with those chances.</li>
-<li>Add it to the text, and go back to 1.</li>
-</ol>
-<p>
-Each token the model writes becomes part of what it reads next. This is how language models
-write, with Transformers (<a class="link" href="#/learn/attention">Attention</a>) that read
-thousands of tokens before the next one. The model of this lesson reads 8 characters.
-</p>
-<h2 class="h6" id="temperature">Temperature</h2>
-<p>
-Before softmax, the scores can be divided by a number, the <strong>temperature</strong>.
-Below 1 it makes the scores further apart, and the likely tokens even likelier: safe text that
-repeats itself. Above 1 it brings them closer, and unlikely tokens get a better chance: more
-surprising text, with more mistakes. Near 0, the likeliest token is taken every time. For
-three tokens with the scores 2, 1 and 0:
-</p>
-<div class="scroll">
-<table class="stripes">
-<thead><tr><th>Temperature</th><th>Scores used</th><th>Chances</th></tr></thead>
-<tbody>
-<tr><td>0.5</td><td>4, 2, 0</td><td>0.867, 0.117, 0.016</td></tr>
-<tr><td>1</td><td>2, 1, 0</td><td>0.665, 0.245, 0.090</td></tr>
-<tr><td>2</td><td>1, 0.5, 0</td><td>0.506, 0.307, 0.186</td></tr>
-</tbody>
-</table>
-</div>
-<h2 class="h6" id="program">The program</h2>
-<p>
-The program trains a model on a text of four sentences, written in the program, to guess each
-character from the 8 before it. Then it writes 60 characters after "the cat sat " three times,
-at three temperatures, drawing each character with the seeded generator.
-</p>
-<pre><code class="language-js" data-run>import gw from "gradweaver";
-
-// A random-number generator that starts from a seed: the same seed gives the same numbers, so
-// every run makes the same data.
-function randomFrom(seed) {
-    return () =&gt; {
-        seed = (seed + 0x6d2b79f5) | 0;
-        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
-        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
-        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
-    };
-}
-
-// 1. The text, and each character's id: its place in the sorted list of the characters.
-const TEXT = "the cat sat on the mat. the dog sat on the log. the cat saw the dog. the dog ran to the cat. ";
-const characters = [...new Set(TEXT)].sort();
-const idsOf = (text) =&gt; new Int32Array(Array.from(text, (character) =&gt; characters.indexOf(character)));
-
-// A sample: the 8 characters before a place in the text, and the id of the character there.
-const CONTEXT = 8;
-const dataset = new gw.data.Dataset(async (end) =&gt; ({
-    "x": new gw.data.Tensor(idsOf(TEXT.slice(end - CONTEXT, end)), [CONTEXT], { "dtype": "int32" }),
-    "y": new gw.data.Tensor(new Int32Array([characters.indexOf(TEXT[end])]), [])
-}), { "batch": 16, "shuffle": true, "seed": 1 });
-for (let end = CONTEXT; end &lt; TEXT.length; end++) {
-    dataset.add(end);
-}
-
-// 2. The model: a vector for each character of the context, side by side, a hidden layer, and
-// a score for each character that could come next.
-const input = new gw.layers.Input({ "shape": [CONTEXT], "dtype": "int32" });
-const vectors = new gw.layers.Embedding({ "inputDim": characters.length, "outputDim": 8 }).connect(input);
-const hidden = new gw.layers.Dense({ "units": 64, "activation": "relu" }).connect(new gw.layers.Flatten().connect(vectors));
-const scores = new gw.layers.Dense({ "units": characters.length }).connect(hidden);
-const model = await gw.model.create({
-    "inputs": [input],
-    "outputs": [scores],
-    "losses": [new gw.losses.SparseSoftmaxCrossEntropy()],
-    "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 })
-});
-const logs = await model.fit(dataset, { "epochs": 30 });
-console.log(`${characters.length} characters, loss after 30 epochs: ${logs.at(-1).losses.train[0].toFixed(3)}`);
-
-// 3. Writing: score the next character, divide the scores by the temperature, turn them into
-// chances with softmax, draw a character by its chance, add it to the text, and again.
-const random = randomFrom(1);
-
-async function write(text, count, temperature) {
-    for (let i = 0; i &lt; count; i++) {
-        using context = new gw.data.Tensor(idsOf(text.slice(-CONTEXT)), [1, CONTEXT], { "dtype": "int32" });
-        using output = await model.predict(context);
-        const scaled = Array.from(await output.data(), (score) =&gt; score / temperature);
-        const largest = Math.max(...scaled);
-        const chances = scaled.map((score) =&gt; Math.exp(score - largest));
-        // A point at random on a line made of the chances, end to end: the character it falls on.
-        let point = random() * chances.reduce((a, b) =&gt; a + b, 0);
-        let next = 0;
-        while (next &lt; chances.length - 1 &amp;&amp; point &gt;= chances[next]) {
-            point -= chances[next];
-            next++;
-        }
-        text += characters[next];
-    }
-    return text;
-}
-
-for (const temperature of [0.5, 1, 1.5]) {
-    console.log(`temperature ${temperature}: "${await write("the cat sat ", 60, temperature)}"`);
-}
-await model.dispose();</code></pre>
-<pre class="output"><code>16 characters, loss after 30 epochs: 0.124
-temperature 0.5: "the cat sat on the mat. the dog ran to the cat. the dog sat on the mat. "
-temperature 1: "the cat sat on the mat. the dog sat on the log. the cat. the dog sat on "
-temperature 1.5: "the cat sat on the log. the cat.ead gh the mat. the cat. the dog sat on "</code></pre>
-<ol>
-<li>
-<strong>The data.</strong> The text has 16 different characters, letters, the space and the
-full stop; each gets an id. Every place in the text, from the 9th character on, is a
-sample: the 8 characters before it, and the character there.
-</li>
-<li>
-<strong>The model.</strong> An <code>Embedding</code> gives each of the 8 characters a
-vector of 8 numbers, <code>Flatten</code> lays them side by side, and two
-<code>Dense</code> layers give a score for each of the 16 characters. It is a classifier
-with 16 classes, trained with cross-entropy, as in
-<a class="link" href="#/learn/classification">Classification</a>.
-</li>
-<li>
-<strong>Writing.</strong> <code>write()</code> does the loop above: predict, divide by the
-temperature, softmax, draw, add. The draw lays the chances end to end on a line, picks a
-point on it at random, and takes the character the point falls on.
-</li>
-<li>
-<strong>What it wrote.</strong> At 0.5 it wrote "the dog sat on the mat.", which is not in
-the text: it learned that "sat on the " goes on with "mat" or "log", and 8 characters back
-it no longer sees which animal sat. At 1.5 it wrote "the cat sat on the log.", also new,
-and "ead gh", which is no word: an unlikely character was drawn, and the next ones followed
-from it.
-</li>
-</ol>
-<div class="try-it">
-<p><strong>Try it</strong></p>
-<ul>
-<li>Set the temperatures to 0.1 and 3. At 0.1 the model almost always takes the likeliest character, and writes close to the text it learned. At 3 it writes "thn to nsaw tde log sog": nearly every character has a chance.</li>
-<li>Read 4 characters instead of 8 (<code>CONTEXT = 4</code>): the loss stays at 0.208, and at 0.5 the model writes "the cat sat on the dog sat on the cat saw the dog ran to": with less context, it loses track of where in a sentence it is.</li>
-<li>Train 3 epochs instead of 30: the loss is 1.651, and the model writes mostly the commonest characters, "t", "e" and spaces.</li>
-</ul>
-</div>
-<p>
-A longer text needs a larger model and more training. The repository's
-<a class="link" href="https://github.com/henrikszucs/grad-weaver/tree/main/examples/nlp/text-generation">examples/nlp/text-generation</a>
-does the same on a short story and shows the text improve while it trains, and
-<a class="link" href="https://github.com/henrikszucs/grad-weaver/tree/main/examples/nlp/shakespeare">examples/nlp/shakespeare</a>
-writes with a small Transformer trained on Shakespeare's plays.
-</p>
 <h2 class="h6" id="diffusion">Diffusion: pictures out of noise</h2>
 <p>
-A picture could be made pixel by pixel in the same way, but it has thousands of pixels.
-<strong>Diffusion models</strong> make all of them at once, in many small steps, from noise. Training starts by
-destroying pictures: step by step, a little noise (random numbers, from a normal distribution)
-is added, until nothing of the picture is left. Every step is known, so the picture at any
-step <var>t</var> can be made at once:
+A picture has thousands of pixels. <strong>Diffusion models</strong> make all of them at once,
+in many small steps, from noise. Training starts by destroying pictures. Step by step, a little
+noise (random numbers) is added, until nothing of the picture is left. We add the noise
+ourselves, so the picture at any step <var>t</var> can be made at once:
 </p>
 <p class="formula">picture<sub><var>t</var></sub> = <var>a</var><sub><var>t</var></sub> · picture + <var>b</var><sub><var>t</var></sub> · noise</p>
 <p>
@@ -832,7 +674,89 @@ Each step removes only a little, so a mistake in one step is corrected in the ne
 network has not learned any picture by heart; it learned what noise looks like on top of
 clothing, and different noise to start from gives a different picture.
 </p>
-<h3 class="h6 small" id="demo">The demo's network</h3>
+<h2 class="h6" id="program">The program</h2>
+<p>
+It adds noise to a small picture of a heart, and shows it at four steps. The share of the noise
+grows a little differently here than in the demo, but the idea is the same.
+</p>
+<pre><code class="language-js" data-run>// Random numbers that are the same on every run.
+function randomFrom(seed) {
+    return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    };
+}
+const random = randomFrom(1);
+
+// Random numbers around 0, most of them small: this is what "noise" means here.
+const noise = () =&gt; Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
+
+// A picture of a heart: 1 is bright, -1 is dark.
+const HEART = [
+    ".##...##.",
+    "####.####",
+    "#########",
+    "#########",
+    ".#######.",
+    "..#####..",
+    "...###...",
+    "....#...."
+].map((row) =&gt; Array.from(row, (sign) =&gt; (sign === "#" ? 1 : -1)));
+
+// The same noise at every step; only its share grows while the share of the picture shrinks.
+const added = HEART.map((row) =&gt; row.map(noise));
+for (const step of [0, 300, 600, 1000]) {
+    const angle = step / 1000 * Math.PI / 2;
+    const [a, b] = [Math.cos(angle), Math.sin(angle)];
+    console.log(`step ${step}: picture × ${a.toFixed(2)} + noise × ${b.toFixed(2)}`);
+    HEART.forEach((row, y) =&gt; console.log(row.map((value, x) =&gt; {
+        const mixed = a * value + b * added[y][x];
+        return mixed &gt; 0.5 ? "██" : (mixed &gt; -0.5 ? "▒▒" : "··");
+    }).join("")));
+}</code></pre>
+<pre class="output"><code>step 0: picture × 1.00 + noise × 0.00
+··████······████··
+████████··████████
+██████████████████
+██████████████████
+··██████████████··
+····██████████····
+······██████······
+········██········
+step 300: picture × 0.89 + noise × 0.45
+▒▒████··▒▒··████▒▒
+████████··▒▒██▒▒██
+████████████████▒▒
+████████████▒▒████
+▒▒██████▒▒██████··
+····████████▒▒····
+▒▒····██████······
+····▒▒··██····▒▒··
+step 600: picture × 0.59 + noise × 0.81
+████▒▒··▒▒··▒▒██▒▒
+████▒▒██▒▒··██··██
+██▒▒████████████▒▒
+▒▒████████▒▒··▒▒▒▒
+██████▒▒··██████▒▒
+▒▒··████▒▒██▒▒▒▒▒▒
+██··▒▒▒▒████▒▒▒▒··
+····██··▒▒▒▒▒▒██▒▒
+step 1000: picture × 0.00 + noise × 1.00
+████··▒▒██··▒▒▒▒██
+▒▒▒▒▒▒▒▒▒▒··██··██
+▒▒▒▒▒▒▒▒████████··
+▒▒██████▒▒······▒▒
+██████▒▒··████▒▒██
+██··████▒▒██··▒▒██
+██▒▒▒▒▒▒████▒▒██▒▒
+▒▒··██····▒▒██████</code></pre>
+<p>
+At step 300 the heart is easy to see, and at step 600 you have to look for it. At step 1000 there
+is only noise. The network has to learn the way back, from the bottom to the top.
+</p>
+<h2 class="h6" id="demo">The demo's network</h2>
 <p>
 The <a class="link" href="#/demos/diffusion">Clothing from noise</a> demo does this in your
 browser, with a network trained on the 60,000 pictures of Fashion-MNIST, grey pictures of
@@ -879,14 +803,13 @@ pictures are hard to tell apart.
 <div class="in-short">
 <p><strong>In short</strong></p>
 <ul>
-<li>A generative model learns a distribution of data, and makes new data by sampling from it.</li>
-<li>Text is written one token at a time: predict the chances of the next token, draw one, add it, repeat.</li>
-<li>Temperature divides the scores before softmax: below 1 safer and more repetitive, above 1 more surprising and with more mistakes.</li>
-<li>Diffusion adds noise to pictures in training, and a network learns to estimate it; a new picture comes from pure noise, with the estimated noise removed step by step.</li>
+<li>A generative model learns which data is likely, and makes new data by drawing from it.</li>
+<li>Diffusion adds noise to pictures in training, and a network learns to estimate it.</li>
+<li>A new picture comes from pure noise, with the estimated noise removed step by step.</li>
 <li>Autoencoders, VAEs and GANs are other ways to make data, built from the same kinds of layers.</li>
 </ul>
 </div>
 <p>
-Next: <a class="link" href="#/learn/deploying">From training to use</a>: saving a trained
-model, making it smaller, and running it where it is needed.
+Next: <a class="link" href="#/learn/ring">Project: a ring from noise</a>, where you build a whole
+diffusion model yourself.
 </p>

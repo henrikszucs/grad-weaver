@@ -1,10 +1,12 @@
 // The code blocks of a page (<pre><code class="language-js">): colours for comments, strings,
 // numbers and keywords of JavaScript, Python, shell and HTML, and a button that copies the code;
-// a whole program (data-run) also gets one that opens it in the code playground (tools/). A
+// a whole program (data-run) also gets one that opens it in the code playground (tools/), and under
+// it a Run button, which runs it in the page and shows what it prints in place of the output. A
 // program's output (<pre class="output"><code>) is shown as printed, under a label, and has no
 // button. The playground's editor colours its code with highlightJs().
 
 import { notify } from "./notify.js";
+import { runProgram } from "./tools/runner.js";
 
 const KEYWORDS = new Set([
     "async", "await", "break", "case", "catch", "class", "const", "continue", "default", "delete",
@@ -78,8 +80,48 @@ async function copy(text) {
     }
 }
 
-/** Colours the code blocks in `root`, and gives each a copy button. */
+// A program's bar, between its code and its output: Run, then Stop while it runs, and how it went.
+// Returns a function that ends the program.
+function addRunBar(block, text) {
+    const bar = document.createElement("nav");
+    bar.className = "run-bar";
+    bar.innerHTML = "<button class=\"small\"><i>play_arrow</i><span>Run</span></button>"
+        + "<span class=\"small-text\" aria-live=\"polite\">Runs here, in your browser.</span>";
+    block.after(bar);
+    const [button, status] = bar.children;
+    let end = null;
+    const finish = (message) => {
+        end?.();
+        end = null;
+        button.innerHTML = "<i>play_arrow</i><span>Run</span>";
+        status.textContent = message;
+    };
+    button.addEventListener("click", () => {
+        if (end !== null) {
+            finish("Stopped.");
+            return;
+        }
+        const output = bar.nextElementSibling.querySelector("code");
+        output.replaceChildren();
+        button.innerHTML = "<i>stop</i><span>Stop</span>";
+        status.textContent = "Running…";
+        const print = (line, kind) => {
+            const shown = document.createElement("span");
+            shown.className = `out-${kind}`;
+            shown.textContent = `${line}\n`;
+            output.append(shown);
+        };
+        end = runProgram(text, { print, "ended": finish });
+    });
+    return () => end?.();
+}
+
+/**
+ * Colours the code blocks in `root`, and gives each a copy button, and a program its way to run.
+ * Returns a function that ends the programs still running, for when the page is left.
+ */
 export function enhanceCode(root) {
+    const ends = [];
     for (const code of root.querySelectorAll("pre > code")) {
         const pre = code.parentElement;
         if (pre.parentElement.classList.contains("code-block")) {
@@ -113,6 +155,8 @@ export function enhanceCode(root) {
             open.innerHTML = "<i>play_circle</i>";
             open.addEventListener("click", () => sessionStorage.setItem(PLAYGROUND_PROGRAM, text));
             block.append(open);
+            ends.push(addRunBar(block, text));
         }
     }
+    return () => ends.forEach((end) => end());
 }

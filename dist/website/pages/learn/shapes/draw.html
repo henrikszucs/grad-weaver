@@ -1,0 +1,135 @@
+<h1 class="h4">Draw the pictures</h1>
+<p class="lead">
+A picture is a table of numbers: one for each pixel, 0 for dark and 1 for bright. In this
+session you make such tables, and look at them.
+</p>
+<h2 class="h6" id="program">The program</h2>
+<pre><code class="language-js" data-run>// Random numbers that are the same on every run.
+function randomFrom(seed) {
+    return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    };
+}
+const random = randomFrom(1);
+
+const SIZE = 16;
+const SHAPES = ["circle", "square", "triangle"];
+
+// Is the place (x, y) inside the shape? The middle of the shape is (0, 0), its size is 1.
+const INSIDE = {
+    "circle": (x, y) =&gt; x * x + y * y &lt;= 1,
+    "square": (x, y) =&gt; Math.abs(x) &lt;= 0.85 &amp;&amp; Math.abs(y) &lt;= 0.85,
+    "triangle": (x, y) =&gt; y &lt;= 0.8 &amp;&amp; y &gt;= 2 * Math.abs(x) - 1
+};
+
+// A picture: SIZE x SIZE numbers, from 0 (dark) to about 1 (bright), with the shape somewhere on it.
+function draw(shape, turned = 0) {
+    const radius = 3 + random() * 3;
+    const [middleX, middleY] = [6 + random() * 3, 6 + random() * 3];
+    const angle = (random() * 2 - 1) * turned;
+    return Float32Array.from({ "length": SIZE * SIZE }, (_, i) =&gt; {
+        const [x, y] = [(i % SIZE - middleX) / radius, (Math.floor(i / SIZE) - middleY) / radius];
+        const inside = INSIDE[shape](x * Math.cos(angle) + y * Math.sin(angle), y * Math.cos(angle) - x * Math.sin(angle));
+        return (inside ? 0.7 : 0) + random() * 0.3;
+    });
+}
+
+// Show one picture of each shape as text: the brighter the pixel, the fuller the sign.
+for (const shape of SHAPES) {
+    const pixels = draw(shape);
+    console.log(shape);
+    for (let row = 0; row &lt; SIZE; row++) {
+        const signs = Array.from(pixels.slice(row * SIZE, (row + 1) * SIZE), (value) =&gt; (value &gt; 0.5 ? "██" : "··"));
+        console.log(signs.join(""));
+    }
+}</code></pre>
+<pre class="output"><code>circle
+································
+································
+································
+··········██████················
+······██████████████············
+····██████████████████··········
+····██████████████████··········
+····██████████████████··········
+····██████████████████··········
+····██████████████████··········
+····██████████████████··········
+······██████████████············
+········██████████··············
+································
+································
+································
+square
+································
+································
+································
+································
+································
+································
+············██████████████······
+············██████████████······
+············██████████████······
+············██████████████······
+············██████████████······
+············██████████████······
+································
+································
+································
+································
+triangle
+································
+································
+································
+································
+················██··············
+················████············
+··············██████············
+··············████████··········
+············██████████··········
+································
+································
+································
+································
+································
+································
+································</code></pre>
+<h2 class="h6" id="what-happened">How it draws</h2>
+<ul>
+<li>
+<strong>Inside or outside?</strong> For every pixel, the program asks whether it lies
+inside the shape. For a circle, that means: is it close enough to the middle?
+</li>
+<li>
+<strong>Always different.</strong> The size and the place are random. If every circle were
+in the same place, the network would learn the place, not the circle.
+</li>
+<li>
+<strong>Noise.</strong> Each pixel gets a small random number on top, because real cameras
+are not perfect either.
+</li>
+</ul>
+<p>
+The triangle here is so small that only a few pixels are left of it. Would you have known it? A
+network has the same trouble with small shapes.
+</p>
+<div class="try-it">
+<p><strong>Try it</strong></p>
+<ul>
+<li>Run it with another start: change the 1 in <code>randomFrom(1)</code>.</li>
+<li>Add a shape of your own to <code>SHAPES</code> and <code>INSIDE</code>, such as a cross: <code>Math.abs(x) &lt;= 0.3 || Math.abs(y) &lt;= 0.3</code>, but only close to the middle.</li>
+</ul>
+</div>
+<div class="in-short">
+<p><strong>In short</strong></p>
+<ul>
+<li>A picture is a table of numbers.</li>
+<li>Good training pictures differ in everything that should not matter: place, size, noise.</li>
+</ul>
+</div>
+<p>
+Next: <a class="link" href="#/learn/shapes/train">Train the network</a>.
+</p>

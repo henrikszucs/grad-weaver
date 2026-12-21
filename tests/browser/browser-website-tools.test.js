@@ -81,8 +81,15 @@ for (const engine of ENGINES) {
             await ended();
         };
 
-        // A lesson's program, opened from its page, prints what the lesson shows.
+        // A lesson's program run in its place prints what stood there, and says that it is done.
         await page.goto(`${base}#/learn/first-model`);
+        const own = () => page.locator(".run-bar + .code-block.output code").first().textContent();
+        const printed = await own();
+        await page.locator(".run-bar button").first().click();
+        await page.waitForFunction(() => /Done in|Stopped/.test(document.querySelector(".run-bar span[aria-live]").textContent), null, { "timeout": 120000 });
+        assert.equal((await own()).trim(), printed.trim(), "the output in the lesson");
+
+        // The program, opened from its page, prints what the lesson shows.
         const link = page.locator(".code-block .playground").first();
         const shown = await link.evaluate((element) => {
             let next = element.closest(".code-block").nextElementSibling;

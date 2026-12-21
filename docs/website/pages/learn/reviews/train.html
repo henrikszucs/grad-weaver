@@ -1,0 +1,122 @@
+<h1 class="h4">Train the network</h1>
+<p class="lead">
+    The network starts with no idea what any word means. After a few seconds it knows which words
+    are kind and which are not.
+</p>
+
+<h2 class="h6" id="network">The network</h2>
+<ol>
+    <li>
+        <strong>Embedding:</strong> each word gets a list of 8 numbers. At first they are random.
+        Training changes them until they say something useful about the word.
+    </li>
+    <li>
+        <strong>Average:</strong> the lists of all words are averaged into one list, which stands
+        for the whole review.
+    </li>
+    <li>
+        <strong>One neuron</strong> turns that list into a score. Above 0 means good, below 0 means
+        bad.
+    </li>
+</ol>
+
+<h2 class="h6" id="program">The program</h2>
+<pre><code class="language-js" data-run>import gw from "gradweaver";
+
+// Random numbers that are the same on every run.
+function randomFrom(seed) {
+    return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    };
+}
+const random = randomFrom(1);
+
+// The reviews are made by the program: a film, and one or two opinions about it.
+const FILMS = ["the film", "the story", "the music", "the acting", "the ending"];
+const GOOD = ["was wonderful", "was great", "was funny", "was beautiful", "made me smile", "was a joy"];
+const BAD = ["was boring", "was awful", "was too long", "was a mess", "made me sleep", "was weak"];
+const pick = (list) =&gt; list[Math.floor(random() * list.length)];
+function makeReview() {
+    const good = random() &lt; 0.5;
+    const opinion = () =&gt; `${pick(FILMS)} ${pick(good ? GOOD : BAD)}`;
+    return { "text": random() &lt; 0.5 ? opinion() : `${opinion()} and ${opinion()}`, good };
+}
+
+// Words to numbers (session 1): 0 fills empty places, 1 stands for a word it has never seen.
+const LENGTH = 12;
+const wordsOf = (text) =&gt; text.toLowerCase().match(/[a-z]+/g) ?? [];
+const reviews = Array.from({ "length": 500 }, makeReview);
+const vocabulary = ["(empty)", "(unknown)", ...new Set(reviews.flatMap(({ text }) =&gt; wordsOf(text)))];
+function numbersOf(text) {
+    const numbers = wordsOf(text).slice(0, LENGTH).map((word) =&gt; Math.max(vocabulary.indexOf(word), 1));
+    return [...numbers, ...Array(LENGTH - numbers.length).fill(0)];
+}
+
+// The network: each word becomes 8 numbers, their average describes the review, and one neuron
+// gives a score: above 0 means good, below 0 means bad.
+function datasetOf(list) {
+    const dataset = new gw.data.Dataset(async ({ text, good }) =&gt; ({
+        "x": new gw.data.Tensor(new Int32Array(numbersOf(text)), [LENGTH], { "dtype": "int32" }),
+        "y": new gw.data.Tensor(new Float32Array([good ? 1 : 0]), [1])
+    }), { "batch": 25, "shuffle": true, "seed": 1 });
+    dataset.add(...list);
+    return dataset;
+}
+const input = new gw.layers.Input({ "shape": [LENGTH], "dtype": "int32" });
+const words = new gw.layers.Embedding({ "inputDim": vocabulary.length, "outputDim": 8 }).connect(input);
+const average = new gw.layers.GlobalAveragePooling1D().connect(words);
+const output = new gw.layers.Dense({ "units": 1 }).connect(average);
+const model = await gw.model.create({
+    "inputs": [input],
+    "outputs": [output],
+    "losses": [new gw.losses.BinaryCrossEntropy()],
+    "metrics": [new gw.metrics.BinaryAccuracy()],
+    "optimizer": new gw.optimizers.Adam({ "learningRate": 0.02 })
+});
+
+// Train on 400 reviews, and test on the other 100.
+await model.fit(datasetOf(reviews.slice(0, 400)), {
+    "epochs": 10,
+    "validationData": datasetOf(reviews.slice(400)),
+    "callbacks": {
+        "onEpochEnd": (epoch, logs) =&gt; {
+            if ([0, 1, 2, 4, 9].includes(epoch)) {
+                console.log(`round ${epoch + 1}: loss ${logs.losses.train[0].toFixed(3)}, ${(100 * logs.metrics.val[0]).toFixed(0)} % right on new reviews`);
+            }
+        }
+    }
+});
+await model.dispose();</code></pre>
+<pre class="output"><code>round 1: loss 0.671, 97 % right on new reviews
+round 2: loss 0.557, 100 % right on new reviews
+round 3: loss 0.372, 100 % right on new reviews
+round 5: loss 0.113, 100 % right on new reviews
+round 10: loss 0.020, 100 % right on new reviews</code></pre>
+<p>
+    After the second round every new review is right. The loss still falls after that: the network
+    becomes more and more sure. Our reviews are easy, because every opinion word is clearly good or
+    clearly bad. With real film reviews, a simple network like this one gets a good part of them
+    right, but not all.
+</p>
+
+<div class="try-it">
+    <p><strong>Try it</strong></p>
+    <ul>
+        <li>Train with 20 reviews (<code>slice(0, 20)</code>). Which words has it never seen?</li>
+        <li>Give each word 2 numbers instead of 8 (<code>"outputDim": 2</code>). Is that enough?</li>
+    </ul>
+</div>
+
+<div class="in-short">
+    <p><strong>In short</strong></p>
+    <ul>
+        <li>An embedding is a list of numbers for each word, found by training.</li>
+        <li>The average of the words describes the review, and one neuron decides.</li>
+    </ul>
+</div>
+<p>
+    Next: <a class="link" href="#/learn/reviews/try">Try your own sentences</a>.
+</p>

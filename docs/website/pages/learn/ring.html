@@ -1,0 +1,35 @@
+<h1 class="h4">Project: a ring from noise</h1>
+<p class="lead">
+    Image generators are huge, but their idea fits into a small program. In this project you build
+    a whole diffusion model. It does not make pictures. It makes points that form a ring.
+</p>
+
+<h2 class="h6" id="sessions">Choose a session</h2>
+<div data-session-list></div>
+
+<h2 class="h6" id="idea">The idea in one animation</h2>
+<p>
+    Points are thrown at random. Then, step by step, a little noise is taken away from each one,
+    until they form a ring.
+</p>
+<figure class="figure" data-animation="ring">
+    <svg viewBox="0 0 520 262" role="img" aria-label="A cloud of random points turns into a ring in 49 steps, while the noise left falls to zero"></svg>
+    <figcaption>From noise to a ring. Here the noise is calculated from the ring itself; in the project, a network has to learn it.</figcaption>
+</figure>
+
+<h2 class="h6" id="why-points">Why points and not pictures?</h2>
+<p>
+    A point is only two numbers, so everything is quick and easy to see. A picture is the same with
+    thousands of numbers. The steps, the training and the program stay nearly the same.
+</p>
+
+<div class="in-short">
+    <p><strong>In short</strong></p>
+    <ul>
+        <li>Add noise, learn to see the noise, then take it away step by step.</li>
+        <li>A point has two numbers, a picture has thousands. The idea is the same.</li>
+    </ul>
+</div>
+<p>
+    Next: <a class="link" href="#/learn/ring/noise">Add the noise</a>.
+</p>

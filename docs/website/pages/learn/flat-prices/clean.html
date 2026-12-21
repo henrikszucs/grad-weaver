@@ -1,0 +1,103 @@
+<h1 class="h4">Clean the file</h1>
+<p class="lead">
+    The file has 300 flats and some problems. First count the problems, then keep only the rows you
+    can trust.
+</p>
+
+<h2 class="h6" id="program">The program</h2>
+<p>
+    The first part makes the file. The numbered part is the work: read, count, filter.
+</p>
+<pre><code class="language-js" data-run>// Random numbers that are the same on every run.
+function randomFrom(seed) {
+    return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    };
+}
+const random = randomFrom(1);
+
+// The file: 300 flats, made by the program, with the problems that real files have.
+function makeFile() {
+    const rows = ["id,size,district,price"];
+    for (let id = 1; id &lt;= 300; id++) {
+        const size = Math.round(25 + random() * 95);
+        const district = ["centre", "park", "station"][Math.floor(random() * 3)];
+        const price = Math.round(30 + size * { "centre": 5, "park": 4, "station": 3 }[district] + (random() - 0.5) * 40);
+        const row = `${id},${id % 29 === 0 ? "" : size},${district},${id % 41 === 0 ? price * 100 : price}`;
+        rows.push(row, ...(id % 37 === 0 ? [row] : []));
+    }
+    return rows.join("\n");
+}
+
+// 1. Read it: a row per line, a value between two commas.
+const file = makeFile();
+console.log(file.split("\n").slice(0, 4).join("\n"));
+const rows = file.split("\n").slice(1).map((line) =&gt; {
+    const [id, size, district, price] = line.split(",");
+    return { id, "size": size === "" ? null : Number(size), district, "price": Number(price) };
+});
+console.log(`${rows.length} rows`);
+
+// 2. Count the problems before removing anything.
+const ids = new Set(rows.map((row) =&gt; row.id));
+console.log(`no size: ${rows.filter((row) =&gt; row.size === null).length}`);
+console.log(`copies: ${rows.length - ids.size}`);
+console.log(`price above 2000: ${rows.filter((row) =&gt; row.price &gt; 2000).length}`);
+
+// 3. Keep the rows that pass every check.
+const seen = new Set();
+const flats = rows.filter((row) =&gt; row.size !== null &amp;&amp; row.price &lt;= 2000 &amp;&amp; !seen.has(row.id) &amp;&amp; seen.add(row.id));
+console.log(`${flats.length} clean flats`);</code></pre>
+<pre class="output"><code>id,size,district,price
+1,85,centre,456
+2,118,station,375
+3,83,station,276
+308 rows
+no size: 10
+copies: 8
+price above 2000: 7
+283 clean flats</code></pre>
+
+<h2 class="h6" id="what-happened">What happened</h2>
+<ol>
+    <li>
+        <strong>Read.</strong> Each line is cut at its commas. An empty size becomes
+        <code>null</code>, which means "nothing here". Without this, <code>Number("")</code> would
+        turn it into 0, a flat without any space.
+    </li>
+    <li>
+        <strong>Count.</strong> There are 308 rows but only 300 flats, so 8 rows are copies. 10
+        rows have no size, and 7 prices are far too high.
+    </li>
+    <li>
+        <strong>Keep.</strong> 283 flats are left. That is still plenty, so we simply drop the bad
+        rows.
+    </li>
+</ol>
+<p>
+    8, 10 and 7 make 25, and 308 − 25 = 283. When the numbers fit together like this, no row had
+    two problems at once.
+</p>
+
+<div class="try-it">
+    <p><strong>Try it</strong></p>
+    <ul>
+        <li>Print the seven rows with a price above 2000. What do they have in common?</li>
+        <li>Those prices are exactly 100 times too large. Correct them instead of dropping them: how many flats do you have then?</li>
+    </ul>
+</div>
+
+<div class="in-short">
+    <p><strong>In short</strong></p>
+    <ul>
+        <li>Count the problems before you remove anything.</li>
+        <li>An empty field is not the number 0.</li>
+        <li>283 of 300 flats are clean and ready.</li>
+    </ul>
+</div>
+<p>
+    Next: <a class="link" href="#/learn/flat-prices/explore">Look for patterns</a>.
+</p>
