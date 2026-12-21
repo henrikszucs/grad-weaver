@@ -415,7 +415,8 @@ tests/
                            and in Deno and Bun (vulkan-runtime.mjs)
     cuda/                  the CUDA cases in Node, a group of cases/cuda/ (or cases/vulkan/) a file
                            (cuda-node.js runs them)
-    browser/               what Playwright opens: browser-pages.js (the server, the engines), pages/ (the pages)
+    browser/               what Playwright opens: browser-pages.js (the server, the pages' tests),
+                           browser-launch.js (the engines' browsers, launched and ended), pages/ (the pages)
     reference/             comparisons with Keras and PyTorch
     zoo/                   the model zoo: a file per model beside PyTorch's own implementation; harness/ (the
                            PyTorch side, the comparisons, the backends), python/ (PyTorch's side: zoo.py and

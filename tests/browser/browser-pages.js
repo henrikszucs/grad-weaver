@@ -1,28 +1,19 @@
 // What the browser tests share (browser*.test.js): a server of the repository on localhost, a
-// headless browser of an engine (Chromium: Playwright's, or else Microsoft Edge; Firefox and
-// WebKit: Playwright's), opening a page of tests/browser/pages/ that runs cases or checks something,
-// and the pages, which pageTest() registers as tests. Each test file opens its own browser, so
-// that the test runner runs them side by side. Under GRADWEAVER_STRICT (strict.js), as on CI, a page that
-// cannot run fails where it would skip, but for the pages registered as `optional`.
+// headless browser of an engine (browser-launch.js), opening a page of tests/browser/pages/ that
+// runs cases or checks something, and the pages, which pageTest() registers as tests. Each test
+// file opens its own browser, so that the test runner runs them side by side. Under
+// GRADWEAVER_STRICT (strict.js), as on CI, a page that cannot run fails where it would skip, but
+// for the pages registered as `optional`.
 
 import { readFile } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { test } from "node:test";
 import { skipOrFail, STRICT } from "../helpers/strict.js";
+import { closeAll, ENGINES, launch } from "./browser-launch.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".map": "application/json" };
-
-let playwright = null;
-try {
-    playwright = await import("playwright");
-} catch {
-    // Not installed: the tests below are skipped.
-}
-
-// The engines, by Playwright's name.
-const ENGINES = { "chromium": "Chromium", "firefox": "Firefox", "webkit": "WebKit" };
 
 // How long a page may take to load its modules and start, in milliseconds: Playwright's default,
 // 30 seconds, is too short for Firefox while the other browser tests run beside it; each test has
@@ -53,63 +44,6 @@ async function serve() {
     });
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     return { "url": `http://localhost:${server.address().port}`, "close": () => server.close() };
-}
-
-// What Firefox is started with: its WebGPU, which it keeps behind this preference on Linux (on by
-// default on Windows and macOS), so that the WebGPU pages use it wherever it finds an adapter.
-// Playwright's WebKit on Linux has no WebGPU to turn on (navigator.gpu is undefined; 27.2).
-const FIREFOX_PREFERENCES = { "dom.webgpu.enabled": true };
-
-// A headless browser of an engine with `args` (Chromium's command line): for Chromium,
-// Playwright's, or else Microsoft Edge; for Firefox and WebKit, Playwright's. Null, having skipped
-// the test (or, under GRADWEAVER_STRICT, failed it), where none starts.
-export async function launch(context, args = [], engine = "chromium") {
-    if (!playwright) {
-        skipOrFail(context, "Playwright is not installed");
-        return null;
-    }
-    if (engine !== "chromium") {
-        try {
-            return await playwright[engine].launch({ "headless": true, args, ...(engine === "firefox" ? { "firefoxUserPrefs": FIREFOX_PREFERENCES } : {}) });
-        } catch (error) {
-            skipOrFail(context, `Playwright's ${ENGINES[engine]} does not start here; install it with "npx playwright install ${engine}" (${error.message.split("\n")[0]})`);
-            return null;
-        }
-    }
-    const failures = [];
-    for (const channel of ["chromium", "msedge"]) {
-        try {
-            const browser = await playwright.chromium.launch({ "headless": true, channel, args });
-            if (channel !== "chromium") {
-                context.diagnostic(`Playwright's Chromium does not start here; this runs in ${channel}`);
-            }
-            return browser;
-        } catch (error) {
-            failures.push(`${channel}: ${error.message.split("\n")[0]}`);
-        }
-    }
-    skipOrFail(context, `No browser starts; install Chromium with "npx playwright install chromium" (${failures.join("; ")})`);
-    return null;
-}
-
-// How long a browser may take to close: one that stopped answering (WebKit did, under the load of a
-// whole run) would hold its test to the test's limit and hide the error that ended it. A browser
-// left open ends with the test's process (the runner's --test-force-exit; Playwright kills the
-// browsers it started as the process exits).
-const CLOSING = 30 * 1000;
-
-/** Closes `browser`, waiting CLOSING for it at most, and then `server` (anything with close()). */
-export async function closeAll(browser, server) {
-    let timer;
-    const late = new Promise((resolve) => {
-        timer = setTimeout(resolve, CLOSING);
-    });
-    try {
-        await Promise.race([browser.close(), late]);
-    } finally {
-        clearTimeout(timer);
-        server.close();
-    }
 }
 
 /**

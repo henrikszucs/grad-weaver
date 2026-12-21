@@ -25,7 +25,7 @@ test("stalls past its limit", async () => {
 test("runs after it", () => {});
 `;
 
-test("a test past its limit, whose server still listens, fails its run instead of holding it for ever (a browser test whose WebKit stopped answering held a whole run for hours)", () => {
+test("a test past its limit, whose server still listens, fails its run instead of holding it for ever (a browser test whose WebKit never finished closing held a whole run for hours)", () => {
     const folder = mkdtempSync(join(tmpdir(), "gradweaver-runner-"));
     try {
         const file = join(folder, "stalls.test.mjs");

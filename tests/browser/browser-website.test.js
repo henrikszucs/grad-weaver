@@ -9,7 +9,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { createWebsiteServer } from "../../src/website/index.js";
-import { closeAll, launch } from "./browser-pages.js";
+import { closeAll, launch } from "./browser-launch.js";
 
 const BUILT = join(resolve(import.meta.dirname, "..", ".."), "dist", "website");
 const built = existsSync(join(BUILT, "index.html")) && existsSync(join(BUILT, "sw.js"));
