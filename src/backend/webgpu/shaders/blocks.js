@@ -1,0 +1,58 @@
+// The blocks of results that each invocation of a tiled product computes (tiled.js): which an
+// M x N product can take, and which it takes on a device.
+
+// A workgroup is TILE x TILE invocations, and steps along the sum TILE at a time.
+export const TILE = 16;
+
+// How many results of a dimension one invocation computes at most (register blocking): 4 for
+// long dimensions, fewer for short ones.
+function blocking(size) {
+    if (size >= 64) {
+        return 4;
+    }
+    return size >= 32 ? 2 : 1;
+}
+
+// The tiles of an M x N product with blocks of rows x columns.
+export function tileCount(M, N, { rows, columns }) {
+    return Math.ceil(M / (TILE * rows)) * Math.ceil(N / (TILE * columns));
+}
+
+// The blocks an M x N product can take, { rows, columns }, largest first: each halves the larger
+// side of the one before, down to single results. Where the device allows blocks of 8 a side
+// (`largest`: the "vulkan" backend's, whose workgroup memory holds tiles of 128), 8 x 8 comes
+// first where both sides are long, then 8 x 4 where M is, then 4 x 4: a block of vec4s
+// (tiledProduct()), each side a multiple of 4.
+export function blockSizes(M, N, largest = 4) {
+    const sizes = [{ "rows": blocking(M), "columns": blocking(N) }];
+    for (let last = sizes[0]; last.rows > 1 || last.columns > 1; last = sizes.at(-1)) {
+        sizes.push(last.rows >= last.columns && last.rows > 1 ? { ...last, "rows": last.rows / 2 } : { ...last, "columns": last.columns / 2 });
+    }
+    const large = largest >= 8 && M >= 128 && N >= 64 ? [...(N >= 128 ? [{ "rows": 8, "columns": 8 }] : []), { "rows": 8, "columns": 4 }] : [];
+    return [...large, ...sizes];
+}
+
+// From this many terms a product's sums are long enough that blocks of 8 rows pay with as few
+// tiles as blocks of 4 x 4 (see blockingOf()).
+const LONG_SUM = 2048;
+
+/**
+ * The block of results each invocation of an M x N product computes, { rows, columns }: the
+ * largest that makes `workgroups` workgroups (the device's parallelWorkgroups) of a product of
+ * `layers` layers (a batch of products), or single results. Larger blocks use every loaded value
+ * more often; more workgroups keep more of a GPU busy, which wins for a small product. `K`: the
+ * terms of each sum.
+ */
+export function blockingOf(M, N, layers, workgroups, largest = 4, K = 0) {
+    const sizes = blockSizes(M, N, largest);
+    // A block of 8 rows holds a workgroup to its multiprocessor longer (one of 8 x 8 fits it alone
+    // in 130 registers on "cuda", 128 asked), and starts and stores more for each tile: over sums
+    // shorter than LONG_SUM it pays only with four times the workgroups (a product of
+    // 4096 x 768 x 3072 4% faster in 8 x 8, of 4096 x 768 x 768 15% slower; ResNet-50's
+    // convolutions, sums of 64 to 4,608 terms, 2 to 5% slower with as many as 4 x 4 needs). Over
+    // longer ones it pays with as many: GPT-2's weights' gradients, sums of 4,096 terms into
+    // 768 x 3,072, took 18% less time on "vulkan" and "cuda" (2026-12-21,
+    // docs/plans/2026-12-21-float32-products-and-attention.md, step 2).
+    const enough = (blocks) => tileCount(M, N, blocks) * layers >= workgroups * (blocks.rows === 8 && K < LONG_SUM ? 4 : 1);
+    return sizes.find(enough) ?? sizes.at(-1);
+}

@@ -4,7 +4,7 @@
 
 import gw from "../../../src/index.js";
 import { getResource } from "../../../src/backend/resources.js";
-import { blockingOf } from "../../../src/backend/webgpu/shaders/tiled.js";
+import { blockingOf } from "../../../src/backend/webgpu/shaders/blocks.js";
 import { BATCH } from "../../../src/core/graph/batch.js";
 import { Random } from "../../../src/core/random.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";

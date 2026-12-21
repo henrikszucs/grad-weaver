@@ -120,7 +120,8 @@ function productOf(shader, node) {
 
 // matmul, dense, quantizedMatmul and matmulTransposed as a tiled product, in one pass or split
 // (products.js).
-const shaders = productShaders(productOf, sizesOf);
+// Its split passes take blocks of 8 x 4 where the device's tiles hold them (splitting()).
+const shaders = productShaders(productOf, sizesOf, { "largeSplits": true });
 export const matmulShader = shaders.tiled;
 export const matmulSplitPasses = shaders.split;
 export const matmulSplitPays = shaders.splitPays;

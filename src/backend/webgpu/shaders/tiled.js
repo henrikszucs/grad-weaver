@@ -3,65 +3,13 @@
 // into rows (implicit GEMM, conv-tiled.js).
 
 import { ZERO } from "../wgsl/index.js";
-
-// A workgroup is TILE x TILE invocations, and steps along the sum TILE at a time.
-export const TILE = 16;
-
-// How many results of a dimension one invocation computes at most (register blocking): 4 for
-// long dimensions, fewer for short ones.
-function blocking(size) {
-    if (size >= 64) {
-        return 4;
-    }
-    return size >= 32 ? 2 : 1;
-}
-
-// The tiles of an M x N product with blocks of rows x columns.
-export function tileCount(M, N, { rows, columns }) {
-    return Math.ceil(M / (TILE * rows)) * Math.ceil(N / (TILE * columns));
-}
-
-// The blocks an M x N product can take, { rows, columns }, largest first: each halves the larger
-// side of the one before, down to single results. Where the device allows blocks of 8 a side
-// (`largest`: the "vulkan" backend's, whose workgroup memory holds tiles of 128) and both sides
-// are long, 8 x 8 comes first, then 4 x 4: a block of 4 x 8 is not of vec4s (tiledProduct()).
-export function blockSizes(M, N, largest = 4) {
-    const sizes = [{ "rows": blocking(M), "columns": blocking(N) }];
-    for (let last = sizes[0]; last.rows > 1 || last.columns > 1; last = sizes.at(-1)) {
-        sizes.push(last.rows >= last.columns && last.rows > 1 ? { ...last, "rows": last.rows / 2 } : { ...last, "columns": last.columns / 2 });
-    }
-    return largest >= 8 && M >= 128 && N >= 128 ? [{ "rows": 8, "columns": 8 }, ...sizes] : sizes;
-}
+import { blockingOf, TILE } from "./blocks.js";
 
 // A block of 8 x 8 asks for two workgroups a multiprocessor, which "cuda" tells ptxas (in 128
 // registers, where it took 130 and one fitted): GPT-2's float32 products of such blocks took 8 to
 // 12% less time; "vulkan" and "webgpu" have no say, and asked of every kernel it made the products
 // of 4 x 4 and the split ones 7 to 19% slower (docs/plans/2026-12-21-float32-products-and-attention.md, step 2).
 const OCCUPANCY = 2;
-
-// From this many terms a product's sums are long enough that blocks of 8 x 8 pay with as few tiles
-// as blocks of 4 x 4 (see blockingOf()).
-const LONG_SUM = 2048;
-
-/**
- * The block of results each invocation of an M x N product computes, { rows, columns }: the
- * largest that makes `workgroups` workgroups (the device's parallelWorkgroups) of a product of
- * `layers` layers (a batch of products), or single results. Larger blocks use every loaded value
- * more often; more workgroups keep more of a GPU busy, which wins for a small product. `K`: the
- * terms of each sum.
- */
-export function blockingOf(M, N, layers, workgroups, largest = 4, K = 0) {
-    const sizes = blockSizes(M, N, largest);
-    // A block of 8 x 8 holds a workgroup to its multiprocessor longer (one fits it: 130 registers
-    // on "cuda"), and starts and stores more for each tile: over sums shorter than LONG_SUM it pays
-    // only with four times the workgroups (a product of 4096 x 768 x 3072 4% faster, of
-    // 4096 x 768 x 768 15% slower; ResNet-50's convolutions, sums of 64 to 4,608 terms, 2 to 5%
-    // slower with as many as 4 x 4 needs). Over longer ones it pays with as many: GPT-2's weights'
-    // gradients, sums of 4,096 terms into 768 x 3,072, took 18% less time on "vulkan" and "cuda"
-    // (2026-12-21, docs/plans/2026-12-21-float32-products-and-attention.md, step 2).
-    const enough = (blocks) => tileCount(M, N, blocks) * layers >= workgroups * (blocks.rows === 8 && K < LONG_SUM ? 4 : 1);
-    return sizes.find(enough) ?? sizes.at(-1);
-}
 
 /**
  * The WGSL of a tiled product C[m, n] = sum over k of A[m, k] * B[k, n], after the buffers that
@@ -83,7 +31,7 @@ export function blockingOf(M, N, layers, workgroups, largest = 4, K = 0) {
  * - products:         several products of the same sizes (a batch of matrices); default 1
  * - chunks, chunk:    k is cut into this many chunks of `chunk` (a multiple of TILE), which run
  *                     side by side; the store then writes each chunk's part (`part`)
- * - blocks:           { rows, columns } of each invocation; default blockingOf()
+ * - blocks:           { rows, columns } of each invocation; default blockingOf() (blocks.js)
  * - store:            the lines that store `sum`, element (m, n) of product `p` (and `part`)
  * - maxWorkgroups, parallelWorkgroups: the device's (see Shader)
  * Returns { lines, workgroups, occupancy }: with blocks of 8 x 8, the workgroups a multiprocessor
@@ -92,11 +40,12 @@ export function blockingOf(M, N, layers, workgroups, largest = 4, K = 0) {
 export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlongN, products = 1, chunks = 1, chunk = K, store, maxWorkgroups, parallelWorkgroups, largestBlock = 4, blocks = blockingOf(M, N, products * chunks, parallelWorkgroups, largestBlock, chunk) }) {
     const zero = ZERO[type];
     const { rows, columns } = blocks;
-    // Blocks of 4 x 4 or 8 x 8: each invocation's rows and columns are neighbours, held in workgroup
-    // memory as vec4s, so that a step reads a vec4 of A and one of B for 16 multiply-adds, not 8
-    // values (the inference-speed plan, step 4); of 8 x 8, two of each for 64.
-    const vec = rows === columns && (rows === 4 || rows === 8);
-    const vecs = rows / 4;
+    // Blocks of 4 or 8 a side (blocks.js): each invocation's rows and columns are neighbours, held
+    // in workgroup memory as vec4s, so that a step reads a vec4 of A and one of B for 16
+    // multiply-adds, not 8 values (the inference-speed plan, step 4); of 8 x 8, two of each for 64,
+    // and of 8 x 4, two of A and one of B for 32.
+    const vec = rows % 4 === 0 && columns % 4 === 0;
+    const [vecsA, vecsB] = [rows / 4, columns / 4];
     const [tileM, tileN] = [TILE * rows, TILE * columns];
     const mTiles = Math.ceil(M / tileM);
     const nTiles = Math.ceil(N / tileN);
@@ -176,9 +125,9 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlon
     const float = type === "f32" || type === "f64";
     const multiplyAdd = (sum, a, b, vector) => (float ? `${sum} = fma(${a}, ${vector ? `vec4<${type}>(${b})` : b}, ${sum});` : `${sum} += ${a} * ${b};`);
     const multiply = vec ? [
-        ...indices(vecs).map((v) => `let a${v} = tileA[kk][local.y + ${v * TILE}u];`),
-        ...indices(vecs).map((v) => `let b${v} = tileB[kk][local.x + ${v * TILE}u];`),
-        ...indices(rows).flatMap((i) => indices(vecs).map((v) => multiplyAdd(`sum${i}_${v}`, `b${v}`, `a${Math.floor(i / 4)}[${i % 4}]`, true)))
+        ...indices(vecsA).map((v) => `let a${v} = tileA[kk][local.y + ${v * TILE}u];`),
+        ...indices(vecsB).map((v) => `let b${v} = tileB[kk][local.x + ${v * TILE}u];`),
+        ...indices(rows).flatMap((i) => indices(vecsB).map((v) => multiplyAdd(`sum${i}_${v}`, `b${v}`, `a${Math.floor(i / 4)}[${i % 4}]`, true)))
     ] : [
         ...indices(rows).map((i) => `let a${i} = tileA[kk][local.y + ${i * TILE}u];`),
         ...indices(columns).map((j) => `let b${j} = tileB[kk][local.x + ${j * TILE}u];`),
@@ -221,7 +170,7 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlon
             `        for (var mTile = group.y; mTile < ${mTiles}u; mTile += ${grid[1]}u) {`,
             ...rowsOfA.map((m, index) => `            let rowA${index} = rowA(p, mTile * ${tileM}u + ${m});`),
             `            for (var nTile = group.x; nTile < ${nTiles}u; nTile += ${grid[0]}u) {`,
-            ...indent(vec ? indices(rows).flatMap((i) => indices(vecs).map((v) => `var sum${i}_${v} = vec4<${type}>();`)) : cells.map(([i, j]) => `var sum${i}_${j} = ${zero};`), 4),
+            ...indent(vec ? indices(rows).flatMap((i) => indices(vecsB).map((v) => `var sum${i}_${v} = vec4<${type}>();`)) : cells.map(([i, j]) => `var sum${i}_${j} = ${zero};`), 4),
             `                for (var start = kBegin; start < kEnd; start += ${TILE}u) {`,
             ...indent(loads, 5),
             "                    workgroupBarrier();",
@@ -237,6 +186,6 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlon
             "}"
         ],
         "workgroups": grid,
-        "occupancy": rows === 8 ? OCCUPANCY : null
+        "occupancy": rows === 8 && columns === 8 ? OCCUPANCY : null
     };
 }

@@ -20,7 +20,7 @@ const LONGEST_SUM = 8192;
 // The split of the sums of `products` products of M x N x K for a device, as many workgroups as a
 // product in one pass aims at (its splitWorkgroups, where it has them: the "vulkan" backend's
 // tiles aim at fewer): splitting()'s { blocks, chunks, chunk }.
-const splitFor = (M, N, K, products, target) => splitting(M, N, K, products, { "workgroups": target.splitWorkgroups ?? target.parallelWorkgroups, "shortest": SHORTEST_CHUNK, "longest": LONGEST_SUM });
+const splitFor = (M, N, K, products, target, largest = 4) => splitting(M, N, K, products, { "workgroups": target.splitWorkgroups ?? target.parallelWorkgroups, "shortest": SHORTEST_CHUNK, "longest": LONGEST_SUM, largest });
 
 /**
  * The split of a product's sums where splitting pays (long sums, in more than one chunk), or
@@ -36,7 +36,8 @@ export function paidSplit(M, N, K, products, target) {
  * one, names inputs held packed into 32-bit words (device/packed.js), which loadA and loadB unpack. `productOf(shader, node)` returns { product, store }: the
  * options of tiledProduct() (M, N, K, type, loadA, loadB, aAlongK, bAlongN, products) and the
  * lines that store `sum`, element (m, n) of product p; `sizesOf(node)` returns { M, N, K,
- * products } (products: default 1) without building any. Returns
+ * products } (products: default 1) without building any; `largeSplits`, whether its split passes
+ * may take blocks of 8 rows where the device's do (splitting()). Returns
  * - tiled(node, target):     the product in one pass: { source, workgroups, count, occupancy }. Each
  *                            workgroup computes a tile of the result, each invocation a block
  * - split(node, target):     the product split: { passes, scratch }
@@ -45,10 +46,10 @@ export function paidSplit(M, N, K, products, target) {
  * - rows(node, target):      the product of few rows in one pass (rows-product.js)
  * - fewRows(node):           true if rows() takes the node: at most MOST_ROWS rows a product
  */
-export function productShaders(productOf, sizesOf) {
+export function productShaders(productOf, sizesOf, { largeSplits = false } = {}) {
     const splitOf = (node, target) => {
         const { M, N, K, products = 1 } = sizesOf(node);
-        return splitFor(M, N, K, products, target);
+        return splitFor(M, N, K, products, target, largeSplits ? target.largestBlock : 4);
     };
     return {
         "tiled": (node, target) => {

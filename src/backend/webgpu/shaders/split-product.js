@@ -5,7 +5,8 @@
 // dense and quantizedMatmul (matmul.js), are made of it.
 
 import { BYTES, perElement, usesOf, ZERO } from "../wgsl/index.js";
-import { blockSizes, TILE, tileCount, tiledProduct } from "./tiled.js";
+import { blockSizes, TILE, tileCount } from "./blocks.js";
+import { tiledProduct } from "./tiled.js";
 
 // The partial sums a split product keeps in scratch memory at most: 8 MB of 32-bit values, which
 // bounds the memory a training step holds for its products, however large the layers.
@@ -13,9 +14,11 @@ const MOST_PARTIAL_SUMS = 2 ** 21;
 
 /**
  * How to split the sums of `products` products of M x N, each of K terms: { blocks, chunks,
- * chunk }, the chunk a multiple of TILE. The blocks are the largest the sizes allow up to 4 x 4
- * (8 x 8, which the "vulkan" backend's products in one pass take, made ResNet-50's split
- * convolutions 45% slower there), and the chunks as many as make `workgroups` workgroups with
+ * chunk }, the chunk a multiple of TILE. The blocks are the largest the sizes allow up to
+ * `largest` a side, but never 8 x 8 (which the "vulkan" backend's products in one pass take, and
+ * made ResNet-50's split convolutions 45% slower there): 4 x 4, or 8 x 4 where the caller allows 8
+ * (the matrix products: GPT-2's split weights' gradients 16% faster on "vulkan" and "cuda", where
+ * ResNet-50's split convolutions were 3 to 4% slower), and the chunks as many as make `workgroups` workgroups with
  * them, as long as each chunk has at least `shortest` terms and the partial sums stay within
  * MOST_PARTIAL_SUMS. Large blocks and more chunks measure faster than smaller blocks with longer
  * sums (tests/bench/kernels/kernels.mjs). With `longest`, a sum longer than that is cut into chunks of at
@@ -25,8 +28,8 @@ const MOST_PARTIAL_SUMS = 2 ** 21;
  * layer's input, a sum of 50,257 terms, ran at 10 TFLOPS in one pass and 15.4 in chunks of 7,180
  * on "vulkan"; tests/bench/large/large-products.mjs).
  */
-export function splitting(M, N, K, products, { workgroups, shortest, longest = Infinity }) {
-    const [blocks] = blockSizes(M, N);
+export function splitting(M, N, K, products, { workgroups, shortest, longest = Infinity, largest = 4 }) {
+    const blocks = blockSizes(M, N, largest).find((each) => each.rows * each.columns <= 32);
     const tiles = tileCount(M, N, blocks) * products;
     const long = Math.ceil(K / longest);
     const room = long > 1 ? Math.max(MOST_PARTIAL_SUMS, Math.floor(products * M * K / 8)) : MOST_PARTIAL_SUMS;
