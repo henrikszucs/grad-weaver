@@ -1,6 +1,6 @@
 # Plan: attention kept whole per backend
 
-**Status:** in progress: the owner asked on 2026-12-21 to go with it ([open question 5 of float32 products and attention](done/2026-12-21-float32-products-and-attention.md#open-questions)), each step committed and pushed; the [decisions](#decisions-proposed) stand as proposed until changed.
+**Status:** in progress: the owner asked on 2026-12-21 to go with it ([open question 5 of float32 products and attention](done/2026-12-21-float32-products-and-attention.md#open-questions)), each step committed and pushed; the [decisions](#decisions-proposed) stand as proposed until changed. Step 1 done (2026-12-21, [what was found](#step-1-measured-what-was-found-2026-12-21)): the CPUs' attention kernels beat its decomposition at heads of 64 and 128 to 512 tokens (steps 22 to 36% shorter), so the CPUs keep them at every length; `"webgpu"`'s row kernels lose from 256 tokens (29 and 55% longer steps), and `attentionGrad` lowered costs what the decomposition's derivatives did: the row kernels cost Infinity outside `fusesWell()`. Next: step 2, the change.
 **Date:** 2026-12-21
 **Related:** [float32 products and attention](done/2026-12-21-float32-products-and-attention.md) (the tiled kernels of attention and its gradient on `"vulkan"` and `"cuda"`, and [its step 6](done/2026-12-21-float32-products-and-attention.md#step-6-measured-again-what-was-found-2026-12-21), which measured this as an experiment), [faster than PyTorch](2026-12-16-faster-than-pytorch.md) (the transformers' float32 rows).
 
@@ -19,7 +19,7 @@ On `"vulkan"` and `"cuda"`, float32 attention with heads of up to 64 numbers run
 ## Design
 
 1. **Where attention can be one op** (`oneOp()` beside `fusesWell()`): float32 and float64 heads of up to 64 numbers at any length, 16-bit heads as today. Attention's gradient rule emits `attentionGrad` there, attention's and `attentionGrad`'s `kernelInputs` take it, and the ONNX import reads attention there. `fusesWell()` stays the row kernels' rule; `attentionDropout` keeps it for both choices, unchanged (no tiled kernel takes dropout).
-2. **A kernel's cost of Infinity says that its op is not worth keeping whole for it**: the compiler keeps a composite op whole only where, beside the general kernel it already asks for, some kernel of the device that takes the node gives a finite cost. The row kernels of `attention` and `attentionGrad` (`"webgpu"`, `"webgl2"`, `"vulkan"`, `"cuda"`) cost Infinity outside `fusesWell()`; the tiled kernels and those on the matrix units keep their costs; the CPUs' kernels as step 1 measures. Selection is unchanged: a kernel forced by name still runs, and an Infinity is the worst cost.
+2. **A kernel's cost of Infinity says that its op is not worth keeping whole for it**: the compiler keeps a composite op whole only where, beside the general kernel it already asks for, some kernel of the device that takes the node gives a finite cost. The row kernels of `attention` and `attentionGrad` (`"webgpu"`, `"webgl2"`, `"vulkan"`, `"cuda"`) cost Infinity outside `fusesWell()`; the tiled kernels, those on the matrix units and the CPUs' kernels keep their costs (the CPUs' beat the decomposition at every length: step 1). Selection is unchanged: a kernel forced by name still runs, and an Infinity is the worst cost.
 3. **Lowered, `attentionGrad` costs what autodiff's way cost**: its decomposition finds the weights from the same inputs as the forward pass's decomposition, which the program builder merges (equal work is one instruction: nothing done again), and the scores' gradient from g · o, a sum over the values rather than over the positions. Its three gradients are joined into one result and cut apart again: a slice of a concat that is one of its parts becomes that part, a new exact simplification (`src/core/compiler/program/simplify.js`), so that the joining costs no copies.
 
 ## Steps
@@ -27,6 +27,19 @@ On `"vulkan"` and `"cuda"`, float32 attention with heads of up to 64 numbers run
 1. **Measured**: at heads of 64 and 128 to 512 tokens, the CPUs' attention kernels against their decomposition (`"js"` and `"wasm"`, 1 and 8 threads), and on `"webgpu"` the decomposition's derivatives against `attentionGrad` lowered. **Done when** each backend's choice is known.
 2. **The change**: `oneOp()`, the costs, `keepsComposite()`, the simplification; the declarations (`cost` in `src/types/backend.d.ts`), the architecture documents and the backend features' note; tests: the compiler's choice per backend, the simplification, autodiff through the decomposition at heads wider than 64. **Done when** every category passes on every backend, the zoo's and the strict WSL run included.
 3. **Measured again**: the zoo's transformers on `"cuda"`, `"vulkan"` and `"webgpu"` beside PyTorch, the CPUs on a small transformer; the goal table of faster than PyTorch and `tests/bench/README.md` brought up to date. **Done when** they are.
+
+### Step 1: measured, what was found (2026-12-21)
+
+A small GPT-2 (the zoo's port: width 128, two heads of 64, two layers, a vocabulary of 1,000; batch 4, timed by the zoo's `stepTime()`), milliseconds a training step at 128, 256 and 512 tokens: under today's rule (A); with `attentionGrad` emitted and lowered on every backend (B: what a backend without a kernel that pays will run); with both ops kept whole wherever a kernel takes them (C: the experiment's rule):
+
+| | A | B | C |
+| --- | ---: | ---: | ---: |
+| `"js"`, 8 threads | 113.4, 218.2, 488.5 | 103.6, 207.5, 501.2 | 82.1, 170.7, 314.8 |
+| `"wasm"`, 8 threads | 39.0, 85.2, 226.4 | 37.6, 81.7, 225.1 | 29.4, 59.8, 155.2 |
+| `"webgpu"` | 2.15, 2.29, 2.89 | 2.13, 2.25, 2.85 | 2.12, 2.95, 4.47 |
+
+- **The CPUs**: their kernels (`js.attention.heads`, `wasm.attention.heads` and the gradients') take a head at a time whatever its width, and beat the decomposition at every length, the steps 22 to 36% shorter: they keep their costs, so the CPUs take attention whole at every length with heads of up to 64.
+- **`"webgpu"`**: its row kernels lose from 256 tokens (steps 29 and 55% longer), as `fusesWell()` was measured for; `attentionGrad` lowered costs what the decomposition's derivatives did (1 to 2% less; on the CPUs 1 to 9% less, but 3% more on `"js"` at 512 tokens). So the row kernels cost Infinity outside `fusesWell()`, and a backend with no other kernel lowers both ops. The model is too small to show `"webgpu"`'s whole steps (2 to 3 ms, much of it dispatches): step 3 measures the zoo's transformers there.
 
 ## Decisions (proposed)
 
@@ -38,5 +51,4 @@ On `"vulkan"` and `"cuda"`, float32 attention with heads of up to 64 numbers run
 ## Risks
 
 - **Results that change within rounding** at short lengths with heads of 64 on every backend: tests with values written out (the website's programs, reference comparisons) may need their numbers again.
-- **The CPUs**: their kernels may lose to their decomposition at short lengths (each takes a head at a time); step 1 decides, and Infinity costs keep them as they are where they lose.
 - **A composite op kept whole by a kernel with limits** on a device where placement puts work on the host: the host then runs it with its general kernel, as it runs every kept op today.
