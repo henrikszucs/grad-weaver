@@ -4,15 +4,7 @@
 
 import { sizeOf } from "../../../core/graph/shape.js";
 import { perElement, shaderFor, ZERO } from "../wgsl/index.js";
-
-// The row an index names, and whether it names one, for an index (read with shader.load())
-// calculated as i32 or u32 (narrower integers are calculated in those). An index that names no row picks zeros and adds nothing (see
-// ops/definitions/gather.js). indexSelect and indexAdd use it too (pick.js), for slices.
-export function rowOf(shader, indexDType, rows) {
-    return shader.computeOf(indexDType) === "i32"
-        ? { "valid": (index) => `(${index} >= 0i && ${index} < ${rows}i)`, "row": (index) => `u32(max(${index}, 0i))`, "named": (index, row) => `${index} == i32(${row})` }
-        : { "valid": (index) => `(${index} < ${rows}u)`, "row": (index) => index, "named": (index, row) => `${index} == ${row}` };
-}
+import { indexListsBytes, indexListsPasses, listedBuffers, rowOf, sumAlongList } from "./index-lists.js";
 
 // One invocation per result element. Rows are copied as they are stored. A bad index gives
 // zeros: the value of the dtype nearest to 0, as on the host (a codebook may lack 0).
@@ -105,7 +97,6 @@ export function scatterAddShader(node, target) {
 // From this many looks at an index on (the result's elements times the indices), the lists pay
 // for their pass (tests/bench/kernels/large-kernels.mjs).
 const LISTS_PAY = 2 ** 20;
-const NONE = "0xffffffffu";
 
 /** Whether lists pay for a node whose direct kernel looks at each of `indices` for every result element. */
 export function listsPay(node, indices) {
@@ -118,81 +109,10 @@ export function scatterAddListsPay(node) {
 }
 
 /**
- * The pass that lists, for each of `rows` rows (of a table, or slices along an axis), the positions
- * whose index names it: an invocation per row, which looks at every index once and links those
- * that name its row, in their order, in scratch memory: the row's first position (at the row),
- * and after each position the row's next (at rows + position), `NONE` where there is none. The
- * indices are the node's input `input`. An invocation writes only its own row's links. indexAdd
- * uses it too (pick.js).
- */
-export function indexListsPass(target, indices, rows, input) {
-    const shader = shaderFor(target);
-    const main = perElement(rows, shader.maxWorkgroups, "row");
-    const index = rowOf(shader, indices.dtype, rows);
-    const lines = [
-        `@group(0) @binding(0) var<storage, read> input0: array<${shader.layout(indices.dtype).storage}>;`,
-        "@group(0) @binding(1) var<storage, read_write> scratch: array<u32>;",
-        "",
-        ...main.lines,
-        `    var last = ${NONE};`,
-        `    for (var p = 0u; p < ${sizeOf(indices.shape)}u; p++) {`,
-        `        if (${index.named(shader.load("input0[p]", indices.dtype), "row")}) {`,
-        `            if (last == ${NONE}) {`,
-        "                scratch[row] = p;",
-        "            } else {",
-        `                scratch[${rows}u + last] = p;`,
-        "            }",
-        "            last = p;",
-        "        }",
-        "    }",
-        `    if (last == ${NONE}) {`,
-        `        scratch[row] = ${NONE};`,
-        "    } else {",
-        `        scratch[${rows}u + last] = ${NONE};`,
-        "    }",
-        "}"
-    ];
-    return { "source": shader.source(lines), "workgroups": main.workgroups, "count": rows, "inputs": [input], "result": false };
-}
-
-/** The bytes of scratch memory the lists of indexListsPass() take. */
-export function indexListsBytes(rows, positions) {
-    return 4 * Math.max(rows + positions, 1);
-}
-
-/**
- * The lines of a shader that add up `sum` along the list of row `row` (a WGSL expression):
- * `value(p)` gives the expression of the stored value at position `p`, of dtype `from`, widened
- * to `type`. A list is at most as long as the indices: the bound keeps the loop finite whatever
- * the memory holds.
- */
-export function sumAlongList(shader, row, rows, positions, value, from, type) {
-    return [
-        `    var sum = ${ZERO[type]};`,
-        `    var p = scratch[${row}];`,
-        `    for (var n = 0u; n < ${positions}u && p != ${NONE}; n++) {`,
-        `        let v = ${shader.load(value("p"), from)};`,
-        `        sum += ${shader.widen("v", from, type)};`,
-        `        p = scratch[${rows}u + p];`,
-        "    }"
-    ];
-}
-
-/** The bindings of a pass that adds along lists: the values, the lists, the result. */
-export function listedBuffers(shader, values, dtype) {
-    return [
-        `@group(0) @binding(0) var<storage, read> input1: array<${shader.layout(values).storage}>;`,
-        "@group(0) @binding(1) var<storage, read_write> scratch: array<u32>;",
-        `@group(0) @binding(2) var<storage, read_write> output0: array<${shader.layout(dtype).storage}>;`
-    ];
-}
-
-/**
- * scatterAdd along lists, in two passes: indexListsPass() links each row's positions, then an
+ * scatterAdd along lists: indexListsPasses() (index-lists.js) link each row's positions, then an
  * invocation per result element adds its values along its row's list: the additions of
- * scatterAddShader() in the same order, so the same results, while its work grows with the
- * result's elements plus the values, and the first pass's with rows times indices. Returns
- * { passes, scratch }.
+ * scatterAddShader() in the same order, so the same results, while the work grows with the
+ * result's elements plus the values. Returns { passes, scratch }.
  */
 export function scatterAddListedPasses(node, target) {
     const [indices, values] = node.inputs;
@@ -213,7 +133,7 @@ export function scatterAddListedPasses(node, target) {
         "}"
     ];
     return {
-        "passes": [indexListsPass(target, indices, rows, 0), { "source": shader.source(summed), "workgroups": main.workgroups, count, "inputs": [1] }],
+        "passes": [...indexListsPasses(target, indices, rows, 0), { "source": shader.source(summed), "workgroups": main.workgroups, count, "inputs": [1] }],
         "scratch": indexListsBytes(rows, positions)
     };
 }

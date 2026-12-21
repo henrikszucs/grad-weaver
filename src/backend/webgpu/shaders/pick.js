@@ -6,7 +6,8 @@
 import { sizeOf } from "../../../core/graph/shape.js";
 import { around } from "../../../ops/reference/util.js";
 import { perElement, shaderFor, ZERO } from "../wgsl/index.js";
-import { indexListsBytes, indexListsPass, listedBuffers, listsPay, rowOf, sumAlongList } from "./gather.js";
+import { listsPay } from "./gather.js";
+import { indexListsBytes, indexListsPasses, listedBuffers, rowOf, sumAlongList } from "./index-lists.js";
 
 // One invocation per result element, which copies its element of the slice its index names, as
 // stored. A bad index gives zeros: the value of the dtype nearest to 0, as on the host.
@@ -74,11 +75,11 @@ export function indexAddListsPay(node) {
 }
 
 /**
- * indexAdd along lists, in two passes, as scatterAdd's (gather.js): indexListsPass() links, for
+ * indexAdd along lists, as scatterAdd's (gather.js): indexListsPasses() (index-lists.js) link, for
  * each slice of the result, the positions whose index names it, then an invocation per result
  * element adds its values along its slice's list: the additions of indexAddShader() in the same
- * order, so the same results, while its work grows with the result's elements plus the values,
- * and the first pass's with the slices times the indices. Returns { passes, scratch }.
+ * order, so the same results, while the work grows with the result's elements plus the values.
+ * Returns { passes, scratch }.
  */
 export function indexAddListedPasses(node, target) {
     const [values, indices] = node.inputs;
@@ -98,7 +99,7 @@ export function indexAddListedPasses(node, target) {
         "}"
     ];
     return {
-        "passes": [indexListsPass(target, indices, size, 1), { "source": shader.source(summed), "workgroups": main.workgroups, "count": total, "inputs": [0] }],
+        "passes": [...indexListsPasses(target, indices, size, 1), { "source": shader.source(summed), "workgroups": main.workgroups, "count": total, "inputs": [0] }],
         "scratch": indexListsBytes(size, count)
     };
 }
