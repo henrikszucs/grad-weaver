@@ -1,32 +1,30 @@
 <h1 class="h4">From training to use</h1>
 <p class="lead">
-Training ends with weights that work. This lesson keeps them in a file and loads them back,
-takes them to other frameworks, makes the file smaller, and chooses where the model runs: on a
-server, on your computer, or in a visitor's browser.
+Your model is trained. Now you want to use it, perhaps on another computer, or on a website for
+everybody. This lesson shows how to save it, make it smaller, and choose where it runs.
 </p>
 <h2 class="h6" id="after">After training</h2>
 <p>
-Using a trained model is called <strong>inference</strong>: <code>predict()</code> on new
-inputs, with the weights as training left them. It happens somewhere else than training, more
-often than not: a model trained once on a fast computer answers on many phones and laptops,
-for a long time. Between the two, a few questions come up:
+Using a trained model is called <strong>inference</strong>. You call <code>predict()</code>,
+and the weights no longer change. A model is often trained once, on a fast computer, and then
+used on many phones and laptops. So four questions come up:
 </p>
 <ul>
-<li>How is the model kept, and loaded again where it is used?</li>
-<li>Can it be used by another framework, such as PyTorch?</li>
-<li>How large is it? A page has to download it before it answers.</li>
-<li>Where does it run: on the CPU or a GPU, in Node.js or in a browser?</li>
+<li>
+How do I save it, and load it again?
+</li>
+<li>
+Can I use it in another program, such as PyTorch?
+</li>
+<li>
+How large is the file? Visitors of a website have to download it.
+</li>
+<li>
+Where does it run?
+</li>
 </ul>
 <h2 class="h6" id="saving">Saving and loading</h2>
-<p>
-<code>model.export()</code> saves the model as one file, <code>model.gw</code>: a description
-of what the model computes, made from its layers, losses and metrics, and every weight. It
-hands the file to a function of yours in chunks, pieces of bytes, so that you decide where
-they go: a file, an upload, a browser's storage. <code>gw.model.import()</code> takes the bytes
-back, or a stream of them, and gives a model that predicts, evaluates and trains on. Loading
-needs none of the layer classes, your own included; only
-<a class="link" href="#/docs/custom">ops of your own</a> must be defined first.
-</p>
+<code>model.export()</code> saves the whole model as one file, <code>model.gw</code>. It holds the layers and all the weights. It gives you the file in small pieces, and you decide where they go: into a file, or over the internet. <code>gw.model.import()</code> loads it again:
 <pre><code class="language-js">// Node.js: write the chunks to a file, and load it again.
 import { createReadStream, createWriteStream } from "node:fs";
 import { finished } from "node:stream/promises";
@@ -39,21 +37,24 @@ const again = await gw.model.import(createReadStream("model.gw"));
 // A browser: load the file a page fetches.
 const fetched = await gw.model.import((await fetch("models/model.gw")).body);</code></pre>
 <p>
-A plain file holds what predicting needs, and the optimizer's settings. A
-<strong>checkpoint</strong>, <code>{ "optimizer": true }</code>, also holds the optimizer's
-state and the training counters, so that training goes on exactly where it stopped: save one
-every epoch, and a long training survives a crash. <code>importWeights()</code> copies the
-weights of a saved model into another one, layer by layer by name, to train a new model on top
-of a trained one (fine-tuning). Both are in
-<a class="link" href="#/docs/saving">Saving and smaller models</a>.
+The loaded model can predict, and you can also train it further.
+</p>
+<p>
+If a training takes many hours, save a <strong>checkpoint</strong> after each epoch, with
+<code>{ "optimizer": true }</code>. It also remembers what the optimizer was doing. If the
+computer crashes, you go on exactly where you stopped.
+</p>
+<p>
+You can also begin a new model with the weights of an old one, using
+<code>importWeights()</code>. Training it further for a new task is called
+<strong>fine-tuning</strong>. Both are explained in <a class="link" href="#/docs/saving">Saving
+and smaller models</a>.
 </p>
 <h2 class="h6" id="elsewhere">Using it elsewhere</h2>
 <p>
-To go on in Python, export with <code>{ "format": "pytorch" }</code>. You get two files:
-<code>model.py</code>, a PyTorch module whose <code>forward()</code> computes what
-<code>predict()</code> does, and <code>model.safetensors</code>, its weights. The weights are
-parameters there, so PyTorch can train them further. Images stay channels last. A model that
-calculates in a dtype PyTorch does not have is refused.
+Many people build AI with <strong>PyTorch</strong>, a library for the language Python. You can
+take your model there with <code>{ "format": "pytorch" }</code>. You get two files:
+<code>model.py</code>, the network, and <code>model.safetensors</code>, its weights.
 </p>
 <pre><code class="language-python">import torch
 from model import load
@@ -61,45 +62,43 @@ from model import load
 model = load("model.safetensors")
 print(model(torch.zeros(1, 8)))   # one sample of 8 numbers, as the program below takes</code></pre>
 <p>
-GradWeaver cannot write ONNX files or TensorFlow models yet. PyTorch can make an ONNX file
-from the exported module, a route GradWeaver does not test. The other way round, it loads the
-weights of PyTorch and Keras models from safetensors files into the same model built in
-GradWeaver. The pages <a class="link" href="#/docs/export/pytorch">Export to PyTorch</a>,
+The other way works too: GradWeaver can load the weights of PyTorch and Keras models, if you
+build the same network. It cannot write ONNX or TensorFlow files yet. The pages
+<a class="link" href="#/docs/export/pytorch">Export to PyTorch</a>,
 <a class="link" href="#/docs/export/onnx">ONNX</a> and
-<a class="link" href="#/docs/import">Model import</a> say what there is.
+<a class="link" href="#/docs/import">Model import</a> say more.
 </p>
 <h2 class="h6" id="smaller">Smaller models</h2>
 <p>
-A weight in <code>float32</code> takes 4 bytes, and a model of 10 million weights 40 MB, which
-is a long download for a page. Most weights need fewer bits than that:
+A normal weight takes 4 bytes. A model with 10 million weights is a file of 40 MB, which is a
+long download for a website. But weights do not have to be that exact. Think of saying "about
+3.1" instead of "3.14159".
+</p>
+<p>
+There are two ways to store weights with fewer digits:
 </p>
 <ul>
 <li>
-<strong>Narrower floats.</strong> <code>float16</code> and <code>bfloat16</code> take 2
-bytes, <code>fp8_e4m3</code> and <code>fp8_e5m2</code> 1 byte, <code>fp4_e2m1</code> half
-a byte. Each holds fewer different numbers, so each weight is rounded to the nearest one it
-holds.
+<strong>Shorter numbers.</strong> <code>float16</code> takes 2 bytes, <code>fp8_e4m3</code>
+takes 1, and <code>fp4_e2m1</code> only half a byte.
 </li>
 <li>
-<strong>Integers with a scale</strong> (<strong>quantization</strong>). Each column of a
-weight matrix becomes whole numbers from −127 to 127 (<code>int8</code>) or −7 to 7
-(<code>int4</code>), and one float, its scale, that turns them back into weights. Export with
-<code>{ "quantize": "int8" }</code> or <code>"int4"</code> does this for the matrices and
-kernels; biases and normalization weights stay as they are.
+<strong>Whole numbers.</strong> <code>int8</code> stores each weight as a whole number from
+−127 to 127, and <code>int4</code> from −7 to 7. A scale next to them says how to turn them
+back. This is called <strong>quantization</strong>. Use <code>{ "quantize": "int8" }</code>
+when you export.
 </li>
 </ul>
 <p>
-Rounding costs some accuracy, a little or a lot, depending on the model and the weight.
-<code>gw.precision.suggest()</code> measures it: it rounds each weight to each dtype you list,
-measures the model on data you give, and picks the narrowest dtypes that keep within your goal.
-<code>gw.precision.apply()</code> makes the smaller model, and <code>fit()</code> on it
-fine-tunes it through the rounding, which wins back accuracy that rounding after training lost.
+Rounding can make a model a little worse, so measure it. <code>gw.precision.suggest()</code>
+does this for you: it tries every weight with fewer digits and keeps the smallest that still
+works well. <code>gw.precision.apply()</code> then makes the smaller model. If you train that
+one a little more, it often gets better again.
 </p>
 <h2 class="h6" id="program">The program</h2>
 <p>
-The program trains a small classifier, saves it to bytes in memory and loads it back. Then it
-saves it as <code>int8</code> and <code>int4</code> files, and lets
-<code>gw.precision.suggest()</code> choose a dtype for each weight.
+The program trains a small classifier and saves it. Then it makes smaller files, and checks how
+good each one still is.
 </p>
 <pre><code class="language-js" data-run>import gw from "gradweaver";
 
@@ -203,80 +202,94 @@ suggested dtypes:
 weights: 72,204 bytes, planned 10,062; validation accuracy 0.973</code></pre>
 <ol>
 <li>
-<strong>Saving and loading.</strong> The file is 88,724 bytes, and the loaded model gives
-exactly the predictions of the trained one, bit for bit: the file holds every weight as it
-was. <code>new Blob(chunks)</code> joins the chunks; in Node.js they could go to a file as
-above.
+<strong>Saving and loading.</strong> The file has 88,724 bytes. The loaded model gives
+exactly the same answers as before.
 </li>
 <li>
-<strong>Quantized files.</strong> The <code>int8</code> file keeps the accuracy, 0.980, and
-the <code>int4</code> file loses 0.010 of it. Of the 88,724 bytes, the weights take 72,204;
-the rest is the model's description, which quantizing does not shrink. In a model of
-millions of weights that rest is a small part, and an <code>int8</code> file is about 4
-times smaller, an <code>int4</code> one about 8.
+<strong>Smaller files.</strong> The <code>int8</code> file is less than half as large, and
+just as good. The <code>int4</code> file is smaller still, and loses only one point in a
+hundred. In a large model the gain is greater: <code>int8</code> is then about 4 times
+smaller, and <code>int4</code> about 8 times.
 </li>
 <li>
-<strong>Measured dtypes.</strong> Within 0.01 of accuracy, <code>suggest()</code> made two
-matrices <code>int4</code>, the first one an 8-bit float, and the biases 4-bit floats: the
-weights take 10,062 bytes instead of 72,204, and the validation accuracy is 0.973. Each
-weight got what it can bear, which a single dtype for all cannot do.
+<strong>The best size for each weight.</strong> <code>suggest()</code> was allowed to lose
+at most 0.01 of accuracy. The weights went from 72,204 bytes down to 10,062, about 7 times
+smaller. The accuracy is 0.973 instead of 0.980.
 </li>
 </ol>
 <div class="try-it">
 <p><strong>Try it</strong></p>
 <ul>
-<li>Set the goal to <code>{ "maxMetricDrop": 0 }</code>: no accuracy may be lost. The plan keeps more bits, 17,806 bytes of weights instead of 10,062, and its validation accuracy is 0.983, a little above the model's own.</li>
-<li>Give both hidden layers 256 units instead of 128: the plain file grows to 291,280 bytes, the <code>int8</code> file to 90,065 and the <code>int4</code> file to 55,889, closer to a quarter and an eighth, all three with a validation accuracy of 0.970.</li>
+<li>Set the goal to <code>{ "maxMetricDrop": 0 }</code>, so that no accuracy may be lost. The weights now take 17,806 bytes. The accuracy is 0.983, even a little better than before.</li>
+<li>Give both hidden layers 256 units instead of 128. The files have 291,280 bytes, 90,065 with <code>int8</code> and 55,889 with <code>int4</code>. All three have an accuracy of 0.970.</li>
 </ul>
 </div>
 <p class="note">
 <i>info</i>
 <span>
-A smaller model is smaller, not faster, for now: the backends calculate narrow weights in
-<code>float32</code>. Its <code>diagnostics()</code> say which dtypes are calculated in a
-wider one. The demos of this site ship their networks as <code>int8</code> files.
+A smaller model downloads faster, but it does not calculate faster yet. The demos on this
+site use <code>int8</code> files.
 </span>
 </p>
 <h2 class="h6" id="where">Where it runs</h2>
 <p>
-A <strong>backend</strong> is where the math runs, and the model's code is the same on every
-one; only the speed changes. <code>"js"</code>, the CPU in plain JavaScript, is the default,
-which every program of these lessons used. <code>"wasm"</code> is the CPU in WebAssembly,
-about twice as fast, with exactly the same results, and both can use several CPU threads.
-<code>"webgpu"</code>, <code>"webgl2"</code> and <code>"webgl"</code> run on the GPU, through
-the browser (or in Node.js, <code>"webgpu"</code> with the <code>webgpu</code> package).
-For native apps, <code>"vulkan"</code> runs on the GPUs of every vendor, in Node.js 26.9 or
-later (on Windows and Linux), and <code>"cuda"</code> on NVIDIA GPUs through their driver
-alone (on Windows and Linux).
+Your computer has a normal processor, the <strong>CPU</strong>. It also has a graphics chip,
+the <strong>GPU</strong>, which can do very many simple calculations at once. In GradWeaver,
+the part that does the calculating is called a <strong>backend</strong>. You can change it
+without changing your model:
 </p>
+<div class="scroll">
+<table class="stripes">
+<thead><tr><th>Backend</th><th>Where it calculates</th></tr></thead>
+<tbody>
+<tr><td><code>"js"</code></td><td>On the CPU. It works everywhere, and is what the lessons use.</td></tr>
+<tr><td><code>"wasm"</code></td><td>On the CPU, about twice as fast, with exactly the same results.</td></tr>
+<tr><td><code>"webgpu"</code>, <code>"webgl2"</code>, <code>"webgl"</code></td><td>On the GPU, in a browser. <code>"webgpu"</code> also works in Node.js, with the package <code>webgpu</code>.</td></tr>
+<tr><td><code>"vulkan"</code></td><td>On the GPU, in Node.js 26.9 or later, on Windows and Linux.</td></tr>
+<tr><td><code>"cuda"</code></td><td>On an NVIDIA GPU, in Node.js 26.9 or later, on Windows and Linux.</td></tr>
+</tbody>
+</table>
+</div>
 <p>
-A <strong>resource</strong> is one device of a backend. Add one, and give the model its id.
-<code>"auto"</code> picks the fastest backend there is: WebGPU, else WebGL in a browser, else
-WebAssembly. On a GPU, results match the CPU's up to small rounding differences.
+You do not have to choose. <code>"auto"</code> takes the fastest one there is:
 </p>
 <pre><code class="language-js">const gpu = await gw.backend.addResource({ "backend": "auto" });
 const model = await gw.model.import(source, { "resources": [gpu] });   // or "resources" in gw.model.create()</code></pre>
 <p>
-A model can also use several resources at once, to train faster: each batch is split among
-them, a GPU and the CPU say, or the device of another GradWeaver instance, in a worker or on
-another computer, which a resource reaches with <code>"backend": "remote"</code>. That is
-<a class="link" href="#/docs/backends/several">distributed computation</a>; the
-<a class="link" href="#/docs/backends/remote">API for another instance</a> is on the same page.
+Results on a GPU can differ a tiny bit in the last digits.
 </p>
 <p>
-For fast predictions (<a class="link" href="#/docs/inference">Faster predictions</a>):
+A model can also use several devices at once, even on other computers. See
+<a class="link" href="#/docs/backends/several">Distributed computation</a> and the
+<a class="link" href="#/docs/backends/remote">API for another instance</a>.
 </p>
+<h3 class="h6 small">Fast answers</h3>
 <ul>
-<li>Predict in batches: one call with 64 samples is much faster than 64 calls with one each.</li>
-<li>Use a few fixed batch sizes, and make one call before the user waits: the first call with a size prepares the work for it, and the 4 sizes used last are kept.</li>
-<li>On a GPU, keep the data there: an image becomes a tensor on the GPU with <code>Tensor.fromPixels()</code>, and a result is drawn with <code>toPixels()</code>, without a copy through the host.</li>
-<li>Free each prediction's tensors with <code>using</code> or <code>dispose()</code>: they hold memory that the garbage collector does not see.</li>
-<li>A GPU wins on large models and large batches; for a small model and one sample at a time, the CPU can keep up. Measure on the devices your users have.</li>
+<li>
+Ask many questions at once. One call with 64 samples is much faster than 64 calls with one.
+</li>
+<li>
+The first call is slow, because GradWeaver has to prepare. Make one call before your
+visitor needs it.
+</li>
+<li>
+Always use the same few batch sizes. Each new size has to be prepared again.
+</li>
+<li>
+Free tensors that you no longer need, with <code>using</code> or <code>dispose()</code>.
+</li>
+<li>
+For a small model, the CPU can be as fast as the GPU. Measure it.
+</li>
 </ul>
+<p>
+There is more on the page <a class="link" href="#/docs/inference">Faster predictions</a>.
+</p>
 <h2 class="h6" id="browser">In the browser, and offline</h2>
 <p>
-In a browser, GradWeaver is one file, <code>dist/gradweaver.mjs</code>, served with the page.
-An import map lets the page import it by name, as Node.js does:
+GradWeaver also runs inside a web page. The library is one file,
+<code>dist/gradweaver.mjs</code>. Put it on your website next to your model, and tell the page
+where it is:
 </p>
 <pre><code class="language-html">&lt;script type="importmap"&gt;
     { "imports": { "gradweaver": "/lib/gradweaver.mjs" } }
@@ -288,25 +301,26 @@ An import map lets the page import it by name, as Node.js does:
     const model = await gw.model.import((await fetch("models/model.gw")).body, { "resources": [gpu] });
 &lt;/script&gt;</code></pre>
 <p>
-The model then runs on the visitor's own device: their inputs need not leave their computer,
-and no server computes for them. GradWeaver does no networking itself, so once the
-page, the library and the model file are saved on the device (by a service worker, in the
-browser's cache), the page works without a network. This site's demos do that: they save the
-library and their networks when they first load them, and work offline afterwards.
+The model now runs on your visitor's own device. This has two big advantages. Their photos and
+texts can stay on their computer, and you do not have to pay for a server that calculates.
+</p>
+<p>
+Once the files are saved on the device, the page even works without internet. The demos on this
+site do that.
 </p>
 <div class="in-short">
 <p><strong>In short</strong></p>
 <ul>
-<li><code>model.export()</code> saves a model as one file, <code>model.gw</code>; <code>gw.model.import()</code> gives it back, with the same predictions. A checkpoint also lets training go on.</li>
-<li><code>{ "format": "pytorch" }</code> exports a PyTorch module and its weights; ONNX and TensorFlow are not written yet.</li>
-<li>Narrower floats and <code>int8</code> or <code>int4</code> weights make the file smaller; <code>gw.precision.suggest()</code> measures which dtype each weight can bear.</li>
-<li>A resource of <code>"auto"</code> runs a model on the fastest backend there is; batches, fixed sizes and freeing tensors make predictions fast.</li>
-<li>In a browser, the model runs on the visitor's device, and offline once its files are saved.</li>
+<li><code>model.export()</code> saves a model as one file, and <code>gw.model.import()</code> loads it again.</li>
+<li><code>{ "format": "pytorch" }</code> takes your model to PyTorch.</li>
+<li>Weights with fewer digits make the file much smaller. Always check how good it still is.</li>
+<li><code>"auto"</code> runs the model on the fastest backend there is.</li>
+<li>In a browser, the model runs on the visitor's device, also without internet.</li>
 </ul>
 </div>
 <p>
 Next: <a class="link" href="#/learn/images">Images: convolutional networks</a>, the start of
-computer vision. You can also go on with <a class="link" href="#/learn/nlp">language</a> or
+computer vision. Or go to <a class="link" href="#/learn/nlp">language</a> or
 <a class="link" href="#/learn/diffusion-models">diffusion</a>. In the documentation:
 <a class="link" href="#/docs/saving">Saving and smaller models</a> and
 <a class="link" href="#/docs/backends">Backends and devices</a>.

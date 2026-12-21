@@ -1,148 +1,122 @@
 <h1 class="h4">Regularization</h1>
 <p class="lead">
-    A network large enough to learn a rule is often large enough to learn its training samples by
-    heart. Regularization is the name for the ways to keep it to the rule: more data, a smaller
-    network, dropout, weight decay, noise and label smoothing. This lesson explains each, and
-    compares them on points like those of the lesson on overfitting.
+    A large network can learn its examples by heart, instead of the rule behind them. This lesson
+    shows six ways to prevent that, and compares four of them in one program.
 </p>
 
 <h2 class="h6" id="idea">Learning the rule, not the samples</h2>
 <p>
-    <a class="link" href="#/learn/generalization">Overfitting and generalization</a> stopped a
-    training before the network learned the noise of its samples. Regularization takes another
-    way: it changes the training so that learning the samples by heart is harder, or costs more,
-    than learning the rule. Some methods change the data, some the network, some the optimizer or
-    the loss.
+    In <a class="link" href="#/learn/generalization">Overfitting and generalization</a>, we stopped
+    the training before the network learned the noise. There is another way: make learning by heart
+    <strong>harder</strong>, so that learning the rule is the easier way out. All methods that do
+    this are called <strong>regularization</strong>.
 </p>
 <p>
-    All of them have one thing in common: the training loss ends higher than without them. That
-    is the point. Samples carry noise, and a training loss below the size of the noise means the
-    network has learned some of it. What a method is judged by is the validation loss.
+    They have one thing in common. The training loss gets a little worse, and that is fine. What
+    counts is the validation loss, because it tells how the model does on new data.
 </p>
 
 <h2 class="h6" id="data">More data, or a smaller network</h2>
+<strong>More data</strong> is the best cure. The more examples there are, the harder it is to learn them all by heart.
 <p>
-    <strong>More data</strong> is the surest cure. With more samples, every sample has close
-    neighbours whose noise is different, and the only shape that fits them all is near the rule.
-    When there is no more data to collect, <strong>data augmentation</strong> makes more samples
-    from the ones there are, by changes that keep the answer: a photo of a cat, mirrored, shifted
-    or a little brighter, is still a photo of a cat. The network sees each sample a little
-    differently in every epoch, and learns that the answer does not depend on these changes.
+    If you cannot collect more, make more from what you have. This is called <strong>data
+    augmentation</strong>. A photo of a cat is still a photo of a cat when you mirror it, move it a
+    little, or make it brighter. In GradWeaver, you do this in the function that makes a sample. It
+    runs again for every epoch, so each epoch can see a slightly different picture. (Do not turn on
+    <code>cacheMemory</code> then, because it keeps the first version.) The project
+    <a class="link" href="#/learn/shapes/mistakes">Shapes</a> does this.
 </p>
-<p>
-    GradWeaver has no layers that augment data; the place for it is the dataset's loader. The
-    loader makes a sample each time it is needed, in every epoch, unless <code>cacheMemory</code>
-    keeps the samples it made, so it can change a sample a little each time. Draw the changes from
-    a seeded generator, as the programs here make their data, for runs that repeat.
-</p>
-<p>
-    <strong>A smaller network</strong> has less capacity: fewer weights to store the noise with.
-    It is the plainest fix, and the size that is just right takes trials: a network too small
-    underfits. The network of the lesson on overfitting had 128 units in each hidden layer; the program below also
-    tries 16.
-</p>
+<strong>A smaller network</strong> has less room to learn things by heart. That is the simplest fix. But if it is too small, it cannot learn the rule either. You find the right size by trying.
 
 <h2 class="h6" id="dropout">Dropout</h2>
 <p>
-    A <code>Dropout</code> layer sets a random share of its inputs to zero in every training step,
-    the <strong>rate</strong>, and multiplies the others by 1 / (1 − rate), so that their sum stays
-    the same size on average. A new random choice is made in every step. When the model predicts,
-    or is evaluated, dropout does nothing: every value passes through.
+    Imagine a team in which some people are missing every day, and never the same ones. Soon,
+    nobody can rely on one single colleague, and everybody learns to do the job.
+</p>
+<p>
+    A <code>Dropout</code> layer does this to a network. In every training step it switches off
+    some of the values, chosen at random. The share is called the <strong>rate</strong>. The others
+    are made a little larger, so that the total stays about the same. When you use the finished
+    model, nothing is switched off.
 </p>
 <figure class="figure" data-animation="dropout">
     <svg viewBox="0 0 500 260" role="img" aria-label="A network of two hidden layers of five units: each training step crosses out two other units of each with their connections; in the prediction at the end all units are there"></svg>
     <figcaption>Dropout at a rate of 0.4 in both hidden layers. Each unit is dropped by chance; here it is two of five in every step.</figcaption>
 </figure>
-<p>
-    Since any unit may be missing in a step, no unit can count on another being there. A
-    memorized sample needs many units working together, exactly; dropout breaks such combinations
-    up, and what survives is what many units can do on their own. A network with dropout behaves a
-    little like many smaller networks trained together, whose answers are averaged when it
-    predicts.
-</p>
 <pre><code class="language-js">const hidden = new gw.layers.Dense({ "units": 128, "activation": "relu" }).connect(input);
 const dropped = new gw.layers.Dropout({ "rate": 0.2 }).connect(hidden);</code></pre>
 <ul>
-    <li>Rates from 0.1 to 0.5 are common; the program below uses 0.2 after each hidden layer.</li>
-    <li>Which values are dropped follows the layer's <code>seed</code> and the training step, so every run is the same, on every backend.</li>
-    <li><code>fit()</code> reports the training loss with dropout on, so it is higher than <code>evaluate()</code> gives for the same samples. The program measures both sets with <code>evaluate()</code>.</li>
-    <li>For images, <code>SpatialDropout2D</code> drops whole channels; <code>GaussianDropout</code> multiplies every value by noise around 1 instead (<a class="link" href="#/docs/layers/normalization/dropout">Dropout and noise</a>).</li>
+    <li>
+        Rates from 0.1 to 0.5 are common.
+    </li>
+    <li>
+        The random choice follows a <code>seed</code>, so every run gives the same result.
+    </li>
+    <li>
+        During training, <code>fit()</code> measures the loss with dropout switched on, so it looks
+        worse than it is. Use <code>evaluate()</code> for a fair number.
+    </li>
 </ul>
+<p>
+    There are special kinds for pictures and other data: see
+    <a class="link" href="#/docs/layers/normalization/dropout">Dropout and noise</a>.
+</p>
 
 <h2 class="h6" id="weight-decay">Weight decay</h2>
 <p>
-    <strong>Weight decay</strong> shrinks every weight a little in every step, before the
-    optimizer's update. A weight that the loss does not keep pushing up fades towards 0. Bending
-    sharply to reach a noisy point takes large weights; with weight decay, a weight stays large
-    only if it lowers the loss enough to make up for the decay.
+    To bend sharply towards one odd point, a network needs large weights. <strong>Weight
+    decay</strong> makes every weight a tiny bit smaller in each step. A weight stays large only if
+    it is really useful. The curve gets calmer.
 </p>
 <p>
-    In GradWeaver every optimizer takes a <code>weightDecay</code>. In each step, every trained
-    weight first loses <code>learningRate</code> × <code>weightDecay</code> of its value, then gets
-    the optimizer's update:
+    In GradWeaver, every optimizer has the option <code>weightDecay</code>. The part a weight loses
+    in each step is the learning rate times the weight decay:
 </p>
 <p class="formula"><var>w</var> ← <var>w</var> − learningRate · weightDecay · <var>w</var>, then the update</p>
-<p>
-    <code>AdamW</code> is <code>Adam</code> with a weight decay of 0.004 by default, where every
-    other optimizer's is 0. Since the share per step is the product of the two numbers, the right
-    weight decay depends on the learning rate and on the number of steps: with a learning rate of
-    0.002, AdamW's 0.004 takes 0.0008% off a weight per step, less than 1% in 1000 steps. The
-    program below uses a weight decay of 5, which takes 1% off per step.
-</p>
 <pre><code class="language-js">const optimizer = new gw.optimizers.AdamW({
     "learningRate": 0.001,
     "weightDecay": 0.01,
     "excludeFromWeightDecay": ["bias"]       // weights whose name holds "bias" do not decay
 });</code></pre>
-<p class="note"><i>info</i><span>A relative of weight decay is L2 regularization, which adds the sum of the squared weights to the loss: the option <code>kernelRegularizer</code> of a layer (<a class="link" href="#/docs/regularizers">Regularizers</a>). With plain <code>SGD</code>, without momentum, the two give the same steps; with momentum or Adam they do not, since the added gradient passes through the optimizer's velocity or averages. The optimizers' <code>weightDecay</code> is the decoupled kind, as in AdamW: it never goes through the gradient.</span></p>
+<code>AdamW</code> is the optimizer <code>Adam</code> with weight decay already switched on, at 0.004. That is very gentle: with a learning rate of 0.002, a weight loses less than 1 % in 1000 steps. Our program below uses 5, which takes away 1 % in every single step.
+<p class="note">
+    <i>info</i>
+    <span>
+        You may also read about <strong>L2 regularization</strong>. It is a close relative, which
+        adds the squared weights to the loss. In GradWeaver, it is the option
+        <code>kernelRegularizer</code> of a layer: see
+        <a class="link" href="#/docs/regularizers">Regularizers</a>. With plain <code>SGD</code>
+        the two do the same. With momentum or Adam they do not.
+    </span>
+</p>
 
 <h2 class="h6" id="noise">Noise</h2>
 <p>
-    A <code>GaussianNoise</code> layer adds random numbers to every value while the model trains:
-    normally distributed, with a mean of 0 and a spread of <code>stddev</code>. When the model
-    predicts, it passes its input through. On the input of the network, it moves each training
-    sample a little in every epoch, so the network never sees the same <var>x</var> twice, and
-    cannot fit one exact point: it has to give nearby inputs nearby answers. It can also go between
-    hidden layers.
+    A <code>GaussianNoise</code> layer adds small random numbers to its input during training. The
+    network never sees exactly the same example twice. So it cannot learn one exact point by heart,
+    and must give similar answers to similar inputs.
 </p>
 <pre><code class="language-js">const input = new gw.layers.Input({ "shape": [1] });
 const noisy = new gw.layers.GaussianNoise({ "stddev": 0.1 }).connect(input);</code></pre>
-<p>
-    The spread must suit the size of the values: the program's inputs go from −2 to 2, and a spread
-    of 0.1 moves them by about 0.1.
-</p>
+<code>stddev</code> says how strong the noise is. It should be small compared with your values. Our inputs run from −2 to 2, and a noise of 0.1 moves them by about 0.1.
 
 <h2 class="h6" id="label-smoothing">Label smoothing</h2>
 <p>
-    Label smoothing is for classification (<a class="link" href="#/learn/classification">Classification</a>).
-    With a target of 1 for the right class and 0 for the others, cross-entropy is lowest when the
-    model gives the right class a probability of 1, which takes an endless difference between the
-    scores. So the model keeps pushing its scores apart for as long as it trains, and grows more
-    and more sure of its answers, also of the training samples whose labels are wrong.
+    This one is for <a class="link" href="#/learn/classification">classification</a>. Normally the
+    target says: 100 % this class, 0 % all others. A model can never quite reach 100 %, so it keeps
+    trying and grows far too sure of itself. That is bad if some labels are wrong.
 </p>
-<p>
-    Label smoothing gives a share <var>α</var> of the target to all classes alike. With 3 classes
-    and <var>α</var> = 0.1, the target [0, 1, 0] becomes [0.033, 0.933, 0.033]:
-</p>
+<strong>Label smoothing</strong> asks for a little less. With three classes and a smoothing of 0.1, the target [0, 1, 0] becomes [0.033, 0.933, 0.033]. The model may now stop when it is sure enough.
 <p class="formula">target = <var>y</var> · (1 − <var>α</var>) + <var>α</var> / classes</p>
 <p>
-    The loss is then lowest at a finite difference between the scores, and the model stops
-    pushing. In GradWeaver, <code>SoftmaxCrossEntropy</code>,
-    <code>SparseSoftmaxCrossEntropy</code> and <code>BinaryCrossEntropy</code> take a
-    <code>labelSmoothing</code> (0 by default), and so do the focal losses that take one-hot or
-    yes-or-no targets. A yes-or-no answer counts as 2 classes: with 0.1, a target of 1 becomes
-    0.95.
+    In GradWeaver, it is the option <code>labelSmoothing</code> of the classification losses:
 </p>
 <pre><code class="language-js">const loss = new gw.losses.SparseSoftmaxCrossEntropy({ "labelSmoothing": 0.1 });</code></pre>
 
 <h2 class="h6" id="comparison">Comparing them</h2>
 <p>
-    The program below makes 20 training points near the curve <var>y</var> = sin(2<var>x</var>),
-    with the noise of that lesson, and 200 validation points. It trains its
-    network, two hidden layers of 128 units, five times for 1000 epochs: as it is, with 16
-    units, with dropout, with weight decay, and with noise on its input. Each time it measures
-    both sets with <code>evaluate()</code>. The optimizer is always <code>AdamW</code>; with a
-    weight decay of 0, it is Adam.
+    The program makes 20 noisy training points and 200 validation points. It trains the same large
+    network five times: without any help, smaller, with dropout, with weight decay, and with noise.
 </p>
 <pre><code class="language-js" data-run>import gw from "gradweaver";
 
@@ -219,45 +193,57 @@ dropout          training 0.0550, validation 0.1230
 weight decay     training 0.0780, validation 0.1244
 input noise      training 0.0574, validation 0.1377</code></pre>
 <p>
-    The noise of the points has a mean square of 0.083 (as in the lesson on overfitting): no network can do
-    better than that on new points, and a training loss below it means some noise was learned.
+    Because of the noise in the data, no model can do better than about 0.083 on new points. A
+    training loss below that means that the network learned noise.
 </p>
 <ul>
-    <li><strong>Without regularization</strong>, the training loss is 0.0329, far below the noise: the network learned part of it. Its validation loss is 0.1588.</li>
-    <li><strong>Every method</strong> raised the training loss and lowered the validation loss. Dropout (0.1230) and weight decay (0.1244) lowered it most, then the smaller network (0.1334) and the noise on the input (0.1377).</li>
-    <li><strong>How much:</strong> the network without regularization is 0.076 above the noise's 0.083; dropout and weight decay take about half of that away. None of them reaches the noise: 20 points do not show the rule exactly.</li>
-    <li><strong>Weight decay</strong> ends with a training loss of 0.0780, close to the noise's 0.083: the network no longer follows the noise of its points.</li>
+    <li>
+        <strong>Without help,</strong> the training loss is 0.0329, far below 0.083. The network
+        learned a lot of noise. Its validation loss is 0.1588.
+    </li>
+    <li>
+        <strong>Every method helped.</strong> Each one made the training loss worse and the
+        validation loss better.
+    </li>
+    <li>
+        <strong>Dropout and weight decay</strong> helped most here, with 0.1230 and 0.1244. Then
+        come the smaller network and the noise.
+    </li>
+    <li>
+        <strong>None reached 0.083.</strong> With only 20 points, a network cannot see the whole
+        rule.
+    </li>
 </ul>
 <p>
-    These numbers are for one draw of 20 points. With other draws the order of the methods
-    changes, and on some a method does not help at all (the first item below). A method, and its
-    strength, is chosen by trying it and measuring the validation loss.
+    Do not learn this order by heart! With 20 other points, another method may win. Try a few, and
+    let the validation loss decide.
 </p>
 
 <div class="try-it">
     <p><strong>Try it</strong></p>
     <ul>
-        <li>Change the seed, <code>randomFrom(1)</code>, to 2, 3, 4, 5 and 6. In these six draws the smaller network, dropout and weight decay each did better than no regularization every time, and the noise on the input in five (with seed 6, its 0.1620 is above the 0.1497 of none). The best method changes: the noise with seed 2, the smaller network with 3, weight decay with 4, 5 and 6.</li>
-        <li>Make the dropout rate 0.5, or the weight decay 20: the training and validation losses become 0.2836 and 0.3024, and 0.4071 and 0.4450. The network now underfits, and does worse than with no regularization.</li>
-        <li>Use dropout 0.2 and weight decay 5 together: the validation loss is 0.2727, worse than either alone. Two methods add up.</li>
-        <li>Give AdamW its default weight decay, 0.004: the validation loss is 0.1590, the same as none. Over 1000 steps it takes less than 1% off each weight.</li>
-        <li>Make 200 training points (and a batch of 200; this takes longer): with no regularization the validation loss is 0.0969, and the methods give from 0.0881 to 0.0957. With enough data there is little left for them to fix.</li>
+        <li>Change the seed in <code>randomFrom(1)</code> to 2, 3, 4, 5 and 6. The smaller network, dropout and weight decay help every time. The noise helps every time but once, with seed 6. The winner changes: noise with seed 2, the smaller network with 3, weight decay with 4, 5 and 6.</li>
+        <li>Use too much: a dropout rate of 0.5 gives a validation loss of 0.3024, and a weight decay of 20 gives 0.4450. Now the network underfits, and is worse than without help.</li>
+        <li>Use dropout 0.2 and weight decay 5 together. The validation loss is 0.2727, worse than with either one alone. Two methods add up.</li>
+        <li>Use AdamW's own weight decay, 0.004. The validation loss is 0.1590, the same as without help. It is too gentle for 1000 steps.</li>
+        <li>Make 200 training points, and a batch of 200 (this takes longer). Without help, the validation loss is already 0.0969. The methods give 0.0881 to 0.0957. With enough data, there is little left to fix.</li>
     </ul>
 </div>
 
 <div class="in-short">
     <p><strong>In short</strong></p>
     <ul>
-        <li>Regularization makes learning the samples by heart harder or costlier than learning the rule: the training loss ends higher, the validation loss lower.</li>
-        <li>More data, or augmented data, is the surest cure; a smaller network has less room for the noise.</li>
-        <li><code>Dropout</code> drops random units in every training step; <code>weightDecay</code> shrinks every weight in every step; <code>GaussianNoise</code> moves the inputs; <code>labelSmoothing</code> keeps a classifier from growing too sure.</li>
-        <li>Too much regularization underfits. Each method and its strength is chosen on the validation set.</li>
+        <li>Regularization makes it hard to learn examples by heart. The training loss gets worse, and the validation loss gets better.</li>
+        <li>More data is the best cure. You can also make more from what you have.</li>
+        <li>Dropout switches off random values, weight decay shrinks the weights, and noise moves the inputs.</li>
+        <li>Label smoothing keeps a classifier from being too sure.</li>
+        <li>Too much is bad too. Let the validation loss decide.</li>
     </ul>
 </div>
 <p>
-    Next: <a class="link" href="#/learn/optimizers">Optimizers and learning rates</a>, the methods
-    that change the weights, and how to choose their steps. In the documentation:
+    Next: <a class="link" href="#/learn/optimizers">Optimizers and learning rates</a>: better ways
+    to walk downhill. In the documentation:
     <a class="link" href="#/docs/layers/normalization/dropout">Dropout and noise</a>,
-    <a class="link" href="#/docs/optimizers/options">the options of every optimizer</a> and
-    <a class="link" href="#/docs/losses/classification">the classification losses</a>.
+    <a class="link" href="#/docs/optimizers/options">options of the optimizers</a> and
+    <a class="link" href="#/docs/losses/classification">classification losses</a>.
 </p>

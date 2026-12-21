@@ -1,21 +1,23 @@
 <h1 class="h4">How a model learns</h1>
 <p class="lead">
-    In the lesson before, GradWeaver found the best line for 100 points. This lesson opens that
-    search up: it writes gradient descent by hand, in plain JavaScript, on the same points, and
-    then shows how a library does the same for any model.
+    In the last lesson, GradWeaver found the best line for 100 points. Now you look inside that
+    search. It is a simple idea, and you can write it yourself in a few lines.
 </p>
 
 <h2 class="h6" id="landscape">The loss as a landscape</h2>
 <p>
-    The line model has two parameters, <var>w</var> and <var>b</var>. For every pair of values
-    there is a loss: the mean squared error of that line on the 100 points. Picture the pairs as
-    the positions on a map, and the loss as the height of the ground at each position: the loss
-    is a <strong>landscape</strong> over the parameters, and training looks for its lowest point.
+    Our line has two numbers, <var>w</var> and <var>b</var>. For every choice of the two, there is
+    a loss: how wrong that line is.
 </p>
 <p>
-    For the line model, the landscape is a long bowl. The figure shows it from above, with
-    contour lines as on a map: each line joins the positions of one loss. Its lowest point is at
-    <var>w</var> = 1.985, <var>b</var> = 0.993, the best line through these points.
+    Now imagine a map. Your place on the map is your choice of <var>w</var> and <var>b</var>. The
+    height of the ground is the loss. So the loss is a <strong>landscape</strong> with hills and
+    valleys, and training looks for the lowest place.
+</p>
+<p>
+    For our line, the landscape is one long bowl. The picture shows it from above, like a hiking
+    map: all places on one ring have the same height. The lowest place is at <var>w</var> = 1.985,
+    <var>b</var> = 0.993. That is the best line.
 </p>
 <figure class="figure">
     <svg viewBox="0 0 500 310" role="img" aria-label="Oval contour lines of the loss around its lowest point near w = 2, b = 1, and the path of gradient descent from w = 0, b = 0 to it">
@@ -66,58 +68,51 @@
     <figcaption>The loss of the line on the 100 points for each <var>w</var> and <var>b</var>, as contour lines labelled with their loss. The path is the one the program below takes, step by step, from <var>w</var> = 0, <var>b</var> = 0 to the lowest point.</figcaption>
 </figure>
 <p>
-    With two parameters, we could compute the loss everywhere on the map and pick the lowest
-    point. A network has thousands or millions of parameters, and a map of that many dimensions
-    has far too many positions to try. Training has to find its way down from where it stands,
-    looking only at the ground under its feet.
+    With two numbers, you could try every place on the map. But a network has thousands or millions
+    of numbers, and there are far too many places to try. Training has to find its way like a hiker
+    in thick fog: it only feels the ground under its feet.
 </p>
 
 <h2 class="h6" id="gradient">The gradient: which way is down</h2>
 <p>
-    Standing at some <var>w</var> and <var>b</var>, change <var>w</var> a little and watch the
-    loss. If it rises, the ground slopes up in that direction, and <var>w</var> should go the other
-    way. The change of the loss divided by the change of <var>w</var>, for a very small change, is
-    the <strong>slope</strong> of the loss in <var>w</var> (in mathematics, its derivative). The
-    slopes in every parameter together are the <strong>gradient</strong>.
+    How do you find the way down in fog? You take a tiny step and feel if it goes up or down.
 </p>
 <p>
-    The gradient points uphill, the way the loss grows fastest; each slope's sign says which way
-    its parameter should move, and its size how steep the ground is there. At <var>w</var> = 0,
-    <var>b</var> = 0 the slope in <var>w</var> is about −4.95: raising <var>w</var> by 0.001
-    lowers the loss by about 0.005. So <var>w</var> should grow.
+    Training does the same. Change <var>w</var> a tiny bit, and see how much the loss changes. This
+    is the <strong>slope</strong> for <var>w</var>. If the slope is positive, the ground goes up,
+    so <var>w</var> should go the other way. All the slopes together, one for each number of the
+    model, are called the <strong>gradient</strong>. The gradient points uphill. We want to go the
+    opposite way.
 </p>
 <p>
-    Trying small changes works, but costs one loss computation per parameter. For mean squared
-    error the slopes can be worked out once, by hand. For one point, the error is
-    <var>e</var> = <var>w</var> · <var>x</var> + <var>b</var> − <var>y</var>, and the point adds
-    <var>e</var>² to the loss. When <var>w</var> grows by a small amount <var>h</var>, the error
-    grows by <var>h</var> · <var>x</var>, and its square becomes
-    (<var>e</var> + <var>h</var><var>x</var>)² = <var>e</var>² + 2<var>e</var><var>h</var><var>x</var> + <var>h</var>²<var>x</var>².
-    The last term is tiny for a small <var>h</var>, so the square grows by about
-    2<var>e</var><var>x</var> · <var>h</var>: its slope in <var>w</var> is 2<var>e</var><var>x</var>.
-    When <var>b</var> grows by <var>h</var>, the error grows by <var>h</var> itself, and the slope
-    is 2<var>e</var>. The loss is the mean over the points, so its slopes are the means of theirs:
+    An example: at <var>w</var> = 0 and <var>b</var> = 0, the slope for <var>w</var> is about
+    −4.95. If <var>w</var> grows by 0.001, the loss falls by about 0.005. So <var>w</var> should
+    grow.
+</p>
+<p>
+    Trying works, but it is slow when a model has millions of numbers. Mathematics has a shortcut,
+    called the derivative. For our loss, it gives these two formulas:
 </p>
 <p class="formula">slope in <var>w</var> = mean of 2 · (<var>w</var> · <var>x</var> + <var>b</var> − <var>y</var>) · <var>x</var></p>
 <p class="formula">slope in <var>b</var> = mean of 2 · (<var>w</var> · <var>x</var> + <var>b</var> − <var>y</var>)</p>
 <p>
-    They read sensibly: where the line is too high (<var>e</var> above 0), lowering <var>b</var>
-    helps; and a point's error counts more for <var>w</var> the further the point is from
-    <var>x</var> = 0, where turning the line moves it most.
+    You do not have to work them out yourself. But you can read them. The part in brackets is the
+    error, how far the line is above the point. If the line is too high on average, the slope for
+    <var>b</var> is positive, so <var>b</var> should become smaller. For <var>w</var>, points far
+    from <var>x</var> = 0 count more, because turning the line moves it most out there.
 </p>
 
 <h2 class="h6" id="by-hand">Gradient descent by hand</h2>
 <p>
-    <strong>Gradient descent</strong> takes a step against the gradient, computes the gradient
-    where it arrived, and steps again:
+    Now we can walk. Find the slopes, take a step downhill, and do it again. This is called
+    <strong>gradient descent</strong>:
 </p>
 <p class="formula"><var>w</var> ← <var>w</var> − learning rate · slope in <var>w</var></p>
 <p class="formula"><var>b</var> ← <var>b</var> − learning rate · slope in <var>b</var></p>
 <p>
-    The <strong>learning rate</strong> sets the length of the steps. Here is the whole method in
-    plain JavaScript, with no library, on the 100 points of the lesson before. It first checks the
-    formula against the slope found by trying, then takes 50 steps from <var>w</var> = 0,
-    <var>b</var> = 0 with a learning rate of 0.1.
+    The <strong>learning rate</strong> says how long the steps are. The program below does all this
+    in plain JavaScript, without any library. First it checks the formula against the slope found
+    by trying. Then it takes 50 steps, starting from <var>w</var> = 0 and <var>b</var> = 0.
 </p>
 <pre><code class="language-js" data-run>// A random-number generator that starts from a seed, as in the lesson before.
 function randomFrom(seed) {
@@ -187,17 +182,15 @@ step 30: loss 0.0353, w = 1.984, b = 0.990
 step 40: loss 0.0353, w = 1.985, b = 0.992
 after 50 steps: loss 0.0353, w = 1.985, b = 0.993</code></pre>
 <p>
-    The tried slope and the formula agree (the tried one is a little off, since 0.001 is small but
-    not zero). The first steps are long, since the ground is steep far from the bottom; they
-    shorten by themselves as the slope flattens, and after about 30 steps the loss stops
-    falling. The loop ends at <var>w</var> = 1.985, <var>b</var> = 0.993: the lowest point of the
-    landscape, and a loss of 0.0353, the noise that no line removes. The figure above draws its
-    path.
+    The two slopes agree almost exactly. Then the loss falls: fast at first, where the ground is
+    steep, and slower near the bottom. After about 30 steps it stops falling. The walk ends at
+    <var>w</var> = 1.985, <var>b</var> = 0.993, the lowest place on the map. The loss there is
+    0.0353. That is the noise, and no line can remove it.
 </p>
 
 <h2 class="h6" id="learning-rate">The learning rate</h2>
 <p>
-    The gradient says which way to go, but not how far. The learning rate decides, and it matters:
+    The gradient says which way to go, but not how far. That is your choice, and it matters a lot:
 </p>
 <figure class="figure">
     <svg viewBox="0 0 500 300" role="img" aria-label="The loss over 30 steps for three learning rates: 0.01 falls slowly, 0.1 falls to the lowest loss within 30 steps, 0.75 swings and grows">
@@ -236,46 +229,50 @@ after 50 steps: loss 0.0353, w = 1.985, b = 0.993</code></pre>
 </figure>
 <ul>
     <li>
-        <strong>Too small</strong> (0.01): every step goes the right way, but covers little
-        ground. After 50 steps the loss is still 0.5979.
+        <strong>Too small</strong> (0.01): every step goes the right way, but you hardly move.
+        After 50 steps the loss is still 0.5979.
     </li>
     <li>
-        <strong>Good</strong> (0.1): the loss falls to the bottom in about 30 steps.
+        <strong>Good</strong> (0.1): you reach the bottom in about 30 steps.
     </li>
     <li>
-        <strong>Too large</strong> (0.75): each step jumps across the bowl and lands higher on the
-        other side than it started. The loss swings and grows, without end.
+        <strong>Too large</strong> (0.75): each step jumps over the valley and lands higher on the
+        other side. The loss grows and grows.
     </li>
 </ul>
 <p>
-    The best learning rate depends on the model, the data and the optimizer, and is found by
-    trying: a common start is to try values ten times apart (0.001, 0.01, 0.1) and keep the
-    largest that trains steadily.
+    How do you find a good one? By trying. Start with values such as 0.001, 0.01 and 0.1, and keep
+    the largest one that still trains calmly.
 </p>
+
 <div class="try-it">
     <p><strong>Try it</strong></p>
     <ul>
-        <li>Set <code>learningRate</code> to 0.01: after 50 steps the loss is 0.5979 and <var>w</var> = 1.413, still far from 1.985.</li>
-        <li>Set it to 0.5: the loss reaches 0.0353 by step 10.</li>
-        <li>Set it to 0.7, and print every step: <var>w</var> jumps from one side of the bowl to the other (3.464, 0.754, 3.062, 1.025, ...), but each jump is a little shorter, and the loss still falls, to 0.0354 after 50 steps. At 0.75 the jumps grow instead: a loss of 142.6363 after 50 steps.</li>
+        <li>Set <code>learningRate</code> to 0.01. After 50 steps, <var>w</var> is only 1.413, still far from 1.985.</li>
+        <li>Set it to 0.5. The loss reaches 0.0353 by step 10.</li>
+        <li>Set it to 0.7, and print every step. <var>w</var> jumps from one side to the other (3.464, 0.754, 3.062, 1.025, ...). But each jump is a little shorter, so it still arrives: the loss is 0.0354 after 50 steps. At 0.75 the jumps grow, and the loss after 50 steps is 142.6363.</li>
     </ul>
 </div>
 
 <h2 class="h6" id="batches">Batches and epochs</h2>
 <p>
-    The loop above uses all 100 points for every step. With a million pictures, one step would
-    have to look at a million pictures, and training would take few, slow steps. The other end,
-    one sample per step, makes steps cheap but erratic: each follows the error of a single sample,
-    which may point elsewhere than the rest.
+    The program above looks at all 100 points before every step. With a million pictures, that
+    would take far too long.
 </p>
 <p>
-    Training uses a <strong>batch</strong> in between, usually tens to hundreds of samples. The
-    mean gradient of a batch is an estimate of the gradient of all the data: not exact, but close
-    enough to go downhill, and much cheaper. Hardware adds a reason: a GPU computes many samples at
-    once, in not much more time than one. Batches are drawn in a new random order in every
-    <strong>epoch</strong>, one pass over all samples; with 100 samples in batches of 10, an epoch
-    is 10 steps. Gradient descent on random batches is called <strong>stochastic gradient
-    descent</strong> (stochastic: random), SGD for short. As a sketch, the loop becomes:
+    You could also take a step after each single sample. That is quick, but shaky: one odd sample
+    can send you the wrong way.
+</p>
+<p>
+    So training takes the middle way: a <strong>batch</strong>, usually some tens or hundreds of
+    samples. Their average slope is not exact, but good enough to go downhill. And a graphics card
+    can work on a whole batch at once.
+</p>
+<p>
+    After one <strong>epoch</strong>, every sample was used once. With 100 samples in batches of
+    10, an epoch is 10 steps. The samples get a new random order each time. That is why the method
+    is called <strong>stochastic gradient descent</strong>, or SGD: "stochastic" means random. The
+    loop then looks like this:
 </p>
 <pre><code class="language-js">for (let epoch = 0; epoch &lt; 5; epoch++) {
     shuffle(points);                                   // a new order every epoch
@@ -287,44 +284,38 @@ after 50 steps: loss 0.0353, w = 1.985, b = 0.993</code></pre>
     }
 }</code></pre>
 <p>
-    That is what <code>fit()</code> did in <a class="link" href="#/learn/first-model">A first model</a>:
-    batches of 10, shuffled, 20 epochs.
+    This is what <code>fit()</code> did in <a class="link" href="#/learn/first-model">A first
+    model</a>: batches of 10, in random order, for 20 epochs.
 </p>
 
 <h2 class="h6" id="library">How a library does it</h2>
 <p>
-    The slopes above were worked out by hand, for one model and one loss. A network has millions
-    of parameters, and its loss is a long chain of operations: products, sums, activations, the
-    loss itself. Working out its gradient by hand is not practical, and a library does not do it.
-    It uses <strong>automatic differentiation</strong>:
+    For our line, someone worked the formulas out by hand. For a network with millions of numbers,
+    nobody wants to do that. A library finds the slopes by itself. This is called <strong>automatic
+    differentiation</strong>, and it works like this:
 </p>
-<ul>
+<ol>
     <li>
-        A model is built from <strong>ops</strong>, operations whose slopes are known: a product,
-        a sum, a square. The slope of <var>e</var>² in <var>e</var> is 2<var>e</var>; the slope of
-        <var>w</var> · <var>x</var> in <var>w</var> is <var>x</var>.
+        Every model is a long chain of small steps: multiply, add, square. For each small step, the
+        slope is known.
     </li>
     <li>
-        The slope of a chain of ops is the product of the slopes of its links (the chain rule).
-        The loss depends on <var>w</var> through the error, so its slope in <var>w</var> is the
-        slope of <var>e</var>² in <var>e</var> times the slope of <var>e</var> in <var>w</var>:
-        2<var>e</var> · <var>x</var>, the formula found above.
+        The slope of a whole chain is the slopes of its links multiplied together. Think of three
+        gear wheels. The second turns twice as fast as the first, and the third three times as fast
+        as the second. So the third turns six times as fast as the first.
     </li>
     <li>
-        Going backwards through the ops, from the loss to each parameter, the library multiplies
-        those slopes together, and gets the exact gradient of every parameter in one pass, at a
-        cost of a few times that of computing the loss. This backward pass is called
-        <strong>backpropagation</strong>.
+        So the library starts at the loss and walks <strong>backwards</strong> through the chain,
+        multiplying as it goes. One walk gives the slope for every number of the model.
     </li>
-</ul>
+</ol>
 <p>
-    In GradWeaver, layers and losses are made of ops. When a model is created, GradWeaver builds
-    its training step from them: the ops that compute the loss, the ops of its gradient, derived
-    backwards from those, and the <strong>optimizer</strong>'s update, which applies the gradient
-    to the parameters. <code>fit()</code> runs that step once per batch. The optimizer
-    <code>SGD</code> takes exactly the steps of the loop above,
-    <var>w</var> ← <var>w</var> − learning rate · gradient. Given the same start, the same points
-    in one batch and the same learning rate, it takes the same path:
+    This walk backwards has a name you will often hear: <strong>backpropagation</strong>.
+</p>
+<p>
+    GradWeaver prepares all this when you create a model. <code>fit()</code> then does it once for
+    each batch, and the optimizer changes the numbers. <code>SGD</code> takes exactly the steps of
+    the loop above. With the same start and the same points, it also walks the same way:
 </p>
 <pre><code class="language-js" data-run>import gw from "gradweaver";
 
@@ -392,35 +383,34 @@ step 30: loss 0.0353
 step 40: loss 0.0353
 after 50 steps: w = 1.985, b = 0.993</code></pre>
 <p>
-    The losses and the line are those of the loop written by hand, to every decimal printed. The
-    difference is that nothing here is specific to a line: the same <code>fit()</code> trains a
-    network of any shape, with gradients worked out from its ops.
+    The losses are the same as in the program written by hand, to the last digit. But this program
+    does not only work for a line. The same <code>fit()</code> trains any network.
 </p>
+
 <div class="try-it">
     <p><strong>Try it</strong></p>
     <ul>
-        <li>Make the dataset <code>{ "batch": 10, "shuffle": true, "seed": 1 }</code> and train for 5 epochs: the same 50 steps, each on a tenth of the points, end at <var>w</var> = 1.974, <var>b</var> = 0.989.</li>
-        <li>With <code>"batch": 1</code> and 1 epoch, there are 100 steps of one point each; they end at <var>w</var> = 1.981, <var>b</var> = 1.019, close, but further from 0.993 in <var>b</var>: each step followed one point's noise.</li>
+        <li>Give the dataset <code>{ "batch": 10, "shuffle": true, "seed": 1 }</code> and train for 5 epochs. These are 50 steps too, but each one looks at only 10 points. They end very near: <var>w</var> = 1.974, <var>b</var> = 0.989.</li>
+        <li>Use <code>"batch": 1</code> and 1 epoch: 100 steps of one point each. They end at <var>w</var> = 1.981, <var>b</var> = 1.019, a little further off. Each step followed the noise of a single point.</li>
     </ul>
 </div>
 <p>
-    SGD is the simplest optimizer. Others keep a memory of past gradients, or give each parameter
-    a step size of its own, and reach the bottom of harder landscapes faster: the lesson on
-    <a class="link" href="#/learn/optimizers">optimizers and learning rates</a> explains them, and
-    the <a class="link" href="#/docs/optimizers">Optimizers</a> page lists GradWeaver's.
+    SGD is the simplest optimizer. There are faster ones, and the lesson on
+    <a class="link" href="#/learn/optimizers">optimizers</a> explains them. The page
+    <a class="link" href="#/docs/optimizers">Optimizers</a> lists them all.
 </p>
 
 <div class="in-short">
     <p><strong>In short</strong></p>
     <ul>
-        <li>The loss is a landscape over the parameters; training looks for its lowest point.</li>
-        <li>The gradient holds the slope of the loss in each parameter; it points uphill.</li>
-        <li>Gradient descent steps against the gradient, again and again; the learning rate sets the step's length, and too large a one makes the loss grow.</li>
-        <li>Each step uses a batch of samples; an epoch is one pass over all of them.</li>
-        <li>A library computes the gradient of any model from its ops (automatic differentiation), and an optimizer applies it.</li>
+        <li>The loss is like a landscape, and training looks for its lowest place.</li>
+        <li>The gradient says which way is up. Gradient descent takes small steps the other way.</li>
+        <li>The learning rate is the length of the steps. If it is too large, the loss grows.</li>
+        <li>Each step uses one batch. An epoch is one time through all the samples.</li>
+        <li>A library finds the gradient of any model by itself, by walking backwards from the loss.</li>
     </ul>
 </div>
 <p>
-    Next: <a class="link" href="#/learn/neural-networks">Neural networks</a>, models that learn
-    what a line cannot, trained the same way.
+    Next: <a class="link" href="#/learn/neural-networks">Neural networks</a>, models that can
+    follow a curve, and learn in just the same way.
 </p>

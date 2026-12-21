@@ -1,68 +1,76 @@
 <h1 class="h4">Deep networks</h1>
 <p class="lead">
-    A network of many layers can learn rules that a shallow one cannot, but it is harder to train.
-    This lesson explains why, and the three things that let deep networks train: initialization,
-    normalization and residual connections.
+    A network with many layers can learn very difficult things, but it is also hard to train. This
+    lesson shows why, and the three tricks that make it work.
 </p>
 
 <h2 class="h6" id="why-depth">Why depth helps</h2>
 <p>
-    Each layer of a network computes new values, <strong>features</strong>, from the features of
-    the layer before it. In a network that recognizes images, the first layers respond to edges,
-    the next ones to corners and textures made of edges, later ones to parts of objects made of
-    those, and the last to whole objects. Each layer builds on what the earlier ones found, so a
-    feature computed once is used by many later ones.
+    Think of how you read. You see small lines first. Lines make letters, letters make words, and
+    words make a sentence.
 </p>
 <p>
-    A shallow network can, in principle, represent the same rules, but it often needs far more
-    units for them, since it cannot reuse its features in steps. That is why the networks behind
-    image recognition and language models have tens or hundreds of layers. The
-    <a class="link" href="#/learn/neural-networks">Neural networks</a> lesson used one or two
-    hidden layers; this one goes to 20, and 50.
+    A deep network works in the same way. In a network that looks at photos, the first layers find
+    edges. The next ones put edges together into corners and patterns. Later ones find eyes or
+    wheels, and the last ones whole cats and cars. Each layer builds on what the one before it
+    found.
+</p>
+<p>
+    A network with only one or two layers cannot build things up like this. It often needs far more
+    neurons for the same task. That is why the networks behind photo search and chatbots have tens
+    or hundreds of layers. In this lesson we train one with 20.
 </p>
 
 <h2 class="h6" id="hard-to-train">Why deep networks are hard to train</h2>
 <p>
-    The gradient of a weight in the first layer is found by going back from the loss through every
-    layer after it (<a class="link" href="#/learn/learning">How a model learns</a>). At each layer
-    it is multiplied by that layer's weights and by the slope of its activation. Through 20 layers,
-    that is 20 factors multiplied together:
+    You know the game in which children whisper a message from ear to ear. After 20 children,
+    little is left of it.
+</p>
+<p>
+    The gradient has the same problem. It starts at the loss and walks back through all layers
+    (<a class="link" href="#/learn/learning">How a model learns</a>). At each layer it is
+    multiplied by some number:
 </p>
 <ul>
-    <li>If each one makes it a little smaller, say by half, the gradient that reaches the first layer is 0.5<sup>20</sup>, about one millionth of what it was: the first layers hardly change. These are <strong>vanishing gradients</strong>.</li>
-    <li>If each one makes it larger, say by 1.5 times, it reaches 1.5<sup>20</sup>, over 3,000 times: one step throws the weights far. These are <strong>exploding gradients</strong>.</li>
+    <li>
+        If the number is a half each time, only a millionth is left after 20 layers. The first
+        layers learn almost nothing. This is called a <strong>vanishing gradient</strong>.
+    </li>
+    <li>
+        If the number is 1.5 each time, the gradient is over 3,000 times larger after 20 layers.
+        The steps become wild. This is an <strong>exploding gradient</strong>.
+    </li>
 </ul>
 <p>
-    The same holds for the values going forward: the differences between one input and another
-    can fade, or grow, layer after layer. The sigmoid activation, 1 / (1 + e<sup>−<var>x</var></sup>),
-    is the classic case: its slope is at most 1/4, and it squeezes every value into the range from
-    0 to 1. Early networks used it, and were rarely more than a few layers deep. Three things
-    changed that.
+    The values that go forward through the network can fade or explode too. The
+    <strong>sigmoid</strong> activation is a famous troublemaker, because it makes slopes at least
+    four times smaller. For many years, networks had only a few layers for this reason. Then three
+    tricks changed that.
 </p>
 
 <h2 class="h6" id="initialization">Initialization</h2>
 <p>
-    The starting weights set the size of the factors above. A unit adds up its inputs times their
-    weights; with more inputs, the sum is larger, so the starting weights are drawn smaller the
-    more inputs a unit has (its <strong>fan-in</strong>), so that values keep about the same size
-    from layer to layer. Which size is right depends on the activation:
+    The first trick is a good start. At the beginning, the weights are random numbers. If they are
+    too large, the values explode. If they are too small, the values fade.
+</p>
+<p>
+    The right size depends on the number of inputs. A neuron with many inputs adds up many numbers,
+    so its weights should start smaller. There are ready-made recipes for this, called
+    <strong>initializers</strong>:
 </p>
 <div class="scroll">
     <table class="stripes">
-        <thead><tr><th>Initializer</th><th>Starting weights</th><th>For</th></tr></thead>
+        <thead><tr><th>Initializer</th><th>Use it for</th></tr></thead>
         <tbody>
-            <tr><td><code>HeNormal</code></td><td>Normal, with a spread of √(2 / fan-in) (He et al., 2015). The 2 makes up for relu setting about half of the values to 0.</td><td>Layers with relu</td></tr>
-            <tr><td><code>GlorotUniform</code></td><td>Uniform between ±√(6 / (fan-in + fan-out)) (Glorot and Bengio, 2010), a balance between the sizes going forward and the gradients going back.</td><td>Layers with tanh, sigmoid, or none</td></tr>
-            <tr><td><code>Orthogonal</code></td><td>A matrix that keeps the length of what it multiplies (Saxe et al., 2014).</td><td>A recurrent layer's state, which goes through the same matrix at every step</td></tr>
+            <tr><td><code>HeNormal</code></td><td>Layers with ReLU.</td></tr>
+            <tr><td><code>GlorotUniform</code></td><td>Layers with tanh or sigmoid, or without an activation.</td></tr>
+            <tr><td><code>Orthogonal</code></td><td>The memory of recurrent layers, which you meet in the lesson on <a class="link" href="#/learn/sequences">sequences</a>.</td></tr>
         </tbody>
     </table>
 </div>
 <p>
-    In GradWeaver, <code>Dense</code> and the convolution layers start from <code>HeNormal</code>
-    (Keras's <code>Dense</code> starts from GlorotUniform), attention layers from
-    <code>GlorotUniform</code>, and recurrent layers from <code>GlorotUniform</code> for their
-    inputs and <code>Orthogonal</code> for their state; biases start at 0. A layer's
-    <code>kernelInitializer</code> chooses another:
+    GradWeaver chooses a good one for each layer, and for <code>Dense</code> that is
+    <code>HeNormal</code>. You can pick another one with <code>kernelInitializer</code>:
 </p>
 <pre><code class="language-js">const layer = new gw.layers.Dense({
     "units": 32,
@@ -70,38 +78,46 @@
     "kernelInitializer": new gw.initializers.GlorotUniform({ "seed": 1 })
 });</code></pre>
 <p>
-    The starting weights are random, but drawn from a seed (0 by default), so the same model
-    starts from the same weights on every run.
+    The random numbers come from a seed, so every run starts from the same weights.
 </p>
 
 <h2 class="h6" id="normalization">Normalization layers</h2>
 <p>
-    Initialization sets the sizes at the start; training then changes the weights, and the sizes
-    drift. A <strong>normalization layer</strong> brings values back to a steady size wherever it
-    stands: it shifts and scales them to a mean of 0 and a variance of 1, then multiplies them by a
-    learned scale and adds a learned shift, so that the network can still choose the size it
-    needs. The three common ones differ in which values they take together:
+    A good start is not enough, because the weights change during training. The second trick keeps
+    the values at a healthy size all the time.
+</p>
+<p>
+    You know it already. In <a class="link" href="#/learn/data">Data as numbers</a>, we scaled the
+    features to an average of 0 and a spread of 1. A <strong>normalization layer</strong> does that
+    inside the network. Then it lets the network choose a better size and position, if there is
+    one. There are three common kinds:
 </p>
 <div class="scroll">
     <table class="stripes">
-        <thead><tr><th>Layer</th><th>Normalizes</th><th>Used in</th></tr></thead>
+        <thead><tr><th>Layer</th><th>What it scales together</th><th>Used in</th></tr></thead>
         <tbody>
-            <tr><td><code>BatchNormalization</code></td><td>Each feature over the samples of the batch. While training it keeps running averages of their mean and variance, and uses those when it predicts, so that one sample's answer does not depend on the others in its batch.</td><td>Convolutional networks for images</td></tr>
-            <tr><td><code>LayerNormalization</code></td><td>Each sample over its own features. It does not depend on the batch, so it works alike in training and prediction.</td><td>Transformers</td></tr>
-            <tr><td><code>RMSNormalization</code></td><td>Each sample's features divided by their root mean square, √(mean of <var>x</var>²), then scaled. It does not shift the mean.</td><td>Many recent language models</td></tr>
+            <tr><td><code>BatchNormalization</code></td><td>One feature, over all samples of the batch.</td><td>Networks for pictures</td></tr>
+            <tr><td><code>LayerNormalization</code></td><td>All features of one sample.</td><td>Transformers, the networks behind chatbots</td></tr>
+            <tr><td><code>RMSNormalization</code></td><td>The same, but simpler: it does not move the average to 0.</td><td>Many newer language models</td></tr>
         </tbody>
     </table>
 </div>
 <pre><code class="language-js">const hidden = new gw.layers.Dense({ "units": 32, "activation": "relu" }).connect(input);
 const normalized = new gw.layers.LayerNormalization().connect(hidden);</code></pre>
+<p class="note">
+    <i>info</i>
+    <span>
+        <code>BatchNormalization</code> works a little differently in use. When you predict, there
+        may be only one sample and no batch. So it remembers the averages from training and uses
+        those.
+    </span>
+</p>
 
 <h2 class="h6" id="residual">Residual connections</h2>
 <p>
-    A <strong>residual connection</strong> adds a block's input to its output. The block no longer
-    has to compute a new value from scratch: it computes a change to its input,
-    <var>x</var> + change(<var>x</var>). A block whose change is 0 passes its input on as it is,
-    so a stack of such blocks starts out close to a shallow network, and each block can learn to do
-    a little more.
+    The third trick is the strongest. Give the network a <strong>shortcut</strong> around each
+    layer. The layer's input goes through the layer, but it also goes past it, and the two are
+    added.
 </p>
 <figure class="figure">
     <svg viewBox="0 0 500 130" role="img" aria-label="A residual block: x goes through LayerNormalization and a Dense layer, and what comes out, the change, is added to x itself, which goes around the block unchanged">
@@ -126,15 +142,16 @@ const normalized = new gw.layers.LayerNormalization().connect(hidden);</code></p
     <figcaption>A residual block as in the program below: the input is normalized and goes through a layer, and the result is added to the input itself.</figcaption>
 </figure>
 <p>
-    The addition helps the gradient too. The slope of <var>x</var> + change(<var>x</var>) is 1
-    plus the slope of the change: through the path around the block, the gradient goes back
-    unchanged, however many blocks there are. Residual networks (He et al., 2016) trained image
-    networks of more than a hundred layers this way, and every Transformer is made of residual
-    blocks, one around its attention and one around its feed-forward layers.
+    The layer no longer has to build everything new. It only has to say what should
+    <strong>change</strong>. If it has nothing to say, the input simply passes by.
 </p>
 <p>
-    In GradWeaver the addition is the <code>Add</code> layer, connected to the input and to the
-    block's last layer. Both must have the same shape: here 32 units each.
+    The shortcut helps the gradient too. On the way back, it can walk past every layer without
+    getting smaller. This is called a <strong>residual connection</strong>. With it, people have
+    trained picture networks of more than a hundred layers. Every Transformer uses it as well.
+</p>
+<p>
+    In GradWeaver, the <code>Add</code> layer adds the two. Both must have the same shape:
 </p>
 <pre><code class="language-js">const normalized = new gw.layers.LayerNormalization().connect(x);
 const change = new gw.layers.Dense({ "units": 32, "activation": "sigmoid" }).connect(normalized);
@@ -142,14 +159,9 @@ const sum = new gw.layers.Add().connect(x, change);</code></pre>
 
 <h2 class="h6" id="program">Plain, normalized and residual</h2>
 <p>
-    The program below builds three networks of 20 hidden layers of 32 units, with the sigmoid
-    activation, and trains each for 30 epochs on 200 points near the curve
-    <var>y</var> = sin(2<var>x</var>) (as in
-    <a class="link" href="#/learn/optimizers">Optimizers and learning rates</a>), with Adam. The
-    first stacks the layers one after the other; the second puts a
-    <code>LayerNormalization</code> after each; the third makes each layer after the first a
-    residual block as in the figure, with a last <code>LayerNormalization</code> before the
-    output. It prints the training loss of each after some epochs.
+    The program builds three networks with 20 hidden layers each. They all use sigmoid, the
+    troublemaker. The first is <strong>plain</strong>: only layers, one after the other. The second
+    has a <strong>normalization</strong> layer after each one. The third also has the shortcuts.
 </p>
 <pre><code class="language-js" data-run>import gw from "gradweaver";
 
@@ -236,40 +248,47 @@ for (const epoch of [1, 5, 10, 20, 30]) {
    20     0.4884      0.0162    0.0052
    30     0.4864      0.0077    0.0050</code></pre>
 <ul>
-    <li><strong>Plain:</strong> from epoch 5 on, the loss stays at about 0.486. The targets vary by 0.483 around their mean: that is the loss of a network that gives the same answer for every <var>x</var>. Through 20 sigmoid layers the differences between inputs fade, and so do the gradients on the way back. The network learns nothing.</li>
-    <li><strong>Normalized:</strong> the same layers, each followed by a <code>LayerNormalization</code>, learn: 0.0867 after 5 epochs, 0.0077 after 30.</li>
-    <li><strong>Residual:</strong> the fastest. 0.0124 after 5 epochs, 0.0046 after 10, and close to the noise of the points (0.0033) from then on.</li>
+    <li>
+        <strong>Plain:</strong> it learns nothing. Its loss stays at about 0.486 and never moves.
+        It gives the same answer for every input, because the message got lost on the way.
+    </li>
+    <li>
+        <strong>Normalized:</strong> it learns, and gets to 0.0077.
+    </li>
+    <li>
+        <strong>Residual:</strong> it is by far the fastest. After 5 epochs it is at 0.0124, and
+        after 10 at 0.0046. That is close to the best possible here, 0.0033.
+    </li>
 </ul>
 <p>
-    The three networks have the same layers and about the same number of weights, 20,161 for the
-    plain one and 21,441 for the others; what differs is how the layers are joined. These numbers
-    are for one small problem, a sigmoid activation, and 20 layers. The items below change each of
-    these.
+    All three have about the same number of weights. Only the way the layers are joined is
+    different.
 </p>
 
 <div class="try-it">
     <p><strong>Try it</strong></p>
     <ul>
-        <li>Make <code>depth</code> 50: the plain network stays at 0.4875 after 30 epochs, and now the normalized one stops at 0.2830 too, while the residual one reaches 0.0052. The deeper the network, the more the path around the blocks matters.</li>
-        <li>Make the activation <code>"relu"</code>, which with <code>HeNormal</code>, Dense's default, keeps values and gradients steadier: the plain network learns too, more slowly than the residual one (0.0748 after 10 epochs against 0.0041), and reaches 0.0055 after 30. The normalized one, in this setup, stops at 0.2761: no method is a cure in every network.</li>
-        <li>Take the <code>LayerNormalization</code> layers out of <code>residual()</code> (pass <code>x</code> to <code>hidden()</code>, and return <code>x</code>): it still learns, more slowly, from 1.0481 in the first epoch to 0.0661 after 30. Each block adds sigmoid outputs, all positive, so the values grow from block to block.</li>
-        <li>Give the hidden layers <code>"kernelInitializer": new gw.initializers.GlorotUniform()</code>: the plain network still stays at 0.4865. Initialization alone does not save a deep stack of sigmoid layers.</li>
-        <li>Use <code>RMSNormalization</code> in place of <code>LayerNormalization</code>: both networks train worse here (0.2904 and 0.3144 after 30 epochs). It does not take the mean away, and sigmoid's outputs are all positive.</li>
+        <li>Set <code>depth</code> to 50. The plain network still learns nothing (0.4875). Now the normalized one gets stuck too, at 0.2830. The residual one gets to 0.0052, as if nothing had happened.</li>
+        <li>Use <code>"relu"</code> instead of sigmoid. Now the plain network learns as well, only more slowly: 0.0748 after 10 epochs, while the residual one has 0.0041. After 30 epochs it is at 0.0055. The normalized one gets stuck at 0.2761. No trick helps every time.</li>
+        <li>Take the <code>LayerNormalization</code> layers out of <code>residual()</code>: pass <code>x</code> to <code>hidden()</code>, and return <code>x</code>. It still learns, but more slowly, from 1.0481 in the first epoch to 0.0661 after 30.</li>
+        <li>Give the hidden layers <code>"kernelInitializer": new gw.initializers.GlorotUniform()</code>. The plain network still learns nothing (0.4865). A good start alone does not save it.</li>
+        <li>Use <code>RMSNormalization</code> instead of <code>LayerNormalization</code>. Both networks do worse here: 0.2904 and 0.3144 after 30 epochs.</li>
     </ul>
 </div>
 
 <div class="in-short">
     <p><strong>In short</strong></p>
     <ul>
-        <li>Deep networks build features on features, but their gradients pass through every layer, and can vanish or explode on the way.</li>
-        <li>Initialization sizes the starting weights to the layer: <code>HeNormal</code> for relu, Dense's default in GradWeaver; <code>GlorotUniform</code> for tanh and sigmoid; <code>Orthogonal</code> for recurrent states.</li>
-        <li>Normalization layers bring values back to a steady size: over the batch (<code>BatchNormalization</code>), over a sample's features (<code>LayerNormalization</code>), or by their root mean square (<code>RMSNormalization</code>).</li>
-        <li>A residual connection adds a block's input to its output with <code>Add</code>, so that the gradient has a path around every block; with normalization, it lets very deep networks train.</li>
+        <li>Deep networks build difficult things out of simple ones, layer by layer.</li>
+        <li>They are hard to train, because the gradient can fade or explode on its way back.</li>
+        <li>Trick 1: start with weights of the right size. GradWeaver does this for you.</li>
+        <li>Trick 2: normalization layers keep the values at a healthy size.</li>
+        <li>Trick 3: residual connections give the gradient a shortcut around every layer.</li>
     </ul>
 </div>
 <p>
-    Next: <a class="link" href="#/learn/deploying">From training to use</a>: saving a trained model,
-    making it smaller, and running it where it is needed. In the documentation:
+    Next: <a class="link" href="#/learn/deploying">From training to use</a>: save your model, make
+    it smaller, and put it on a website. In the documentation:
     <a class="link" href="#/docs/layers/normalization/normalization">Normalization layers</a>,
     <a class="link" href="#/docs/layers/core/merging">Add and the other merging layers</a> and
     <a class="link" href="#/docs/models/layers">connecting layers</a>.

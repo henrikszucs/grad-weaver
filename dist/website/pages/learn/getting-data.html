@@ -1,7 +1,7 @@
 <h1 class="h4">Getting data</h1>
 <p class="lead">
-Every AI starts with data. This lesson shows where to find it, how a program downloads it, and
-how a file full of text becomes a table.
+Every AI starts with data. This lesson shows where to find good data for free, how a program
+downloads it, and how a file full of text becomes a table.
 </p>
 <h2 class="h6" id="where">Where data comes from</h2>
 <ul>
@@ -11,18 +11,147 @@ It fits your question best.
 </li>
 <li>
 <strong>Open collections:</strong> many towns, universities and weather services give their
-data away. Websites such as Kaggle, Hugging Face and the UCI Machine Learning Repository
-collect thousands of tables, pictures and texts.
+data away. The next section shows where to look.
 </li>
 <li>
 <strong>Made by a program:</strong> when you only want to learn or test something. Most
 programs of these lessons do this, because then you know what the right answer is.
 </li>
 </ul>
+<h2 class="h6" id="collections">Free datasets on the web</h2>
 <p>
-Before you use data that somebody else made, read its <strong>license</strong>. It says what
-you may do with it. If the data is about people, ask yourself whether they would agree.
+A ready-made collection of data is called a <strong>dataset</strong>. These websites have a
+great many of them, and they cost nothing:
 </p>
+<div class="scroll">
+<table class="stripes">
+<thead><tr><th>Website</th><th>What you find there</th></tr></thead>
+<tbody>
+<tr><td><a class="link" href="https://www.kaggle.com/datasets">Kaggle</a></td><td>Tables, pictures and texts about almost everything. It also has competitions, and free <a class="link" href="https://www.kaggle.com/learn">short courses</a>. You need a free account to download.</td></tr>
+<tr><td><a class="link" href="https://huggingface.co/datasets">Hugging Face</a></td><td>Very many datasets, above all texts, pictures and sound. You can look at the rows of most of them on the page.</td></tr>
+<tr><td><a class="link" href="https://archive.ics.uci.edu/datasets">UCI Machine Learning Repository</a></td><td>Small, well-described tables from research. A good place to begin.</td></tr>
+<tr><td><a class="link" href="https://www.openml.org/">OpenML</a></td><td>Tables for machine learning, together with the results that others got on them.</td></tr>
+<tr><td><a class="link" href="https://datasetsearch.research.google.com/">Google Dataset Search</a></td><td>A search engine only for datasets. It looks through many other websites.</td></tr>
+<tr><td><a class="link" href="https://ourworldindata.org/">Our World in Data</a></td><td>Numbers about the world: health, energy, food, climate. Most charts can be downloaded as a table.</td></tr>
+<tr><td><a class="link" href="https://data.europa.eu/en">data.europa.eu</a></td><td>Public data from the countries of Europe. The United States has <a class="link" href="https://data.gov/">data.gov</a>.</td></tr>
+<tr><td><a class="link" href="https://www.gutenberg.org/">Project Gutenberg</a></td><td>Tens of thousands of old books as plain text. Their copyright has ended.</td></tr>
+</tbody>
+</table>
+</div>
+<h3 class="h6 small">How to get a dataset from Kaggle</h3>
+<ol>
+<li>
+Make a free account and sign in.
+</li>
+<li>
+Search for a topic, such as "house prices" or "weather".
+</li>
+<li>
+Open a dataset. Read what it is about, look at its license, and look at the first rows on
+the page.
+</li>
+<li>
+Press <strong>Download</strong>. You usually get a ZIP file. Unpack it, and you often find
+one or more CSV files inside. Further down, this lesson shows how to read them.
+</li>
+</ol>
+<p>
+A famous first project there is the
+<a class="link" href="https://www.kaggle.com/c/titanic">Titanic</a>: guess from a list of
+passengers who survived.
+</p>
+<h2 class="h6" id="first-datasets">Good datasets to begin with</h2>
+<p>
+These datasets are free, well known, and small enough for a normal computer. GradWeaver uses
+all of them too, in its examples, tests and speed measurements.
+</p>
+<h3 class="h6 small">Tables</h3>
+<div class="scroll">
+<table class="stripes">
+<thead><tr><th>Dataset</th><th>What is in it</th><th>A question for it</th><th>Download</th><th>License</th></tr></thead>
+<tbody>
+<tr><td><a class="link" href="https://archive.ics.uci.edu/dataset/53/iris">Iris</a></td><td>150 flowers with 4 measurements each</td><td>Which of 3 species is it?</td><td>5 KB</td><td>CC BY 4.0</td></tr>
+<tr><td><a class="link" href="https://allisonhorst.github.io/palmerpenguins/">Palmer penguins</a></td><td>344 penguins: beak, flipper, weight, island</td><td>Which of 3 species is it?</td><td>15 KB</td><td>CC0</td></tr>
+<tr><td><a class="link" href="https://archive.ics.uci.edu/dataset/109/wine">Wine</a></td><td>178 wines with 13 measurements each</td><td>Which of 3 kinds of grape is it from?</td><td>11 KB</td><td>CC BY 4.0</td></tr>
+<tr><td><a class="link" href="https://archive.ics.uci.edu/dataset/17/breast+cancer+wisconsin+diagnostic">Breast Cancer Wisconsin</a></td><td>569 lumps with 30 measurements each</td><td>Is it harmless or not?</td><td>122 KB</td><td>CC BY 4.0</td></tr>
+<tr><td><a class="link" href="https://www.kaggle.com/datasets/camnugent/california-housing-prices">California Housing</a> (on Kaggle)</td><td>20,640 districts in 1990</td><td>What does a house cost there?</td><td>432 KB</td><td>from a public census</td></tr>
+<tr><td><a class="link" href="https://archive.ics.uci.edu/dataset/2/adult">Adult</a></td><td>48,842 people of a census in 1994</td><td>Do they earn more than $50,000?</td><td>606 KB</td><td>CC BY 4.0</td></tr>
+<tr><td><a class="link" href="https://archive.ics.uci.edu/dataset/381/beijing+pm2+5+data">Beijing PM2.5</a></td><td>The air of Beijing, every hour for 5 years</td><td>How clean will the air be?</td><td>2 MB</td><td>CC BY 4.0</td></tr>
+<tr><td><a class="link" href="https://grouplens.org/datasets/movielens/100k/">MovieLens 100K</a></td><td>100,000 film ratings by 943 people</td><td>Which film will they like?</td><td>5 MB</td><td>for research only</td></tr>
+</tbody>
+</table>
+</div>
+<h3 class="h6 small">Pictures</h3>
+<div class="scroll">
+<table class="stripes">
+<thead><tr><th>Dataset</th><th>What is in it</th><th>A question for it</th><th>Download</th><th>License</th></tr></thead>
+<tbody>
+<tr><td><a class="link" href="https://archive.ics.uci.edu/dataset/80/optical+recognition+of+handwritten+digits">Handwritten digits</a></td><td>5,620 tiny digits of 8 × 8 pixels</td><td>Which digit is it?</td><td>810 KB</td><td>CC BY 4.0</td></tr>
+<tr><td><a class="link" href="http://yann.lecun.com/exdb/mnist/">MNIST</a></td><td>70,000 handwritten digits of 28 × 28 pixels</td><td>Which digit is it?</td><td>11 MB</td><td>CC BY-SA 3.0</td></tr>
+<tr><td><a class="link" href="https://github.com/zalandoresearch/fashion-mnist">Fashion-MNIST</a></td><td>70,000 small photos of clothes</td><td>Which of 10 kinds is it?</td><td>30 MB</td><td>MIT</td></tr>
+<tr><td><a class="link" href="https://www.cs.toronto.edu/~kriz/cifar.html">CIFAR-10</a></td><td>60,000 colour photos of 32 × 32 pixels</td><td>Cat, ship, truck, …? 10 kinds</td><td>162 MB</td><td>none stated</td></tr>
+<tr><td><a class="link" href="https://www.robots.ox.ac.uk/~vgg/data/pets/">Oxford-IIIT Pets</a></td><td>7,349 photos of cats and dogs</td><td>Which of 37 breeds is it?</td><td>774 MB</td><td>CC BY-SA 4.0</td></tr>
+</tbody>
+</table>
+</div>
+<h3 class="h6 small">Text</h3>
+<div class="scroll">
+<table class="stripes">
+<thead><tr><th>Dataset</th><th>What is in it</th><th>A question for it</th><th>Download</th><th>License</th></tr></thead>
+<tbody>
+<tr><td><a class="link" href="https://archive.ics.uci.edu/dataset/228/sms+spam+collection">SMS Spam Collection</a></td><td>5,574 text messages</td><td>Is it spam?</td><td>199 KB</td><td>CC BY 4.0</td></tr>
+<tr><td><a class="link" href="https://github.com/karpathy/char-rnn">Tiny Shakespeare</a></td><td>1.1 million letters of Shakespeare's plays</td><td>Which letter comes next?</td><td>1 MB</td><td>public domain</td></tr>
+<tr><td><a class="link" href="https://docs.pytorch.org/tutorials/intermediate/seq2seq_translation_tutorial.html">English and French</a></td><td>135,842 pairs of sentences</td><td>How do you say it in French?</td><td>3 MB</td><td>CC BY 2.0 FR</td></tr>
+</tbody>
+</table>
+</div>
+<p>
+Not sure which one to take? Start with <strong>Iris</strong> or the <strong>penguins</strong>
+for a table, and with <strong>MNIST</strong> for pictures. This site shows what a model can do
+with two of them: <a class="link" href="#/demos/digits">handwritten digits</a> and
+<a class="link" href="#/demos/clothing">clothes</a>.
+</p>
+<p class="note">
+<i>info</i>
+<span>
+If you have a copy of the GradWeaver repository, one command downloads them for you:
+<code>npm run dependency -- mnist iris</code>. The
+<a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/examples/README.md">examples</a>
+then train on them.
+</span>
+</p>
+<h2 class="h6" id="quality">Is it a good dataset?</h2>
+<p>
+Anybody can upload a dataset, so take a minute to check it:
+</p>
+<ul>
+<li>
+<strong>Who made it, and how?</strong> A good page says so. If nothing is written there,
+look for another one.
+</li>
+<li>
+<strong>What does each column mean?</strong> You need to know if a price is in euros or in
+dollars.
+</li>
+<li>
+<strong>Are there enough rows?</strong> And are there enough of each kind? A set with 1,000
+cats and 3 dogs teaches little about dogs.
+</li>
+<li>
+<strong>Are values missing?</strong> A few are normal. The
+<a class="link" href="#/learn/cleaning-data">next lesson</a> shows what to do about them.
+</li>
+<li>
+<strong>What does the license allow?</strong> The license says what you may do with the
+data. "CC0" and "public domain" mean almost anything. "CC BY" means you must name the
+author. Some allow research only. If none is stated, ask before you publish something with
+it.
+</li>
+<li>
+<strong>Is it about people?</strong> Then ask yourself whether they would agree to what you
+plan.
+</li>
+</ul>
 <h2 class="h6" id="files">A table as a text file</h2>
 <p>
 The most common file for a table is a <strong>CSV</strong> file. The name means
@@ -112,9 +241,10 @@ comma used where you expect a point?
 <p><strong>In short</strong></p>
 <ul>
 <li>Data can be your own, from an open collection, or made by a program.</li>
+<li>Kaggle, Hugging Face and UCI have thousands of free datasets. Iris, the penguins and MNIST are good first ones.</li>
+<li>Before you use a dataset, check who made it, what its columns mean, and what its license allows.</li>
 <li>A CSV file is text: a row on each line, and commas between the values.</li>
-<li><code>fetch()</code> downloads a file; check that it worked, then turn text into numbers.</li>
-<li>Keep the original file unchanged.</li>
+<li><code>fetch()</code> downloads a file. Check that it worked, then turn text into numbers.</li>
 </ul>
 </div>
 <p>

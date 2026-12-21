@@ -1,73 +1,67 @@
 <h1 class="h4">Overfitting and generalization</h1>
 <p class="lead">
-    A model learns from examples, but it is used on data it has never seen. This lesson trains a
-    network that learns its 12 training points by heart, shows how a validation set reveals it,
-    and stops the training at the right time.
+    A student can learn the answers of old exams by heart, and still fail the next one. A model can
+    do the same. This lesson shows how to notice it, and how to stop in time.
 </p>
 
 <h2 class="h6" id="goal">The goal: new data</h2>
 <p>
-    A model is trained on samples whose answers are known, and then used where they are not: on a
-    house that is not sold yet, a photo taken tomorrow. Its loss on the training samples says how
-    well it fits them. What matters is how well it answers for new inputs. Doing well on new data
-    is called <strong>generalization</strong>: the model has learned the rule behind the samples,
-    not the samples themselves.
+    You train a model on examples whose answers you know. But you use it on new things: a flat that
+    is not rented yet, a photo you take tomorrow. So the important question is how well it does on
+    data it has <strong>never seen</strong>. Doing well there is called
+    <strong>generalization</strong>. The model has understood the rule behind the examples.
 </p>
 <p>
-    A low training loss does not show that. A table that stored every training input with its
-    answer would have a training loss of 0, and nothing to say about any other input. A large
-    network can come close to such a table: with enough weights, it can bend to pass through every
-    training sample, noise included. Learning the samples instead of the rule is called
-    <strong>overfitting</strong>.
+    A small training loss does not prove that. A large network has room for a lot of detail. It can
+    learn every single example by heart, with all its noise. This is called
+    <strong>overfitting</strong>. The model is then perfect on its examples, and bad on everything
+    else.
 </p>
 
 <h2 class="h6" id="sets">Training, validation and test sets</h2>
 <p>
-    To see how a model does on new data, keep some of the data away from training. It is usually
-    split in three, at random, so that each part looks like the rest
-    (<a class="link" href="#/learn/data">Data as numbers</a> made the first split, into training
-    and test samples):
+    To notice overfitting, keep some data away from training. The lesson
+    <a class="link" href="#/learn/data">Data as numbers</a> showed the three parts:
 </p>
 <div class="scroll">
     <table class="stripes">
         <tbody>
-            <tr><td><strong>Training set</strong></td><td>The samples the model learns from: the optimizer changes the weights to lower their loss. Most of the data.</td></tr>
-            <tr><td><strong>Validation set</strong></td><td>Samples measured during training, never trained on. They are for making choices: when to stop, how large a network, which learning rate.</td></tr>
-            <tr><td><strong>Test set</strong></td><td>Samples measured once, at the end. No choice was made with them, so their loss estimates the loss on new data.</td></tr>
+            <tr><td><strong>Training set</strong></td><td>The model learns from it, like homework. This is most of the data.</td></tr>
+            <tr><td><strong>Validation set</strong></td><td>You check the model on it during training, like a practice exam. It helps you to choose: when to stop, and how large the network should be.</td></tr>
+            <tr><td><strong>Test set</strong></td><td>You use it once, at the very end, like the real exam.</td></tr>
         </tbody>
     </table>
 </div>
 <p>
-    Why both a validation and a test set? Every choice made by looking at the validation loss fits
-    the model a little to the validation samples: try 50 sizes of network and keep the best, and
-    part of its good score is luck. The test set, untouched until the end, gives a number that no
-    choice has seen. A common split is 80% of the data for training and 10% each for validation
-    and test.
+    Why is the practice exam not enough? If you try 50 networks and keep the one with the best
+    validation loss, a part of its success is luck. The test set was not used for any choice, so
+    its result is honest. Often 80 % of the data is for training, and 10 % each for the other two.
 </p>
 <p>
-    In GradWeaver, <code>fit()</code> takes the validation set as <code>validationData</code> and
-    measures it after every epoch: its loss is <code>logs.losses.val</code>, beside
-    <code>logs.losses.train</code>. <code>evaluate()</code> measures any dataset once, and a
-    dataset's <code>split(ratio)</code> moves a random share of its samples into a new dataset
-    (<a class="link" href="#/docs/data/datasets">Datasets</a>).
+    In GradWeaver, you give the validation set to <code>fit()</code> as
+    <code>validationData</code>. After each epoch you find both losses in
+    <code>logs.losses.train</code> and <code>logs.losses.val</code>. <code>evaluate()</code>
+    measures any dataset once. To split a dataset, use <code>split()</code>, described in
+    <a class="link" href="#/docs/data/datasets">Datasets</a>.
 </p>
 
 <h2 class="h6" id="fitting">Underfitting and overfitting</h2>
 <p>
-    A model can miss the rule in two ways. It <strong>underfits</strong> when it cannot follow the
-    rule, as a straight line cannot follow points on a curve, or when it has not trained long
-    enough: its training loss stays high, and its validation loss is as high. It
-    <strong>overfits</strong> when it follows the training samples more closely than the rule, and
-    learns their noise too: its training loss goes on falling while its validation loss stops
-    falling, then rises.
+    A model can go wrong in two ways:
 </p>
+<ul>
+    <li>
+        <strong>Underfitting:</strong> it learned too little. Perhaps it is too simple, like a
+        straight line for points on a curve. Perhaps it did not train long enough. It is bad on old
+        and new data alike.
+    </li>
+    <li>
+        <strong>Overfitting:</strong> it learned too much detail. It follows every point, also the
+        random mistakes in the data.
+    </li>
+</ul>
 <p>
-    Which one happens depends on two things. The first is the model's
-    <strong>capacity</strong>: how many different rules it can represent. A network with more units
-    and more layers has more weights, so it can represent more complicated rules, and it can also
-    learn more samples by heart. The second is the amount of data. The noise of 12 samples is
-    easy to learn; with 1000, every sample has close neighbours whose noise is different, and the
-    only shape that fits them all well is the rule.
+    The two losses tell you which one it is:
 </p>
 <div class="scroll">
     <table class="stripes">
@@ -79,13 +73,18 @@
         </tbody>
     </table>
 </div>
+<p>
+    Two things decide this. One is the size of the network, its <strong>capacity</strong>. A larger
+    network can learn harder rules, but it can also learn more by heart. The other is the amount of
+    data. Twelve points are easy to learn by heart, but a thousand are not. With a thousand,
+    following the rule is the easier way.
+</p>
 
 <h2 class="h6" id="program">A network that learns by heart</h2>
 <p>
-    The program below makes 12 training points near the curve <var>y</var> = sin(2<var>x</var>),
-    each moved up or down by up to 0.5, and 200 validation points and 200 test points from the
-    same rule. The network has two hidden layers of 128 units: 16,897 weights for 12 points. It
-    trains for 1000 epochs.
+    Now let us overfit on purpose. The program makes only 12 training points near a wave, and gives
+    them to a large network with 16,897 parameters. It trains for 1000 epochs. Another 200 points
+    are for validation, and 200 for the test.
 </p>
 <pre><code class="language-js" data-run>import gw from "gradweaver";
 
@@ -166,27 +165,23 @@ after 1000 epochs: training 0.0000, validation 0.3863
 test loss: 0.3905</code></pre>
 <ol>
     <li>
-        <strong>The data.</strong> One function makes the three sets, from the same rule and the
-        same kind of noise. The noise is uniform from −0.5 to 0.5, whose mean square is 1/12, about
-        0.083: even the rule itself has that loss, and no model can do better on new points.
+        <strong>The data.</strong> All three sets come from the same rule, with the same kind of
+        noise. Because of the noise, no model can do better than about 0.083 on new points.
     </li>
     <li>
-        <strong>The network.</strong> Two hidden <code>Dense</code> layers with the
-        <code>relu</code> activation, as in <a class="link" href="#/learn/neural-networks">Neural
-        networks</a>, then one unit for the answer. The optimizer is <code>Adam</code>, which
-        adapts the size of each weight's steps (<a class="link" href="#/learn/optimizers">Optimizers
-        and learning rates</a> explains it).
+        <strong>The network.</strong> Two hidden layers of 128 units. The optimizer is
+        <code>Adam</code>, which the lesson on
+        <a class="link" href="#/learn/optimizers">optimizers</a> explains.
     </li>
     <li>
-        <strong>Training.</strong> A batch of 12 holds the whole training set, so each epoch is one
-        step. After each epoch, <code>fit()</code> measures the validation set; the callback prints
-        both losses at some epochs.
+        <strong>Training.</strong> After each epoch, <code>fit()</code> also measures the
+        validation points.
     </li>
     <li>
-        <strong>The result.</strong> Up to about epoch 200, both losses fall: the network learns the
-        shape of the curve. Then the training loss goes on falling, to 0.0000: the network passes
-        through all 12 points. The validation loss rises instead, from 0.2535 to 0.3863: the network
-        got worse on new points while it got better on its own. The test loss, 0.3905, agrees.
+        <strong>The result.</strong> Until about epoch 200, both losses fall. The network is
+        learning the shape of the wave. After that, the training loss goes on falling to 0.0000,
+        but the validation loss <strong>rises</strong>, from 0.2535 to 0.3863. The network gets
+        better on its 12 points and worse on all others. The test points agree: 0.3905.
     </li>
 </ol>
 <figure class="figure">
@@ -229,14 +224,12 @@ test loss: 0.3905</code></pre>
         <line class="line" x1="34.0" y1="68.0" x2="60.0" y2="68.0"/>
         <text x="66.0" y="72.0">after 1000 epochs</text>
     </svg>
-    <figcaption>The 12 training points, the rule that made them, and what the network of the program answers along <var>x</var>: after 181 epochs, where its validation loss is lowest, and after 1000.</figcaption>
+    <figcaption>The 12 training points, the rule that made them, and the answers of the network: after 181 epochs, where the validation loss is smallest, and after 1000.</figcaption>
 </figure>
 <p>
-    The figure shows what the numbers mean. After 181 epochs the network draws a simple line that
-    follows the rule roughly; from <var>x</var> = 0.5 to 1.9, where there are no points, it cannot
-    know the rule's hump and goes straight. After 1000 epochs it bends to reach every point, the
-    noise included, and swings past them in between: near <var>x</var> = 0.3 it rises to 1.7,
-    where the rule is at 0.6. On the whole it is further from the rule than before.
+    Look at the picture. After 181 epochs, the network draws a calm line that follows the rule
+    roughly. After 1000 epochs, it goes through every point. To get there, it swings wildly between
+    them. Near <var>x</var> = 0.3 it climbs to 1.7, where the rule is only at 0.6.
 </p>
 
 <h2 class="h6" id="curves">Reading the loss curves</h2>
@@ -275,32 +268,37 @@ test loss: 0.3905</code></pre>
     <figcaption>The training and validation losses of the program, after every epoch up to 100, then after every fifth. The validation loss of the first two epochs, 1.65 and 1.01, is above the frame.</figcaption>
 </figure>
 <p>
-    Plotting both losses after every epoch is the usual way to watch a training. Here the two
-    curves tell the story of the last section:
+    It is a good habit to draw both losses after every epoch. Here the picture tells the whole
+    story:
 </p>
 <ul>
-    <li><strong>The first epochs:</strong> both losses fall fast, with jumps up and down in the first 30.</li>
-    <li><strong>Up to epoch 181:</strong> both fall, the validation loss with small bumps. A step that brings the network closer to the training points mostly brings it closer to the rule too.</li>
-    <li><strong>After epoch 181:</strong> the curves part. The training loss falls to 0; the validation loss rises, and stays high. The gap between them is the overfitting.</li>
+    <li>
+        <strong>At the start,</strong> both fall quickly.
+    </li>
+    <li>
+        <strong>Up to epoch 181,</strong> both still fall, with small bumps.
+    </li>
+    <li>
+        <strong>After epoch 181,</strong> the two part. The training loss goes to 0, and the
+        validation loss goes up. This gap <strong>is</strong> the overfitting.
+    </li>
 </ul>
 <p>
-    Even at its lowest, 0.2477, the validation loss is well above the 0.083 of the noise: 12
-    points do not show the curve everywhere. For this network and these points, the best moment to
-    stop is epoch 181.
+    So the best moment to stop was epoch 181. Even there, the validation loss is 0.2477, far above
+    the 0.083 of the noise. Twelve points are just not enough to show the whole wave.
 </p>
 
 <h2 class="h6" id="early-stopping">Stopping early</h2>
 <p>
-    <strong>Early stopping</strong> ends the training when the validation loss stops improving,
-    and keeps the weights of its best epoch. The validation loss goes up and down a little from
-    one epoch to the next, so stopping at the first rise would stop too soon: training goes on
-    for a number of epochs, the <strong>patience</strong>, waiting for a new lowest value.
+    You do not have to watch the curves yourself. <strong>Early stopping</strong> does it for you.
+    It ends the training when the validation loss no longer gets better, and goes back to the best
+    weights.
 </p>
 <p>
-    In GradWeaver it is an option of <code>fit()</code>: <code>earlyStopping</code>, with the
-    <code>patience</code> in epochs. However training ends, the model then has the weights of the
-    epoch with the lowest validation loss. The program below is the one above, with steps 3 and 4
-    changed.
+    The loss always goes up and down a little. So it does not stop at the first bad epoch, but
+    waits for some more. How many is called the <strong>patience</strong>. In GradWeaver, you give
+    <code>fit()</code> the option <code>earlyStopping</code>. The program is the same as before,
+    only steps 3 and 4 are new:
 </p>
 <pre><code class="language-js" data-run>import gw from "gradweaver";
 
@@ -369,33 +367,40 @@ await model.dispose();</code></pre>
 <pre class="output"><code>stopped after 231 epochs
 best: epoch 181, validation 0.2477
 test loss: 0.2465</code></pre>
-<ul>
-    <li><strong>Stopping:</strong> the lowest validation loss came at epoch 181, and the 50 epochs after it brought no lower one. <code>fit()</code> resolved with the logs of the 231 epochs it finished.</li>
-    <li><strong>The best weights:</strong> <code>fit()</code> kept a copy of the weights at each new lowest loss, and put those of epoch 181 back at the end. On the test points they have a loss of 0.2465, where the network trained for 1000 epochs had 0.3905.</li>
-</ul>
-<p class="note"><i>info</i><span>The validation points chose the epoch, so the validation loss of that epoch is a little too good. That is why the test points are measured at the end: they chose nothing.</span></p>
+<p>
+    The best epoch was 181. The next 50 were not better, so training stopped after 231.
+    <code>fit()</code> then put the weights of epoch 181 back. The test loss is now 0.2465, much
+    better than the 0.3905 after 1000 epochs. It also took less time.
+</p>
+<p class="note">
+    <i>info</i>
+    <span>
+        The validation points chose the epoch, so their loss looks a little too good. That is why
+        the test points come last: they chose nothing.
+    </span>
+</p>
 
 <div class="try-it">
     <p><strong>Try it</strong></p>
     <ul>
-        <li>In the first program, make 100 training points instead of 12 (and a batch of 100): the validation loss stays close to the training loss, and after 1000 epochs they are 0.0861 and 0.0990, near the noise's 0.083. More data is the surest cure for overfitting.</li>
-        <li>Give both hidden layers 8 units instead of 128: the training loss no longer reaches 0 (0.0227 after 1000 epochs), and the validation loss ends at 0.2414, a little below the large network's best.</li>
-        <li>In the second program, set <code>patience</code> to 10: training stops after 90 epochs, at a bump of the validation loss before its lowest point, with a test loss of 0.3022. With 200, it stops after 381 epochs and keeps the same epoch 181.</li>
+        <li>In the first program, make 100 training points instead of 12, and a batch of 100. Now the two losses stay close together: 0.0861 and 0.0990 after 1000 epochs. More data is the best cure for overfitting.</li>
+        <li>Give both hidden layers 8 units instead of 128. The small network cannot learn everything by heart: its training loss ends at 0.0227. The validation loss ends at 0.2414, a little better than the best of the large network.</li>
+        <li>In the second program, set <code>patience</code> to 10. Training stops too early, after 90 epochs, at a small bump. The test loss is 0.3022. With a patience of 200 it stops after 381 epochs, and still goes back to epoch 181.</li>
     </ul>
 </div>
 
 <div class="in-short">
     <p><strong>In short</strong></p>
     <ul>
-        <li>A model is good if it does well on data it has not seen: generalization. A low training loss alone does not show it.</li>
-        <li>The training set trains the model, the validation set guides the choices, and the test set measures the result once, at the end.</li>
-        <li>Underfitting: both losses high. Overfitting: the training loss falls while the validation loss rises. Capacity and the amount of data decide which.</li>
-        <li>Early stopping ends the training when the validation loss stops improving and keeps the best weights; in GradWeaver, with the option <code>earlyStopping</code> of <code>fit()</code>.</li>
+        <li>A good model does well on data it has never seen. A small training loss does not prove that.</li>
+        <li>Learn from the training set, make choices with the validation set, and use the test set once at the end.</li>
+        <li>Both losses high: underfitting. Training loss falls and validation loss rises: overfitting.</li>
+        <li>Early stopping ends the training at the right time and keeps the best weights.</li>
     </ul>
 </div>
 <p>
-    Next: <a class="link" href="#/learn/validation">Validation in depth</a>, how to choose between
-    a simple and a complicated model, also with little data. In the documentation:
+    Next: <a class="link" href="#/learn/validation">Validation in depth</a>: how to choose between
+    a simple and a complicated model, also when you have little data. In the documentation:
     <a class="link" href="#/docs/models/fit">Training</a> and
     <a class="link" href="#/docs/models/stopping">Stopping early</a>.
 </p>

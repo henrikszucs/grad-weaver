@@ -1,40 +1,44 @@
 <h1 class="h4">Classification</h1>
 <p class="lead">
-Many tasks ask which of several classes an input belongs to: which digit, which kind of
-clothing, spam or not. This lesson shows how a network answers such a question, with a score
-per class, softmax and cross-entropy, and trains one to tell three spirals apart.
+Which digit is this? Is this email spam? Many questions have a few fixed answers, and the model
+has to choose one. In this lesson you train a network that does this.
 </p>
 <h2 class="h6" id="classes">Choosing among classes</h2>
 <p>
-In <strong>classification</strong> the answer is one of a fixed set of
-<strong>classes</strong>, numbered from 0: the ten digits are the classes 0 to 9; "not spam"
-and "spam" are 0 and 1. The class numbers are names, not amounts (as the lesson on
-<a class="link" href="#/learn/data">data</a> said): a model that answered with one number,
-as the line did, would treat 2 as lying between 1 and 3, and its answer 1.5 would mean
-nothing.
+The possible answers are called <strong>classes</strong>, and choosing one is called
+<strong>classification</strong>. Each class gets a number, starting from 0. "Not spam" is 0,
+for example, and "spam" is 1.
 </p>
 <p>
-So a classifier gives one output per class. Its last layer is a <code>Dense</code> layer with
-as many units as there are classes, and no activation. Its outputs are <strong>scores</strong>,
-also called <strong>logits</strong>: any numbers, positive or negative, one per class, and the
-higher a class's score, the more the network favours it. The network's answer is the class
-with the highest score.
+These numbers are only names. A class 2 is not "more" than a class 1, and an answer of 1.5
+would mean nothing. So the model does not answer with one number. It gives one output
+<strong>for each class</strong>: a <strong>score</strong>. Scores are also called
+<strong>logits</strong>. A score can be any number, also a negative one. The class with the
+highest score is the answer.
+</p>
+<p>
+In GradWeaver, the last layer is a <code>Dense</code> layer with one unit for each class, and
+no activation.
 </p>
 <h2 class="h6" id="softmax">From scores to probabilities: softmax</h2>
 <p>
-Scores say which class leads, but not by how much in a form that is easy to read.
-<strong>Softmax</strong> turns them into probabilities: it raises <var>e</var> (2.718...) to the
-power of each score, which makes every one positive, and divides each by their sum, which makes
-them add up to 1:
+Scores such as 2.0, 1.0 and 0.1 are hard to read. How sure is the model?
+<strong>Softmax</strong> turns scores into probabilities. It has two steps:
+</p>
+<ol>
+<li>
+Make every score positive. It does this with <var>e</var><sup>score</sup>, where
+<var>e</var> is the number 2.718…. The scores become 7.389, 2.718 and 1.105.
+</li>
+<li>
+Divide each one by the sum of all, here 11.213. Now they add up to 1.
+</li>
+</ol>
+<p>
+The probabilities are 0.659, 0.242 and 0.099. So the model is about 66 % sure of class 0. As a
+formula:
 </p>
 <p class="formula"><var>p</var><sub><var>i</var></sub> = e<sup><var>s</var><sub><var>i</var></sub></sup> / (e<sup><var>s</var><sub>1</sub></sup> + e<sup><var>s</var><sub>2</sub></sup> + … )</p>
-<p>
-For the scores 2.0, 1.0 and 0.1: <var>e</var> to their powers is 7.389, 2.718 and 1.105, which
-add up to 11.213; divided by that, the probabilities are 0.659, 0.242 and 0.099. The order of
-the classes stays the same, and a larger lead in score gives a larger lead in probability.
-Only the differences between the scores count: adding the same number to all three gives the
-same probabilities.
-</p>
 <figure class="figure">
 <svg viewBox="0 0 500 215" role="img" aria-label="Bars of the scores 2.0, 1.0 and 0.1, and of the probabilities softmax makes of them: 0.659, 0.242 and 0.099">
 <defs>
@@ -70,8 +74,8 @@ same probabilities.
 <figcaption>The scores of three classes, and the probabilities softmax makes of them. The probabilities add up to 1.</figcaption>
 </figure>
 <p>
-Drag the bar to change the score of class 0. The other two scores stay at 1.0 and 0.1, but all
-three probabilities move, since they share the same sum:
+Drag the bar to change the score of class 0. All three probabilities move, because together
+they always make 1:
 </p>
 <figure class="figure" data-animation="softmax">
 <svg viewBox="0 0 500 240" role="img" aria-label="The score of class 0 rises from −1 to 4, and its probability from 0.088 to 0.935, while the probabilities of the other two classes shrink"></svg>
@@ -79,9 +83,10 @@ three probabilities move, since they share the same sum:
 </figure>
 <h2 class="h6" id="cross-entropy">The loss: cross-entropy</h2>
 <p>
-The loss of a classifier is <strong>cross-entropy</strong>: minus the logarithm (the natural
-one) of the probability the network gives the right class. Only that probability counts, and
-the less of it the network gives, the larger the loss:
+How wrong is a classifier? Look at one thing only: how much probability it gave to the
+<strong>right</strong> class. The less it gave, the larger the loss. This loss is called
+<strong>cross-entropy</strong>. It is minus the logarithm of that probability, but the table
+says it better:
 </p>
 <div class="scroll">
 <table class="stripes">
@@ -97,35 +102,26 @@ the less of it the network gives, the larger the loss:
 </table>
 </div>
 <p>
-With the scores above, the loss is 0.417 if class 0 is right, and 2.317 if class 2 is. A sure
-and right answer costs nearly nothing; a sure and wrong one costs a lot, without limit. The
-loss of a batch is the mean over its samples.
+If the model is sure and right, the loss is almost 0. If it is sure and wrong, the loss is
+large. A model is punished most for being sure of a wrong answer.
 </p>
 <p>
-Why not train on the share of right answers directly? Because it moves in jumps: a small
-change of the weights almost never changes which class has the highest score, so its slope is
-0 nearly everywhere, and gradient descent has nothing to follow. Cross-entropy changes with
-every score, smoothly: its slope in a class's score is that class's probability minus its
-target (1 for the right class, 0 for the others), which pushes the right score up and the
-others down, the most where the network is most wrong.
+Why not simply count the right answers? Because that number moves in jumps. When you change a
+weight a tiny bit, most of the time no answer changes, so training cannot feel which way is
+down. Cross-entropy changes a little with every tiny change of a weight. That gives training a
+slope to follow.
 </p>
 <h2 class="h6" id="targets">Targets: class numbers or one-hot</h2>
 <p>
-GradWeaver's classification losses take the scores and apply softmax themselves, which is why
-the last layer has no activation. (PyTorch's <code>CrossEntropyLoss</code> works the same
-way; Keras's losses do with <code>from_logits=True</code>.) Computed together from the scores,
-softmax and the logarithm cannot overflow, nor take the logarithm of 0. The targets come in
-one of two forms, with a loss for each:
+You can tell GradWeaver the right class in two ways, and there is a loss for each:
 </p>
 <ul>
 <li>
-<code>SparseSoftmaxCrossEntropy</code> takes each sample's class as its number: an
-<code>int32</code> tensor of shape <code>[]</code>.
+As a <strong>number</strong>: use <code>SparseSoftmaxCrossEntropy</code>.
 </li>
 <li>
-<code>SoftmaxCrossEntropy</code> takes it one-hot: a <code>float32</code> tensor with one
-value per class, 1 for the right one and 0 for the others (or probabilities that add up to
-1, when a sample's class is not certain).
+As a <strong>one-hot</strong> list, with a 1 at the right class and 0 elsewhere: use
+<code>SoftmaxCrossEntropy</code>.
 </li>
 </ul>
 <pre><code class="language-js">// In the loader: the class 2 of three as a number, for SparseSoftmaxCrossEntropy,
@@ -133,17 +129,26 @@ value per class, 1 for the right one and 0 for the others (or probabilities that
 // or one-hot, for SoftmaxCrossEntropy:
 "y": new gw.data.Tensor(new Float32Array([0, 0, 1]), [3])</code></pre>
 <p>
-For the same classes they give the same loss. Class numbers take less memory, which matters
-when the classes are many, such as the tens of thousands of words a language model chooses
-from.
+Both give the same loss. Numbers are shorter, which helps when there are very many classes.
+</p>
+<p class="note">
+<i>info</i>
+<span>
+These losses do the softmax themselves. That is why the last layer needs no activation.
+PyTorch's <code>CrossEntropyLoss</code> works the same way, and so do Keras's losses with
+<code>from_logits=True</code>.
+</span>
 </p>
 <h2 class="h6" id="accuracy">Accuracy</h2>
 <p>
-The loss is what training lowers; to people, the share of right answers says more. That share
-is the <strong>accuracy</strong>: the share of samples whose highest score is the right class.
-It is a <strong>metric</strong>: measured and reported, but not learned from. In GradWeaver a
-model takes a list of metrics, <code>SparseCategoricalAccuracy</code> for class numbers or
-<code>CategoricalAccuracy</code> for one-hot targets:
+The loss is good for training, but people understand another number better: how many answers
+are right? This is the <strong>accuracy</strong>. An accuracy of 0.9 means 9 out of 10.
+</p>
+<p>
+Accuracy is a <strong>metric</strong>: it is measured and shown, but the model does not learn
+from it. In GradWeaver you list the metrics you want. Use
+<code>SparseCategoricalAccuracy</code> for class numbers, and <code>CategoricalAccuracy</code>
+for one-hot targets:
 </p>
 <pre><code class="language-js">const model = await gw.model.create({
     "inputs": [input],
@@ -152,22 +157,16 @@ model takes a list of metrics, <code>SparseCategoricalAccuracy</code> for class 
     "metrics": [new gw.metrics.SparseCategoricalAccuracy()],
     "optimizer": new gw.optimizers.SGD({ "learningRate": 0.1 })
 });</code></pre>
+<code>fit()</code> then reports the loss and the metrics after every epoch: <code>logs.metrics.train</code> for the training data, and <code>logs.metrics.val</code> for the validation data. <code>evaluate()</code> measures any dataset once.
 <p>
-<code>fit()</code> then reports, for each epoch, the losses and metrics of the training data
-(<code>logs.losses.train</code>, <code>logs.metrics.train</code>: one number per loss and per
-metric, in the order given) and, with <code>validationData</code>, those of the validation data
-(<code>logs.losses.val</code>, <code>logs.metrics.val</code>). <code>evaluate()</code> measures
-a dataset with the weights as they are, and returns <code>{ losses, metrics }</code>.
-</p>
-<p>
-Accuracy hides how sure the network was, and it can flatter: if 95 of 100 emails are not spam,
-a model that always answers "not spam" is 95 % accurate, and useless. Look at the loss too, and
-at the errors class by class.
+Be careful, because accuracy can fool you. If 95 of 100 emails are not spam, a model that
+always says "not spam" is right 95 % of the time. It is still useless. So look at the loss too,
+and at the mistakes for each class.
 </p>
 <h2 class="h6" id="program">The program</h2>
 <p>
-The program classifies points of the plane by which of three spiral arms they lie on. The arms
-wind around each other, so no straight line separates them: the network needs its hidden
+The points of this program lie on three spiral arms. Which arm does a point belong to? The arms
+wind around each other, so no straight line can separate them. The network needs its hidden
 layers.
 </p>
 <figure class="figure">
@@ -589,49 +588,45 @@ validation: loss 0.104, accuracy 0.967 of 60 points
     probabilities 0.027, 0.468, 0.505</code></pre>
 <ol>
 <li>
-<strong>The data.</strong> Each arm gets 100 points, from near the centre outwards, each
-moved a little at random. A point's class is its arm's number. A fifth of them, 60, are
-moved into the validation set, which the network does not learn from.
+<strong>The data.</strong> Each arm has 100 points, and each point is moved a little at
+random. The class of a point is the number of its arm. 60 of the 300 points are kept aside
+for validation.
 </li>
 <li>
-<strong>The network.</strong> Two hidden layers of 32 ReLU units, and an output layer of
-3 units without an activation: one score per class. The loss is cross-entropy on class
-numbers, and the metric is the accuracy.
+<strong>The network.</strong> Two hidden layers of 32 units with ReLU, then 3 units: one
+score for each arm.
 </li>
 <li>
-<strong>Training.</strong> After 100 epochs the network classifies all its training points
-right (accuracy 1.000), and 58 of the 60 validation points (0.967). Its loss on the
-validation points, 0.104, is higher than on the training points, 0.022: it is surer of the
-points it learned from. The lesson on
-<a class="link" href="#/learn/generalization">overfitting and generalization</a> is about
-that gap.
+<strong>Training.</strong> After 100 epochs, the network knows all its training points
+(accuracy 1.000). It also gets 58 of the 60 validation points right (0.967). It is a little
+better on the points it has seen, and the
+<a class="link" href="#/learn/generalization">next group of lessons</a> begins with that
+difference.
 </li>
 <li>
-<strong>New points.</strong> The point (−0.55, 0), A in the figure, lies on arm 0: the network gives class 0 a
-probability of 0.974. The point (0.55, 0), B, lies between arm 2 and arm 1, and the network is
-unsure, and says so: 0.505 for class 2, 0.468 for class 1. Its answer, the highest score,
-would be class 2, but the probabilities show how little that answer is worth here.
+<strong>New points.</strong> Point A lies on arm 0, and the network is 97 % sure of it.
+Point B lies between two arms. Here the network gives 0.505 to one and 0.468 to the other.
+That is an honest "I do not know".
 </li>
 </ol>
 <div class="try-it">
 <p><strong>Try it</strong></p>
 <ul>
-<li>Give the targets one-hot, <code>new gw.data.Tensor(new Float32Array([0, 1, 2].map((c) =&gt; (c === arm ? 1 : 0))), [3])</code>, with <code>SoftmaxCrossEntropy</code> and <code>CategoricalAccuracy</code>: the program prints exactly the same.</li>
-<li>Connect the output layer to <code>input</code> instead of <code>second</code>, with no hidden layer: the network can only divide the plane with straight lines, and its validation accuracy is 0.317, no better than guessing one class in three. Its loss stays near 1.1, the loss of a guess (1.099).</li>
-<li>Connect it to <code>first</code>, one hidden layer: a validation accuracy of 0.867.</li>
+<li>Write the targets as one-hot: <code>new gw.data.Tensor(new Float32Array([0, 1, 2].map((c) =&gt; (c === arm ? 1 : 0))), [3])</code>, with <code>SoftmaxCrossEntropy</code> and <code>CategoricalAccuracy</code>. The program prints exactly the same.</li>
+<li>Connect the output layer to <code>input</code>, so that there is no hidden layer. Now the network can only draw straight borders. The validation accuracy is 0.317, no better than guessing.</li>
+<li>Connect it to <code>first</code>, so that there is one hidden layer. The validation accuracy is 0.867.</li>
 </ul>
 </div>
 <h2 class="h6" id="two-classes">Two classes</h2>
 <p>
-A yes-or-no question, such as spam or not, can be treated as two classes with two scores. It
-usually gets one output instead: a single score, which the <strong>sigmoid</strong> function,
-1 / (1 + e<sup>−<var>s</var></sup>), turns into the probability of yes: a score of 2 gives
-0.881, 0 gives 0.5, and −1 gives 0.269. The probability of no is 1 minus that.
+For a yes-or-no question, one score is enough. The <strong>sigmoid</strong> function turns it
+into the probability of "yes". A score of 2 becomes 0.881, a score of 0 becomes 0.5, and a
+score of −1 becomes 0.269. The rest, up to 1, is the probability of "no".
 </p>
 <p>
-In GradWeaver, <code>BinaryCrossEntropy</code> is the loss for that: it applies the sigmoid
-itself, so the output again has no activation, and its targets are 1 for yes and 0 for no.
-<code>BinaryAccuracy</code> counts a score above 0, a probability above 0.5, as yes:
+The loss for this is <code>BinaryCrossEntropy</code>. It does the sigmoid itself, so again the
+last layer has no activation. The target is 1 for yes and 0 for no. <code>BinaryAccuracy</code>
+counts the right answers:
 </p>
 <pre><code class="language-js">const score = new gw.layers.Dense({ "units": 1 }).connect(hidden);
 const model = await gw.model.create({
@@ -644,25 +639,25 @@ const model = await gw.model.create({
 // A sample's target: [1] for yes, [0] for no.
 "y": new gw.data.Tensor(new Float32Array([1]), [1])</code></pre>
 <p>
-The same pair handles several yes-or-no questions at once, such as which of 20 tags fit a
-photo: an output of 20 units, one score per tag, each its own question. Softmax would make
-the tags compete for one probability, as if only one could fit.
+This also works for many yes-or-no questions at once. Which tags fit this photo: beach, dog,
+sunset? Give the last layer one unit for each tag. Do not use softmax here. It would make the
+tags fight each other, as if only one could be right.
 </p>
 <div class="in-short">
 <p><strong>In short</strong></p>
 <ul>
-<li>A classifier gives one score (logit) per class; its answer is the class with the highest score.</li>
-<li>Softmax turns scores into probabilities: <var>e</var> to the power of each, divided by their sum.</li>
-<li>Cross-entropy, −log of the probability of the right class, is the loss: near 0 for a sure right answer, large for a sure wrong one.</li>
-<li>Targets are class numbers (<code>SparseSoftmaxCrossEntropy</code>) or one-hot (<code>SoftmaxCrossEntropy</code>); the losses apply softmax themselves.</li>
-<li>Accuracy, the share of right answers, is a metric: reported, not trained on.</li>
-<li>Yes or no: one score, the sigmoid, and <code>BinaryCrossEntropy</code>.</li>
+<li>A classifier gives one score for each class. The highest score is its answer.</li>
+<li>Softmax turns the scores into probabilities that add up to 1.</li>
+<li>Cross-entropy is the loss. It is small when the model is sure and right, and large when it is sure and wrong.</li>
+<li>Accuracy is the share of right answers. It is easy to read, but it can fool you.</li>
+<li>For a yes-or-no question, use one score and <code>BinaryCrossEntropy</code>.</li>
 </ul>
 </div>
 <p>
-Next: <a class="link" href="#/learn/generalization">Overfitting and generalization</a>, about
-the gap between training and validation. The <a class="link" href="#/docs/losses/classification">Losses</a>
-and <a class="link" href="#/docs/metrics/accuracy">Metrics</a> pages list every loss and metric
-for classes, and the <a class="link" href="#/demos/digits">handwritten digits</a> demo runs a
-classifier of ten classes in this page.
+Next: <a class="link" href="#/learn/generalization">Overfitting and generalization</a>: why a
+model can be better on old data than on new data. The pages
+<a class="link" href="#/docs/losses/classification">Losses</a> and
+<a class="link" href="#/docs/metrics/accuracy">Metrics</a> list everything for classes. The
+<a class="link" href="#/demos/digits">handwritten digits</a> demo is a classifier with ten
+classes that you can try.
 </p>
