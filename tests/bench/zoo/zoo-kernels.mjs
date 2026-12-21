@@ -1,5 +1,5 @@
 // Where a training step of the zoo's networks spends its GPU time, kernel by kernel, on "cuda" or
-// "vulkan" (docs/plans/2026-12-21-zoo-gaps-and-float32.md, step 1): the networks of networks.mjs,
+// "vulkan" (docs/plans/done/2026-12-21-zoo-gaps-and-float32.md, step 1): the networks of networks.mjs,
 // a step of their batch after a few to warm up, each dispatch timed by the device as
 // large-clock.mjs --kernels times the large networks' ("cuda"'s events overstate small kernels,
 // "vulkan"'s timestamps do not), grouped by kernel: how many, how many under 5 µs, their GPU time

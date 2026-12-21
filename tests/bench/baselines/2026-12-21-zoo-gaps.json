@@ -1,0 +1,1646 @@
+{
+    "date": "2026-12-21T17:45:22.625Z",
+    "options": {
+        "names": [
+            "resnet18",
+            "mobilenet-v3-small",
+            "efficientnet-b0",
+            "bert-base",
+            "convnext-tiny",
+            "deit-tiny",
+            "unet",
+            "lstm",
+            "gru",
+            "tcn",
+            "gcn",
+            "gat",
+            "adult-mlp",
+            "two-tower",
+            "translator",
+            "dqn",
+            "q-act",
+            "ddpm",
+            "gpt2",
+            "smollm-135m"
+        ],
+        "backends": [
+            "cuda",
+            "vulkan",
+            "webgpu"
+        ],
+        "precisions": [
+            "float32",
+            "bfloat16"
+        ],
+        "batches": 20,
+        "runs": 3,
+        "warmUp": 8,
+        "threads": 8,
+        "frameworks": [
+            "gradweaver",
+            "pytorch"
+        ]
+    },
+    "results": [
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "resnet18",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 128,
+            "step": 4.5833550000000285,
+            "prediction": 1.2493650000000343
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "resnet18",
+            "backend": "cuda",
+            "precision": "bfloat16",
+            "batch": 128,
+            "step": 3.0096349999999803,
+            "prediction": 0.8501400000001013
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "resnet18",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 128,
+            "step": 4.905160000000069,
+            "prediction": 1.503099999999904
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "resnet18",
+            "backend": "vulkan",
+            "precision": "bfloat16",
+            "batch": 128,
+            "step": 3.333640000000014,
+            "prediction": 1.187960000000021
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "resnet18",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 128,
+            "step": 4.831854999999996,
+            "prediction": 1.6585299999998824
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "resnet18",
+            "backend": "webgpu",
+            "precision": "bfloat16",
+            "batch": 128,
+            "step": 5.217489999999816,
+            "prediction": 2.078005000000121
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "mobilenet-v3-small",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 128,
+            "step": 39.64655500000008,
+            "prediction": 9.508534999999393
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "mobilenet-v3-small",
+            "backend": "cuda",
+            "precision": "bfloat16",
+            "batch": 128,
+            "step": 33.8537599999996,
+            "prediction": 8.787689999999566
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "mobilenet-v3-small",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 128,
+            "step": 37.77155500000008,
+            "prediction": 9.185590000000229
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "mobilenet-v3-small",
+            "backend": "vulkan",
+            "precision": "bfloat16",
+            "batch": 128,
+            "step": 29.79655999999959,
+            "prediction": 7.753734999999869
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "mobilenet-v3-small",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 128,
+            "step": 40.97404000000097,
+            "prediction": 10.085940000000118
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "mobilenet-v3-small",
+            "backend": "webgpu",
+            "precision": "bfloat16",
+            "batch": 128,
+            "step": 45.516455000000136,
+            "prediction": 12.072384999999485
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "efficientnet-b0",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 64,
+            "step": 85.93516999999993,
+            "prediction": 21.80877000000037
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "efficientnet-b0",
+            "backend": "cuda",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 71.5116949999996,
+            "prediction": 18.000215000000026
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "efficientnet-b0",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 64,
+            "step": 80.89993499999983,
+            "prediction": 20.651499999999942
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "efficientnet-b0",
+            "backend": "vulkan",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 64.3218399999998,
+            "prediction": 16.045650000000023
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "efficientnet-b0",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 64,
+            "step": 85.59283500000019,
+            "prediction": 22.145145000000774
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "efficientnet-b0",
+            "backend": "webgpu",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 95.92224500000012,
+            "prediction": 25.187260000000244
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "bert-base",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 32,
+            "step": 183.17956499999855,
+            "prediction": 57.06977999999945
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "bert-base",
+            "backend": "cuda",
+            "precision": "bfloat16",
+            "batch": 32,
+            "step": 63.56384499999986,
+            "prediction": 18.30864500000025
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "bert-base",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 32,
+            "step": 179.44510000000008,
+            "prediction": 57.54871500000009
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "bert-base",
+            "backend": "vulkan",
+            "precision": "bfloat16",
+            "batch": 32,
+            "step": 65.24155000000027,
+            "prediction": 18.730609999998705
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "bert-base",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 32,
+            "step": 170.48729999999924,
+            "prediction": 55.38937999999907
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "bert-base",
+            "backend": "webgpu",
+            "precision": "bfloat16",
+            "batch": 32,
+            "step": 178.69725500000058,
+            "prediction": 60.18346500000043
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "convnext-tiny",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 64,
+            "step": 228.57727000000014,
+            "prediction": 59.89394999999786
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "convnext-tiny",
+            "backend": "cuda",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 160.6961100000015,
+            "prediction": 40.44174000000057
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "convnext-tiny",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 64,
+            "step": 198.97223500000254,
+            "prediction": 138.51905499999992
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "convnext-tiny",
+            "backend": "vulkan",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 122.61417000000365,
+            "prediction": 36.12083499999717
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "convnext-tiny",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 64,
+            "step": 198.9350000000035,
+            "prediction": 58.30466000000015
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "convnext-tiny",
+            "backend": "webgpu",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 212.23154000000213,
+            "prediction": 64.95235499999835
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "deit-tiny",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 128,
+            "step": 144.06110000000336,
+            "prediction": 49.023200000001815
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "deit-tiny",
+            "backend": "cuda",
+            "precision": "bfloat16",
+            "batch": 128,
+            "step": 73.3760249999992,
+            "prediction": 18.09206499999855
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "deit-tiny",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 128,
+            "step": 149.69790500000235,
+            "prediction": 87.94523499999778
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "deit-tiny",
+            "backend": "vulkan",
+            "precision": "bfloat16",
+            "batch": 128,
+            "step": 70.24562499999884,
+            "prediction": 16.66128000000026
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "deit-tiny",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 128,
+            "step": 132.50572500000126,
+            "prediction": 48.40795999999973
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "deit-tiny",
+            "backend": "webgpu",
+            "precision": "bfloat16",
+            "batch": 128,
+            "step": 149.56744499999914,
+            "prediction": 54.652364999998824
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "unet",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 16,
+            "step": 35.59254499999806,
+            "prediction": 11.428659999999217
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "unet",
+            "backend": "cuda",
+            "precision": "bfloat16",
+            "batch": 16,
+            "step": 13.34377000000095,
+            "prediction": 4.081750000000466
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "unet",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 16,
+            "step": 34.8961100000015,
+            "prediction": 11.016839999996591
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "unet",
+            "backend": "vulkan",
+            "precision": "bfloat16",
+            "batch": 16,
+            "step": 13.083459999994375,
+            "prediction": 4.070524999999907
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "unet",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 16,
+            "step": 35.39883499999996,
+            "prediction": 11.475664999999571
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "unet",
+            "backend": "webgpu",
+            "precision": "bfloat16",
+            "batch": 16,
+            "step": 36.152464999997754,
+            "prediction": 11.912705000001006
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "lstm",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 32,
+            "step": 5.479549999994925,
+            "prediction": 2.5866949999995996
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "lstm",
+            "backend": "cuda",
+            "precision": "bfloat16",
+            "batch": 32,
+            "step": 6.921809999999823,
+            "prediction": 2.8662150000047406
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "lstm",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 32,
+            "step": 7.930799999996088,
+            "prediction": 4.378375000000233
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "lstm",
+            "backend": "vulkan",
+            "precision": "bfloat16",
+            "batch": 32,
+            "step": 7.801085000002058,
+            "prediction": 3.811499999999069
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "lstm",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 32,
+            "step": 12.809145000000717,
+            "prediction": 8.387434999999822
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "lstm",
+            "backend": "webgpu",
+            "precision": "bfloat16",
+            "batch": 32,
+            "step": 13.198639999999433,
+            "prediction": 8.791024999995717
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gru",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 32,
+            "step": 5.584849999996368,
+            "prediction": 2.8828200000047217
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gru",
+            "backend": "cuda",
+            "precision": "bfloat16",
+            "batch": 32,
+            "step": 7.833869999996386,
+            "prediction": 3.5852050000044984
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gru",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 32,
+            "step": 8.497985000000336,
+            "prediction": 4.086520000000019
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gru",
+            "backend": "vulkan",
+            "precision": "bfloat16",
+            "batch": 32,
+            "step": 7.77385999999824,
+            "prediction": 4.2206349999993105
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gru",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 32,
+            "step": 12.460624999995343,
+            "prediction": 9.375755000003846
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gru",
+            "backend": "webgpu",
+            "precision": "bfloat16",
+            "batch": 32,
+            "step": 14.561920000007376,
+            "prediction": 10.772534999996424
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "tcn",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 32,
+            "step": 1.2114750000066123,
+            "prediction": 0.2160649999976158
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "tcn",
+            "backend": "cuda",
+            "precision": "bfloat16",
+            "batch": 32,
+            "step": 0.6722999999998137,
+            "prediction": 0.18571999999694527
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "tcn",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 32,
+            "step": 1.1647850000066682,
+            "prediction": 0.35735000000568107
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "tcn",
+            "backend": "vulkan",
+            "precision": "bfloat16",
+            "batch": 32,
+            "step": 0.655925000004936,
+            "prediction": 0.3578549999976531
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "tcn",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 32,
+            "step": 1.3648849999997765,
+            "prediction": 0.41831500000553207
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "tcn",
+            "backend": "webgpu",
+            "precision": "bfloat16",
+            "batch": 32,
+            "step": 1.4788799999980256,
+            "prediction": 0.6233649999951012
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gcn",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 1,
+            "step": 1.3169249999918975,
+            "prediction": 0.2845050000003539
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gcn",
+            "backend": "cuda",
+            "precision": "bfloat16",
+            "batch": 1,
+            "step": 1.2396150000044144,
+            "prediction": 0.2956499999971129
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gcn",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 1,
+            "step": 1.5173149999929592,
+            "prediction": 0.4416399999987334
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gcn",
+            "backend": "vulkan",
+            "precision": "bfloat16",
+            "batch": 1,
+            "step": 1.4374849999905563,
+            "prediction": 0.47257499999832364
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gcn",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 1,
+            "step": 2.2011049999971872,
+            "prediction": 0.49046000000089407
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gcn",
+            "backend": "webgpu",
+            "precision": "bfloat16",
+            "batch": 1,
+            "step": 2.146884999994654,
+            "prediction": 0.5753299999982119
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gat",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 1,
+            "step": 2.041800000006333,
+            "prediction": 0.46183500000042843
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gat",
+            "backend": "cuda",
+            "precision": "bfloat16",
+            "batch": 1,
+            "step": 1.9814350000000558,
+            "prediction": 0.4923150000046007
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gat",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 1,
+            "step": 2.4118199999909846,
+            "prediction": 0.800034999998752
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gat",
+            "backend": "vulkan",
+            "precision": "bfloat16",
+            "batch": 1,
+            "step": 2.327824999997392,
+            "prediction": 0.8328050000010989
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gat",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 1,
+            "step": 2.6612250000005586,
+            "prediction": 0.8838250000029803
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gat",
+            "backend": "webgpu",
+            "precision": "bfloat16",
+            "batch": 1,
+            "step": 2.7986750000040046,
+            "prediction": 0.9748099999967963
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "adult-mlp",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 256,
+            "step": 1.9148000000044703,
+            "prediction": 0.10256999999983236
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "adult-mlp",
+            "backend": "cuda",
+            "precision": "bfloat16",
+            "batch": 256,
+            "step": 1.8848349999985659,
+            "prediction": 0.16554999999934808
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "adult-mlp",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 256,
+            "step": 1.9523099999991245,
+            "prediction": 0.1722650000010617
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "adult-mlp",
+            "backend": "vulkan",
+            "precision": "bfloat16",
+            "batch": 256,
+            "step": 2.0515649999957533,
+            "prediction": 0.30238000000827014
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "adult-mlp",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 256,
+            "step": 2.2428749999962747,
+            "prediction": 0.2981549999909475
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "adult-mlp",
+            "backend": "webgpu",
+            "precision": "bfloat16",
+            "batch": 256,
+            "step": 2.2652699999976904,
+            "prediction": 0.4733950000023469
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "two-tower",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 512,
+            "step": 1.3185449999989942,
+            "prediction": 0.04900999999372289
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "two-tower",
+            "backend": "cuda",
+            "precision": "bfloat16",
+            "batch": 512,
+            "step": 1.293170000007376,
+            "prediction": 0.09513000000733882
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "two-tower",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 512,
+            "step": 1.379185000003781,
+            "prediction": 0.12493000000249595
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "two-tower",
+            "backend": "vulkan",
+            "precision": "bfloat16",
+            "batch": 512,
+            "step": 1.5175550000043585,
+            "prediction": 0.19139999999897556
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "two-tower",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 512,
+            "step": 1.5502100000041537,
+            "prediction": 0.2532800000044517
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "two-tower",
+            "backend": "webgpu",
+            "precision": "bfloat16",
+            "batch": 512,
+            "step": 1.6139099999913014,
+            "prediction": 0.3107199999969453
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "translator",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 64,
+            "step": 15.40770499999635,
+            "prediction": 3.9195599999977278
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "translator",
+            "backend": "cuda",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 8.650620000006166,
+            "prediction": 2.50023499999661
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "translator",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 64,
+            "step": 16.10589499999769,
+            "prediction": 4.852730000007432
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "translator",
+            "backend": "vulkan",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 9.587344999995548,
+            "prediction": 2.9647800000035205
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "translator",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 64,
+            "step": 17.571984999999405,
+            "prediction": 5.229700000002049
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "translator",
+            "backend": "webgpu",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 19.55884000000078,
+            "prediction": 7.400424999999814
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "dqn",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 64,
+            "step": 0.26962999999523163,
+            "prediction": 0.059149999998044225
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "dqn",
+            "backend": "cuda",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 0.2897499999962747,
+            "prediction": 0.10719500000122935
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "dqn",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 64,
+            "step": 0.3544899999978952,
+            "prediction": 0.16330500000622122
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "dqn",
+            "backend": "vulkan",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 0.3772750000003725,
+            "prediction": 0.19477999999653547
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "dqn",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 64,
+            "step": 0.4947950000059791,
+            "prediction": 0.2846550000016578
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "dqn",
+            "backend": "webgpu",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 0.5505550000001677,
+            "prediction": 0.46020499999867753
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "q-act",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 1,
+            "step": 0.08895500000799075,
+            "prediction": 0.04317499999888241
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "q-act",
+            "backend": "cuda",
+            "precision": "bfloat16",
+            "batch": 1,
+            "step": 0.10252999999793247,
+            "prediction": 0.05875500000547618
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "q-act",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 1,
+            "step": 0.1720600000000559,
+            "prediction": 0.1445300000021234
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "q-act",
+            "backend": "vulkan",
+            "precision": "bfloat16",
+            "batch": 1,
+            "step": 0.160820000001695,
+            "prediction": 0.12831000000005588
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "q-act",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 1,
+            "step": 0.2538749999948777,
+            "prediction": 0.23625499999616295
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "q-act",
+            "backend": "webgpu",
+            "precision": "bfloat16",
+            "batch": 1,
+            "step": 0.2856550000025891,
+            "prediction": 0.30801499999361115
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "ddpm",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 64,
+            "step": 200.76711999999824,
+            "prediction": 62.480610000004525
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "ddpm",
+            "backend": "cuda",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 88.16792499999283,
+            "prediction": 29.181225000007544
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "ddpm",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 64,
+            "step": 204.64619500000262,
+            "prediction": 66.09139999999897
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "ddpm",
+            "backend": "vulkan",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 88.25364500000141,
+            "prediction": 29.26704500000924
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "ddpm",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 64,
+            "step": 210.10556000000798,
+            "prediction": 66.86914000000107
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "ddpm",
+            "backend": "webgpu",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 212.09146499999332,
+            "prediction": 70.81205499999923
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gpt2",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 8,
+            "step": 135.92380500000436,
+            "prediction": 42.454275000002234
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gpt2",
+            "backend": "cuda",
+            "precision": "bfloat16",
+            "batch": 8,
+            "step": 46.69301999999443,
+            "prediction": 13.420640000002459
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gpt2",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 8,
+            "step": 134.93055500000483,
+            "prediction": 43.65031500000041
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gpt2",
+            "backend": "vulkan",
+            "precision": "bfloat16",
+            "batch": 8,
+            "step": 48.97912999999244,
+            "prediction": 14.5170999999973
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gpt2",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 8,
+            "step": 133.42070999999996,
+            "prediction": 42.06108499999391
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gpt2",
+            "backend": "webgpu",
+            "precision": "bfloat16",
+            "batch": 8,
+            "step": 138.75148500000358,
+            "prediction": 45.3342399999965
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "smollm-135m",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 8,
+            "step": 183.2992349999957,
+            "prediction": 59.96143500000471
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "smollm-135m",
+            "backend": "cuda",
+            "precision": "bfloat16",
+            "batch": 8,
+            "step": 66.90041000000201,
+            "prediction": 20.62440499999793
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "smollm-135m",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 8,
+            "step": 179.10298499999334,
+            "prediction": 61.42014500000514
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "smollm-135m",
+            "backend": "vulkan",
+            "precision": "bfloat16",
+            "batch": 8,
+            "step": 70.75675999999513,
+            "prediction": 23.15871000000043
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "smollm-135m",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 8,
+            "step": 173.56791499999818,
+            "prediction": 58.95199499999872
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "smollm-135m",
+            "backend": "webgpu",
+            "precision": "bfloat16",
+            "batch": 8,
+            "step": 182.2053450000123,
+            "prediction": 64.40154999999795
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "resnet18",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 128,
+            "step": 6.773209999664687,
+            "prediction": 2.6627899998857174
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "resnet18",
+            "device": "cuda",
+            "precision": "bfloat16",
+            "batch": 128,
+            "step": 9.487919999810401,
+            "prediction": 2.4983549999888055
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "mobilenet-v3-small",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 128,
+            "step": 34.68714499977068,
+            "prediction": 7.983450000028824
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "mobilenet-v3-small",
+            "device": "cuda",
+            "precision": "bfloat16",
+            "batch": 128,
+            "step": 29.155570000148145,
+            "prediction": 6.036920000042301
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "efficientnet-b0",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 64,
+            "step": 82.4298200001067,
+            "prediction": 20.002545000170358
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "efficientnet-b0",
+            "device": "cuda",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 58.25479999984964,
+            "prediction": 13.323605000186944
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "bert-base",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 32,
+            "step": 137.37054500015802,
+            "prediction": 44.26120999996783
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "bert-base",
+            "device": "cuda",
+            "precision": "bfloat16",
+            "batch": 32,
+            "step": 63.49082999950042,
+            "prediction": 18.81123999992269
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "convnext-tiny",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 64,
+            "step": 226.01899500004947,
+            "prediction": 56.60577499947976
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "convnext-tiny",
+            "device": "cuda",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 79.89243999982136,
+            "prediction": 25.630910000472795
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "deit-tiny",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 128,
+            "step": 114.40519499956281,
+            "prediction": 41.703119999874616
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "deit-tiny",
+            "device": "cuda",
+            "precision": "bfloat16",
+            "batch": 128,
+            "step": 53.07348999995156,
+            "prediction": 15.835324999352451
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "unet",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 16,
+            "step": 21.655544999521226,
+            "prediction": 6.429319999733707
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "unet",
+            "device": "cuda",
+            "precision": "bfloat16",
+            "batch": 16,
+            "step": 15.618749999703141,
+            "prediction": 4.111710000142921
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "lstm",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 32,
+            "step": 1.0962800006382167,
+            "prediction": 0.2738600000157021
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "lstm",
+            "device": "cuda",
+            "precision": "bfloat16",
+            "batch": 32,
+            "step": 1.565159999881871,
+            "prediction": 0.5796899997221772
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "gru",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 32,
+            "step": 1.1074349997215904,
+            "prediction": 0.23259000008692965
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "gru",
+            "device": "cuda",
+            "precision": "bfloat16",
+            "batch": 32,
+            "step": 1.457374999881722,
+            "prediction": 0.5372999999963213
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "tcn",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 32,
+            "step": 4.724150000402005,
+            "prediction": 0.8801700001640711
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "tcn",
+            "device": "cuda",
+            "precision": "bfloat16",
+            "batch": 32,
+            "step": 4.62735499968403,
+            "prediction": 1.3783850001345854
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "gcn",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 1,
+            "step": 1.473890000488609,
+            "prediction": 0.27897499967366457
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "gcn",
+            "device": "cuda",
+            "precision": "bfloat16",
+            "batch": 1,
+            "step": 1.587755000218749,
+            "prediction": 0.34574499950394966
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "gat",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 1,
+            "step": 2.7025449999200646,
+            "prediction": 0.7491800002753735
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "gat",
+            "device": "cuda",
+            "precision": "bfloat16",
+            "batch": 1,
+            "step": 2.9096550002577715,
+            "prediction": 0.8271499995316844
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "adult-mlp",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 256,
+            "step": 2.0309250001446344,
+            "prediction": 0.32004000022425316
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "adult-mlp",
+            "device": "cuda",
+            "precision": "bfloat16",
+            "batch": 256,
+            "step": 2.394829999684589,
+            "prediction": 0.4242850001901388
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "two-tower",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 512,
+            "step": 1.5437999994901475,
+            "prediction": 0.21297999992384575
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "two-tower",
+            "device": "cuda",
+            "precision": "bfloat16",
+            "batch": 512,
+            "step": 2.121284999884665,
+            "prediction": 0.33217499949387275
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "translator",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 64,
+            "step": 16.708569999900647,
+            "prediction": 4.798434999975143
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "translator",
+            "device": "cuda",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 20.41259000034188,
+            "prediction": 5.868375000136439
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "dqn",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 64,
+            "step": 1.417724999919301,
+            "prediction": 0.3166750000673346
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "dqn",
+            "device": "cuda",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 1.9025899993721396,
+            "prediction": 0.4174300003796816
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "q-act",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 1,
+            "step": 1.0525799996685237,
+            "prediction": 0.09338000018033199
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "q-act",
+            "device": "cuda",
+            "precision": "bfloat16",
+            "batch": 1,
+            "step": 1.3647350002429448,
+            "prediction": 0.18212499999208376
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "ddpm",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 64,
+            "step": 126.32520500046667,
+            "prediction": 51.6731499999878
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "ddpm",
+            "device": "cuda",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 87.60982000021613,
+            "prediction": 30.96488999944995
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "gpt2",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 8,
+            "step": 115.47520500025712,
+            "prediction": 35.47248999966541
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "gpt2",
+            "device": "cuda",
+            "precision": "bfloat16",
+            "batch": 8,
+            "step": 74.57274999978836,
+            "prediction": 20.845379999809666
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "smollm-135m",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 8,
+            "step": 156.95458999980474,
+            "prediction": 44.810380000126315
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "smollm-135m",
+            "device": "cuda",
+            "precision": "bfloat16",
+            "batch": 8,
+            "step": 104.67203500011237,
+            "prediction": 28.267994999623625
+        }
+    ]
+}

@@ -122,7 +122,7 @@ export function place(program, { canRun, hostCanRun = () => true, canStore, forc
 // value would have gone, and one fed on the device (a dataset's sample kept there) is not read
 // back to share its memory on the host and sent again: the reshape that drops a graph network's
 // batch of one did, 15.5 MB of Cora's features each step
-// (docs/plans/2026-12-21-zoo-gaps-and-float32.md, step 9). A program's passthroughs of
+// (docs/plans/done/2026-12-21-zoo-gaps-and-float32.md, step 9). A program's passthroughs of
 // passthroughs are one (a reshape of a reshape), or gone (stopGradient).
 function passthroughsOfInputs(program, location, forced) {
     const { values, instructions, fetches } = program;

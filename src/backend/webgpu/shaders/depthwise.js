@@ -8,7 +8,7 @@
 // invocation per kernel element adds its partial sums up in the order of the chunks and lanes, so
 // that the results are the same from run to run. The direct kernel gave each kernel element one
 // workgroup, which read the batch a position at a time, a channel at a time, far apart in memory:
-// 78% of ConvNeXt-Tiny's training step on "cuda" (docs/plans/2026-12-21-zoo-gaps-and-float32.md).
+// 78% of ConvNeXt-Tiny's training step on "cuda" (docs/plans/done/2026-12-21-zoo-gaps-and-float32.md).
 
 import { convolutionGeometry } from "../../gpu/geometry.js";
 import { BYTES, perElement, shaderFor, usesOf, ZERO } from "../wgsl/index.js";

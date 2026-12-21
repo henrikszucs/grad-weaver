@@ -59,7 +59,7 @@ export function sliceShader(node, target) {
 
 // The inputs of a concat one dispatch copies, at most: with the result, the 8 storage buffers a
 // shader stage has on any WebGPU device. A recurrent layer's 200 steps joined took 200 dispatches,
-// a fifth of the 1,000 that a training step of 3,424 spent joining (docs/plans/2026-12-21-zoo-gaps-and-float32.md).
+// a fifth of the 1,000 that a training step of 3,424 spent joining (docs/plans/done/2026-12-21-zoo-gaps-and-float32.md).
 const JOINED = 7;
 
 // Copies some inputs of a concat (`parts`: { input, offset }, where each starts along the axis)

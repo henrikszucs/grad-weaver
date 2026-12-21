@@ -7,7 +7,7 @@
 // neighbours of each row: work that grows with the indices. A pass that gave each row an
 // invocation reading every index made them before, work of the rows times the indices (Cora's
 // 2,708 nodes and 13,264 edges: 90% of a graph network's training step on "cuda",
-// docs/plans/2026-12-21-zoo-gaps-and-float32.md). A block of positions counts and ranks its
+// docs/plans/done/2026-12-21-zoo-gaps-and-float32.md). A block of positions counts and ranks its
 // digits by reading them from workgroup memory, without atomics: the lists are the same each run.
 
 import { sizeOf } from "../../../core/graph/shape.js";

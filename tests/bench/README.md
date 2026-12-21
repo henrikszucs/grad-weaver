@@ -1062,7 +1062,7 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 
 ### Depthwise convolutions, 2026-12-21
 
-`2026-12-21-zoo-depthwise.json` (`zoo/zoo.mjs convnext-tiny efficientnet-b0 mobilenet-v3-small --backends cuda,vulkan,webgpu`), [the zoo's gaps and float32](../../docs/plans/2026-12-21-zoo-gaps-and-float32.md), step 3: a depthwise convolution's kernel gradient as partial sums (`shaders/depthwise.js`), on the machine above. A training step in milliseconds (a prediction after the slash):
+`2026-12-21-zoo-depthwise.json` (`zoo/zoo.mjs convnext-tiny efficientnet-b0 mobilenet-v3-small --backends cuda,vulkan,webgpu`), [the zoo's gaps and float32](../../docs/plans/done/2026-12-21-zoo-gaps-and-float32.md), step 3: a depthwise convolution's kernel gradient as partial sums (`shaders/depthwise.js`), on the machine above. A training step in milliseconds (a prediction after the slash):
 
 | | ConvNeXt-Tiny, batch 64 | EfficientNet-B0, batch 64 | MobileNetV3-Small, batch 128 |
 | --- | ---: | ---: | ---: |
@@ -1080,7 +1080,7 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 
 ### Recurrent layers, 2026-12-21
 
-`2026-12-21-zoo-recurrent.json` (`zoo/zoo.mjs lstm gru --backends cuda,vulkan,webgpu`), [the zoo's gaps and float32](../../docs/plans/2026-12-21-zoo-gaps-and-float32.md), step 5: a concat of many inputs joins 7 a dispatch, where it took one each. Windows of 200 hours of Beijing's PM2.5, batch 32, a training step in milliseconds (a prediction after the slash):
+`2026-12-21-zoo-recurrent.json` (`zoo/zoo.mjs lstm gru --backends cuda,vulkan,webgpu`), [the zoo's gaps and float32](../../docs/plans/done/2026-12-21-zoo-gaps-and-float32.md), step 5: a concat of many inputs joins 7 a dispatch, where it took one each. Windows of 200 hours of Beijing's PM2.5, batch 32, a training step in milliseconds (a prediction after the slash):
 
 | | LSTM | GRU |
 | --- | ---: | ---: |
@@ -1095,7 +1095,7 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 
 - 15 to 30% faster than on 2026-12-20 (the LSTM's float32 step 6.75 ms on `"cuda"`, 11.18 on `"vulkan"`, 15.68 on `"webgpu"`), still 4 to 6 times cuDNN's on the desktop backends: a step is 2,653 dispatches (the GRU's 3,068), nearly all under 5 µs, a dozen a time step, where cuDNN's are few.
 
-`2026-12-21-zoo-convolutions.json` (`zoo/zoo.mjs resnet18 unet ddpm tcn --backends cuda,vulkan,webgpu --precisions float32`), [the zoo's gaps and float32](../../docs/plans/2026-12-21-zoo-gaps-and-float32.md), step 7: the tiled convolutions' loads, a 1 × 1 kernel of stride 1 read as a matrix, the others unfolded with one division a level, and no bounds checked where the tiles end where the sizes do. A training step in milliseconds (a prediction after the slash), float32:
+`2026-12-21-zoo-convolutions.json` (`zoo/zoo.mjs resnet18 unet ddpm tcn --backends cuda,vulkan,webgpu --precisions float32`), [the zoo's gaps and float32](../../docs/plans/done/2026-12-21-zoo-gaps-and-float32.md), step 7: the tiled convolutions' loads, a 1 × 1 kernel of stride 1 read as a matrix, the others unfolded with one division a level, and no bounds checked where the tiles end where the sizes do. A training step in milliseconds (a prediction after the slash), float32:
 
 | | ResNet-18 | U-Net | DDPM's U-Net | TCN |
 | --- | ---: | ---: | ---: | ---: |
@@ -1107,7 +1107,7 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 - Since the zoo's baselines (`2026-12-20-zoo.json`, `-unet.json`, `2026-12-21-zoo-ddpm.json`; step 2's fix of `"cuda"` is among the changes): ResNet-18's step 12 to 19% faster, the U-Net's 11 to 17%, DDPM's U-Net's 10 to 23%. The U-Nets still take 1.6 to 1.7 times PyTorch's time, three quarters of their GPU time in the tiled 3 × 3 convolutions (`zoo/zoo-kernels.mjs unet ddpm --backends vulkan`), where cuDNN runs Winograd's. `"vulkan"`'s prediction of DDPM's U-Net caught a slow phase of NVIDIA's driver (64 to 68 ms on the others).
 - ResNet-50, batch 16 (`large/large-clock.mjs resnet50 --precision none` beside `large/large_reference.py --precision float32`, the same hour): a float32 training step 43.4 ms on `"cuda"` and 42.8 on `"vulkan"` (49.0 and 47.5 before the step), PyTorch's 44.3; a prediction 12.6 ms on both, PyTorch's 14.7.
 
-`2026-12-21-zoo-graphs.json` (`zoo/zoo.mjs gcn gat --backends cuda,vulkan,webgpu`), [the zoo's gaps and float32](../../docs/plans/2026-12-21-zoo-gaps-and-float32.md), steps 4 and 9: the sums by index on a radix sort's lists, a batch of one sample on the host not copied, and a fed input's `reshape` run on the GPU where all that reads it is. The graph networks of `2026-12-20-zoo-graphs.json`, milliseconds a training step / a prediction:
+`2026-12-21-zoo-graphs.json` (`zoo/zoo.mjs gcn gat --backends cuda,vulkan,webgpu`), [the zoo's gaps and float32](../../docs/plans/done/2026-12-21-zoo-gaps-and-float32.md), steps 4 and 9: the sums by index on a radix sort's lists, a batch of one sample on the host not copied, and a fed input's `reshape` run on the GPU where all that reads it is. The graph networks of `2026-12-20-zoo-graphs.json`, milliseconds a training step / a prediction:
 
 | | GCN | GAT |
 | --- | ---: | ---: |
@@ -1121,3 +1121,32 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 | PyTorch (CUDA), bfloat16 | 1.64 / 0.36 | 3.03 / 0.88 |
 
 - From 5 to 8 times PyTorch's time (2026-12-20) to as fast or faster on the desktop backends: the sums by index took 89% of the GCN's step, then the step was its one sample's, all of Cora's 15.5 MB of features, copied to stack a batch of it, and read back and sent again where it was kept on the GPU. On `"vulkan"` a step takes 2 to 3 times its kernels' GPU time (0.54 and 1.28 ms, `zoo/zoo-kernels.mjs`): most of its 73 and 195 dispatches run under 5 µs, and the barriers between them are the rest.
+
+### The zoo's gaps measured again, 2026-12-21
+
+`2026-12-21-zoo-gaps.json` (`zoo/zoo.mjs --backends cuda,vulkan,webgpu`), [the zoo's gaps and float32](../../docs/plans/done/2026-12-21-zoo-gaps-and-float32.md), step 10: every network of the zoo on the GPU backends in both precisions, beside PyTorch on CUDA the same hour (NVIDIA's driver 621.01, Node 26.13, PyTorch 2.14.1), at commit `feeaa4ac`. Milliseconds a training step (the predictions are in the file):
+
+| | float32: `"cuda"` | `"vulkan"` | `"webgpu"` | PyTorch | bfloat16: `"cuda"` | `"vulkan"` | `"webgpu"` | PyTorch |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| ResNet-18 | 4.58 | 4.91 | 4.83 | 6.77 | 3.01 | 3.33 | 5.22 | 9.49 |
+| MobileNetV3-Small | 39.6 | 37.8 | 41.0 | 34.7 | 33.9 | 29.8 | 45.5 | 29.2 |
+| EfficientNet-B0 | 85.9 | 80.9 | 85.6 | 82.4 | 71.5 | 64.3 | 95.9 | 58.3 |
+| BERT-base | 183.2 | 179.4 | 170.5 | 137.4 | 63.6 | 65.2 | 178.7 | 63.5 |
+| ConvNeXt-Tiny | 228.6 | 199.0 | 198.9 | 226.0 | 160.7 | 122.6 | 212.2 | 79.9 |
+| DeiT-tiny | 144.1 | 149.7 | 132.5 | 114.4 | 73.4 | 70.2 | 149.6 | 53.1 |
+| the U-Net | 35.6 | 34.9 | 35.4 | 21.7 | 13.3 | 13.1 | 36.2 | 15.6 |
+| the LSTM | 5.48 | 7.93 | 12.8 | 1.10 | 6.92 | 7.80 | 13.2 | 1.57 |
+| the GRU | 5.58 | 8.50 | 12.5 | 1.11 | 7.83 | 7.77 | 14.6 | 1.46 |
+| the TCN | 1.21 | 1.16 | 1.36 | 4.72 | 0.67 | 0.66 | 1.48 | 4.63 |
+| the GCN | 1.32 | 1.52 | 2.20 | 1.47 | 1.24 | 1.44 | 2.15 | 1.59 |
+| the GAT | 2.04 | 2.41 | 2.66 | 2.70 | 1.98 | 2.33 | 2.80 | 2.91 |
+| the MLP of a table | 1.91 | 1.95 | 2.24 | 2.03 | 1.88 | 2.05 | 2.27 | 2.39 |
+| the two towers | 1.32 | 1.38 | 1.55 | 1.54 | 1.29 | 1.52 | 1.61 | 2.12 |
+| the translator | 15.4 | 16.1 | 17.6 | 16.7 | 8.65 | 9.59 | 19.6 | 20.4 |
+| DQN's learning step | 0.27 | 0.35 | 0.49 | 1.42 | 0.29 | 0.38 | 0.55 | 1.90 |
+| DQN's Q-network acting | 0.09 | 0.17 | 0.25 | 1.05 | 0.10 | 0.16 | 0.29 | 1.36 |
+| DDPM's U-Net | 200.8 | 204.6 | 210.1 | 126.3 | 88.2 | 88.3 | 212.1 | 87.6 |
+| GPT-2 small | 135.9 | 134.9 | 133.4 | 115.5 | 46.7 | 49.0 | 138.8 | 74.6 |
+| SmolLM-135M | 183.3 | 179.1 | 173.6 | 157.0 | 66.9 | 70.8 | 182.2 | 104.7 |
+
+- Beside the zoo's first measurement (2026-12-20, the plan's [where it stood](../../docs/plans/done/2026-12-21-zoo-gaps-and-float32.md#where-it-stands)), as a multiple of PyTorch's time on the faster of `"cuda"` and `"vulkan"`: the graph networks from about 6 to 0.68 to 0.89, the depthwise ones from 3.3 to 4.4 to 0.88 to 1.10 (ConvNeXt in bfloat16 7.3 to 1.53), the U-Nets in float32 from 1.8 and 2.0 to 1.6; the transformers and the recurrent layers about as they were. The large networks are in the goal table of [faster than PyTorch](../../docs/plans/2026-12-16-faster-than-pytorch.md#goal): ResNet-50 faster than PyTorch in both precisions on both backends, GPT-2 small in bfloat16 within 1% on `"cuda"`.
