@@ -435,12 +435,65 @@ add("convolutions with dilations, groups and pads: the direct kernels take all t
             };
             await compare(target, graph, { fetches }, feeds, { "tolerance": 1e-4, kernels });
             if (groups > 1) {
-                // A grouped convolution runs directly, conv2dBias too.
+                // A grouped convolution runs directly, conv2dBias too; but where no kernel is
+                // forced, a depthwise one's kernel gradient takes partial sums (shaders/depthwise.js).
+                const depthwise = inChannels === groups && Object.keys(kernels).length === 0;
                 const plan = kernelsOf(target, graph, { fetches }, batch, kernels).nodes.map((node) => node.kernel).filter((name) => name.includes(".conv2d"));
-                check(plan.length === 4 && plan.every((name) => name.endsWith(".direct")), `grouped: ${plan.join(", ")}`);
+                const expected = (name) => (depthwise && name.includes(".conv2dKernelGradient.") ? ".depthwise" : ".direct");
+                check(plan.length === 4 && plan.every((name) => name.endsWith(expected(name))), `grouped: ${plan.join(", ")}`);
             }
         }
     }
+});
+
+add("a depthwise convolution's kernel gradient as partial sums: strides, dilations, pads, multipliers, taps up to 7 x 7, channels in blocks, positions in chunks", async ({ device, plain }) => {
+    const random = new Random(20, "depthwise");
+    const values = (count) => Array.from({ "length": count }, () => random.normal());
+    const geometries = [
+        // height, width, kernel height and width, channels, their multiplier, then strides,
+        // padding, dilations and pads
+        [12, 10, 3, 3, 6, 1, [1, 1], "same", [1, 1], null],
+        // Channels in two blocks (32 and 8), 49 taps.
+        [15, 17, 7, 7, 40, 1, [1, 1], "same", [1, 1], null],
+        [16, 16, 5, 5, 8, 2, [2, 2], "valid", [1, 1], null],
+        [11, 13, 3, 3, 12, 1, [2, 1], "valid", [2, 2], [1, 2, 0, 3]],
+        // Many positions of few channels: several chunks, and lanes of a workgroup each.
+        [40, 40, 3, 3, 3, 1, [1, 1], "same", [1, 1], null]
+    ];
+    const depthwise = { "conv2dKernelGradient": gpuKernel("conv2dKernelGradient.depthwise") };
+    for (const [height, width, kernelHeight, kernelWidth, channels, multiplier, ...settings] of geometries) {
+        const outChannels = channels * multiplier;
+        const [strides, padding, dilations, pads] = settings;
+        for (const [target, kernels] of [[device, depthwise], [device, {}], [plain, {}]]) {
+            const { graph, ops } = newGraph();
+            const x = ops.input("x", [BATCH, height, width, channels]);
+            const kernel = ops.input("kernel", [kernelHeight, kernelWidth, 1, outChannels]);
+            const result = ops.conv2d(x, kernel, strides, padding, dilations, channels, pads);
+            const gradient = ops.input("gradient", result.shape);
+            const size = [kernelHeight, kernelWidth];
+            const fetches = [
+                ops.conv2dKernelGradient(x, gradient, size, strides, padding, dilations, channels, pads),
+                ops.conv2dKernelGradient(ops.cast(x, "float16"), ops.cast(gradient, "float16"), size, strides, padding, dilations, channels, pads)
+            ];
+            const batch = 2;
+            const resultShape = [batch, ...result.shape.slice(1)];
+            await compare(target, graph, { fetches }, {
+                "x": [values(batch * height * width * channels), [batch, height, width, channels]],
+                "kernel": [values(kernelHeight * kernelWidth * outChannels), [kernelHeight, kernelWidth, 1, outChannels]],
+                "gradient": [values(resultShape.reduce((a, b) => a * b, 1)), resultShape]
+            }, { "tolerance": (dtype) => (dtype === "float16" ? 1e-2 : 1e-4), kernels });
+            if (target === device && Object.keys(kernels).length === 0) {
+                const plan = kernelsOf(target, graph, { fetches }, batch).nodes.map((node) => node.kernel).filter((name) => name.includes(".conv2dKernelGradient"));
+                check(plan.length === 2 && plan.every((name) => name.endsWith(".depthwise")), `chosen: ${plan.join(", ")}`);
+            }
+        }
+    }
+    // More than 64 taps, whose sums would not fit registers, stay with the direct kernel.
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 12, 12, 4]);
+    const gradient = ops.input("gradient", [BATCH, 12, 12, 4]);
+    const plan = kernelsOf(device, graph, { "fetches": [ops.conv2dKernelGradient(x, gradient, [9, 9], [1, 1], "same", [1, 1], 4, null)] }, 2).nodes.map((node) => node.kernel);
+    check(plan.some((name) => name.endsWith(".conv2dKernelGradient.direct")), `9 x 9 taps: ${plan.join(", ")}`);
 });
 
 add("tiled products with blocks of several results per invocation: matmul, dense, quantizedMatmul, the convolutions", async ({ device }) => {

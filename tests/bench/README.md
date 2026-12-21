@@ -1059,3 +1059,21 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 
 - In bfloat16 `"cuda"` and `"vulkan"` train at PyTorch's pace and predict 1.1 times as fast; in float32 they take 2.0 to 2.2 times as long, the float32 convolutions. `"vulkan"`'s float32 prediction met NVIDIA's Vulkan driver's slow phases.
 - On the CPU (8 threads, batch 2), `"wasm"` takes 1,159 ms a step against PyTorch's 213.
+
+### Depthwise convolutions, 2026-12-21
+
+`2026-12-21-zoo-depthwise.json` (`zoo/zoo.mjs convnext-tiny efficientnet-b0 mobilenet-v3-small --backends cuda,vulkan,webgpu`), [the zoo's gaps and float32](../../docs/plans/2026-12-21-zoo-gaps-and-float32.md), step 3: a depthwise convolution's kernel gradient as partial sums (`shaders/depthwise.js`), on the machine above. A training step in milliseconds (a prediction after the slash):
+
+| | ConvNeXt-Tiny, batch 64 | EfficientNet-B0, batch 64 | MobileNetV3-Small, batch 128 |
+| --- | ---: | ---: | ---: |
+| `"cuda"`, float32 | 233.0 / 61.8 | 88.6 / 22.2 | 40.4 / 9.6 |
+| `"vulkan"`, float32 | 202.5 / 60.3 | 82.1 / 21.4 | 38.2 / 9.5 |
+| `"webgpu"` in Node, float32 | 210.8 / 63.2 | 87.9 / 23.0 | 41.6 / 10.4 |
+| PyTorch (CUDA), float32 | 225.6 / 56.6 | 82.5 / 20.0 | 34.7 / 8.0 |
+| `"cuda"`, bfloat16 | 160.4 / 40.3 | 71.9 / 18.0 | 33.5 / 8.6 |
+| `"vulkan"`, bfloat16 | 124.2 / 36.1 | 64.4 / 16.2 | 29.9 / 7.9 |
+| `"webgpu"` in Node, bfloat16 | 220.8 / 68.1 | 98.2 / 26.0 | 46.2 / 12.4 |
+| PyTorch (CUDA), bfloat16 | 79.9 / 25.6 | 58.3 / 13.4 | 29.2 / 6.1 |
+
+- In float32 the three train at PyTorch's pace: `"vulkan"` 0.91 to 1.11 times its speed, `"cuda"` 0.86 to 0.97, `"webgpu"` 0.83 to 1.07; on 2026-12-20 they took 3.3 to 4.4 times as long. In bfloat16 `"vulkan"` reaches 0.91 and 0.97 of PyTorch's speed with EfficientNet and MobileNet (from 0.30 and 0.43), ConvNeXt 0.64 (from 0.14).
+- What waits now: ConvNeXt's layer normalizations' gradient (`normalizeGrad.groups`, 29 ms of its bfloat16 step's 163 of GPU on `"cuda"`) and its MLP's products; EfficientNet's and MobileNet's many small element-wise kernels (36 to 46% of their GPU time, `tests/bench/zoo/zoo-kernels.mjs`).

@@ -4,7 +4,7 @@
 // passesKernel(op, build, options) and shaderKernel(op, shader, options), as helpers.js's are,
 // and its name before theirs ("webgpu.matmul.tiled"). Their order is the order of registration.
 
-import { argMaxPasses, attentionGradPasses, attentionPasses, broadcastShader, classValueShader, concatPasses, conv2dKernelGradientShader, conv2dKernelGradientTiledPasses, conv2dShader, conv2dTransposeShader, convPhasesPasses, convPhasesTake, convSplitPasses, convSplitPays, convTiledShader, cumulativeSumPasses, gatherRowsShader, indexAddListedPasses, indexAddListsPay, indexAddShader, indexSelectShader, logSumExpRowsShader, logSumExpSharedPays, logSumExpSharedShader, matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays, maxPoolGradPasses, maxPoolShader, normalizeGradPasses, normalizePasses, randomUniformShader, reduceMaxGradShader, reducePasses, reduceSplitPasses, resampleShader, scatterAddListedPasses, scatterAddListsPay, scatterAddShader, sliceShader, softmaxRowsPasses, softmaxSharedPays, softmaxSharedShader, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
+import { argMaxPasses, attentionGradPasses, attentionPasses, broadcastShader, classValueShader, concatPasses, conv2dKernelGradientShader, conv2dKernelGradientTiledPasses, conv2dShader, conv2dTransposeShader, convPhasesPasses, convPhasesTake, convSplitPasses, convSplitPays, convTiledShader, cumulativeSumPasses, depthwiseKernelGradientPasses, depthwiseTakes, gatherRowsShader, indexAddListedPasses, indexAddListsPay, indexAddShader, indexSelectShader, logSumExpRowsShader, logSumExpSharedPays, logSumExpSharedShader, matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays, maxPoolGradPasses, maxPoolShader, normalizeGradPasses, normalizePasses, randomUniformShader, reduceMaxGradShader, reducePasses, reduceSplitPasses, resampleShader, scatterAddListedPasses, scatterAddListsPay, scatterAddShader, sliceShader, softmaxRowsPasses, softmaxSharedPays, softmaxSharedShader, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
 
 // reduceWidened (ops/definitions/composite/reduce.js) as the reduction it widens, whose passes read
 // x in its own dtype: variance's groups, or the split or the generated sum.
@@ -69,6 +69,13 @@ export function shaderKernels({ backend, passesKernel, shaderKernel }) {
     });
     add({ "name": `${backend}.conv2d.direct`, ...shaderKernel("conv2d", conv2dShader) });
     add({ "name": `${backend}.conv2dTranspose.direct`, ...shaderKernel("conv2dTranspose", conv2dTransposeShader) });
+    // A depthwise convolution's kernel gradient: partial sums of every tap over chunks of the
+    // positions, then added up (shaders/depthwise.js); a grouped one of more channels a group directly.
+    add({
+        "name": `${backend}.conv2dKernelGradient.depthwise`,
+        ...passesKernel("conv2dKernelGradient", depthwiseKernelGradientPasses, { "cost": () => 0.5 }),
+        "supports": depthwiseTakes
+    });
     add({ "name": `${backend}.conv2dKernelGradient.direct`, ...shaderKernel("conv2dKernelGradient", conv2dKernelGradientShader) });
     add({ "name": `${backend}.transpose.generated`, ...shaderKernel("transpose", transposeShader) });
     add({ "name": `${backend}.broadcastTo.generated`, ...shaderKernel("broadcastTo", broadcastShader) });

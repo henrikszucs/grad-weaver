@@ -1,0 +1,269 @@
+{
+    "date": "2026-12-21T11:21:58.743Z",
+    "options": {
+        "names": [
+            "convnext-tiny",
+            "efficientnet-b0",
+            "mobilenet-v3-small"
+        ],
+        "backends": [
+            "cuda",
+            "vulkan",
+            "webgpu"
+        ],
+        "precisions": [
+            "float32",
+            "bfloat16"
+        ],
+        "batches": 20,
+        "runs": 3,
+        "warmUp": 8,
+        "threads": 8,
+        "frameworks": [
+            "gradweaver",
+            "pytorch"
+        ]
+    },
+    "results": [
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "convnext-tiny",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 64,
+            "step": 232.96533500000004,
+            "prediction": 61.78400000000001
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "convnext-tiny",
+            "backend": "cuda",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 160.35103499999968,
+            "prediction": 40.255374999999916
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "convnext-tiny",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 64,
+            "step": 202.5471749999997,
+            "prediction": 60.280294999999754
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "convnext-tiny",
+            "backend": "vulkan",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 124.24370999999955,
+            "prediction": 36.09287500000064
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "convnext-tiny",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 64,
+            "step": 210.841115,
+            "prediction": 63.221749999999886
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "convnext-tiny",
+            "backend": "webgpu",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 220.76999499999948,
+            "prediction": 68.14791499999993
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "efficientnet-b0",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 64,
+            "step": 88.62278499999957,
+            "prediction": 22.240580000000772
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "efficientnet-b0",
+            "backend": "cuda",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 71.85472499999887,
+            "prediction": 18.035965000001305
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "efficientnet-b0",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 64,
+            "step": 82.07945999999939,
+            "prediction": 21.386014999999315
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "efficientnet-b0",
+            "backend": "vulkan",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 64.37120500000019,
+            "prediction": 16.20353999999934
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "efficientnet-b0",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 64,
+            "step": 87.92753500000109,
+            "prediction": 22.957495000000925
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "efficientnet-b0",
+            "backend": "webgpu",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 98.21210500000161,
+            "prediction": 25.96051499999885
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "mobilenet-v3-small",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 128,
+            "step": 40.44204000000027,
+            "prediction": 9.559184999999706
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "mobilenet-v3-small",
+            "backend": "cuda",
+            "precision": "bfloat16",
+            "batch": 128,
+            "step": 33.46630000000005,
+            "prediction": 8.647065000000293
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "mobilenet-v3-small",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 128,
+            "step": 38.200760000001175,
+            "prediction": 9.49322000000102
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "mobilenet-v3-small",
+            "backend": "vulkan",
+            "precision": "bfloat16",
+            "batch": 128,
+            "step": 29.93913500000199,
+            "prediction": 7.932454999999027
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "mobilenet-v3-small",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 128,
+            "step": 41.61933500000159,
+            "prediction": 10.408520000000134
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "mobilenet-v3-small",
+            "backend": "webgpu",
+            "precision": "bfloat16",
+            "batch": 128,
+            "step": 46.16866999999911,
+            "prediction": 12.39363000000012
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "convnext-tiny",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 64,
+            "step": 225.60970499980613,
+            "prediction": 56.644860000233166
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "convnext-tiny",
+            "device": "cuda",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 79.92528999966453,
+            "prediction": 25.63109499969869
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "efficientnet-b0",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 64,
+            "step": 82.49398499974632,
+            "prediction": 19.998314999975264
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "efficientnet-b0",
+            "device": "cuda",
+            "precision": "bfloat16",
+            "batch": 64,
+            "step": 58.27484500041464,
+            "prediction": 13.417275000392692
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "mobilenet-v3-small",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 128,
+            "step": 34.68146999948658,
+            "prediction": 7.999275000474881
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "mobilenet-v3-small",
+            "device": "cuda",
+            "precision": "bfloat16",
+            "batch": 128,
+            "step": 29.168419999768957,
+            "prediction": 6.062380000366829
+        }
+    ]
+}
