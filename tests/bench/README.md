@@ -1150,3 +1150,19 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 | SmolLM-135M | 183.3 | 179.1 | 173.6 | 157.0 | 66.9 | 70.8 | 182.2 | 104.7 |
 
 - Beside the zoo's first measurement (2026-12-20, the plan's [where it stood](../../docs/plans/done/2026-12-21-zoo-gaps-and-float32.md#where-it-stands)), as a multiple of PyTorch's time on the faster of `"cuda"` and `"vulkan"`: the graph networks from about 6 to 0.68 to 0.89, the depthwise ones from 3.3 to 4.4 to 0.88 to 1.10 (ConvNeXt in bfloat16 7.3 to 1.53), the U-Nets in float32 from 1.8 and 2.0 to 1.6; the transformers and the recurrent layers about as they were. The large networks are in the goal table of [faster than PyTorch](../../docs/plans/2026-12-16-faster-than-pytorch.md#goal): ResNet-50 faster than PyTorch in both precisions on both backends, GPT-2 small in bfloat16 within 1% on `"cuda"`.
+
+### Float32 products and attention, 2026-12-21
+
+`2026-12-21-zoo-float32.json` (`zoo/zoo.mjs bert-base deit-tiny gpt2 smollm-135m translator --backends cuda,vulkan --precisions float32`), [float32 products and attention](../../docs/plans/done/2026-12-21-float32-products-and-attention.md), step 6: the zoo's transformers in float32 on `"cuda"` and `"vulkan"`, beside PyTorch on CUDA the same hour (TF32 off; NVIDIA's driver 621.01, Node 26.13, PyTorch 2.14.1), at commit `559ab4f7`: after the products' blocks of 8 × 8 and 8 × 4 (steps 2 and 3) and float32 attention and its gradient by tiles (steps 4 and 5). `"webgpu"` and bfloat16 are as in `2026-12-21-zoo-gaps.json`: those steps changed neither. Milliseconds a training step (the predictions are in the file), and the change since that file:
+
+| | `"cuda"` | `"vulkan"` | PyTorch | `"cuda"` since | `"vulkan"` since |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| BERT-base | 160.6 | 164.6 | 137.0 | -12% | -8% |
+| DeiT-tiny | 147.6 | 150.8 | 113.7 | +2% | +1% |
+| GPT-2 small (256 tokens) | 128.9 | 132.1 | 115.9 | -5% | -2% |
+| SmolLM-135M | 177.1 | 171.5 | 157.5 | -3% | -4% |
+| the translator | 14.3 | 14.4 | 16.4 | -7% | -10% |
+
+- The translator, whose heads of 32 numbers take attention by tiles, trains faster than PyTorch. The other four have heads of 64 at 128 to 256 tokens, where attention is its decomposition (`fusesWell()`), and gain only what the products' blocks give. Kept whole there (an experiment, not committed: the plan's open question 5), their steps took 2 to 9% less on `"cuda"` and `"vulkan"`, and 2 to 7% more on `"webgpu"`.
+- BERT-base's prediction on `"vulkan"` in the file (217.2 ms) caught NVIDIA's driver's slow phase: 56.8 ms timed alone right after.
+- GPT-2 small at 1,024 tokens, batch 4 (`large/large-clock.mjs gpt2 --backends cuda --precision none` beside `large/large_reference.py --networks gpt2 --devices cuda --precision float32`, with and without `--guide`): a training step 246.1 ms on `"cuda"` (327.6 at the plan's start), PyTorch's 204.1 with its guide's fused AdamW and 212.5 without; a prediction 75.0 ms (89.5), PyTorch's 66.1. `large/large.mjs`: a step 248.5 ms on `"vulkan"` (312.2) and 248.8 on `"cuda"`. `large/large-profile.mjs gpt2 --backend cuda`: of the step's 249.8 ms of GPU, the products 171.8 (17.7 TFLOPS), attention 45.4 (its gradient 38.1, its forward 7.4; 107 at the plan's start).

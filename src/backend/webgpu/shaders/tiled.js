@@ -8,7 +8,8 @@ import { blockingOf, TILE } from "./blocks.js";
 // A block of 8 x 8 asks for two workgroups a multiprocessor, which "cuda" tells ptxas (in 128
 // registers, where it took 130 and one fitted): GPT-2's float32 products of such blocks took 8 to
 // 12% less time; "vulkan" and "webgpu" have no say, and asked of every kernel it made the products
-// of 4 x 4 and the split ones 7 to 19% slower (docs/plans/2026-12-21-float32-products-and-attention.md, step 2).
+// of 4 x 4 and the split ones 7 to 19% slower
+// (docs/plans/done/2026-12-21-float32-products-and-attention.md, step 2).
 const OCCUPANCY = 2;
 
 /**

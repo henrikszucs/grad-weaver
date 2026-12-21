@@ -52,7 +52,7 @@ export function blockingOf(M, N, layers, workgroups, largest = 4, K = 0) {
     // convolutions, sums of 64 to 4,608 terms, 2 to 5% slower with as many as 4 x 4 needs). Over
     // longer ones it pays with as many: GPT-2's weights' gradients, sums of 4,096 terms into
     // 768 x 3,072, took 18% less time on "vulkan" and "cuda" (2026-12-21,
-    // docs/plans/2026-12-21-float32-products-and-attention.md, step 2).
+    // docs/plans/done/2026-12-21-float32-products-and-attention.md, step 2).
     const enough = (blocks) => tileCount(M, N, blocks) * layers >= workgroups * (blocks.rows === 8 && K < LONG_SUM ? 4 : 1);
     return sizes.find(enough) ?? sizes.at(-1);
 }
