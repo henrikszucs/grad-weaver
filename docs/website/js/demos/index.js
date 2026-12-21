@@ -4,7 +4,8 @@
 // router calls when the page is left. What they download (the library in lib/, the data and
 // weights in demos/) is kept for offline use once fetched; the modules are in PRECACHE.
 //
-// A demo's page asks before it loads anything (`ask`, with what it downloads, `download`), and
+// A demo's page asks before it loads anything (`ask`, with what it downloads, `download`, and
+// `cpu` where it runs on the CPU in any browser), and
 // when it is left, the demo's own clean-up runs, then the resource it ran on is freed with
 // everything on it, and the datasets it read are let go (demo() below).
 //
@@ -21,6 +22,11 @@
 import { DRAFTS } from "./drafts.js";
 
 export const DEMO_GROUPS = [
+    {
+        "slug": "basics",
+        "title": "Start here",
+        "description": "See with your own eyes how a model learns. You make the problem, press Play, and watch."
+    },
     {
         "slug": "image",
         "title": "Image tasks",
@@ -82,6 +88,28 @@ function demo(load) {
 }
 
 export const DEMOS = [
+    {
+        "slug": "line",
+        "title": "Draw a line through points",
+        "icon": "show_chart",
+        "groups": ["basics", "regression"],
+        "description": "Click to place some points, and watch the smallest model there is find the best line through them.",
+        "ask": true,
+        "cpu": true,
+        "download": "about 0.8 MB (GradWeaver itself)",
+        "load": demo(() => import("./fit-line.js"))
+    },
+    {
+        "slug": "network",
+        "title": "Build a neural network",
+        "icon": "hub",
+        "groups": ["basics", "classification", "regression"],
+        "description": "Choose a problem, or draw your own. Add layers and neurons, press Play, and watch every neuron while the network learns.",
+        "ask": true,
+        "cpu": true,
+        "download": "about 0.8 MB (GradWeaver itself)",
+        "load": demo(() => import("./builder.js"))
+    },
     {
         "slug": "digits",
         "title": "Handwritten digits",

@@ -71,6 +71,46 @@ for (const engine of ENGINES) {
 }
 
 for (const engine of ENGINES) {
+    test(`the line demo and the network builder train as one watches in ${engine}`, { skip }, (context) => onSite(context, engine, async (page, base) => {
+        const text = (key) => page.textContent(`[data-${key}]`);
+        const noted = (words) => page.waitForFunction((words) => document.querySelector("[data-note]")?.textContent.includes(words), words, { "timeout": 60000 });
+        const epochs = (count) => page.waitForFunction((count) => Number(document.querySelector("[data-numbers] b")?.textContent) >= count, count, { "timeout": 60000 });
+
+        // The line arrives at the best one; a click adds a point, and another takes it away.
+        await page.goto(`${base}#/demos/line`);
+        await page.click(".gate-front [data-load]");
+        await noted("starts anywhere");
+        const dots = page.locator(".live-plot .dot");
+        const count = await dots.count();
+        await page.locator(".live-plot").click({ "position": { "x": 40, "y": 40 } });
+        assert.equal(await dots.count(), count + 1);
+        await page.locator(".live-plot").click({ "position": { "x": 40, "y": 40 } });
+        assert.equal(await dots.count(), count);
+        await page.click("[data-play]");
+        await noted("has arrived");
+
+        // The builder: a network of the reader's own layers learns the circle.
+        await go(page, "#/demos/network");
+        await page.click(".gate-front [data-load]");
+        await noted("random");
+        assert.equal(await page.locator(".net-node:not(.net-input)").count(), 6, "4 neurons and 2");
+        await page.click("[data-more=\"1\"]");
+        await page.waitForFunction(() => document.querySelectorAll(".net-node:not(.net-input)").length === 7);
+        assert.equal(await page.locator(".net-edges > path").count(), 2 * 4 + 4 * 3 + 3);
+        await page.selectOption("[data-optimizer]", "adam", { "force": true });
+        await page.selectOption("[data-speed]", "0");
+        await page.click("[data-play]");
+        await epochs(150);
+        await page.click("[data-play]");
+        assert.ok(Number(/Right on (\d+) %/.exec(await text("numbers"))[1]) >= 90, await text("numbers"));
+        await page.hover("[data-node=\"1:0\"]");
+        assert.match(await text("note"), /^Neuron 1 of layer 1\. Its weights: x₁: /);
+        await page.hover(".net-map");
+        assert.match(await text("note"), /the network says (blue|orange)/);
+    }));
+}
+
+for (const engine of ENGINES) {
     test(`the code playground runs programs in ${engine}`, { skip }, (context) => onSite(context, engine, async (page, base) => {
         const status = () => page.textContent("[data-status]");
         const output = () => page.textContent("[data-output]");

@@ -1,0 +1,439 @@
+/*
+ * The styles of the demos that show a network while it learns (js/demos/live.js): the plot of the
+ * line demo (fit-line.js), the chart of the loss, and the network builder (builder.js): its
+ * problems, the columns of neurons with the weights between them, and the large picture. Orange and
+ * blue, the colours of values below and above 0, tell apart also for the colour-blind.
+ */
+
+body {
+    --live-low: #d95f02;
+    --live-middle: #eef0ea;
+    --live-high: #1f6fb4;
+}
+
+body.dark {
+    --live-low: #f0883e;
+    --live-middle: #262a26;
+    --live-high: #58a6e8;
+}
+
+/* --- The buttons, the chart ------------------------------------------------------------------ */
+
+.live-player > button {
+    margin: 0;
+}
+
+.live-chart {
+    display: block;
+    inline-size: 100%;
+    max-inline-size: 26rem;
+    block-size: auto;
+}
+
+:is(.live-chart, .live-plot) text {
+    fill: var(--on-surface-variant);
+    font-size: 0.6875rem;
+}
+
+:is(.live-chart, .live-plot) .axis {
+    fill: none;
+    stroke: var(--outline);
+}
+
+.live-chart :is(.line, .line-2) {
+    fill: none;
+    stroke: var(--on-surface);
+    stroke-width: 2;
+    stroke-linejoin: round;
+}
+
+.live-chart .line-2 {
+    stroke-dasharray: 5 3;
+}
+
+.live-legend {
+    display: flex;
+    gap: 1.25rem;
+    margin-block: 0.25rem;
+    color: var(--on-surface-variant);
+    font-size: 0.875rem;
+}
+
+.live-legend > span::before {
+    content: "";
+    display: inline-block;
+    inline-size: 1.5rem;
+    margin-inline-end: 0.375rem;
+    border-block-start: 0.125rem solid var(--on-surface);
+    vertical-align: middle;
+}
+
+.live-legend > .line-2::before {
+    border-block-start-style: dashed;
+}
+
+/* --- The line demo --------------------------------------------------------------------------- */
+
+.live-plot {
+    display: block;
+    inline-size: 100%;
+    block-size: auto;
+    border: 0.0625rem solid var(--outline-variant);
+    border-radius: 0.75rem;
+    background-color: var(--surface-container-lowest);
+    cursor: crosshair;
+    touch-action: none;
+}
+
+.live-plot:focus-visible,
+.net-map:focus-visible {
+    outline: 0.1875rem solid var(--primary);
+    outline-offset: 0.125rem;
+}
+
+.live-plot .grid-line {
+    fill: none;
+    stroke: var(--outline-variant);
+    stroke-dasharray: 2 4;
+}
+
+.live-plot .miss {
+    stroke: var(--live-low);
+    stroke-width: 1.5;
+    stroke-dasharray: 4 3;
+}
+
+.live-plot .line {
+    stroke: var(--primary);
+    stroke-width: 3;
+}
+
+.live-plot .dot {
+    fill: var(--live-high);
+    stroke: var(--surface-container-lowest);
+    stroke-width: 1.5;
+    cursor: grab;
+}
+
+.live-plot .mark {
+    fill: none;
+    stroke: var(--on-surface);
+    stroke-width: 2;
+}
+
+.live-formula {
+    margin-block: 0;
+    font-family: var(--code-font);
+    font-size: 1.25rem;
+    font-weight: 600;
+}
+
+/* --- The builder: problems and settings ------------------------------------------------------ */
+
+.net-problems {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
+    gap: 0.5rem;
+}
+
+.net-problems > .net-problem {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    block-size: auto;
+    margin: 0;
+    padding: 0.5rem;
+    border: 0.125rem solid transparent;
+    border-radius: 0.75rem;
+    background-color: var(--surface-container);
+    color: var(--on-surface);
+    font-size: 0.8125rem;
+    white-space: nowrap;
+}
+
+.net-problems > [aria-pressed="true"] {
+    border-color: var(--primary);
+    background-color: var(--secondary-container);
+    color: var(--on-secondary-container);
+}
+
+.net-problem > canvas {
+    inline-size: 4rem;
+    block-size: 4rem;
+    border-radius: 0.375rem;
+    background-color: var(--surface);
+}
+
+.demo-controls > .net-ink {
+    margin: 0;
+    border: 0.125rem solid var(--outline-variant);
+    background-color: transparent;
+    color: var(--on-surface);
+}
+
+.demo-controls > .net-ink[aria-pressed="true"] {
+    border-color: var(--primary);
+    background-color: var(--secondary-container);
+    color: var(--on-secondary-container);
+}
+
+.net-ink[data-ink="1"] > i {
+    color: var(--live-high);
+}
+
+.net-ink[data-ink="-1"] > i {
+    color: var(--live-low);
+}
+
+.net-layers {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.net-layers > button {
+    margin: 0;
+}
+
+.net-layers > span {
+    min-inline-size: 7.5rem;
+    text-align: center;
+}
+
+.net-more > summary {
+    inline-size: fit-content;
+    color: var(--primary);
+    cursor: pointer;
+}
+
+.net-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+}
+
+.net-bar > .field {
+    margin: 0;
+    min-inline-size: 8rem;
+}
+
+/* --- The builder: the network ---------------------------------------------------------------- */
+
+.net {
+    position: relative;
+    display: flex;
+    gap: 3.5rem;
+    margin-block: 1rem 0.5rem;
+}
+
+.net-edges {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.net-edges > path {
+    fill: none;
+    opacity: 0.75;
+}
+
+.net-edges > path.dim {
+    opacity: 0.08;
+}
+
+.net-columns {
+    position: relative;
+    display: flex;
+    flex: 1;
+    justify-content: space-between;
+}
+
+.net-column {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    min-inline-size: 3.5rem;
+}
+
+.net-head {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-block-size: 4.75rem;
+    font-size: 0.75rem;
+    line-height: 1.25;
+    text-align: center;
+}
+
+.net-head > span {
+    color: var(--on-surface-variant);
+    white-space: nowrap;
+}
+
+.net-head > div {
+    display: flex;
+}
+
+.net-head button.circle {
+    margin: 0;
+}
+
+.net .net-node {
+    position: relative;
+    block-size: 2.5rem;
+    min-block-size: 0;
+    inline-size: 2.5rem;
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0.0625rem solid var(--outline);
+    border-radius: 0.375rem;
+    background-color: var(--surface);
+    overflow: visible;
+}
+
+.net .net-node:is(:hover, :focus-visible) {
+    outline: 0.1875rem solid var(--primary);
+}
+
+.net-node > canvas {
+    inline-size: 100%;
+    block-size: 100%;
+    border-radius: 0.3125rem;
+}
+
+.net-node.unused > canvas {
+    opacity: 0.25;
+    filter: grayscale(1);
+}
+
+/* The name of an input, on its picture; and what a neuron answers at the place pointed at. */
+.net-node > :is(span, small) {
+    position: absolute;
+    padding: 0 0.1875rem;
+    border-radius: 0.25rem;
+    background-color: color-mix(in srgb, var(--surface) 82%, transparent);
+    color: var(--on-surface);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1.25;
+    white-space: nowrap;
+}
+
+.net-node > span {
+    inset-block-start: 0.0625rem;
+    inset-inline-start: 0.0625rem;
+}
+
+.net-node > small {
+    inset-block-end: 0.0625rem;
+    inset-inline-end: 0.0625rem;
+}
+
+.net-node > small:empty {
+    display: none;
+}
+
+.net-answer {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    flex: 0 0 18rem;
+}
+
+.net-map {
+    inline-size: 100%;
+    aspect-ratio: 1;
+    border: 0.0625rem solid var(--outline);
+    border-radius: 0.5rem;
+    cursor: crosshair;
+    touch-action: none;
+}
+
+.net-scale {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 0.5rem;
+    inline-size: 100%;
+    margin-block-start: 0.5rem;
+    color: var(--on-surface-variant);
+    font-size: 0.75rem;
+}
+
+.net-scale > i {
+    inline-size: 100%;
+    block-size: 0.5rem;
+    border-radius: 0.25rem;
+    background: linear-gradient(90deg, var(--live-low), var(--live-middle), var(--live-high));
+}
+
+.net-note {
+    min-block-size: 3rem;
+    color: var(--on-surface-variant);
+}
+
+.net-numbers {
+    margin-block-start: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.net-example {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 0.25rem;
+    box-sizing: border-box;
+    inline-size: 100%;
+    block-size: 100%;
+    margin: 0;
+    padding: 0.75rem 1rem;
+    border: 0.0625rem solid var(--outline-variant);
+    border-radius: 0.75rem;
+    background-color: transparent;
+    color: var(--on-surface);
+    text-align: start;
+    white-space: normal;
+}
+
+.net-example > span {
+    color: var(--on-surface-variant);
+    font-weight: 400;
+}
+
+@media (max-width: 760px) {
+    .net {
+        flex-direction: column;
+        gap: 3rem;
+    }
+
+    .net-answer {
+        flex: none;
+        inline-size: min(100%, 20rem);
+        margin-inline: auto;
+    }
+
+    .net-column {
+        min-inline-size: 0;
+    }
+
+    /* The lines to the answer pass behind its title. */
+    .net-answer > .net-head {
+        min-block-size: 0;
+        margin-block-end: 0.75rem;
+        padding: 0.125rem 0.5rem;
+        border-radius: 0.5rem;
+        background-color: var(--surface);
+    }
+
+    .net-head {
+        font-size: 0.6875rem;
+    }
+}

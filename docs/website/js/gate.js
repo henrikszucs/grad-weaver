@@ -20,8 +20,7 @@ export function askToLoad(page, item) {
     body.innerHTML = `<div class="gate">${PREVIEW}
         <div class="gate-front">
             <button data-load><i>play_arrow</i><span>Load the demo</span></button>
-            <p class="small-text">It downloads ${escape(item.download)}, and runs on your GPU where the
-            browser offers one, on your CPU otherwise. Nothing is sent anywhere, and the memory it
+            <p class="small-text">It downloads ${escape(item.download)}, and runs ${item.cpu ? "on your CPU, which is quickest for a network this small" : "on your GPU where the browser offers one, on your CPU otherwise"}. Nothing is sent anywhere, and the memory it
             uses is freed when you leave this page.</p>
         </div>
     </div>`;

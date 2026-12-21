@@ -5,20 +5,6 @@
 
 export const DRAFTS = [
     {
-        "slug": "line",
-        "title": "Draw a line through points",
-        "icon": "show_chart",
-        "groups": ["regression"],
-        "description": "Click to place some points, and watch the smallest model there is find the best line through them."
-    },
-    {
-        "slug": "two-colours",
-        "title": "Two colours",
-        "icon": "scatter_plot",
-        "groups": ["classification"],
-        "description": "Place red and blue points, and watch a small network learn where one colour ends and the other begins."
-    },
-    {
         "slug": "penguins",
         "title": "Which penguin is it?",
         "icon": "straighten",

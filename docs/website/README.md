@@ -77,7 +77,11 @@ js/demos/               the demos: index.js (their registry and their groups), d
                         networks.js and diffusion.js (shared with the scripts that train them), a module per demo;
                         speed.js: the speed demo (GradWeaver beside TensorFlow.js and ONNX Runtime Web), with
                         speed-runs.js (models, data, timing), speed-libraries.js, speed-onnx.js (its ONNX
-                        files), speed-results.js and speed-cdn.js
+                        files), speed-results.js and speed-cdn.js; live.js: what the demos share that show a
+                        network while it learns (the player, the chart of the loss, the colours): the line
+                        demo (fit-line.js, fit-line-model.js) and the network builder (builder.js, with
+                        builder-layout.js, builder-view.js, builder-model.js and builder-problems.js)
+css/live.css            the styles of the demos of js/demos/live.js: the plot, the chart, the network
 css/demos.css           the demos' styles: the drawing pad, pictures, chances as bars; css/speed.css: the speed
                         demo's (its choices, its charts and table)
 pages/                  the content: home.html, demos.html, tools.html, news.html, not-found.html,
