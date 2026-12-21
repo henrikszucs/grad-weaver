@@ -20,6 +20,9 @@
 //   float64, which the built-in metrics sum in, that is where their work is anyway.
 // - `dim`: its value follows from shapes alone, so it never needs its input's data.
 //
+// What shares its input's memory (a passthrough: a reshape) stays where its input is, but one of a
+// fed input goes to the device where all that reads it runs there (passthroughsOfInputs()).
+//
 // Moving a value to the device costs little: it is written into the device's queue. Moving
 // one back makes the step wait for the device, so placement avoids it where it can. A step
 // such as Adam's then waits once, at its end, where the losses are read anyway.
@@ -99,6 +102,7 @@ export function place(program, { canRun, hostCanRun = () => true, canStore, forc
                 location[position] = small ? HOST : DEVICE;
             }
         });
+        passthroughsOfInputs(program, location, forced);
         let changed = false;
         for (const { variable, value } of assigns) {
             const computedOnDevice = values[value].kind === "computed" && location[producer.get(value)] === DEVICE;
@@ -111,6 +115,28 @@ export function place(program, { canRun, hostCanRun = () => true, canStore, forc
             return location;
         }
     }
+}
+
+// Moves to the device each passthrough of an input placed on the host whose result is not fetched
+// and every reader takes on the device. The input then goes to the device, as the passthrough's
+// value would have gone, and one fed on the device (a dataset's sample kept there) is not read
+// back to share its memory on the host and sent again: the reshape that drops a graph network's
+// batch of one did, 15.5 MB of Cora's features each step
+// (docs/plans/2026-12-21-zoo-gaps-and-float32.md, step 9). A program's passthroughs of
+// passthroughs are one (a reshape of a reshape), or gone (stopGradient).
+function passthroughsOfInputs(program, location, forced) {
+    const { values, instructions, fetches } = program;
+    const readers = new Map();
+    instructions.forEach((instruction, position) => instruction.inputs.forEach((input) => {
+        readers.set(input, [...(readers.get(input) ?? []), position]);
+    }));
+    instructions.forEach((instruction, position) => {
+        const its = readers.get(instruction.output) ?? [];
+        if (location[position] === HOST && instruction.passthrough && forced(instruction) === undefined && values[instruction.inputs[0]].kind === "input"
+            && its.length > 0 && !fetches.includes(instruction.output) && its.every((reader) => location[reader] === DEVICE)) {
+            location[position] = DEVICE;
+        }
+    });
 }
 
 // The updates of the program's accumulators: assigned value -> variable, for each variable whose

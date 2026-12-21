@@ -1106,3 +1106,18 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 
 - Since the zoo's baselines (`2026-12-20-zoo.json`, `-unet.json`, `2026-12-21-zoo-ddpm.json`; step 2's fix of `"cuda"` is among the changes): ResNet-18's step 12 to 19% faster, the U-Net's 11 to 17%, DDPM's U-Net's 10 to 23%. The U-Nets still take 1.6 to 1.7 times PyTorch's time, three quarters of their GPU time in the tiled 3 × 3 convolutions (`zoo/zoo-kernels.mjs unet ddpm --backends vulkan`), where cuDNN runs Winograd's. `"vulkan"`'s prediction of DDPM's U-Net caught a slow phase of NVIDIA's driver (64 to 68 ms on the others).
 - ResNet-50, batch 16 (`large/large-clock.mjs resnet50 --precision none` beside `large/large_reference.py --precision float32`, the same hour): a float32 training step 43.4 ms on `"cuda"` and 42.8 on `"vulkan"` (49.0 and 47.5 before the step), PyTorch's 44.3; a prediction 12.6 ms on both, PyTorch's 14.7.
+
+`2026-12-21-zoo-graphs.json` (`zoo/zoo.mjs gcn gat --backends cuda,vulkan,webgpu`), [the zoo's gaps and float32](../../docs/plans/2026-12-21-zoo-gaps-and-float32.md), steps 4 and 9: the sums by index on a radix sort's lists, a batch of one sample on the host not copied, and a fed input's `reshape` run on the GPU where all that reads it is. The graph networks of `2026-12-20-zoo-graphs.json`, milliseconds a training step / a prediction:
+
+| | GCN | GAT |
+| --- | ---: | ---: |
+| `"cuda"`, float32 | 1.35 / 0.27 | 2.04 / 0.47 |
+| `"vulkan"`, float32 | 1.50 / 0.46 | 2.44 / 0.81 |
+| `"webgpu"` in Node, float32 | 2.35 / 0.51 | 2.67 / 0.91 |
+| PyTorch (CUDA), float32 | 1.50 / 0.27 | 3.92 / 0.81 |
+| `"cuda"`, bfloat16 | 1.23 / 0.32 | 1.99 / 0.50 |
+| `"vulkan"`, bfloat16 | 1.42 / 0.48 | 2.35 / 0.85 |
+| `"webgpu"` in Node, bfloat16 | 2.25 / 0.58 | 2.78 / 1.00 |
+| PyTorch (CUDA), bfloat16 | 1.64 / 0.36 | 3.03 / 0.88 |
+
+- From 5 to 8 times PyTorch's time (2026-12-20) to as fast or faster on the desktop backends: the sums by index took 89% of the GCN's step, then the step was its one sample's, all of Cora's 15.5 MB of features, copied to stack a batch of it, and read back and sent again where it was kept on the GPU. On `"vulkan"` a step takes 2 to 3 times its kernels' GPU time (0.54 and 1.28 ms, `zoo/zoo-kernels.mjs`): most of its 73 and 195 dispatches run under 5 µs, and the barriers between them are the rest.

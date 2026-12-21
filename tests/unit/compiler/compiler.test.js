@@ -464,6 +464,31 @@ test("placement: a small accumulator that only its update reads (a metric's sum)
     assert.deepEqual(where("mul", "float64"), [DEVICE]);
 });
 
+test("placement: a reshape of an input that only the GPU reads runs there, so that an input fed on the GPU is not read back for it", () => {
+    const { graph, ops } = newGraph();
+    const weights = graph.addVariable("weights", [4, 4]);
+    // The reshape that drops a batch of one (a graph network's sample), read on the GPU.
+    const x = ops.input("x", [1, 6, 4]);
+    const product = ops.matmul(ops.reshape(x, [6, 4]), ops.read(weights));
+    // One that work on the host reads (float64, which the GPU cannot hold), and one fetched.
+    const y = ops.input("y", [1, 6, 4]);
+    const wide = ops.reduceSum(ops.cast(ops.reshape(y, [6, 4]), "float64"));
+    const z = ops.input("z", [1, 6, 4]);
+    const kept = ops.reshape(z, [6, 4]);
+    const program = buildProgram(graph, { "fetches": [product, wide, kept] });
+    const canStore = (dtype) => dtype !== "float64";
+    const canRun = (instruction) => [instruction.output, ...instruction.inputs].every((index) => canStore(program.values[index].dtype));
+    const location = place(program, { canRun, canStore });
+    const reshapeOf = (name) => {
+        const input = program.values.findIndex((value) => value.kind === "input" && value.name === name);
+        return location[program.instructions.findIndex((instruction) => instruction.op === "reshape" && instruction.inputs[0] === input)];
+    };
+    assert.equal(reshapeOf("x"), DEVICE);
+    assert.equal(reshapeOf("y"), HOST);
+    assert.equal(reshapeOf("z"), HOST);
+    assert.equal(location[program.instructions.findIndex((instruction) => instruction.op === "matmul")], DEVICE);
+});
+
 test("generated kernels match the reference bit for bit, for every op and dtype", { "skip": !canGenerate() }, () => {
     const dtypes = ["float32", "float64", "float16", "int32", "int16", "int8", "uint32", "uint16", "uint8", "bool"];
     const samples = [0, -0, 1, -1, 0.5, -2.75, 3, 127, 128, -129, 255, 256, 65535, 70000, -70000, 2 ** 31, NaN, Infinity, -Infinity, 1e-30, 0.1];

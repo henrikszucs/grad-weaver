@@ -51,6 +51,11 @@ async function stack(samples, part, index) {
         return onResource({ "resource": place.resource, device, buffer }, shape, first.dtype);
     }
     const arrays = await Promise.all(tensors.map((tensor) => (tensor.resource === "host" ? tensor[VALUES] : tensor.data())));
+    // A batch of one sample on the host is its values as they are, which nothing changes (a graph
+    // network's one sample, Cora's 15.5 MB of features, took 2.5 ms a step to copy).
+    if (tensors.length === 1 && first.resource === "host") {
+        return new Tensor(arrays[0], shape, { "dtype": first.dtype });
+    }
     const values = new arrays[0].constructor(size * tensors.length);
     arrays.forEach((array, position) => values.set(array, position * size));
     return new Tensor(values, shape, { "dtype": first.dtype });

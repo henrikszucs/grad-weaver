@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../../../src/index.js";
 import { BATCHES } from "../../../src/data/dataset.js";
+import { VALUES } from "../../../src/core/tensor/index.js";
 
 const { Tensor, Dataset } = gw.data;
 
@@ -38,6 +39,22 @@ test("samples are stacked into batches with a leading batch dimension", async ()
     assert.deepEqual(batches[0], { "size": 2, "xShape": [2, 2], "x": [1, 1, 2, 2], "y": [10, 20] });
     // The last batch is smaller.
     assert.deepEqual(batches[2], { "size": 1, "xShape": [1, 2], "x": [5, 5], "y": [50] });
+});
+
+test("a batch of one sample on the host is the sample's values, not a copy, and its dispose leaves them", async () => {
+    // A graph network's one sample, the whole graph, kept by the cache and fed every step.
+    const values = new Float32Array([1, 2, 3, 4, 5, 6]);
+    const dataset = new Dataset(async () => ({ "x": new Tensor(values, [2, 3]), "y": new Tensor([7], [1]) }), { "cacheMemory": 1024 });
+    dataset.add(0);
+    for (const epoch of [0, 1]) {
+        for await (const batch of dataset[BATCHES](epoch)) {
+            assert.deepEqual(batch.x[0].shape, [1, 2, 3]);
+            assert.equal(batch.x[0][VALUES], values);
+            batch.dispose();
+        }
+    }
+    assert.deepEqual(Array.from(values), [1, 2, 3, 4, 5, 6]);
+    dataset.dispose();
 });
 
 test("dropRemainder skips a smaller last batch", async () => {
