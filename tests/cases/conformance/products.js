@@ -90,6 +90,8 @@ export const PRODUCT_CASES = [
     ["maxPoolGrad", [
         { "name": "2-D, ties", "inputs": [x(IMAGE, { "values": [1, 2, 2, 0, -1, 2] }), x([2, 2, 3, 3])], "prepare": pooled([2, 2]), "attrs": { "window": [2, 2] } },
         { "name": "same, overlapping, edges", "inputs": [edges(IMAGE), x([2, 3, 3, 3])], "prepare": pooled([3, 3], [2, 2], "same"), "attrs": { "window": [3, 3], "strides": [2, 2], "padding": "same" } },
+        // Windows apart (a stride as long as the window), which the GPUs take in one pass.
+        { "name": "same, apart, edges", "inputs": [edges([1, 5, 7, 3]), x([1, 3, 3, 3])], "prepare": pooled([2, 3], [2, 3], "same"), "attrs": { "window": [2, 3], "strides": [2, 3], "padding": "same" } },
         { "name": "1-D", "inputs": [x([2, 7, 3]), x([2, 3, 3])], "prepare": pooled([3], [2]), "attrs": { "window": [3], "strides": [2] } }
     ]],
     ["avgPool", [

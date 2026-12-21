@@ -103,26 +103,34 @@ export function maxPoolShader(node, target) {
     return { "source": shader.source(lines), "workgroups": main.workgroups, "count": results };
 }
 
-/** maxPoolGrad in float32 (x, y, g): the windows' shares, then x's gradient. */
+/**
+ * maxPoolGrad in float32 (x, y, g): the windows' shares, then x's gradient. Where no two windows
+ * hold an element (each stride at least its window: mnist-cnn's 2 x 2 of stride 2), in one pass
+ * without scratch memory, each element working out the share of the window it is in: the shares'
+ * pass and its memory took a convolutional benchmark's step 0.83 ms to 0.88 on "cuda".
+ */
 export function maxPoolGradPasses(node, target) {
     const geometry = geometryOf(node);
     const { batch, sizes, channels, window, strides, out, before } = geometry;
     const windows = countOf(batch, out, channels);
-    const shares = perItem(3, windows, [
-        "let o = item;",
-        ...positionOf("o", "o", out, channels),
+    // Window o's share of its gradient (o0 to o2 its position, n and c its sample and channel).
+    const share = [
         "let largest = input1[o];",
         "var ties = 0.0;",
         ...walk(geometry, [`ties += select(1.0, 0.0, largest > input0[${offsetOf(sizes, channels, ["r0", "r1", "r2"])}]);`], [`ties += select(1.0, 0.0, largest > ${negativeInfinity("o")});`]),
-        "scratch[o] = input2[o] / ties;"
-    ], target.maxWorkgroups);
+        "let share = input2[o] / ties;"
+    ];
+    const apart = [0, 1, 2].every((axis) => strides[axis] >= window[axis]);
+    const shares = perItem(3, windows, ["let o = item;", ...positionOf("o", "o", out, channels), ...share, "scratch[o] = share;"], target.maxWorkgroups);
     // The windows that hold position p of an axis: those that start within window - 1 before it.
     const span = (axis) => [
         `let first${axis} = max(p${axis} + ${before[axis] - window[axis] + 1 + strides[axis] - 1}i, 0i) / ${strides[axis]}i;`,
         `let last${axis} = min((p${axis} + ${before[axis]}i) / ${strides[axis]}i, ${out[axis] - 1}i);`
     ];
     const window_ = `((n * ${out[0]}u + u32(w0)) * ${out[1]}u + u32(w1)) * ${out[2]}u * ${channels}u + u32(w2) * ${channels}u + c`;
-    const gradient = perItem(3, countOf(batch, sizes, channels), [
+    // The share of window o, kept by the first pass or, windows apart, worked out here.
+    const added = apart ? ["let o0 = w0;", "let o1 = w1;", "let o2 = w2;", ...share, "sum += share;"] : ["sum += scratch[o];"];
+    const body = [
         "let e = item;",
         ...positionOf("e", "p", sizes, channels),
         "let value = input0[e];",
@@ -135,12 +143,18 @@ export function maxPoolGradPasses(node, target) {
         "        for (var w2 = first2; w2 <= last2; w2++) {",
         `            let o = ${window_};`,
         "            if (!(input1[o] > value)) {",
-        "                sum += scratch[o];",
+        ...added.map((line) => `                ${line}`),
         "            }",
         "        }",
         "    }",
         "}",
         "output0[e] = sum;"
-    ], target.maxWorkgroups);
-    return { "passes": [shares, gradient], "scratch": 4 * windows };
+    ];
+    if (apart) {
+        const shader = shaderFor(target);
+        const main = perElement(countOf(batch, sizes, channels), shader.maxWorkgroups, "item");
+        const lines = [...shader.buffers(["float32", "float32", "float32"], ["float32"]), "", ...main.lines, ...body.map((line) => `    ${line}`), "}"];
+        return { "passes": [{ "source": shader.source(lines), "workgroups": main.workgroups, "count": countOf(batch, sizes, channels) }], "scratch": 0 };
+    }
+    return { "passes": [shares, perItem(3, countOf(batch, sizes, channels), body, target.maxWorkgroups)], "scratch": 4 * windows };
 }
