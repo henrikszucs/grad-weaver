@@ -560,8 +560,8 @@ test("attention, through the ops of its gradient, with and without masks", async
     // at: that step weighs all positions alike, and its query gets no gradient.
     const mask = (ops) => ops.constant([1, 0, 1, 0, 0, 0], [1, 1, 2, 3], "bool");
     await checkGradients([query, key, value], (ops, q, k, v) => weighed(ops, ops.attention(q, k, v, mask(ops), true)));
-    // Keys of 33 numbers, which do not fuse well (fusesWell()): through the decomposition.
-    const wide = [spread(66, 18), [1, 2, 1, 33], [BATCH, 2, 1, 33]];
+    // Keys of 65 numbers, which attention cannot be one op of (oneOp()): through the decomposition.
+    const wide = [spread(130, 18), [1, 2, 1, 65], [BATCH, 2, 1, 65]];
     const narrow = [spread(2, 19), [1, 2, 1, 1], [BATCH, 2, 1, 1]];
     await checkGradients([wide, wide, narrow], (ops, q, k, v) => ops.reduceSum(ops.mul(ops.attention(q, k, v, null, true), ops.constant([1.5, -2], [2, 1, 1], "float64"))));
 });

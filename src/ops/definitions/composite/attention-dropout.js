@@ -45,14 +45,15 @@ defineOp({
         requireStepDType("attentionDropout", step);
         return attentionDType("attentionDropout", query, key, value, mask);
     },
-    "kernelInputs": ([query, key, value, mask], output, shapes) => takesSequences([query, key, value], mask, output, shapes),
+    "kernelInputs": ([query, key, value, mask], output, shapes) => takesSequences([query, key, value], mask, output, shapes, fusesWell),
     "decompose": (ops, [query, key, value, mask, step], { causal, rate, seed, stream }) => {
         const weights = attentionWeights(ops, query, key, allowedOf(ops, query, key, mask, causal));
         const dropped = droppedPairs(ops, weights, { step, rate, seed, stream });
         return mixedValues(ops, keptPairs(ops, weights, dropped, rate), value, query.dtype);
     },
-    // As attention's: all three gradients in one op, cut apart; where attention does not fuse
-    // well, through the decomposition (null).
+    // As attention's: all three gradients in one op, cut apart; where fusesWell() does not hold,
+    // through the decomposition (null): the rule of the GPUs' row kernels, their only kernels of
+    // dropout (no tiled one takes it).
     "grad": (ops, [query, key, value, mask, step], [output], [gradient], { causal, rate, seed, stream }) => (fusesWell(query.dtype, query.shape, key.shape, value.shape)
         ? [...cutGradients(ops, ops.attentionDropoutGrad(query, key, value, mask, step, output, gradient, causal, rate, seed, stream), query, key, value), null, null]
         : null)
@@ -71,6 +72,6 @@ defineOp({
         requireStepDType("attentionDropoutGrad", step);
         return gradDType("attentionDropoutGrad", [query, key, value, mask, output, gradient]);
     },
-    "kernelInputs": ([query, key, value, mask, , output, gradient], result, shapes) => takesSequences([query, key, value, output, gradient], mask, result, shapes),
+    "kernelInputs": ([query, key, value, mask, , output, gradient], result, shapes) => takesSequences([query, key, value, output, gradient], mask, result, shapes, fusesWell),
     "decompose": (ops, [query, key, value, mask, step, output, gradient], { causal, rate, seed, stream }) => gradientParts(ops, [query, key, value, mask, output, gradient], causal, { step, rate, seed, stream })
 });

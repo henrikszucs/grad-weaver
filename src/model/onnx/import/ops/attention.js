@@ -1,16 +1,16 @@
 // Attention as other tools write it into an ONNX file, read as our `attention` op where that op
-// fuses well (fusesWell() of ops/definitions/composite/attention.js, as the attention layers ask
-// it): the MatMul of a Softmax over the last axis of a MatMul, all of four dimensions, [batch,
-// heads, steps, size] times [batch, heads, size, positions], then the weights times [batch,
-// heads, positions, size], as PyTorch's scaled_dot_product_attention is exported (Stable
-// Diffusion's U-Net). The op's kernels do not make the table of steps x positions scores of
+// can be one (oneOp() of ops/definitions/composite/attention.js; a step keeps it whole where a
+// kernel of its device pays for it): the MatMul of a Softmax over the last axis of a MatMul, all
+// of four dimensions, [batch, heads, steps, size] times [batch, heads, size, positions], then the
+// weights times [batch, heads, positions, size], as PyTorch's scaled_dot_product_attention is
+// exported (Stable Diffusion's U-Net). The op's kernels do not make the table of steps x positions scores of
 // every head, which the three nodes do. The scale: a product of the query and of the key with one
 // number each, moved before the transposes that lay the heads out, so that those meet ours and
 // go; or the scores times one number, or divided by one, which scales the query instead (within
 // rounding of the file's). A mask added to the scores, and sequences whose heads are merged with
 // the batch, are not read: such a file keeps its three nodes.
 
-import { attentionSizes, fusesWell } from "../../../../ops/definitions/composite/attention.js";
+import { attentionSizes, oneOp } from "../../../../ops/definitions/composite/attention.js";
 
 // Whether a value is one number that broadcasts to anything (a scale).
 const isOne = (x) => x.shape.every((size) => size === 1);
@@ -68,7 +68,7 @@ export function attentionOfProduct(ctx, weights, values, shared) {
     } catch {
         return null;
     }
-    if (!fusesWell(values.dtype, ...shapes)) {
+    if (!oneOp(values.dtype, ...shapes)) {
         return null;
     }
     const query = scale(transposed(ctx, queries, [0, 2, 1, 3]));

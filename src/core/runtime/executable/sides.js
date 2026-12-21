@@ -6,8 +6,9 @@
 // work after them (compiler/epilogues.js), and which of its small fused units it merges
 // (compiler/siblings.js).
 
-import { generalKernels, getGenerator, listKernels } from "../../../backend/kernels.js";
+import { generalKernels, getGenerator, kernelNode, kernelUsable, listKernels } from "../../../backend/kernels.js";
 import { getOp } from "../../../ops/registry.js";
+import { resolveShape } from "../../graph/shape.js";
 import { finishProducts } from "../../compiler/epilogues.js";
 import { fuse } from "../../compiler/fusion.js";
 import { copiesForReductions, startReductions } from "../../compiler/prologues.js";
@@ -19,6 +20,23 @@ import { DEVICE, HOST, place } from "../../compiler/placement.js";
 // require no device features.
 const HOST_BACKEND = "js";
 const HOST_DEVICE = Object.freeze({ "features": new Set() });
+
+// True if some kernel of a side ({ backend, device }) takes `node` (its dtype, the device's
+// features, the kernel's limits) at a cost other than Infinity, which says that the op's
+// decomposition runs faster there. Another cost that is no number is the worst one as kernel
+// selection counts it, not this. The kernels see the node at a batch of one sample, as shapes are
+// when they are chosen: a step's program is built for any batch.
+function pays({ backend, device }, { op, attrs, inputs, output }) {
+    const sized = (value) => ({ ...value, "shape": resolveShape(value.shape, 1) });
+    const node = { op, attrs, "inputs": inputs.map(sized), "output": sized(output) };
+    return listKernels(backend, op).some((kernel) => {
+        if (!kernelUsable(kernel, output.dtype, device)) {
+            return false;
+        }
+        const seen = kernelNode(kernel, node, device);
+        return (kernel.supports === null || kernel.supports(seen, device)) && kernel.cost(seen, device) !== Infinity;
+    });
+}
 
 /**
  * The sides of an executable, each { backend, device, generator }: `onDevice` runs the work on
@@ -85,8 +103,11 @@ export class Sides {
      * True if a composite op is kept as it is rather than lowered to its decomposition: where its
      * work can run, there is a general kernel of its own for it (one without limits: the coverage
      * check needs one, and a kernel with limits, such as a plugin's for some shapes, runs the op
-     * only next to it), or generated code for an element-wise one. So an op whose only kernel has
-     * limits is its decomposition, not a step that fails to compile. A kernel of a composite op
+     * only next to it), or generated code for an element-wise one; and some kernel of the device
+     * that takes the node is worth it (pays()): a cost of Infinity says that the decomposition runs
+     * faster than that kernel (attention's row kernels at short lengths, rowsCost() of
+     * ops/definitions/composite/attention.js). So an op whose only kernel has limits is its
+     * decomposition, not a step that fails to compile. A kernel of a composite op
      * works in one dtype, so every input must have the result's,
      * unless the op says which inputs its kernels take (`kernelInputs`: quantizedMatmul's codes,
      * the head sizes of attention).
@@ -110,12 +131,12 @@ export class Sides {
         // The op as a program of one instruction, for an emitter to look at.
         const values = [...inputs, output];
         const instruction = { op, "attrs": description.attrs, "inputs": inputs.map((_, index) => index), "output": inputs.length };
-        const runs = ({ backend, device, generator }) => generalKernels(backend, op, output.dtype, device).length > 0
-            || (getOp(op).elementwise && generator !== null && generator.canEmit(instruction, { values }));
+        const generated = ({ generator }) => getOp(op).elementwise && generator !== null && generator.canEmit(instruction, { values });
+        const runs = (side) => generalKernels(side.backend, op, output.dtype, side.device).length > 0 || generated(side);
         // Where the device does not store a value of it (float64 on a GPU without it), placement
         // puts the op on the host, which must then run it too.
         const held = () => values.every((value) => this.onDevice.device.canStore(value.dtype));
-        return runs(this.onDevice) && (this.hostMemory || held() || runs(this.onHost));
+        return runs(this.onDevice) && (generated(this.onDevice) || pays(this.onDevice, description)) && (this.hostMemory || held() || runs(this.onHost));
     }
 
     // True if the device holds every value of an instruction of a program for it: of dtypes it

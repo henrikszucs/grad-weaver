@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { gradients } from "../../../src/core/compiler/autodiff.js";
 import { BATCH, batchTimes } from "../../../src/core/graph/batch.js";
-import { fusesWell } from "../../../src/ops/definitions/composite/attention.js";
+import { fusesWell, oneOp } from "../../../src/ops/definitions/composite/attention.js";
 import { defineOp, getOp, listOps } from "../../../src/ops/registry.js";
 import { hasReferenceKernel } from "../../../src/ops/reference/index.js";
 import { run } from "../../../src/core/runtime/interpreter.js";
@@ -805,9 +805,17 @@ test("attentionDropout has a gradient of its own where attention does, and its d
     assert.ok(!decomposed.has("attentionDropoutGrad") && decomposed.has("softmax"), [...decomposed].join(", "));
 });
 
-test("attention is one op with a gradient of its own where that pays, and its decomposition elsewhere", () => {
+test("attention is one op with a gradient of its own where it can be, and its decomposition elsewhere; the row kernels pay where fusesWell() says", () => {
     // [batch, length, heads, size] of query, key and value.
     const sequences = (steps, positions, keyDim, valueDim = keyDim) => [[BATCH, steps, 4, keyDim], [BATCH, positions, 4, keyDim], [BATCH, positions, 4, valueDim]];
+    // One op: heads of up to 64 numbers at any length; 16-bit ones of a multiple of 16.
+    assert.equal(oneOp("float32", ...sequences(64, 64, 64)), true, "wide heads, short sequences");
+    assert.equal(oneOp("float64", ...sequences(6, 9, 64, 8)), true);
+    assert.equal(oneOp("float32", ...sequences(64, 64, 65)), false, "too wide");
+    assert.equal(oneOp("float32", ...sequences(4, 0, 16)), false, "no positions");
+    assert.equal(oneOp("bfloat16", ...sequences(64, 64, 24)), false, "not a multiple of 16");
+    assert.equal(oneOp("int32", ...sequences(64, 64, 16)), false, "a dtype the kernels do not take");
+    // The row kernels: heads of up to 32, or up to 64 over 2^20 pairs.
     assert.equal(fusesWell("float32", ...sequences(64, 64, 16)), true);
     assert.equal(fusesWell("float64", ...sequences(6, 9, 32, 8)), true);
     assert.equal(fusesWell("float32", ...sequences(64, 64, 64)), false, "wide heads, short sequences");
@@ -827,9 +835,11 @@ test("attention is one op with a gradient of its own where that pays, and its de
         gradients(graph, ops, ops.reduceSum(ops.attention(q, k, v, null, true)), [q, k, v]);
         return new Set(graph.nodes.slice(before).map((node) => node.op));
     };
-    const fused = gradientOps(16);
-    assert.ok(fused.has("attentionGrad") && !fused.has("softmax"), [...fused].join(", "));
-    const decomposed = gradientOps(64);
+    for (const keyDim of [16, 64]) {
+        const fused = gradientOps(keyDim);
+        assert.ok(fused.has("attentionGrad") && !fused.has("softmax"), [...fused].join(", "));
+    }
+    const decomposed = gradientOps(80);
     assert.ok(!decomposed.has("attentionGrad") && decomposed.has("softmax"), [...decomposed].join(", "));
 });
 

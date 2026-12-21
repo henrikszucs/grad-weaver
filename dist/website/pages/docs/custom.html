@@ -181,7 +181,9 @@ registered for.
 These make models faster without changing them. A <em>kernel</em> is the code that runs one
 op on one backend. <code>gw.backend.registerKernel()</code> adds one for
 <code>"js"</code>, <code>"wasm"</code>, <code>"webgpu"</code>, <code>"webgl2"</code> or
-<code>"webgl"</code>; the kernel of lowest cost runs. <code>gw.compiler.registerRewrite()</code>
+<code>"webgl"</code>; the kernel of lowest cost runs. A kernel of a composite op that gives a cost
+of <code>Infinity</code> says that the op runs faster as its parts: a model then runs it so, unless another
+kernel takes it. <code>gw.compiler.registerRewrite()</code>
 adds a rule that puts a composite op in place of the ops it is made of, so that its kernel
 runs there.
 </p>

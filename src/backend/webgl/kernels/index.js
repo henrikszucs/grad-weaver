@@ -6,6 +6,7 @@
 // them, hence the import of their definitions.
 
 import "../../../ops/definitions/index.js";
+import { rowsCost } from "../../../ops/definitions/composite/attention.js";
 import { groupOfOne } from "../../gpu/elementwise.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
 import { computeDTypeOf } from "../dtypes.js";
@@ -142,9 +143,9 @@ for (const [backend, version] of Object.entries(VERSIONS)) {
 }
 
 // Attention and its gradient as one op each, after FlashAttention (shaders/attention.js and
-// attention-grad.js), on WebGL 2.
-registerKernel({ "name": "webgl2.attention.rows", ...passesKernel("webgl2", "attention", attentionPasses, { "dtypes": ["float32"] }) });
-registerKernel({ "name": "webgl2.attentionGrad.rows", ...passesKernel("webgl2", "attentionGrad", attentionGradPasses, { "dtypes": ["float32"] }) });
+// attention-grad.js), on WebGL 2; lowered where their decomposition runs faster (rowsCost()).
+registerKernel({ "name": "webgl2.attention.rows", ...passesKernel("webgl2", "attention", attentionPasses, { "dtypes": ["float32"], "cost": rowsCost }) });
+registerKernel({ "name": "webgl2.attentionGrad.rows", ...passesKernel("webgl2", "attentionGrad", attentionGradPasses, { "dtypes": ["float32"], "cost": rowsCost }) });
 
 // Philox needs 32-bit integers, and its step is a uint32, which "webgl" holds on the host.
 registerKernel({ "name": "webgl2.randomUniform.philox", ...shaderKernel("webgl2", "randomUniform", randomUniformShader) });

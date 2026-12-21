@@ -3,7 +3,7 @@
 // exported) as the `attention` op, on files made by hand against the formula in doubles: the
 // scale on the query and the key, on the scores (times a number, or divided by one), or none; and
 // what keeps its three nodes: weights that another node reads, a mask added to the scores, heads
-// too wide for the op to pay.
+// wider than the op takes.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -118,7 +118,7 @@ test("attention written as MatMul, Softmax, MatMul is one attention op, whicheve
     }
 });
 
-test("what is not read as attention keeps its nodes: shared weights, a mask added, heads too wide to pay", async () => {
+test("what is not read as attention keeps its nodes: shared weights, a mask added, heads wider than the op takes", async () => {
     const [q, k, v] = [values(BATCH * STEPS * 8, 0.37), values(BATCH * POSITIONS * 8, 0.53), values(BATCH * POSITIONS * 8, 0.71)];
     const parts = (ops, what) => {
         assert.equal(count(ops, "attention"), 0, `${what}: ${ops.join(" ")}`);
@@ -133,9 +133,9 @@ test("what is not read as attention keeps its nodes: shared weights, a mask adde
     const masked = await imported(await attentionFile(2, 4, 0.5, { "scaled": "mul", mask }), q, k, v, 8);
     close(masked.numbers, attended(q, k, v, 2, 4, 0.5, { mask }), "a mask added");
     parts(masked.ops, "a mask added");
-    // One head of 48 numbers over few pairs: the op would be lowered to these nodes again.
-    const [wideQ, wideK, wideV] = [values(BATCH * STEPS * 48, 0.37), values(BATCH * POSITIONS * 48, 0.53), values(BATCH * POSITIONS * 48, 0.71)];
-    const wide = await imported(await attentionFile(1, 48, 0.1, { "scaled": "operands" }), wideQ, wideK, wideV, 48);
-    close(wide.numbers, attended(wideQ, wideK, wideV, 1, 48, 0.1), "a wide head");
+    // One head of 80 numbers, wider than attention can be one op of (oneOp()).
+    const [wideQ, wideK, wideV] = [values(BATCH * STEPS * 80, 0.37), values(BATCH * POSITIONS * 80, 0.53), values(BATCH * POSITIONS * 80, 0.71)];
+    const wide = await imported(await attentionFile(1, 80, 0.1, { "scaled": "operands" }), wideQ, wideK, wideV, 80);
+    close(wide.numbers, attended(wideQ, wideK, wideV, 1, 80, 0.1), "a wide head");
     parts(wide.ops, "a wide head");
 });

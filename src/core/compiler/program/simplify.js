@@ -6,7 +6,7 @@
 import { transposeAxes } from "../../../ops/definitions/shape.js";
 import { getOp } from "../../../ops/registry.js";
 import { getDType, promote } from "../../dtype/index.js";
-import { sameShape } from "../../graph/shape.js";
+import { normalizeAxis, sameShape } from "../../graph/shape.js";
 
 /**
  * The simplest form of the work { op, attrs, inputs } whose result is `output` ({ shape,
@@ -81,6 +81,27 @@ function castBack(program, a, output) {
 
 // The rules. Each returns the index of an existing value if the op does nothing, a replacement
 // { op, attrs, inputs } if it can be said more simply, or null.
+// A slice of a concat along its axis that is one of its parts: that part (attentionGrad's
+// decomposition joins its three gradients, which attention's gradient rule cuts apart again).
+// Data moved, not calculated: exact in every dtype. Else null.
+function partOfConcat(program, { axis, start, size }, a, output) {
+    const inner = program.producerOf(a);
+    const rank = output.shape.length;
+    if (inner?.op !== "concat" || normalizeAxis(inner.attrs.axis, rank) !== normalizeAxis(axis, rank)) {
+        return null;
+    }
+    const along = normalizeAxis(axis, rank);
+    let at = 0;
+    for (const part of inner.inputs) {
+        const length = program.values[part].shape[along];
+        if (at === start && length === size) {
+            return program.sameAs(output, part) ? part : null;
+        }
+        at += length;
+    }
+    return null;
+}
+
 function simplifyOnce(program, op, attrs, inputs, output) {
     const [a, b] = inputs;
     if (getOp(op).elementwise) {
@@ -117,6 +138,8 @@ function simplifyOnce(program, op, attrs, inputs, output) {
             const inner = program.producerOf(a);
             return inner?.op === "reshape" ? { op, attrs, "inputs": [inner.inputs[0]] } : null;
         }
+        case "slice":
+            return partOfConcat(program, attrs, a, output);
         case "transpose": {
             const inner = program.producerOf(a);
             if (inner?.op !== "transpose") {

@@ -311,6 +311,35 @@ test("a composite op whose only kernel has limits is its decomposition, and its 
     await gw.backend.removeResource(kept.resource);
 });
 
+test("a composite op is its decomposition where every kernel that takes it costs Infinity, and kept where one of a finite cost does", async () => {
+    gw.ops.define({
+        "name": "third",
+        "inputs": ["x"],
+        "shape": ([x]) => x,
+        "dtype": ([x]) => x,
+        "decompose": (ops, [x]) => ops.div(x, 3)
+    });
+    const thirding = (name, supports, cost) => ({
+        "op": "third", "backend": "js", name, "interfaceVersion": 1, "dtypes": ["float32"], "cost": () => cost, supports,
+        "create": () => ({ "run": ([x], output) => output.data.map((_, i) => x.data[i] / 3) })
+    });
+    // A general kernel that says its decomposition runs faster everywhere: the op is lowered.
+    gw.backend.registerKernel(thirding("plugin.third.slow", undefined, Infinity));
+    const builtIn = await train(CPU.name, (x, ops) => ops.div(x, 3));
+    const lowered = await train(CPU.name, (x, ops) => ops.third(x), { "keep": true });
+    assert.ok(!lowered.model.plan().nodes.some((node) => node.op === "third"));
+    assert.deepEqual(lowered.losses, builtIn.losses);
+    lowered.model.dispose();
+    await gw.backend.removeResource(lowered.resource);
+    // One with limits and a finite cost keeps the op whole where it applies, beside the general one.
+    gw.backend.registerKernel(thirding("plugin.third.rows", (node) => node.output.shape.at(-1) === 16, 0.01));
+    const kept = await train(CPU.name, (x, ops) => ops.third(x), { "keep": true });
+    assert.ok(kept.model.plan().nodes.some((node) => node.op === "third" && node.kernel === "plugin.third.rows"));
+    assert.deepEqual(kept.losses, builtIn.losses);
+    kept.model.dispose();
+    await gw.backend.removeResource(kept.resource);
+});
+
 test("registerKernel() refuses a kernel written for another backend interface, or that is malformed", () => {
     const kernel = (fields) => ({ "op": "sqr", "backend": "js", "name": "plugin.sqr.other", "interfaceVersion": 1, "create": () => ({ "run": () => null }), ...fields });
     assert.equal(gw.backend.interfaceVersion, 1);

@@ -10,7 +10,7 @@
 // came: a matrix's elements cannot be scaled row by row where they are, since which invocation
 // holds which is the driver's. With the causal mask, the walk ends at the workgroup's last step. A
 // step whose every position is hidden weighs every value alike, as attention.js's does. Heads of
-// a multiple of 16 numbers, up to 64 (attention's fusesWell()), in subgroups of 32 (the devices'
+// a multiple of 16 numbers, up to 64 (attention's oneOp()), in subgroups of 32 (the devices'
 // matrix features are offered only so). Where the device works on each element of a matrix and
 // reduces its rows (its `matrixElements`), the scores, the rows' largest scores and sums, the
 // weights and the results stay in the matrix units' registers (registerLines()), each row's in

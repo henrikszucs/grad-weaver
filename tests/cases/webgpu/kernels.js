@@ -4,6 +4,8 @@
 
 import gw from "../../../src/index.js";
 import { getResource } from "../../../src/backend/resources.js";
+import { attentionGradTilesTake } from "../../../src/backend/vulkan/kernels/attention-grad-tiles.js";
+import { attentionTilesTake } from "../../../src/backend/vulkan/kernels/attention-tiles.js";
 import { blockingOf } from "../../../src/backend/webgpu/shaders/blocks.js";
 import { BATCH } from "../../../src/core/graph/batch.js";
 import { Random } from "../../../src/core/random.js";
@@ -238,9 +240,25 @@ add("attention and its gradient on the GPU: masks, the causal mask, steps that s
     const kernels = new Set(kernelsOf(device, graph, { fetches }).nodes.filter((node) => node.op.startsWith("attention")).map((node) => node.kernel));
     same([...kernels].sort(), Object.values(attentionKernels()).sort(), "the kernels");
     // Heads of 64, whose tiles hold fewer rows than a workgroup has, and a mask per position;
-    // attention fuses them only on long sequences (fusesWell()), so their kernels are forced.
+    // the row kernels pay for them only on long sequences (fusesWell(), rowsCost()), so they are forced.
     const wide = attentionGraph(random, [[[80, 75, 1, 64, 60], [BATCH, 1, 1, 75], true]]);
     await compare(device, wide.graph, { "fetches": wide.fetches }, wide.feeds, { "tolerance": 1e-4, "kernels": attentionKernels() });
+});
+
+add("attention with heads of 64 over short sequences: kept whole where the device's tiled kernels take it, else its decomposition, as the interpreter's", async ({ device }) => {
+    const random = new Random(48, "attention whole");
+    // Causal, and a mask per position whose second sample sees nothing; values of 64 and 32.
+    const { graph, fetches, feeds } = attentionGraph(random, [
+        [[40, 40, 2, 64, 64], null, true],
+        [[33, 50, 1, 64, 32], [BATCH, 1, 1, 50], false]
+    ]);
+    await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-4 });
+    const kernels = new Set(kernelsOf(device, graph, { fetches }).nodes.filter((node) => node.op.startsWith("attention")).map((node) => node.kernel));
+    // The row kernels lose there (fusesWell()): the ops stay whole only for the tiled ones
+    // ("vulkan" and "cuda", where the device has the subgroups and the memory).
+    const tiled = graph.nodes.filter((node) => node.op === "attention" || node.op === "attentionGrad")
+        .every((node) => (node.op === "attention" ? attentionTilesTake : attentionGradTilesTake)(node, device));
+    same([...kernels].sort(), tiled ? [gpuKernel("attention.tiles"), gpuKernel("attentionGrad.tiles")].sort() : [], "the kernels");
 });
 
 const dropoutKernels = () => ({ "attentionDropout": gpuKernel("attentionDropout.rows"), "attentionDropoutGrad": gpuKernel("attentionDropoutGrad.rows") });

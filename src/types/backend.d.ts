@@ -343,7 +343,8 @@ export namespace backend {
      * decomposition's results: bit for bit on "js" and "wasm", within the device's precision on a
      * GPU. A composite op stays one op only where a kernel without limits (no `supports`) runs
      * it; one with limits runs it next to such a kernel, where it applies, and without one the
-     * op is its decomposition.
+     * op is its decomposition. It is its decomposition too where every kernel that takes the node
+     * costs Infinity, which says that the decomposition runs faster than the kernel there.
      */
     /**
      * What a kernel declares of a dtype it takes, in three roles: the dtype its tensors are
@@ -389,7 +390,11 @@ export namespace backend {
          * can keep a composite op from being lowered (see above).
          */
         supports?(node: KernelNode, device: any): boolean;
-        /** Estimated seconds per call; the lowest wins. Default 1; the built-in ones: 0.1 to 1. */
+        /**
+         * Estimated seconds per call; the lowest wins. Default 1; the built-in ones: 0.1 to 1.
+         * Infinity, for a kernel of a composite op, where its decomposition runs faster: a step
+         * then keeps the op whole only if another kernel takes it at a finite cost (see above).
+         */
         cost?(node: KernelNode, device: any): number;
         /** Makes the kernel for a node with concrete shapes, on a device of its backend. */
         create(node: KernelNode<number>, device: any): KernelInstance;

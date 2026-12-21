@@ -4,6 +4,7 @@
 // passesKernel(op, build, options) and shaderKernel(op, shader, options), as helpers.js's are,
 // and its name before theirs ("webgpu.matmul.tiled"). Their order is the order of registration.
 
+import { rowsCost } from "../../../ops/definitions/composite/attention.js";
 import { argMaxPasses, attentionGradPasses, attentionPasses, broadcastShader, classValueShader, concatPasses, conv2dKernelGradientShader, conv2dKernelGradientTiledPasses, conv2dShader, conv2dTransposeShader, convPhasesPasses, convPhasesTake, convSplitPasses, convSplitPays, convTiledShader, cumulativeSumPasses, depthwiseKernelGradientPasses, depthwiseTakes, gatherRowsShader, indexAddListedPasses, indexAddListsPay, indexAddShader, indexSelectShader, logSumExpRowsShader, logSumExpSharedPays, logSumExpSharedShader, matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays, maxPoolGradPasses, maxPoolShader, normalizeGradPasses, normalizePasses, randomUniformShader, reduceMaxGradShader, reducePasses, reduceSplitPasses, resampleShader, scatterAddListedPasses, scatterAddListsPay, scatterAddShader, sliceShader, softmaxRowsPasses, softmaxSharedPays, softmaxSharedShader, splitPays, transposeShader, variancePasses } from "../shaders/index.js";
 
 // reduceWidened (ops/definitions/composite/reduce.js) as the reduction it widens, whose passes read
@@ -154,9 +155,11 @@ export function shaderKernels({ backend, passesKernel, shaderKernel }) {
     // attention and its gradient (shaders/attention.js, attention-grad.js), without dropout and with
     // (attentionDropout: shaders/attention-dropout.js): float32, where the ops' kernelInputs allow;
     // elsewhere they are lowered. Not every pass reads all inputs, and the first pass of a gradient
-    // writes only statistics (and the dropout's bits) to scratch memory, not the result.
-    add({ "name": `${backend}.attention.rows`, ...passesKernel("attention", attentionPasses), "dtypes": ["float32"] });
-    add({ "name": `${backend}.attentionGrad.rows`, ...passesKernel("attentionGrad", attentionGradPasses), "dtypes": ["float32"] });
+    // writes only statistics (and the dropout's bits) to scratch memory, not the result. Without
+    // dropout, a cost of Infinity where the decomposition runs faster (rowsCost(): heads wider than
+    // 32 numbers over short sequences), where a step lowers the ops unless another kernel takes them.
+    add({ "name": `${backend}.attention.rows`, ...passesKernel("attention", attentionPasses), "dtypes": ["float32"], "cost": rowsCost });
+    add({ "name": `${backend}.attentionGrad.rows`, ...passesKernel("attentionGrad", attentionGradPasses), "dtypes": ["float32"], "cost": rowsCost });
     add({ "name": `${backend}.attentionDropout.rows`, ...passesKernel("attentionDropout", attentionPasses), "dtypes": ["float32"] });
     add({ "name": `${backend}.attentionDropoutGrad.rows`, ...passesKernel("attentionDropoutGrad", attentionGradPasses), "dtypes": ["float32"] });
 

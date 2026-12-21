@@ -97,7 +97,7 @@ export function registerShaderKernels(backend) {
             "supports": takes
         });
     }
-    // attention and its gradient where they fuse (attention's fusesWell()): general kernels, so
+    // attention and its gradient where they can be one op (attention's oneOp()): general kernels, so
     // that the ops are kept whole; their sequences held in 16 bits (the feature of their storage).
     for (const [dtype, feature, storage] of matrices) {
         for (const [op, passes] of [["attention", attentionMatricesPasses], ["attentionGrad", attentionGradMatricesPasses]]) {

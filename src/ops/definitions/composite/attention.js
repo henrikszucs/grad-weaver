@@ -4,7 +4,8 @@
 // a sequence's length (as FlashAttention does). Its gradient comes from one more op
 // (attention-grad.js), which computes the weights again. The sequences keep the layout that a
 // Dense projection reshaped gives them, [batch, length, heads, size]: no transposes go in or come
-// out. MultiHeadAttention is made of it, where it pays (fusesWell()).
+// out. MultiHeadAttention is made of it; where it can be one op (oneOp()), a step keeps it whole on
+// a device whose kernel pays for it, and its decomposition elsewhere.
 
 import { getDType, promote, sameDType } from "../../../core/dtype/index.js";
 import { isBatch } from "../../../core/graph/batch.js";
@@ -98,28 +99,48 @@ export function mixedValues(ops, weights, value, dtype) {
 }
 
 /**
- * True where attention of a dtype and of sequences of these shapes (query, key, value) is one op
- * with kernels of its own and a gradient of its own: float32 or float64, and heads of up to 32
- * numbers, or up to 64 where the weights of a head, steps x positions of them, are many (2^20 or
- * more), and the memory they take is what costs (elsewhere its decomposition runs faster on a GPU:
- * those kernels keep a row of a head in an invocation's registers, which a wide head fills); or
- * float16 and bfloat16 with heads of a multiple of 16 numbers, up to 64, which the GPUs' matrix
- * units take (backend/vulkan/kernels/attention-matrices.js). Elsewhere it is its decomposition,
+ * True where attention of a dtype and of sequences of these shapes (query, key, value) can be one
+ * op with kernels of its own and a gradient of its own (attentionGrad): float32 or float64 heads of
+ * up to 64 numbers, or float16 and bfloat16 heads of a multiple of 16 numbers up to 64, which the
+ * GPUs' matrix units take (backend/vulkan/kernels/attention-matrices.js). Whether a step keeps it
+ * whole is the compiler's, for each device (keepsComposite()): where a kernel of the device takes
+ * it and pays for it, as the tiled kernels of "vulkan" and "cuda" and the CPUs' do at every length
+ * and the row kernels only where fusesWell() holds (rowsCost()). Elsewhere it is its decomposition,
  * forward and backward.
  */
-export function fusesWell(dtype, [, steps, , keyDim], [, positions], [, , , valueDim]) {
+export function oneOp(dtype, [, , , keyDim], [, positions], [, , , valueDim]) {
     const widest = Math.max(keyDim, valueDim);
     if (dtype === "float16" || dtype === "bfloat16") {
         return positions > 0 && keyDim % 16 === 0 && valueDim % 16 === 0 && widest <= 64;
     }
-    return (dtype === "float32" || dtype === "float64") && positions > 0
-        && (widest <= 32 || (widest <= 64 && steps * positions >= 2 ** 20));
+    return (dtype === "float32" || dtype === "float64") && positions > 0 && widest <= 64;
 }
 
+/**
+ * True where the GPUs' row kernels of attention and its gradient (backend/webgpu/shaders/
+ * attention.js and attention-grad.js, WebGL's), which give a step or a position an invocation, run
+ * it faster than its decomposition: heads of up to 32 numbers, or up to 64 where the weights of a
+ * head, steps x positions of them, are many (2^20 or more) and the memory they take is what costs
+ * (those kernels keep a row of a head in an invocation's registers, which a wide head fills); and
+ * 16-bit heads as oneOp() takes them. attentionDropout keeps this rule, as the model is built and
+ * as a step is compiled: the GPUs' kernels of dropout are such row kernels alone.
+ */
+export function fusesWell(dtype, query, key, value) {
+    const wide = Math.max(query[3], value[3]) > 32;
+    return oneOp(dtype, query, key, value) && (dtype === "float16" || dtype === "bfloat16" || !wide || query[1] * key[1] >= 2 ** 20);
+}
+
+/**
+ * The cost of a row kernel of attention or attentionGrad (fusesWell()): Infinity where the op's
+ * decomposition runs faster, so that a step on a device with no other kernel for it lowers the op.
+ */
+export const rowsCost = (node) => (fusesWell(node.output.dtype, ...node.inputs.slice(0, 3).map((input) => input.shape)) ? 1 : Infinity);
+
 // What the kernels take: the sequences in the result's dtype, the mask of bools, and query, key
-// and value (the first three shapes) where attention fuses well.
-export function takesSequences(dtypes, mask, output, [query, key, value]) {
-    return dtypes.every((dtype) => dtype === output) && mask === "bool" && fusesWell(output, query, key, value);
+// and value (the first three shapes) where `rule` (oneOp(); attentionDropout's fusesWell()) says
+// the op can be one.
+export function takesSequences(dtypes, mask, output, [query, key, value], rule = oneOp) {
+    return dtypes.every((dtype) => dtype === output) && mask === "bool" && rule(output, query, key, value);
 }
 
 defineOp({
@@ -136,8 +157,10 @@ defineOp({
     "decompose": (ops, [query, key, value, mask], { causal }) => mixedValues(ops, attentionWeights(ops, query, key, allowedOf(ops, query, key, mask, causal)), value, query.dtype),
     // From the inputs, the result and its gradient, all three gradients in one op, cut apart; of
     // 16-bit sequences, the gradient rounded to their dtype, as a product's (productGradient()).
-    // Where attention does not fuse well, through the decomposition (null).
-    "grad": (ops, [query, key, value, mask], [output], [gradient], { causal }) => (fusesWell(query.dtype, query.shape, key.shape, value.shape)
+    // Where attention cannot be one op (oneOp()), through the decomposition (null). A step that
+    // lowers attentionGrad finds the weights as the forward pass's decomposition does, from the
+    // same inputs: one instruction for both, not work done again.
+    "grad": (ops, [query, key, value, mask], [output], [gradient], { causal }) => (oneOp(query.dtype, query.shape, key.shape, value.shape)
         ? [...cutGradients(ops, ops.attentionGrad(query, key, value, mask, output, productGradient(ops, gradient, output), causal), query, key, value), null]
         : null)
 });

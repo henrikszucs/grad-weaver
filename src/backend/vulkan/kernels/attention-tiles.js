@@ -11,7 +11,7 @@
 // memory, a vec4 of the 4 steps for each position, to be multiplied by the values. A hidden pair
 // weighs nothing, and a step whose every position is hidden weighs every value alike, as attention.js's
 // kernel does. With the causal mask, the walk ends at the workgroup's last step. Float32 sequences
-// whose keys are of a multiple of 4 numbers up to 64 and values of 32 or 64 (attention's fusesWell()),
+// whose keys are of a multiple of 4 numbers up to 64 and values of 32 or 64 (attention's oneOp()),
 // on a device whose subgroups shuffle, of a multiple of 8 invocations (those of a step stay in
 // one), and that has the workgroup memory (workgroupBytes()): 42 KB for heads of 64, which
 // lavapipe's 32 KB lack, 26 KB for those of 32. attentionDropout stays attention.js's.
