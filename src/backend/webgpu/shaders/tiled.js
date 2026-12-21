@@ -59,6 +59,9 @@ export function blockingOf(M, N, layers, workgroups, largest = 4) {
  * - loadA, loadB:     the body of `fn loadA(p: u32, m: u32, k: u32) -> type` and of
  *                     `fn loadB(p: u32, k: u32, n: u32) -> type` (lines), called only inside the
  *                     matrices; `p` is the product, of `products`
+ * - rowA:             optional, the body of `fn rowA(p: u32, m: u32) -> vec4<i32>`: what loadA
+ *                     needs of row m, worked out once a tile rather than at every step along its
+ *                     sum; loadA is then `fn loadA(p: u32, row: vec4<i32>, k: u32) -> type`
  * - aAlongK, bAlongN: whether consecutive k of A (consecutive n of B) are next to each other in
  *                     memory; otherwise consecutive m of A (k of B) are, and are loaded so
  * - products:         several products of the same sizes (a batch of matrices); default 1
@@ -69,7 +72,7 @@ export function blockingOf(M, N, layers, workgroups, largest = 4) {
  * - maxWorkgroups, parallelWorkgroups: the device's (see Shader)
  * Returns { lines, workgroups }.
  */
-export function tiledProduct({ M, N, K, type, loadA, loadB, aAlongK, bAlongN, products = 1, chunks = 1, chunk = K, store, maxWorkgroups, parallelWorkgroups, largestBlock = 4, blocks = blockingOf(M, N, products * chunks, parallelWorkgroups, largestBlock) }) {
+export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlongN, products = 1, chunks = 1, chunk = K, store, maxWorkgroups, parallelWorkgroups, largestBlock = 4, blocks = blockingOf(M, N, products * chunks, parallelWorkgroups, largestBlock) }) {
     const zero = ZERO[type];
     const { rows, columns } = blocks;
     // Blocks of 4 x 4 or 8 x 8: each invocation's rows and columns are neighbours, held in workgroup
@@ -94,19 +97,39 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, aAlongK, bAlongN, pr
     // compute from the index along: a compiler that does not see (e + 256) % 64 as e % 64 (ptxas)
     // took ResNet-50's kernel gradients apart again for each.
     const split = (offset, size) => (offset % size === 0 ? [`invocation / ${size}u + ${offset / size}u`, `invocation % ${size}u`] : [`(invocation + ${offset}u) / ${size}u`, `(invocation + ${offset}u) % ${size}u`]);
+    // Along k (aAlongK), an invocation loads A at one k a step; across it, at `rows` of them, but
+    // with rowA at one, its rows TILE apart, so that what loadA works out of k (a convolution's
+    // position in the image, by divisions) is worked out once a step rather than once a row.
+    const tileOfA = (r) => {
+        if (aAlongK) {
+            return split(r * TILE * TILE, TILE);
+        }
+        return rowA === undefined ? split(r * TILE * TILE, tileM).reverse() : [`invocation % ${TILE}u + ${r * TILE}u`, `invocation / ${TILE}u`];
+    };
+    // With rowA, the rows of A an invocation loads, each worked out once a tile (rowA0, ...).
+    const rowsOfA = rowA === undefined ? [] : [...new Set(indices(rows).map((r) => tileOfA(r)[0]))];
+    // What a load or a store checks: nothing where the tiles end where every dimension ends (no
+    // tile passes M or N; no step of TILE passes the end of a chunk, multiples of TILE, where K is
+    // one), as the shapes of most networks have it, and otherwise each its bounds. Without the
+    // checks, and the choices of a value that they ask for, ResNet-50's convolutions took 8% less
+    // time on "vulkan" and 6% on "cuda", GPT-2's float32 products 2% and 5%; checked along the
+    // dimensions that need it alone, GPT-2's products of its vocabulary (N = 50,257) took 15%
+    // longer on "vulkan" (tests/bench/large/large-products.mjs).
+    const whole = M % tileM === 0 && N % tileN === 0 && K % TILE === 0 && chunk % TILE === 0;
+    const mCheck = whole ? [] : [`m < ${M}u`];
+    const nCheck = whole ? [] : [`n < ${N}u`];
+    const kCheck = whole ? [] : ["k < kEnd"];
+    const checked = (checks, value) => (checks.length === 0 ? [`    let value = ${value};`] : [`    var value = ${zero};`, `    if (${checks.join(" && ")}) {`, `        value = ${value};`, "    }"]);
     const loads = [
         ...indices(rows).flatMap((r) => {
-            const [m, k] = aAlongK ? split(r * TILE * TILE, TILE) : split(r * TILE * TILE, tileM).reverse();
+            const [m, k] = tileOfA(r);
             return [
                 "{",
                 `    let mLocal = ${m};`,
                 `    let kLocal = ${k};`,
                 `    let m = mTile * ${tileM}u + mLocal;`,
                 "    let k = start + kLocal;",
-                `    var value = ${zero};`,
-                `    if (m < ${M}u && k < kEnd) {`,
-                "        value = loadA(p, m, k);",
-                "    }",
+                ...checked([...mCheck, ...kCheck], rowA === undefined ? "loadA(p, m, k)" : `loadA(p, rowA${rowsOfA.indexOf(m)}, k)`),
                 vec ? "    tileA[kLocal][mLocal / 4u][mLocal % 4u] = value;" : "    tileA[kLocal][mLocal] = value;",
                 "}"
             ];
@@ -119,10 +142,7 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, aAlongK, bAlongN, pr
                 `    let nLocal = ${n};`,
                 "    let k = start + kLocal;",
                 `    let n = nTile * ${tileN}u + nLocal;`,
-                `    var value = ${zero};`,
-                `    if (k < kEnd && n < ${N}u) {`,
-                "        value = loadB(p, k, n);",
-                "    }",
+                ...checked([...kCheck, ...nCheck], "loadB(p, k, n)"),
                 vec ? "    tileB[kLocal][nLocal / 4u][nLocal % 4u] = value;" : "    tileB[kLocal][nLocal] = value;",
                 "}"
             ];
@@ -147,20 +167,22 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, aAlongK, bAlongN, pr
         ...indices(columns).map((j) => `let b${j} = tileB[kk][local.x + ${j * TILE}u];`),
         ...cells.map(([i, j]) => multiplyAdd(`sum${i}_${j}`, `a${i}`, `b${j}`, false))
     ];
-    const stores = cells.flatMap(([i, j]) => [
-        "{",
-        vec ? `    let m = mTile * ${tileM}u + (local.y + ${Math.floor(i / 4) * TILE}u) * 4u + ${i % 4}u;` : `    let m = mTile * ${tileM}u + local.y + ${i * TILE}u;`,
-        vec ? `    let n = nTile * ${tileN}u + (local.x + ${Math.floor(j / 4) * TILE}u) * 4u + ${j % 4}u;` : `    let n = nTile * ${tileN}u + local.x + ${j * TILE}u;`,
-        `    if (m < ${M}u && n < ${N}u) {`,
-        vec ? `        let sum = sum${i}_${Math.floor(j / 4)}[${j % 4}];` : `        let sum = sum${i}_${j};`,
-        ...store.map((line) => `        ${line}`),
-        "    }",
-        "}"
-    ]);
+    const storeChecks = [...mCheck, ...nCheck];
+    const stores = cells.flatMap(([i, j]) => {
+        const lines = [vec ? `let sum = sum${i}_${Math.floor(j / 4)}[${j % 4}];` : `let sum = sum${i}_${j};`, ...store];
+        return [
+            "{",
+            vec ? `    let m = mTile * ${tileM}u + (local.y + ${Math.floor(i / 4) * TILE}u) * 4u + ${i % 4}u;` : `    let m = mTile * ${tileM}u + local.y + ${i * TILE}u;`,
+            vec ? `    let n = nTile * ${tileN}u + (local.x + ${Math.floor(j / 4) * TILE}u) * 4u + ${j % 4}u;` : `    let n = nTile * ${tileN}u + local.x + ${j * TILE}u;`,
+            ...(storeChecks.length === 0 ? lines.map((line) => `    ${line}`) : [`    if (${storeChecks.join(" && ")}) {`, ...lines.map((line) => `        ${line}`), "    }"]),
+            "}"
+        ];
+    });
     const indent = (lines, depth) => lines.map((line) => `${"    ".repeat(depth)}${line}`);
     return {
         "lines": [
-            `fn loadA(p: u32, m: u32, k: u32) -> ${type} {`,
+            ...(rowA === undefined ? [] : ["fn rowA(p: u32, m: u32) -> vec4<i32> {", ...indent(rowA, 1), "}", ""]),
+            `fn loadA(p: u32, ${rowA === undefined ? "m: u32" : "row: vec4<i32>"}, k: u32) -> ${type} {`,
             ...indent(loadA, 1),
             "}",
             "",
@@ -180,6 +202,7 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, aAlongK, bAlongN, pr
             `        let kBegin = part * ${chunk}u;`,
             `        let kEnd = min(kBegin + ${chunk}u, ${K}u);`,
             `        for (var mTile = group.y; mTile < ${mTiles}u; mTile += ${grid[1]}u) {`,
+            ...rowsOfA.map((m, index) => `            let rowA${index} = rowA(p, mTile * ${tileM}u + ${m});`),
             `            for (var nTile = group.x; nTile < ${nTiles}u; nTile += ${grid[0]}u) {`,
             ...indent(vec ? indices(rows).flatMap((i) => indices(vecs).map((v) => `var sum${i}_${v} = vec4<${type}>();`)) : cells.map(([i, j]) => `var sum${i}_${j} = ${zero};`), 4),
             `                for (var start = kBegin; start < kEnd; start += ${TILE}u) {`,

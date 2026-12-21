@@ -1094,3 +1094,15 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 | PyTorch (CUDA, cuDNN), bfloat16 | 2.06 / 0.76 | 2.00 / 0.67 |
 
 - 15 to 30% faster than on 2026-12-20 (the LSTM's float32 step 6.75 ms on `"cuda"`, 11.18 on `"vulkan"`, 15.68 on `"webgpu"`), still 4 to 6 times cuDNN's on the desktop backends: a step is 2,653 dispatches (the GRU's 3,068), nearly all under 5 µs, a dozen a time step, where cuDNN's are few.
+
+`2026-12-21-zoo-convolutions.json` (`zoo/zoo.mjs resnet18 unet ddpm tcn --backends cuda,vulkan,webgpu --precisions float32`), [the zoo's gaps and float32](../../docs/plans/2026-12-21-zoo-gaps-and-float32.md), step 7: the tiled convolutions' loads, a 1 × 1 kernel of stride 1 read as a matrix, the others unfolded with one division a level, and no bounds checked where the tiles end where the sizes do. A training step in milliseconds (a prediction after the slash), float32:
+
+| | ResNet-18 | U-Net | DDPM's U-Net | TCN |
+| --- | ---: | ---: | ---: | ---: |
+| `"cuda"` | 4.58 / 1.26 | 36.01 / 11.54 | 205.39 / 63.73 | 1.23 / 0.27 |
+| `"vulkan"` | 5.01 / 1.56 | 35.09 / 11.32 | 207.84 / 441.60 | 1.23 / 0.46 |
+| `"webgpu"` in Node | 4.92 / 1.68 | 35.85 / 11.50 | 211.85 / 67.78 | 1.40 / 0.55 |
+| PyTorch (CUDA) | 6.80 / 2.71 | 21.88 / 6.48 | 120.53 / 45.35 | 4.25 / 1.07 |
+
+- Since the zoo's baselines (`2026-12-20-zoo.json`, `-unet.json`, `2026-12-21-zoo-ddpm.json`; step 2's fix of `"cuda"` is among the changes): ResNet-18's step 12 to 19% faster, the U-Net's 11 to 17%, DDPM's U-Net's 10 to 23%. The U-Nets still take 1.6 to 1.7 times PyTorch's time, three quarters of their GPU time in the tiled 3 × 3 convolutions (`zoo/zoo-kernels.mjs unet ddpm --backends vulkan`), where cuDNN runs Winograd's. `"vulkan"`'s prediction of DDPM's U-Net caught a slow phase of NVIDIA's driver (64 to 68 ms on the others).
+- ResNet-50, batch 16 (`large/large-clock.mjs resnet50 --precision none` beside `large/large_reference.py --precision float32`, the same hour): a float32 training step 43.4 ms on `"cuda"` and 42.8 on `"vulkan"` (49.0 and 47.5 before the step), PyTorch's 44.3; a prediction 12.6 ms on both, PyTorch's 14.7.

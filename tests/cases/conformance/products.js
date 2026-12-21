@@ -12,6 +12,8 @@ const y = (shape) => ({ shape, "dtype": "y" });
 
 // An image [batch, height, width, channels] and a kernel [height, width, in, out].
 const IMAGE = [2, 5, 6, 3];
+// One whose positions (32) and channels (16) the GPUs' tiles of 16 and 32 divide.
+const WHOLE = [2, 4, 4, 16];
 
 // attention's output, made from its inputs as the layer makes it, for its gradient.
 const attended = (causal) => (ops, [query, key, value, mask, gradient]) => [query, key, value, mask, ops.attention(query, key, value, mask, causal), gradient];
@@ -36,7 +38,9 @@ export const PRODUCT_CASES = [
         { "name": "batches by a matrix", "inputs": [x([2, 3, 4]), x([4, 5])] },
         { "name": "batch", "inputs": [x([BATCH, 4], { "feed": [3, 4] }), x([4, 3])] },
         { "name": "empty sum", "inputs": [x([3, 0]), x([0, 2])] },
-        { "name": "long sum", "inputs": [x([2, 600]), x([600, 3])] }
+        { "name": "long sum", "inputs": [x([2, 600]), x([600, 3])] },
+        // Sizes that the GPUs' tiles divide, whose loads and stores check no bounds (tiled.js).
+        { "name": "whole tiles", "inputs": [x([32, 48]), x([48, 32])] }
     ]],
     ["matmulTransposed", [
         { "name": "both", "inputs": [x([4, 3]), x([2, 4])], "attrs": { "axesA": [1, 0], "axesB": [1, 0] } },
@@ -54,7 +58,11 @@ export const PRODUCT_CASES = [
         { "name": "dilated", "inputs": [x(IMAGE), x([2, 2, 3, 2])], "attrs": { "dilations": [2, 3] } },
         { "name": "groups", "inputs": [x(IMAGE), x([3, 3, 1, 6])], "attrs": { "groups": 3, "padding": "same" } },
         { "name": "pads", "inputs": [x(IMAGE), x([2, 2, 3, 2])], "attrs": { "pads": [1, 0, 2, 1] } },
-        { "name": "edges", "inputs": [edges([1, 3, 9, 3]), edges([2, 2, 3, 3])] }
+        { "name": "edges", "inputs": [edges([1, 3, 9, 3]), edges([2, 2, 3, 3])] },
+        // A 1 x 1 kernel of stride 1, whose image the GPUs read as a matrix, and a padded one whose
+        // sizes their tiles divide (conv-tiled.js).
+        { "name": "1 x 1", "inputs": [x(WHOLE), x([1, 1, 16, 16])] },
+        { "name": "same, whole tiles", "inputs": [x(WHOLE), x([3, 3, 16, 16])], "attrs": { "padding": "same" } }
     ]],
     ["conv2dBias", [
         { "name": "relu, same", "inputs": [x(IMAGE), x([3, 3, 3, 4]), x([4])], "attrs": { "activation": "relu", "padding": "same" } }
@@ -66,11 +74,15 @@ export const PRODUCT_CASES = [
         // (conv-phases.js); a 1 x 1 kernel's phases between the strides are zeros.
         { "name": "strides, by phases", "inputs": [x([2, 3, 4, 8]), x([3, 3, 8, 8])], "attrs": { "size": [6, 7], "strides": [2, 2], "padding": "same" } },
         { "name": "strides, 1 x 1", "inputs": [x([2, 3, 3, 8]), x([1, 1, 8, 8])], "attrs": { "size": [6, 6], "strides": [2, 2], "padding": "same" } },
-        { "name": "groups", "inputs": [x([2, 3, 4, 6]), x([3, 3, 1, 6])], "attrs": { "size": [5, 6], "groups": 3 } }
+        { "name": "groups", "inputs": [x([2, 3, 4, 6]), x([3, 3, 1, 6])], "attrs": { "size": [5, 6], "groups": 3 } },
+        { "name": "1 x 1", "inputs": [x(WHOLE), x([1, 1, 16, 16])], "attrs": { "size": [4, 4] } },
+        { "name": "same, whole tiles", "inputs": [x(WHOLE), x([3, 3, 16, 16])], "attrs": { "size": [4, 4], "padding": "same" } }
     ]],
     ["conv2dKernelGradient", [
         { "name": "valid", "inputs": [x(IMAGE), x([2, 3, 4, 4])], "attrs": { "size": [3, 3] } },
-        { "name": "strides, same", "inputs": [x(IMAGE), x([2, 3, 6, 4])], "attrs": { "size": [3, 2], "strides": [2, 1], "padding": "same" } }
+        { "name": "strides, same", "inputs": [x(IMAGE), x([2, 3, 6, 4])], "attrs": { "size": [3, 2], "strides": [2, 1], "padding": "same" } },
+        { "name": "1 x 1", "inputs": [x(WHOLE), x(WHOLE)], "attrs": { "size": [1, 1] } },
+        { "name": "same, whole tiles", "inputs": [x(WHOLE), x(WHOLE)], "attrs": { "size": [2, 2], "padding": "same" } }
     ]],
     ["conv3d", [
         { "name": "valid", "inputs": [x([1, 4, 4, 5, 2]), x([2, 2, 3, 2, 3])] },
