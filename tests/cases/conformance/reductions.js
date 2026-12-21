@@ -16,6 +16,15 @@ const reduction = [
     { "name": "empty", "inputs": [x([0, 4])], "attrs": { "axes": [0] } }
 ];
 
+// Long groups (a workgroup each on the GPUs, logsumexp.js), a row of each kind: finite values whose
+// exps overflow unshifted, -Infinity among them; with +Infinity; with NaN; -Infinity alone.
+const LONG_ROWS = [
+    (i) => (i % 7 === 3 ? -Infinity : 60 + (i % 41)),
+    (i) => (i === 150 ? Infinity : (i % 16) / 4),
+    (i) => (i === 299 ? NaN : -(i % 9)),
+    () => -Infinity
+].flatMap((row) => Array.from({ "length": 300 }, (_, i) => row(i)));
+
 // reduceWidened's: each reduction it widens, over one axis and all, to float32 and float64.
 const widened = ["sum", "mean", "variance"].flatMap((reduction) => [
     { "name": `${reduction}, one axis, edges`, "inputs": [edges([3, 9, 2])], "attrs": { reduction, "axes": [1], "dtype": "float32" } },
@@ -47,7 +56,7 @@ export const REDUCTION_CASES = [
     ["reduceAll", reduction],
     ["variance", reduction],
     ["reduceWidened", widened],
-    ["logSumExp", reduction],
+    ["logSumExp", [...reduction, { "name": "long rows of each kind", "inputs": [x([4, 300], { "values": LONG_ROWS })], "attrs": { "axes": [1] } }]],
     ["argMax", pick],
     ["argMin", pick],
     ["softmax", softmax],

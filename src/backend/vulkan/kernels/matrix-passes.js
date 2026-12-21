@@ -15,15 +15,29 @@ import { BK, matricesPass, tileShapeOf } from "./matrix-template.js";
 const FILLED = 80;
 const SHORTEST = 8 * BK;
 const SCRATCH = 64 * 2 ** 20;
+// A sum longer than LONGEST is split into chunks of at most as many terms however many tiles its
+// results make, its sums then allowed up to an eighth of the first operand's elements, as the
+// float32 products' are (LONGEST_SUM of ../../webgpu/shaders/products.js): workgroups that walk
+// a long sum drift apart and share less of what the GPU's cache holds (GPT-2's scores' gradient
+// into its last layer's input, a sum of 50,257 terms, took 13.8 ms on "cuda" and 10.7 on
+// "vulkan" in one pass, PyTorch's 5.8).
+const LONGEST = 8192;
 
 /**
  * The parts that a product's sum is split into ({ M, N, K, count }), where the results' tiles are
- * too few to fill the GPU and the sum is long; under 2 where it is not split.
+ * too few to fill the GPU and the sum is long, or the sum longer than LONGEST; under 2 where it is
+ * not split.
  */
 export function partsOf({ M, N, K, count }) {
+    if (count !== 1) {
+        return 1;
+    }
     const { BM: rows, BN: columns } = tileShapeOf(N);
-    const tiles = count * Math.ceil(M / rows) * Math.ceil(N / columns);
-    return count === 1 && tiles < FILLED ? Math.min(Math.ceil((2 * FILLED) / tiles), Math.floor(K / SHORTEST), Math.floor(SCRATCH / (4 * M * N))) : 1;
+    const tiles = Math.ceil(M / rows) * Math.ceil(N / columns);
+    const long = Math.ceil(K / LONGEST);
+    const room = long > 1 ? Math.max(SCRATCH, (4 * M * K) / 8) : SCRATCH;
+    const wanted = Math.max(tiles < FILLED ? Math.ceil((2 * FILLED) / tiles) : 1, long);
+    return Math.min(wanted, Math.floor(K / SHORTEST), Math.floor(room / (4 * M * N)));
 }
 
 /**
