@@ -144,3 +144,7 @@ The networks are those of `js/demos/networks.js`, which the page builds too: tra
 ## Conventions
 
 The code style of the repository holds here too (double quotes, four spaces; `npm run lint` checks the JavaScript, but not `vendor/`). Text follows the README's: plain words, what something does rather than how good it is, and only what the library does today.
+
+Every text of the site is easy to read: short sentences with one idea each, everyday words, and a new word explained where it first appears, with an example from daily life where one helps.
+
+The starter sections (the Learn page and the lessons of Introduction) are for everybody, also a reader who has never written a program: no code, no formulas, no names of licenses, formats or hardware, and no word that needs another lesson. The first lessons of Basics explain an idea in the same way before its program and its formulas.

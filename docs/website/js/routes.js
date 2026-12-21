@@ -105,22 +105,21 @@ export const DOCS = [
 // The lessons, from what AI is to the networks of today: an introduction, then a group per
 // level, each lesson with a line that says what it teaches (the Learn page lists them with it).
 // Their overview, #/learn, is pages/learn.html; its sections are the levels', so a lesson's slug is
-// never a level's id.
+// never a level's id. Only the introduction is unfolded at first, where a new reader starts.
 export const LESSONS = [
     {
         "group": "Introduction",
         "id": "introduction",
         "open": true,
-        "description": "What this site is for, and what AI is: no code, and nothing to know beforehand.",
+        "description": "What this site is for, and what AI is. For everybody: no code and no mathematics.",
         "pages": [
-            { "slug": "about-this-site", "title": "What this site is for", "icon": "waving_hand", "description": "A free and easy way for everybody to learn and build AI models: what is here, and where to start." },
-            { "slug": "what-is-ai", "title": "What AI is", "icon": "account_tree", "description": "A map of the field: rule-based AI, machine learning, deep learning, and the large models inside it, such as LLMs." }
+            { "slug": "about-this-site", "title": "What this site is for", "icon": "waving_hand", "description": "A free and easy way for everybody to learn and build AI. What you find here, and where to start." },
+            { "slug": "what-is-ai", "title": "What AI is", "icon": "account_tree", "description": "AI, machine learning, deep learning, LLM: one picture that shows how the words fit together." }
         ]
     },
     {
         "group": "Basics",
         "id": "basics",
-        "open": true,
         "description": "What machine learning is, and how a network learns: no knowledge of it needed, only some JavaScript.",
         "pages": [
             { "slug": "what-is-machine-learning", "title": "What machine learning is", "icon": "lightbulb", "description": "Programs that learn a rule from examples instead of being told it, and the words for the parts." },
@@ -134,7 +133,6 @@ export const LESSONS = [
     {
         "group": "Intermediate",
         "id": "intermediate",
-        "open": true,
         "description": "Training a network that works on data it has not seen, and training it well.",
         "pages": [
             { "slug": "generalization", "title": "Overfitting and generalization", "icon": "query_stats", "description": "Learning the examples by heart instead of the rule, how validation shows it, and stopping early." },
@@ -146,7 +144,6 @@ export const LESSONS = [
     {
         "group": "Advanced",
         "id": "advanced",
-        "open": true,
         "description": "The networks behind image recognition, language models and image generators, and taking a model to where it runs.",
         "pages": [
             { "slug": "images", "title": "Images: convolutional networks", "icon": "image", "description": "Convolutions and pooling: layers that look at a picture piece by piece." },
