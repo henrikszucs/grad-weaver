@@ -83,6 +83,8 @@ const PRECACHE = [
     "pages/demos.html",
     "pages/tools.html",
     "pages/learn.html",
+    "pages/learn/about-this-site.html",
+    "pages/learn/what-is-ai.html",
     "pages/learn/what-is-machine-learning.html",
     "pages/learn/data.html",
     "pages/learn/first-model.html",

@@ -206,6 +206,43 @@
     opacity: 0.6;
 }
 
+/* Boxes within boxes (the map of AI): the whole, its two parts, and the parts within the second,
+   each with a title; and the examples in them. */
+.figure .region {
+    fill: var(--surface-container);
+    stroke: var(--outline);
+}
+
+.figure .region-rules {
+    fill: var(--surface-container-highest);
+    stroke: var(--outline);
+}
+
+.figure .region-learning {
+    fill: var(--tertiary-container);
+    stroke: var(--tertiary);
+}
+
+.figure .region-deep {
+    fill: var(--primary-container);
+    stroke: var(--primary);
+}
+
+.figure .region-large {
+    fill: var(--surface-container-low);
+    stroke: var(--primary);
+}
+
+.figure .chip-box {
+    fill: var(--surface);
+    stroke: var(--outline-variant);
+}
+
+.figure text.title {
+    font-size: 14px;
+    font-weight: 600;
+}
+
 /* Text in a figure. */
 .figure text {
     fill: var(--on-surface);

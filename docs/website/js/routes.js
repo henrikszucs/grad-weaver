@@ -102,11 +102,21 @@ export const DOCS = [
     }
 ];
 
-// The lessons, from the first ideas of machine learning to the networks of today: a group per
+// The lessons, from what AI is to the networks of today: an introduction, then a group per
 // level, each lesson with a line that says what it teaches (the Learn page lists them with it).
 // Their overview, #/learn, is pages/learn.html; its sections are the levels', so a lesson's slug is
 // never a level's id.
 export const LESSONS = [
+    {
+        "group": "Introduction",
+        "id": "introduction",
+        "open": true,
+        "description": "What this site is for, and what AI is: no code, and nothing to know beforehand.",
+        "pages": [
+            { "slug": "about-this-site", "title": "What this site is for", "icon": "waving_hand", "description": "A free and easy way for everybody to learn and build AI models: what is here, and where to start." },
+            { "slug": "what-is-ai", "title": "What AI is", "icon": "account_tree", "description": "A map of the field: rule-based AI, machine learning, deep learning, and the large models inside it, such as LLMs." }
+        ]
+    },
     {
         "group": "Basics",
         "id": "basics",
