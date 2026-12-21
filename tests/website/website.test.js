@@ -336,3 +336,12 @@ test("every demo is in a group of the Demos navigation, and #/demos/<name> names
     }
     assert.deepEqual(ids.filter((id) => groups.includes(id)), [], "a group's section is not one of the page's own");
 });
+
+test("a planned demo has a title, an icon and a description, and nothing to load; every other demo loads", async () => {
+    const { DEMOS } = await import("../../docs/website/js/demos/index.js");
+    for (const demo of DEMOS) {
+        assert.ok(demo.title && demo.icon && demo.description, `${demo.slug} says what it is`);
+        assert.equal(typeof demo.load, demo.draft ? "undefined" : "function", demo.slug);
+        assert.equal(Boolean(demo.ask), !demo.draft, `${demo.slug} asks only if it loads something`);
+    }
+});

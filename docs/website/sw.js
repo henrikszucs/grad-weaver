@@ -71,6 +71,7 @@ const PRECACHE = [
     "js/demos/data.js",
     "js/demos/diffusion.js",
     "js/demos/digits.js",
+    "js/demos/drafts.js",
     "js/demos/drawing.js",
     "js/demos/generate.js",
     "js/demos/index.js",

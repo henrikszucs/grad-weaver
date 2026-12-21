@@ -13,7 +13,10 @@ const menu = document.getElementById("side-menu");
 const drawer = document.getElementById("side-drawer");
 const drawerTitle = document.getElementById("side-title");
 
-const link = (href, path, icon, title, description = null) => `<a class="wave" href="${href}" data-path="${escape(path)}"${description === null ? "" : ` title="${escape(description)}"`}>${icon === null ? "" : `<i>${icon}</i>`}<span>${escape(title)}</span></a>`;
+const link = (href, path, icon, title, description = null, label = "") => `<a class="wave" href="${href}" data-path="${escape(path)}"${description === null ? "" : ` title="${escape(description)}"`}>${icon === null ? "" : `<i>${icon}</i>`}<span>${escape(title)}</span>${label}</a>`;
+
+// The label of a demo that is planned.
+const SOON = "<span class=\"planned\">Soon</span>";
 
 const group = (title, open, entries) => `<details class="side-group"${open ? " open" : ""}><summary>${escape(title)}${CHEVRON}</summary><div class="side-pages">${entries}</div></details>`;
 
@@ -38,7 +41,7 @@ function bookNavigation(book, groups, pages) {
 
 /**
  * The demos: all of them first, then a group per task, open, each with every demo it has; a
- * group without one says so.
+ * group without one says so, and a planned demo is labelled.
  */
 function demosNavigation() {
     const all = link("#/demos", "", "apps", "All demos");
@@ -46,7 +49,7 @@ function demosNavigation() {
         const demos = demosOf(slug);
         const entries = demos.length === 0
             ? "<p class=\"side-empty\"><span class=\"planned\">Not implemented yet</span></p>"
-            : demos.map((demo) => link(`#/demos/${demo.slug}`, demo.slug, demo.icon, demo.title)).join("");
+            : demos.map((demo) => link(`#/demos/${demo.slug}`, demo.slug, demo.icon, demo.title, null, demo.draft ? SOON : "")).join("");
         return group(title, true, entries);
     }).join("");
 }
