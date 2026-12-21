@@ -239,7 +239,9 @@ src/
                            strided transposed convolutions by phases, conv-words.js: images of channels
                            not a multiple of 8, attention-matrices.js,
                            attention-grad-matrices.js, attention-keys-matrices.js and attention-parts.js: attention
-                           and its gradient on them,
+                           and its gradient on them, attention-tiles.js, attention-grad-tiles.js,
+                           attention-keys-tiles.js and attention-tile-parts.js: float32 attention and its
+                           gradient by tiles,
                            shader.js: the Shader, which shares WebGPU's helpers of f32, math64.js with
                            trig64.js and f64.js: the functions of float64)
         gpu/               what every GPU backend can share: ffi.js (the runtime's FFI, Node's, Deno's or

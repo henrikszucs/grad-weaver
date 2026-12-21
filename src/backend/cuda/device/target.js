@@ -39,6 +39,8 @@ export function targetOf(gpu, isa) {
         ...Object.fromEntries(MATRIX_FEATURES.map((name) => [name, gpu.capability[0] >= 8])),
         "pushBytes": PUSH_BYTES,
         "subgroupSize": gpu.warpSize,
+        // Warps shuffle (shfl.sync), as a "vulkan" device's subgroups may.
+        "shuffles": true,
         "maxWorkgroups": MAX_WORKGROUPS,
         "parallelWorkgroups": PARALLEL_WORKGROUPS,
         "splitWorkgroups": SPLIT_WORKGROUPS,

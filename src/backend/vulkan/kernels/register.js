@@ -3,9 +3,9 @@
 // the generator of fused element-wise groups, a kernel of each element-wise op (a group of one),
 // and the kernels of the other ops that the "webgpu" backend registers
 // (../../webgpu/kernels/list.js), whose shaders are built with the device's Shader (through its
-// target); float32 attention by tiles (attention-tiles.js); and matmul, matmulTransposed, the
-// convolutions and attention of 16-bit floats on the matrix units, where the device has them
-// (matrix-product.js, conv-matrices.js, attention-matrices.js),
+// target); float32 attention and its gradient by tiles (attention-tiles.js, attention-grad-tiles.js);
+// and matmul, matmulTransposed, the convolutions and attention of 16-bit floats on the matrix
+// units, where the device has them (matrix-product.js, conv-matrices.js, attention-matrices.js),
 // whose products the generator finishes with the element-wise work after them where it can
 // (finished-products.js), as it works out the element-wise work before a split sum or mean
 // (reduction-prologues.js). A helper file: it registers nothing as it loads. The ops must exist
@@ -19,6 +19,7 @@ import { computeDTypeOf } from "../dtypes.js";
 import { canEmit, elementwiseOps, elementwiseShader } from "./elementwise.js";
 import { emitElementwise, passesKernel, shaderKernel } from "./helpers.js";
 import { attentionGradMatricesPasses } from "./attention-grad-matrices.js";
+import { attentionGradTilesPasses, attentionGradTilesTake } from "./attention-grad-tiles.js";
 import { attentionMatricesPasses } from "./attention-matrices.js";
 import { attentionTilesPasses, attentionTilesTake } from "./attention-tiles.js";
 import { convMatricesPasses, convMatricesTake } from "./conv-matrices.js";
@@ -85,14 +86,17 @@ export function registerShaderKernels(backend) {
             });
         }
     }
-    // attention of float32 by tiles (attention-tiles.js), where the device has the workgroup memory
-    // and subgroups of 32 and the sequences fit it; attention.js's kernel, a step an invocation,
-    // stays the general one.
-    registerKernel({
-        "name": `${backend}.attention.tiles`,
-        ...passesKernel("attention", attentionTilesPasses, { "dtypes": ["float32"], "cost": () => 0.1, backend }),
-        "supports": attentionTilesTake
-    });
+    // attention of float32 and its gradient by tiles (attention-tiles.js, attention-grad-tiles.js),
+    // where the device has the workgroup memory and subgroups of 32 and the sequences fit it;
+    // attention.js's and attention-grad.js's kernels, a step or a position an invocation, stay the
+    // general ones.
+    for (const [op, passes, takes] of [["attention", attentionTilesPasses, attentionTilesTake], ["attentionGrad", attentionGradTilesPasses, attentionGradTilesTake]]) {
+        registerKernel({
+            "name": `${backend}.${op}.tiles`,
+            ...passesKernel(op, passes, { "dtypes": ["float32"], "cost": () => 0.1, backend }),
+            "supports": takes
+        });
+    }
     // attention and its gradient where they fuse (attention's fusesWell()): general kernels, so
     // that the ops are kept whole; their sequences held in 16 bits (the feature of their storage).
     for (const [dtype, feature, storage] of matrices) {

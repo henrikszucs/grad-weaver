@@ -33,6 +33,8 @@ export function targetOf(physical, features) {
         ...Object.fromEntries(["float64", "float16", "int16", "int8", "cooperativeMatrix", "bfloat16", "bfloat16Matrix", "matrixElements"].map((name) => [name, features.has(name)])),
         "pushBytes": Math.min(PUSH_BYTES, physical.limits.maxPushConstantsSize),
         "subgroupSize": physical.subgroupSize,
+        // Whether compute shaders' subgroups shuffle (attention-tiles.js asks).
+        "shuffles": physical.shuffles === true,
         "maxWorkgroups": Math.min(MAX_WORKGROUPS, physical.limits.maxComputeWorkGroupCount[0]),
         "parallelWorkgroups": PARALLEL_WORKGROUPS,
         "splitWorkgroups": SPLIT_WORKGROUPS,
