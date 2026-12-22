@@ -1,9 +1,9 @@
 // The built website's demos and tools as a reader uses them, in a browser of each engine
 // (Chromium, Firefox, WebKit; each skipped without its browser): a demo asks before it loads
-// anything, and frees its resource when its page is left; the speed demo times GradWeaver without
-// fetching the other libraries from their CDN; the code playground runs its examples,
-// a lesson's program, an error with its line, and Stop. Run alone, nothing is built: it tests
-// dist/website/ as it is, or skips.
+// anything, and frees its resource when its page is left; the digits demo reads a digit drawn on
+// its pad; the speed demo times GradWeaver without fetching the other libraries from their CDN;
+// the code playground runs its examples, a lesson's program, an error with its line, and Stop.
+// Run alone, nothing is built: it tests dist/website/ as it is, or skips.
 
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
@@ -41,7 +41,7 @@ const go = (page, hash) => page.evaluate((hash) => {
 }, hash);
 
 for (const engine of ENGINES) {
-    test(`a demo asks before it loads, and frees its resource when left, in ${engine}`, { skip }, (context) => onSite(context, engine, async (page, base) => {
+    test(`a demo asks before it loads, reads a drawn digit, and frees its resource when left, in ${engine}`, { skip }, (context) => onSite(context, engine, async (page, base) => {
         const fetched = [];
         page.on("request", (request) => fetched.push(new URL(request.url()).pathname));
         const heavy = () => fetched.filter((path) => path.endsWith("/gradweaver.mjs") || path.startsWith("/demos/"));
@@ -55,6 +55,15 @@ for (const engine of ENGINES) {
         await page.waitForFunction(() => /right on/.test(document.querySelector(".tool-body").textContent), null, { "timeout": 60000 });
         assert.ok(heavy().some((path) => path.startsWith("/demos/models/")), "the demo loads its network once asked to");
         assert.equal(await resources(), 1, "the demo runs on a resource");
+
+        // A digit drawn on the pad is read: a stroke down its middle, and the network's chances.
+        await page.locator(".demo-pad").scrollIntoViewIfNeeded();
+        const pad = await page.locator(".demo-pad").boundingBox();
+        await page.mouse.move(pad.x + pad.width / 2, pad.y + pad.height * 0.2);
+        await page.mouse.down();
+        await page.mouse.move(pad.x + pad.width / 2, pad.y + pad.height * 0.8, { "steps": 8 });
+        await page.mouse.up();
+        await page.waitForFunction(() => document.querySelector("[data-bars] li.best") !== null, null, { "timeout": 10000 });
 
         await go(page, "#/docs/getting-started");
         await page.waitForFunction(async (url) => (await import(url)).default.backend.listResources().length === 0, `${base}lib/gradweaver.mjs`, { "timeout": 10000 });

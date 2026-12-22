@@ -86,7 +86,9 @@ function digitOf(context) {
     const height = bottom - top + 1;
     const scale = 20 / Math.max(width, height);
     const [smallWidth, smallHeight] = [Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))];
-    const small = new OffscreenCanvas(smallWidth, smallHeight).getContext("2d", { "willReadFrequently": true });
+    // A canvas of the page, since Playwright's WebKit on Windows has no OffscreenCanvas.
+    const canvas = Object.assign(document.createElement("canvas"), { "width": smallWidth, "height": smallHeight });
+    const small = canvas.getContext("2d", { "willReadFrequently": true });
     small.imageSmoothingQuality = "high";
     small.drawImage(context.canvas, left, top, width, height, 0, 0, smallWidth, smallHeight);
     const pixels = small.getImageData(0, 0, smallWidth, smallHeight).data;
