@@ -1,6 +1,7 @@
 // Runs one step on the shares of a batch, each on its replica (parallel.js): at the same time where
-// they can (together.js), or in turn where their times are measured. A share whose replica is
-// lost is computed by the primary, where training goes on without it.
+// they can (together.js), or in turn where their times are measured; a replica's several shares
+// (groups, distribution/speed-shares.js) one after another. A share whose replica is lost is
+// computed by the primary, where training goes on without it.
 
 import { runStage } from "./distribution/sections/stage.js";
 import { runTogether } from "./together.js";
@@ -47,7 +48,20 @@ export async function runShares(shares, results, { replicas, stores, name, feeds
             await run(share);
         }
     } else {
-        await runTogether(shares, (share) => replicas[share.index], run);
+        await runTogether(byReplica(shares), ([first]) => replicas[first.index], async (own) => {
+            for (const share of own) {
+                await run(share);
+            }
+        });
     }
     return seconds;
+}
+
+// The shares of each replica, in their order: [[share, ...], ...] by first appearance.
+function byReplica(shares) {
+    const lists = new Map();
+    for (const share of shares) {
+        lists.set(share.index, [...lists.get(share.index) ?? [], share]);
+    }
+    return [...lists.values()];
 }

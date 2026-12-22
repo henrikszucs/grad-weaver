@@ -1,6 +1,7 @@
 // How a batch is divided among the replicas of a model (model/parallel.js): as equal as can be, in
 // given proportions, or so that all finish at the same time (balance()), from what a share costs
-// on each. Functions of plain numbers.
+// on each; or into the groups of equal shares, each replica computing whole ones (equalGroups()).
+// Functions of plain numbers.
 
 // The parts a batch is divided into for balanced shares: a step compiled for a share's size serves
 // the next batches too, so shares do not follow every change of a measured time.
@@ -21,6 +22,21 @@ export function sharesOf(size, weights) {
         sizes[order[position % order.length]]++;
     }
     return sizes;
+}
+
+/**
+ * A batch of `size` samples in groups, where each replica computes whole groups, `parts` of them
+ * (speed-shares.js): as many groups as parts in all, of the sizes of equal shares (sharesOf()),
+ * given to the replicas in order. { groups: [{ replica, size }] in order, sizes: each replica's
+ * samples }.
+ */
+export function equalGroups(size, parts) {
+    const sizes = sharesOf(size, parts.flatMap((count) => new Array(count).fill(1)));
+    const owners = parts.flatMap((count, replica) => new Array(count).fill(replica));
+    return {
+        "groups": sizes.map((each, group) => ({ "replica": owners[group], "size": each })),
+        "sizes": parts.map((_, replica) => sizes.reduce((sum, each, group) => sum + (owners[group] === replica ? each : 0), 0))
+    };
 }
 
 /**
@@ -83,30 +99,31 @@ export function stepTime(costs, sizes) {
 }
 
 // The sets of replicas that balance() tries: every one of a few; of many, the fastest on a whole
-// batch, one more each time, at most one per part.
-function setsOf(costs, size) {
-    const all = costs.map((_, index) => index);
+// batch, one more each time, at most one per part (`all` of them).
+function setsOf(costs, size, all) {
+    const indices = costs.map((_, index) => index);
     if (costs.length <= 8) {
-        return Array.from({ "length": 2 ** costs.length - 1 }, (_, set) => all.filter((index) => (set + 1) & (1 << index)));
+        return Array.from({ "length": 2 ** costs.length - 1 }, (_, set) => indices.filter((index) => (set + 1) & (1 << index)));
     }
     const time = ({ fixed, each }) => fixed + each * size;
-    const fastest = all.sort((a, b) => time(costs[a]) - time(costs[b])).slice(0, PARTS);
+    const fastest = indices.sort((a, b) => time(costs[a]) - time(costs[b])).slice(0, all);
     return fastest.map((_, count) => fastest.slice(0, count + 1));
 }
 
 /**
- * The best shares of a batch of `size` samples, as PARTS parts in all per replica: [parts]. `costs`
- * are per replica { fixed, each, blocks } (costFrom(); `blocks` as in stepTime()). Every set of
- * replicas (setsOf()) is tried, each filled part by part where the step stays shortest, so a replica that
- * would only slow the others down gets nothing.
+ * The best shares of a batch of `size` samples, as `all` parts in all per replica (PARTS; groups,
+ * as many as the replicas, in speed-shares.js): [parts]. `costs` are per replica { fixed, each,
+ * blocks } (costFrom(); `blocks` as in stepTime()). Every set of replicas (setsOf()) is tried, each
+ * filled part by part where the step stays shortest, so a replica that would only slow the others
+ * down gets nothing.
  */
-export function balance(costs, size) {
-    const part = size / PARTS;
+export function balance(costs, size, all = PARTS) {
+    const part = size / all;
     let best = null;
-    for (const members of setsOf(costs, size)) {
+    for (const members of setsOf(costs, size, all)) {
         const parts = costs.map((_, index) => (members.includes(index) ? 1 : 0));
         const timeOf = (given) => stepTime(costs, given.map((count) => count * part));
-        for (let given = members.length; given < PARTS; given++) {
+        for (let given = members.length; given < all; given++) {
             let least = null;
             for (const index of members) {
                 const tried = parts.with(index, parts[index] + 1);

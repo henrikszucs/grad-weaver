@@ -1,7 +1,8 @@
 // A model on several resources as a load balancer (distribution: "replicas", see
 // docs/plans/2026-12-10-distributed-training.md): training splits each batch by `shares`, as
 // Parallel does (model/parallel.js), by default so that all resources finish at the same time
-// (speed-shares.js); a prediction, or a batch of an evaluation, is a job that goes whole to the
+// (speed-shares.js; in groups where the division would change what a step computes, so that the
+// timing never does); a prediction, or a batch of an evaluation, is a job that goes whole to the
 // resource that is free (router.js). A resource other than the primary that is lost is done without
 // (`onLost: "continue"`). Where another resource alone would be the fastest primary, the primary
 // moves there before the next pass, with every variable, the optimizer's state too; the first
@@ -38,9 +39,15 @@ function exchangeOf(built, replicas) {
     };
 }
 
+// True where what a training step computes depends on how its batch is divided: its training pass
+// assigns what it calculates from the samples (BatchNormalization's averages, of a share's
+// statistics, by which it normalizes). Shares by speed then divide a batch in groups, so that a
+// training does not follow the timing (step 19 of the distribution plan).
+const followsDivision = (built) => [built.split, ...(built.phases ?? []).map((phase) => phase.split)].some((split) => split?.assigned.length > 0);
+
 function sharesFor(built, replicas, shares) {
     if (shares === "speed") {
-        return new SpeedShares(replicas.map(blocks), exchangeOf(built, replicas));
+        return new SpeedShares(replicas.map(blocks), exchangeOf(built, replicas), followsDivision(built));
     }
     return new FixedShares(shares === "equal" ? replicas.map(() => 1) : shares);
 }
@@ -91,9 +98,11 @@ export class Balanced extends Parallel {
         }
         const resource = this.#replicas[index].resource;
         const ms = (seconds) => `${(seconds * 1000).toFixed(seconds < 0.01 ? 2 : 1)} ms`;
+        // Measured at one size (shares in groups: speed-shares.js), a cost holds its fixed part in `each`.
+        const takes = cost.fixed > 0 ? `takes ${ms(cost.fixed)} however small, and ${ms(cost.each)} more per sample` : `takes ${ms(cost.each)} per sample`;
         return [{
             "level": "info", "code": "resource-idle", resource, "ops": [], "layers": [],
-            "message": `Resource "${resource}" gets no part of a training batch: a part there takes ${ms(cost.fixed)} however small, and ${ms(cost.each)} more per sample, which would make a step longer than the others take without it.`
+            "message": `Resource "${resource}" gets no part of a training batch: a part there ${takes}, which would make a step longer than the others take without it.`
         }];
     }
 

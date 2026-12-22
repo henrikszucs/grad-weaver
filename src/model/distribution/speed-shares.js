@@ -9,8 +9,13 @@
 // Each other replica is weighed as the primary too: alone, without the exchange of gradients and
 // weights that its share costs now (`exchange`); where that would be the fastest by GAIN, `move`
 // names it (distribution/balanced.js moves the primary there).
+// In groups (where what a step computes depends on how its batch is divided: balanced.js), a batch
+// is cut as equal shares cut it, a group per replica, and each replica gets whole groups, which it
+// computes one after another (equalGroups()): the division changes where a group is computed, never
+// what. Then one size is measured, a group's, whose cost holds its fixed part; and the primary
+// does not move, since the gradients of a primary with several groups leave its device too.
 
-import { balance, costFrom, PARTS, sharesOf, stepTime } from "./shares.js";
+import { balance, costFrom, equalGroups, PARTS, sharesOf, stepTime } from "./shares.js";
 
 // Each division is used for this many steps while it is measured; the first of them prepares the
 // compiled steps for its sizes, and does not count.
@@ -21,7 +26,9 @@ const GAIN = 0.1;
 
 export class SpeedShares {
     #blocks;
-    // Parts of a batch per replica (PARTS in all once they are chosen).
+    // Whether a batch is in groups, a replica computing whole ones.
+    #groups;
+    // Parts of a batch per replica (#all() in all once they are chosen).
     #parts;
     // What is left of measuring: [{ parts(), alone, done(seconds) }], each for RUNS steps; `alone`
     // where the replicas compute one after another.
@@ -45,18 +52,22 @@ export class SpeedShares {
     /**
      * `blocks`: per replica, whether its steps hold the host's thread (blocks() in together.js).
      * `exchange(index)`: the seconds a step of that replica spends exchanging gradients and
-     * weights with the primary (0 for one of this process).
+     * weights with the primary (0 for one of this process). `groups`: a batch in groups.
      */
-    constructor(blocks, exchange = () => 0) {
+    constructor(blocks, exchange = () => 0, groups = false) {
         this.#blocks = blocks;
         this.#exchange = exchange;
+        this.#groups = groups;
         this.#measured = blocks.map(() => []);
         this.#current = blocks.map(() => Infinity);
         this.#parts = blocks.map(() => 1);
-        this.#trials = [
-            { "alone": true, "parts": () => this.#blocks.map(() => 1), "done": () => {} },
-            { "alone": true, "parts": () => this.#uneven(), "done": () => this.#choose() }
-        ];
+        const equal = { "alone": true, "parts": () => this.#blocks.map(() => 1), "done": () => {} };
+        this.#trials = groups ? [{ ...equal, "done": () => this.#choose() }] : [equal, { "alone": true, "parts": () => this.#uneven(), "done": () => this.#choose() }];
+    }
+
+    // The parts of a batch in all: PARTS, or a group per replica.
+    #all() {
+        return this.#groups ? this.#blocks.length : PARTS;
     }
 
     // Goes on with the replicas `live` (indices), the others lost.
@@ -68,14 +79,15 @@ export class SpeedShares {
         this.#parts = pick(this.#parts);
         this.#costs = this.#costs === null ? null : pick(this.#costs);
         if (this.#trials.length === 0) {
-            this.#parts = balance(this.#costs, this.#size);
+            this.#parts = balance(this.#costs, this.#size, this.#all());
         } else if (this.#parts.every((parts) => parts === 0)) {
             this.#parts = this.#parts.map(() => 1);
         }
     }
 
     /** How a step on a batch of `size` runs: { sizes, alone }: the samples of each replica's share,
-     * and whether the replicas compute one after another, to be measured. */
+     * and whether the replicas compute one after another, to be measured; in groups also `groups`,
+     * [{ replica, size }] in the batch's order (equalGroups()). */
     next(size) {
         this.#size ??= size;
         const trial = size === this.#size ? this.#trials[0] : undefined;
@@ -83,7 +95,7 @@ export class SpeedShares {
             this.#parts = trial.parts();
         }
         const again = trial === undefined && size === this.#size && this.#since >= this.#between;
-        return { "sizes": sharesOf(size, this.#parts), "alone": trial?.alone ?? again };
+        return { ...(this.#groups ? equalGroups(size, this.#parts) : { "sizes": sharesOf(size, this.#parts) }), "alone": trial?.alone ?? again };
     }
 
     /** What a step of next() took: `shares` per replica the seconds of its share (where it ran
@@ -123,6 +135,11 @@ export class SpeedShares {
         return this.#move;
     }
 
+    /** Whether a batch is in groups (next() gives `groups`). */
+    get grouped() {
+        return this.#groups;
+    }
+
     /** For model.distribution(): { shares, costs, measuring }: each replica's part of a batch, and
      * what a share costs there, { fixed, each } in seconds, or null before it is known. */
     report() {
@@ -141,14 +158,18 @@ export class SpeedShares {
     // Everything is measured: the best division, tried against the primary alone.
     #choose() {
         this.#costs = this.#measured.map((measurements, index) => ({ ...(measurements.length > 0 ? costFrom(measurements) : { "fixed": Infinity, "each": Infinity }), "blocks": this.#blocks[index] }));
-        this.#parts = balance(this.#costs, this.#size);
+        this.#parts = balance(this.#costs, this.#size, this.#all());
         this.#weighMove();
         this.#try(this.#parts);
     }
 
     // Whether another replica alone, as the primary, would beat both the best division (with the
-    // weights it then sends out) and the primary alone: `move` names the fastest such one.
+    // weights it then sends out) and the primary alone: `move` names the fastest such one. Never in
+    // groups.
     #weighMove() {
+        if (this.#groups) {
+            return;
+        }
         const size = this.#size;
         const alone = (index) => this.#costs[index].fixed + this.#costs[index].each * size;
         const parts = balance(this.#costs, size);
@@ -167,10 +188,10 @@ export class SpeedShares {
 
     // Tries a division against the primary alone, unless it is that.
     #try(chosen) {
-        if (chosen[0] === PARTS) {
+        if (chosen[0] === this.#all()) {
             return;
         }
-        const primary = this.#blocks.map((_, index) => (index === 0 ? PARTS : 0));
+        const primary = this.#blocks.map((_, index) => (index === 0 ? this.#all() : 0));
         let together;
         const fit = (parts) => (parts.length === this.#blocks.length ? parts : this.#parts);
         this.#trials = [
@@ -199,7 +220,7 @@ export class SpeedShares {
                 this.#costs[index] = { ...cost, "fixed": cost.fixed * factor, "each": cost.each * factor };
             }
         });
-        const better = balance(this.#costs, this.#size);
+        const better = balance(this.#costs, this.#size, this.#all());
         this.#weighMove();
         // The primary alone was the faster whole step: only a trial shows otherwise.
         if (sizes[0] === this.#size) {

@@ -1,6 +1,7 @@
 // The decisions behind the distribution of a model (src/model/distribution/), functions of plain
 // numbers: where to cut a model into sections (partition()), against every division there is; and how
-// to divide a batch among replicas (sharesOf(), balance()), against every division of small cases.
+// to divide a batch among replicas (sharesOf(), balance()), against every division of small cases,
+// and in groups (SpeedShares).
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -151,4 +152,23 @@ test("SpeedShares tries a division again that a busy moment made look slow, ever
     assert.equal(shares.report().measuring, false);
     const [, slow] = shares.report().shares;
     assert.ok(slow > 0.24 && slow < 0.44, `the slow one's share is ${slow}`);
+});
+
+test("SpeedShares in groups: those of equal shares, measured at their one size, then given whole by speed; no move", () => {
+    // Two replicas, the second four times slower: a group of 16 takes 16 and 64 ms.
+    const costs = [0.001, 0.004];
+    const shares = new SpeedShares([false, false], () => 0, true);
+    const seen = [];
+    for (let step = 0; step < 6; step++) {
+        const { sizes, groups, alone } = shares.next(32);
+        seen.push(groups.map(({ replica, size }) => `${replica}:${size}`).join(" "));
+        const seconds = sizes.map((size, index) => size * costs[index]);
+        shares.record(32, sizes, alone ? seconds.map((each, index) => (sizes[index] > 0 ? each : null)) : [null, null], Math.max(...seconds));
+    }
+    // Three steps measure, each replica on its group; then the fast one computes both.
+    assert.deepEqual(seen, ["0:16 1:16", "0:16 1:16", "0:16 1:16", "0:16 0:16", "0:16 0:16", "0:16 0:16"]);
+    assert.deepEqual(shares.report(), { "shares": [1, 0], "costs": [{ "fixed": 0, "each": 0.001 }, { "fixed": 0, "each": 0.004 }], "measuring": false });
+    assert.equal(shares.move, null);
+    // Another batch size: the groups of equal shares of it.
+    assert.deepEqual(shares.next(33).groups, [{ "replica": 0, "size": 17 }, { "replica": 0, "size": 16 }]);
 });

@@ -1,18 +1,18 @@
 // Data parallelism: a model on several resources (see "Multiple resources" in
 // docs/plans/2026-11-27-core-architecture.md). Each batch is split into shares, one per resource:
-// as equal as can be, or as `shares` says (distribution/shares.js). In a training step every
-// resource runs the gradient step (model/build/split.js) on its share, at the same time where it
-// can (together.js); the gradients are averaged on the host, weighted by the shares' sizes, in
-// float64; the primary (the first resource) runs the update with them, and gives the others the
-// variables that changed. Only the primary updates weights, so all resources hold the same ones,
-// although their arithmetic differs. Evaluations split their batches the same way; each resource
-// counts its share's metrics in accumulators of its own, which are added up on the primary. The
-// losses of a step are sums over its samples, so the shares' add up. Where samples or classes have
-// weights, the primary first calculates what the whole batch's mean losses are divided by, and each
-// share divides by it.
+// as equal as can be, or as `shares` says (distribution/shares.js); or into groups, a resource
+// computing whole ones in turn (speed-shares.js). In a training step every resource runs the
+// gradient step (model/build/split.js) on its share, at the same time where it can (together.js);
+// the gradients are averaged on the host, weighted by the shares' sizes, in float64; the primary
+// (the first resource) runs the update with them, and gives the others the variables that changed.
+// Only the primary updates weights, so all resources hold the same ones, although their arithmetic
+// differs. Evaluations split their batches the same way; each resource counts its share's metrics
+// in accumulators of its own, added up on the primary. The losses of a step are sums over its
+// samples, so the shares' add up. Where samples or classes have weights, the primary first
+// calculates what the whole batch's mean losses are divided by, and each share divides by it.
 
 import { Tensor, VALUES } from "../core/tensor/index.js";
-import { addedUp, sharesOfBatch, weightedMean } from "./batch-shares.js";
+import { addedUp, groupedShares, sharesOfBatch, weightedMean } from "./batch-shares.js";
 import { BATCH_WEIGHT, LEARNING_RATE } from "./build/index.js";
 import { FixedShares } from "./distribution/shares.js";
 import { batchFeeds, targetFeeds } from "./feeds.js";
@@ -60,9 +60,9 @@ export class Parallel {
         return this.#replicas.map((_, index) => ({ "share": at(index, shares) ?? 0, "cost": at(index, costs) ?? null, measuring }));
     }
 
-    // The samples of a replica's share of a batch of `size`, as the batches are divided now.
+    // The samples a replica's step runs on of a batch of `size`, as it is divided now (in groups, one's).
     shareOf(index, size) {
-        return Math.round(this.report()[index].share * size);
+        return this.#shares.grouped && this.report()[index].share > 0 ? Math.ceil(size / this.#live.length) : Math.round(this.report()[index].share * size);
     }
 
     // The primary's variables changed outside a step (setWeights()): the others get them before their next.
@@ -106,9 +106,9 @@ export class Parallel {
         if (this.#goesOn) {
             this.#only(this.#live.filter((index) => index === 0 || this.#replicas[index].device.alive !== false));
         }
-        const { "sizes": given, alone } = this.#shares.next(batch.size);
+        const { "sizes": given, alone, groups } = this.#shares.next(batch.size);
         const sizes = this.#replicas.map((_, index) => (this.#live.includes(index) ? given[this.#live.indexOf(index)] : 0));
-        const shares = sharesOfBatch(batch, sizes, this.#replicas, this.#built);
+        const shares = groups === undefined ? sharesOfBatch(batch, sizes, this.#replicas, this.#built) : groupedShares(batch, groups.map(({ replica, size }, group) => ({ "index": this.#live[replica], group, size })), this.#replicas, this.#built);
         const training = learningRate !== null;
         const { phases } = this.#built;
         // The parts of a step: one, or a training step's phases.
@@ -126,7 +126,7 @@ export class Parallel {
                 });
             }
             if (training) {
-                const taken = this.#live.map((index) => seconds[shares.findIndex((share) => share.index === index)] ?? null);
+                const taken = this.#live.map((index) => shares.reduce((sum, share, position) => (share.index === index ? (sum ?? 0) + seconds[position] : sum), null));
                 this.#shares.record(batch.size, given, alone ? taken : taken.map(() => null), (performance.now() - begun) / 1000);
             }
             return all;
@@ -147,8 +147,8 @@ export class Parallel {
             const took = await runShares(shares, results, {
                 "replicas": this.#replicas, stores, name, only, "inTurn": alone, "goesOn": this.#goesOn,
                 "feedsOf": (share) => ({ ...batchFeeds(share, this.#built), ...divisors }),
-                // Each share draws random numbers of its own (Dropout).
-                "randomStepOf": (share) => (split === null ? 0 : step * this.#replicas.length + share.index)
+                // Each share draws random numbers of its own (Dropout); a group, its group's.
+                "randomStepOf": (share) => (split === null ? 0 : step * this.#replicas.length + (share.group ?? share.index))
             });
             took.forEach((each, position) => {
                 seconds[position] += each;

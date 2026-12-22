@@ -268,8 +268,11 @@ export namespace model {
          * How a training batch is divided. "speed" (the default) measures the resources in the
          * first steps, tries the best division against the primary alone, and measures again now
          * and then; what it chooses depends on timing, so a training is then not repeatable to the
-         * last bit. "equal" gives each the same, and numbers, one per resource, their proportions
-         * (0: no training, only evaluation and predictions).
+         * last bit. Where what a step computes depends on how its batch is divided (a
+         * BatchNormalization's statistics), "speed" cuts each batch as "equal" does and gives
+         * each resource whole parts, computed one after another: such a model trains as with
+         * "equal" in every run. "equal" gives each the same, and numbers, one per resource, their
+         * proportions (0: no training, only evaluation and predictions).
          * The primary, the first resource, updates the weights. With "speed", where another
          * resource alone would train faster as the primary (the exchange of gradients and weights
          * with it, as its measured `link` prices, no longer needed), the primary moves there
@@ -342,7 +345,8 @@ export namespace model {
         share?: number;
         /**
          * Replicas with the shares "speed": the seconds its part of a step takes, `fixed` however
-         * small it is and `each` more per sample; null before it is measured.
+         * small it is and `each` more per sample; null before it is measured. Where batches are
+         * cut in equal parts, one size is measured: `fixed` is 0, and `each` holds it.
          */
         cost?: { fixed: number; each: number } | null;
         /** Replicas: whether the first steps, which measure, still run. */

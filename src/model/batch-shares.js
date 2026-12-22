@@ -1,6 +1,7 @@
 // The shares of a batch on several resources (parallel.js): splitting a batch along its batch
 // dimension, a replica on another instance first given the samples it holds there
-// (remote/rows.js), and averaging what the shares gave.
+// (remote/rows.js), or into groups of which a replica may compute several
+// (distribution/speed-shares.js); and averaging what the shares gave.
 
 import { getDType } from "../core/dtype/index.js";
 import { Tensor, VALUES } from "../core/tensor/index.js";
@@ -78,6 +79,26 @@ export function sharesOfBatch(batch, sizes, replicas, built) {
         }
         const share = { index, "size": rows.length, "fed": batch.fed, ...Object.fromEntries(["x", "y", "weights"].map((key) => [key, batch[key].map((tensor) => gatherRows(tensor, rows))])) };
         return [replicas[index].rows ? { ...share, "samples": namedSamples(batch, built, rows) } : share];
+    });
+}
+
+/**
+ * The shares of a batch in groups (distribution/speed-shares.js): `groups` [{ index, group, size }]
+ * in the batch's order, each the replica that computes it, the number the group draws its random
+ * numbers by, and its samples, cut along the batch dimension in that order. As in sharesOfBatch(),
+ * a share for a replica on another instance names its samples where they may stay there.
+ */
+export function groupedShares(batch, groups, replicas, built) {
+    const named = batch.numbers !== undefined && (batch.remote > 0 || batch.loader);
+    let start = 0;
+    return groups.flatMap(({ index, group, size }) => {
+        const from = start;
+        start += size;
+        if (size === 0) {
+            return [];
+        }
+        const share = { index, group, size, "fed": batch.fed, ...Object.fromEntries(["x", "y", "weights"].map((key) => [key, batch[key].map((tensor) => rows(tensor, from, size))])) };
+        return [named && replicas[index].rows ? { ...share, "samples": namedSamples(batch, built, Array.from({ "length": size }, (_, row) => from + row)) } : share];
     });
 }
 

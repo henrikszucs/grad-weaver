@@ -1,6 +1,7 @@
 // GPU cases: models on several resources, one of them the GPU or all of them on it (the option
 // `distribution`): sections on a GPU and the CPU, a model larger than the `memory` of each GPU
-// resource, replicas that share each batch, and the limit of a resource's memory itself.
+// resource, replicas that share each batch (with a normalization too, by their speed), and the
+// limit of a resource's memory itself.
 
 import gw from "../../../src/index.js";
 import { arrayDataset, waveSamples } from "../../helpers/models.js";
@@ -109,6 +110,19 @@ add("replicas on the GPU and the CPU share each batch and train as one resource"
         for (const shares of [[3, 1], [0, 1], "speed"]) {
             const model = await make(resources, { "mode": "replicas", shares });
             agreeAll(await resultsOf(model), expected, `with the shares ${shares}, ${resources[0]} first`);
+        }
+    }
+}));
+
+add("replicas with a normalization whose shares follow their speed train the same in every run on the GPU and the CPU, as equal shares", () => withResources([{ "backend": "js" }, { "backend": "js" }, { "backend": gpuBackend.name }], async (cpu, other, gpu) => {
+    // Each share normalizes by its own statistics, so shares by speed cut a batch into the groups of
+    // equal shares, of which a resource computes whole ones, whatever was measured (step 19 of the
+    // distribution plan): before, the second division measured gave 12 samples of 16 to whichever
+    // resource had been faster, and the losses followed it.
+    const expected = await resultsOf(await chain([cpu, other], { "mode": "replicas", "shares": "equal" }));
+    for (const resources of [[gpu, cpu], [cpu, gpu]]) {
+        for (const run of [1, 2]) {
+            agreeAll(await resultsOf(await chain(resources, { "mode": "replicas", "syncEvery": 1 })), expected, `run ${run}, ${resources[0]} first`);
         }
     }
 }));
