@@ -5,18 +5,20 @@
 // callbacks. A command is ordered after those recorded before it by a barrier where it reads what
 // one of them wrote or writes what one read or wrote (hazards.js), so that a buffer is never read
 // before it is written, nor written while it is read, across submits too; others run side by side.
-// While a tool times the dispatches (the device's `timing`), each submit has timestamps of its
-// own (timestamps.js). Every FLUSH dispatches, what is recorded is sent, so that the GPU works while
-// the rest of a step is recorded (ResNet-50's training step took 63 ms by the clock, 59 so; 32 or
-// 128 the same): its reads wait for the submit that has them all, and a new command buffer's first
-// command has a barrier.
+// Dispatches are held until their run ends (a copy, a submit) and a run seen before is executed
+// from a command buffer of its own (replays.js); timed by a tool (the device's `timing`), each is
+// recorded at once, between timestamps (timestamps.js). Every FLUSH dispatches, what is recorded is
+// sent, so that the GPU works while the rest of a step is recorded (ResNet-50's training step took
+// 63 ms by the clock, 59 so; 32 or 128 the same): its reads wait for the submit that has them
+// all, and a new command buffer's first command has a barrier.
 
-import { ALL_COMMANDS, BIND_POINT_COMPUTE, HOST, HOST_READ, MEMORY_WRITE, ONE_TIME_SUBMIT, STAGE_COMPUTE } from "../driver/flags.js";
+import { ALL_COMMANDS, HOST, HOST_READ, MEMORY_WRITE, ONE_TIME_SUBMIT } from "../driver/flags.js";
 import { owned } from "../driver/layouts.js";
 import { check, VK_ERROR_DEVICE_LOST } from "../driver/results.js";
 import { Hazards } from "./hazards.js";
 import { Poller } from "../../gpu/polls.js";
 import { openQueue } from "./queue.js";
+import { Replays } from "./replays.js";
 import { Timestamps } from "./timestamps.js";
 
 const FLUSH = 64;
@@ -29,9 +31,7 @@ export class Commands {
     #onLost;
     #timing;
     #hazards;
-    // Push constants (ArrayBuffers of their own, which do not move) -> their address, a number: the
-    // FFI's fast path, where a typed array's is looked up at each call.
-    #addresses = new WeakMap();
+    #replays;
     #free = [];
     // { commandBuffer, held: [release()], stamps, pipeline, dispatches } being recorded, or null.
     #recording = null;
@@ -52,6 +52,7 @@ export class Commands {
         this.#timing = timing;
         ({ "queue": this.#queue, "pool": this.#pool, "semaphore": this.#semaphore } = openQueue(context));
         this.#hazards = new Hazards(context);
+        this.#replays = new Replays(context, this.#pool, (release) => this.hold(release));
         this.#toHost = context.driver.structure("VkMemoryBarrier", { "srcAccessMask": MEMORY_WRITE, "dstAccessMask": HOST_READ });
     }
 
@@ -68,29 +69,17 @@ export class Commands {
         this.#context.driver.vk.vkCmdCopyBuffer(commandBuffer, source, target, 1, region.bytes);
     }
 
-    /**
-     * Records a dispatch of a pipeline ({ pipeline, layout }) with its push constants (bytes);
-     * `access`: the ranges it reads and writes ({ reads, writes }: hazards.js), or undefined.
-     */
-    dispatch({ pipeline, layout }, constants, [x, y, z], access) {
-        const { vk } = this.#context.driver;
-        const commandBuffer = this.#command(access, x * y * z);
+    // Queues a dispatch of a pipeline ({ pipeline, layout }) with its push constants (bytes);
+    // `access`: the ranges it reads and writes ({ reads, writes }: hazards.js), or undefined.
+    dispatch(handle, constants, grid, access) {
+        const recording = this.#begin();
+        this.#replays.hold(handle, constants, grid, access);
         const timing = this.#timing();
-        const stamps = timing === null ? null : (this.#recording.stamps ??= new Timestamps(this.#context, commandBuffer));
-        const timed = stamps?.before(commandBuffer) ?? false;
-        if (this.#recording.pipeline !== pipeline) {
-            vk.vkCmdBindPipeline(commandBuffer, BIND_POINT_COMPUTE, pipeline);
-            this.#recording.pipeline = pipeline;
+        if (timing !== null) {
+            recording.stamps ??= new Timestamps(this.#context, recording.commandBuffer);
+            this.#send(recording.stamps, timing.label);
         }
-        if (!this.#addresses.has(constants)) {
-            this.#addresses.set(constants, this.#context.driver.pointerOf(constants));
-        }
-        vk.vkCmdPushConstants(commandBuffer, layout, STAGE_COMPUTE, 0, constants.byteLength, this.#addresses.get(constants));
-        vk.vkCmdDispatch(commandBuffer, x, y, z);
-        if (timed) {
-            stamps.after(commandBuffer, timing.label);
-        }
-        if (++this.#recording.dispatches === FLUSH) {
+        if (++recording.dispatches === FLUSH) {
             this.submit();
         }
     }
@@ -123,6 +112,7 @@ export class Commands {
         if (this.#recording === null) {
             return this.#submitted;
         }
+        this.#send();
         const { vk, structure } = this.#context.driver;
         const { commandBuffer, held, stamps } = this.#recording;
         this.#recording = null;
@@ -166,6 +156,7 @@ export class Commands {
         if (this.#recording !== null) {
             const { commandBuffer, held, stamps } = this.#recording;
             this.#recording = null;
+            this.#replays.discard();
             this.#context.driver.vk.vkResetCommandBuffer(commandBuffer, 0);
             this.#free.push(commandBuffer);
             // What it held may still be used by work sent before it: let go of with that.
@@ -185,16 +176,25 @@ export class Commands {
         this.#waits.splice(0).forEach((wait) => wait.reject(error));
         this.#recording = null;
         this.#inFlight = [];
+        this.#replays.destroy();
         vk.vkDestroySemaphore(device, this.#semaphore, null);
         vk.vkDestroyCommandPool(device, this.#pool, null);
     }
 
-    // The command buffer being recorded, with a barrier for the command about to be recorded
-    // where it needs one.
-    #command(access, workgroups) {
+    // The command buffer being recorded, the held dispatches recorded into it, and a barrier for
+    // the command about to be recorded where it needs one.
+    #command(access) {
         const { commandBuffer } = this.#begin();
-        this.#hazards.before(commandBuffer, access, workgroups);
+        this.#send();
+        this.#hazards.before(commandBuffer, access);
         return commandBuffer;
+    }
+
+    // Records the held dispatches into the command buffer being recorded (replays.js); timed,
+    // between `stamps`, with `label`.
+    #send(stamps = null, label = null) {
+        const recording = this.#recording;
+        recording.pipeline = this.#replays.send(recording.commandBuffer, this.#hazards, recording.pipeline, stamps, label);
     }
 
     #begin() {

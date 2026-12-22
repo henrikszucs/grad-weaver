@@ -4,20 +4,25 @@
 // between, read into the GPU's busy time. It wraps the process's drivers (their functions, which
 // the devices take from the driver when they are made), as tests/cases/vulkan/lost.js does, before
 // any device is made; the timestamps go into a query pool of each device's own, destroyed with it
-// (a pool of a destroyed device written in another's command buffer loses that device).
+// (a pool of a destroyed device written in another's command buffer loses that device). A secondary
+// command buffer (a run replayed, src/backend/vulkan/device/replays.js) is not stamped: it runs
+// within a stamped one, and would write its queries again each time it runs.
 
 const TOP_OF_PIPE = 0x1;
 const BOTTOM_OF_PIPE = 0x2000;
 const QUERY_TIMESTAMP = 2;
 const RESULT_64_AND_WAIT = 0x1 | 0x2;
+// VkCommandBufferAllocateInfo's level, and a secondary command buffer's.
+const LEVEL_AT = 24;
+const SECONDARY = 1;
 // The command buffers stamped in one measurement at most (two queries each).
 const STAMPED = 1 << 14;
 
 export const counts = { "functions": new Map(), "dispatches": 0, "submits": 0, "submitMs": 0 };
 let counting = false;
 
-// VkDevice -> { pool, next }; a command buffer -> its VkDevice, and its pair of queries while it
-// is recorded; the pairs submitted since startCounting().
+// VkDevice -> { pool, next }; a primary command buffer -> its VkDevice, and its pair of queries
+// while it is recorded; the pairs submitted since startCounting().
 const pools = new Map();
 const deviceOf = new Map();
 const pairOf = new Map();
@@ -92,12 +97,14 @@ export function stampVulkan(driver, period) {
     const { vkAllocateCommandBuffers: allocate, vkBeginCommandBuffer: begin, vkEndCommandBuffer: end, vkResetCommandBuffer: reset, vkQueueSubmit: submit } = vk;
     vk.vkAllocateCommandBuffers = (device, info, out) => {
         const result = allocate(device, info, out);
-        deviceOf.set(out[0], device);
+        if (new DataView(info.buffer, info.byteOffset, info.byteLength).getUint32(LEVEL_AT, true) !== SECONDARY) {
+            deviceOf.set(out[0], device);
+        }
         return result;
     };
     vk.vkBeginCommandBuffer = (commandBuffer, info) => {
         const result = begin(commandBuffer, info);
-        if (counting && stamped.length < STAMPED) {
+        if (counting && stamped.length < STAMPED && deviceOf.has(commandBuffer)) {
             const device = deviceOf.get(commandBuffer);
             if (!pools.has(device)) {
                 const handle = new BigUint64Array(1);

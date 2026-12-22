@@ -40,13 +40,21 @@ export class Hazards {
         this.#barrierAddress = driver.pointerOf(this.#barrier.bytes);
     }
 
-    // Records a barrier into `commandBuffer` before a command touching `access` where it needs one.
+    // Records a barrier into `commandBuffer` before a command touching `access` where it needs one:
+    // true if it did.
     before(commandBuffer, access, workgroups) {
-        if (this.needsBarrier(access, workgroups)) {
-            this.#vk.vkCmdPipelineBarrier(commandBuffer, STAGES, STAGES, 0, 1, this.#barrierAddress, 0, null, 0, null);
-            this.barrier();
+        const needed = this.needsBarrier(access, workgroups);
+        if (needed) {
+            this.place(commandBuffer);
         }
         this.note(access);
+        return needed;
+    }
+
+    // Records a barrier into `commandBuffer`.
+    place(commandBuffer) {
+        this.#vk.vkCmdPipelineBarrier(commandBuffer, STAGES, STAGES, 0, 1, this.#barrierAddress, 0, null, 0, null);
+        this.barrier();
     }
 
     /**

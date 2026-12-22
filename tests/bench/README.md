@@ -1267,3 +1267,50 @@ Steps 1 and 2 of [time between kernels on `"vulkan"`](../../docs/plans/2026-12-2
 NVIDIA's driver tells a command buffer's end about 20 µs after the GPU has written its last word, whichever way it is asked; a submit without one it tells at once. On lavapipe in WSL (100 submits) the word arrives after 4.2 to 4.6 µs, and the semaphore and a fence tell 11 µs after the submit.
 
 The large networks by the clock (`large/large-clock.mjs --backends vulkan`, the barriers before and after alternated, two rounds; ms a training step / a prediction of the batch): ResNet-50 in bfloat16 from 20.86 and 20.80 / 6.76 and 5.80 to 19.61 and 19.62 / 5.22 and 5.24; in float32 from 42.01 and 42.20 / 13.90 and 14.04 to 40.55 and 41.04 / 12.01 and 11.93; GPT-2 small in bfloat16 from 88.72 and 88.97 / 26.77 and 26.67 to 87.27 and 88.39 / 26.29 and 26.69. The zoo's graph networks (`zoo/zoo.mjs gcn gat --backends vulkan --precisions float32`, alternated likewise; ms a training step / a prediction of the graph): the GCN from 1.40 and 1.37 / 0.47 and 0.46 to 1.29 and 1.28 / 0.41 and 0.42, the GAT from 2.42 and 2.41 / 0.79 and 0.82 to 2.05 and 2.09 / 0.68 and 0.68 (`"cuda"`'s in `2026-12-21-zoo-graphs.json`: 1.35 / 0.27 and 2.04 / 0.47).
+
+### Recorded work replayed on `"vulkan"`, 2026-12-22
+
+Step 4 of [time between kernels on `"vulkan"`](../../docs/plans/2026-12-22-vulkan-time-between-kernels.md) ([what was found](../../docs/plans/2026-12-22-vulkan-time-between-kernels.md#step-4-recorded-work-replayed-what-was-found-2026-12-22)), on the RTX 3090 as above: runs of dispatches seen before executed from command buffers recorded once (`src/backend/vulkan/device/replays.js`). `kernels/vulkan-spans.mjs --backends vulkan,cuda` after step 2 (the table above) and after step 4, not alternated (the GPU's busy time of the same work stays within 1%): milliseconds a call or a step by the clock, the GPU's busy time in brackets, and `"cuda"`'s of the second run:
+
+| Benchmark | | after step 2 | after step 4 | `"cuda"` |
+| --- | --- | ---: | ---: | ---: |
+| `mnist` | a prediction of 1 | 0.130 (0.012) | 0.131 (0.013) | 0.054 |
+|  | a prediction of 128 | 0.164 (0.042) | 0.159 (0.043) | 0.102 |
+|  | a training step | 0.695 (0.084) | 0.620 (0.085) | 0.717 |
+| `mnist-cnn` | a prediction of 1 | 0.150 (0.032) | 0.134 (0.033) | 0.102 |
+|  | a prediction of 128 | 0.303 (0.166) | 0.279 (0.167) | 0.256 |
+|  | a training step | 0.780 (0.724) | 0.791 (0.730) | 0.821 |
+| `fashion-mnist` | a prediction of 1 | 0.104 (0.011) | 0.085 (0.012) | 0.062 |
+|  | a prediction of 128 | 0.145 (0.042) | 0.157 (0.044) | 0.104 |
+|  | a training step | 0.600 (0.081) | 0.603 (0.082) | 0.525 |
+| `cifar10` | a prediction of 1 | 0.121 (0.027) | 0.116 (0.028) | 0.087 |
+|  | a prediction of 128 | 0.288 (0.143) | 0.285 (0.147) | 0.244 |
+|  | a training step | 1.043 (0.289) | 1.003 (0.292) | 0.797 |
+| `cifar10-cnn` | a prediction of 1 | 0.146 (0.039) | 0.121 (0.039) | 0.071 |
+|  | a prediction of 128 | 0.528 (0.341) | 0.512 (0.343) | 0.429 |
+|  | a training step | 1.215 (1.181) | 1.218 (1.190) | 1.337 |
+| `cifar100` | a prediction of 1 | 0.109 (0.026) | 0.103 (0.027) | 0.059 |
+|  | a prediction of 128 | 0.322 (0.140) | 0.344 (0.144) | 0.269 |
+|  | a training step | 1.042 (0.309) | 0.974 (0.311) | 0.966 |
+| `california-housing` | a prediction of 1 | 0.107 (0.012) | 0.086 (0.013) | 0.043 |
+|  | a prediction of 64 | 0.100 (0.015) | 0.086 (0.016) | 0.048 |
+|  | a training step | 0.303 (0.046) | 0.224 (0.046) | 0.224 |
+| `shakespeare` | a prediction of 1 | 0.294 (0.115) | 0.210 (0.115) | 0.156 |
+|  | a prediction of 64 | 1.076 (0.351) | 1.002 (0.351) | 0.913 |
+|  | a training step | 1.610 (1.569) | 1.604 (1.568) | 1.517 |
+
+- What a call or a step seen before records: its copies, the barriers at its runs' edges and one `vkCmdExecuteCommands` a run. Calls into Vulkan other than the polls of the semaphore, after step 2 and after step 4: a prediction of `shakespeare` 124 and 10 (30 dispatches with their binds and pushes, 31 barriers, before), a training step of it 731 and 38, a training step of each of the others about 100 to 215 and 15; lavapipe in WSL records the same.
+- What they gain is the host's recording: up to 84 µs a prediction of one sample (`shakespeare`'s 30 dispatches), and a training step of the Dense networks up to 79 µs (`california-housing`'s, now `"cuda"`'s time). Those that keep the GPU busy (`shakespeare`, `cifar10-cnn`, `mnist-cnn`) recorded behind its work already and are as they were, and so are rows that differ less than the runs do (`"cuda"`'s own rows differ by up to two times between runs, above).
+- A prediction's `submit()` resolves 56 to 165 µs after its call, for 12 to 115 µs of the GPU's work: `vkQueueSubmit` (10 to 13 µs), the semaphore's 20 µs, and its polls.
+
+The large networks by the clock (`large/large-clock.mjs --backends vulkan`) and the zoo's graph networks (`zoo/zoo.mjs gcn gat --backends vulkan --precisions float32`), replay off (`FEWEST` past any run) and on alternated, two rounds; ms a training step / a prediction:
+
+| | replay off | replay on |
+| --- | ---: | ---: |
+| ResNet-50, bfloat16 | 19.63, 19.54 / 5.20, 5.17 | 19.53, 19.54 / 5.07, 5.07 |
+| ResNet-50, float32 | 40.75, 41.51 / 11.86, 11.88 | 40.61, 40.67 / 11.79, 11.75 |
+| GPT-2 small, bfloat16 | 293.50, 286.88 / 25.96, 26.02 | 87.42, 87.32 / 26.00, 26.07 |
+| GCN | 1.27, 1.26 / 0.43, 0.42 | 1.27, 1.25 / 0.35, 0.34 |
+| GAT | 2.08, 2.08 / 0.67, 0.68 | 2.07, 2.08 / 0.55, 0.55 |
+
+GPT-2 small's training step without replay fell into NVIDIA's slow phases (step 6 of [the hardening plan](../../docs/plans/done/2026-12-18-hardening-the-backends.md)), which take its long kernels 8 to 25 times their time for seconds at a time. Run again (`large-clock.mjs gpt2 --backends vulkan`, the lesser of two fits of 40 steps), the commit before (no replay), replay off and replay on alternated, in either order: without replay 142.97, 168.66, 273.50, 275.70, 286.88, 293.50 and 386.45 ms, and 87.54, 88.39, 88.60, 88.86, 88.88 and 90.05; with it 87.32, 87.32, 87.42, 87.47, 87.55, 87.60, 87.71, 87.72, 87.74, 88.01 and 88.04. Its prediction is 25.5 to 27.3 ms either way. Of its 4,706 submits in one run, 4,178 executed a secondary command buffer, and it recorded 2,689 dispatches in all; ResNet-50's in bfloat16, 9,728 of 11,834.

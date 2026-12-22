@@ -1,6 +1,7 @@
 // Vulkan's flags that the device's commands, barriers and pipelines pass (VkPipelineStageFlagBits,
 // VkAccessFlagBits, VkShaderStageFlagBits, VkPipelineBindPoint, VkCommandPoolCreateFlagBits,
-// VkCommandBufferUsageFlagBits, VkSemaphoreType), each by its Vulkan name without the prefix.
+// VkCommandBufferUsageFlagBits, VkCommandBufferLevel, VkSemaphoreType), each by its Vulkan name
+// without the prefix.
 
 // Pipeline stages.
 export const COMPUTE_SHADER = 0x800;
@@ -21,4 +22,6 @@ export const BIND_POINT_COMPUTE = 1;
 // Command pools and buffers, semaphores.
 export const RESET_COMMAND_BUFFER = 0x2;
 export const ONE_TIME_SUBMIT = 0x1;
+export const SIMULTANEOUS_USE = 0x4;
+export const SECONDARY = 1;
 export const SEMAPHORE_TIMELINE = 1;

@@ -105,6 +105,7 @@ export const STRUCTURES = {
     // Commands and their synchronization
     "VkCommandPoolCreateInfo": [39, "u32 flags, u32 queueFamilyIndex"],
     "VkCommandBufferAllocateInfo": [40, "u64 commandPool, u32 level, u32 commandBufferCount"],
+    "VkCommandBufferInheritanceInfo": [41, "u64 renderPass, u32 subpass, u64 framebuffer, u32 occlusionQueryEnable, u32 queryFlags, u32 pipelineStatistics"],
     "VkCommandBufferBeginInfo": [42, "u32 flags, ptr pInheritanceInfo"],
     "VkBufferCopy": [null, "u64 srcOffset, u64 dstOffset, u64 size"],
     "VkMemoryBarrier": [46, "u32 srcAccessMask, u32 dstAccessMask"],

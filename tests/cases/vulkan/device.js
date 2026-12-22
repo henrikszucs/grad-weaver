@@ -2,15 +2,16 @@
 // ranges of shared blocks of device memory, counted in gw.memory() as asked for; allocations
 // past the resource's limit or the GPU's are OutOfMemoryErrors; a freed buffer is refused, and a
 // removed resource's device throws ResourceLostError, its pending reads too; work given up is
-// dropped; the GPUs are listed and chosen as on the other GPU backends, and "auto" takes the
-// backend on NVIDIA's; and the probe's shader, written with the SPIR-V builder, calculates as the
-// backend needs. Run in Node by tests/vulkan/vulkan-device.test.js; like the other GPU cases,
-// nothing of Node is used here.
+// dropped; work seen before is executed from command buffers recorded once; the GPUs are listed
+// and chosen as on the other GPU backends, and "auto" takes the backend on NVIDIA's; and the
+// probe's shader, written with the SPIR-V builder, calculates as the backend needs. Run in Node by
+// tests/vulkan/vulkan-device.test.js; like the other GPU cases, nothing of Node is used here.
 
 import gw from "../../../src/index.js";
 import cuda from "../../../src/backend/cuda/index.js";
 import { getResource } from "../../../src/backend/resources.js";
 import { probeInputs, shortfallsOf, COUNT } from "../../../src/backend/gpu/probe.js";
+import { openDriver } from "../../../src/backend/vulkan/driver/index.js";
 import { probeShader } from "../../../src/backend/vulkan/probe.js";
 import { caseList, check, rejects, same, throws } from "../webgpu/checks.js";
 import { onResource } from "../webgpu/tensors.js";
@@ -83,6 +84,49 @@ add("a step of more dispatches than are recorded before a submit, each reading t
         const actual = await run(resource);
         check(actual.length === expected.length && actual.every((value, index) => Math.abs(value - expected[index]) <= 1e-4 * Math.max(1, Math.abs(expected[index]))), "the predictions after training are the CPU's");
     });
+});
+
+// A run of dispatches seen before is executed from a command buffer recorded once (replays.js, step 4
+// of docs/plans/2026-12-22-vulkan-time-between-kernels.md), counted through the process's Vulkan,
+// wrapped as lost.js wraps it.
+add("a prediction made again is executed from command buffers recorded once, records no dispatch from the third on, and gives the same values each time", async () => {
+    const driver = await openDriver();
+    const real = driver.vk;
+    const counts = { "vkCmdDispatch": 0, "vkCmdExecuteCommands": 0 };
+    const counted = (name) => (...args) => {
+        counts[name] += 1;
+        return real[name](...args);
+    };
+    driver.vk = new Proxy(real, { "get": (functions, name) => (name in counts ? counted(name) : functions[name]) });
+    try {
+        await onResource(VULKAN, async (resource) => {
+            const input = new gw.layers.Input({ "shape": [16] });
+            let x = input;
+            for (let layer = 0; layer < 4; layer++) {
+                x = new gw.layers.Dense({ "units": 16, "activation": "tanh", "kernelInitializer": new gw.initializers.GlorotUniform({ "seed": layer }) }).connect(x);
+            }
+            const model = await gw.model.create({ "inputs": [input], "outputs": [x], "resources": [resource] });
+            const samples = new gw.data.Tensor(Array.from({ "length": 64 }, (_, at) => Math.sin(at)), [4, 16]);
+            try {
+                const predictions = [];
+                for (let time = 0; time < 4; time++) {
+                    const before = { ...counts };
+                    const output = await model.predict(samples);
+                    predictions.push({ "values": Array.from(await output.data()), "dispatches": counts.vkCmdDispatch - before.vkCmdDispatch, "executed": counts.vkCmdExecuteCommands - before.vkCmdExecuteCommands });
+                    output.dispose();
+                }
+                const [first, , ...again] = predictions;
+                check(first.dispatches > 1 && first.executed === 0, `the first prediction is recorded as it is: ${first.dispatches} dispatches, ${first.executed} command buffers executed`);
+                again.forEach(({ dispatches, executed }) => check(dispatches === 0 && executed > 0, `a prediction made a third time or later records no dispatch and executes a command buffer: ${dispatches} dispatches, ${executed} executed`));
+                predictions.forEach(({ values }) => same(values, first.values, "a prediction's values"));
+            } finally {
+                samples.dispose();
+                await model.dispose();
+            }
+        });
+    } finally {
+        driver.vk = real;
+    }
 });
 
 add("buffers are ranges of shared blocks: small ones share one, a large one has its own, a freed one is given out again, and gw.memory() counts what was asked for", async () => {

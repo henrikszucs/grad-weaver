@@ -215,7 +215,8 @@ src/
                            are the buffers, commands.js: recording, submits and the timeline semaphore,
                            queue.js: the queue, its command pool and its semaphore,
                            hazards.js: which commands need a barrier, by the ranges they read and write,
-                           timestamps.js: the GPU time of each dispatch where
+                           replays.js: runs of dispatches seen before, executed from a command buffer
+                           recorded once, timestamps.js: the GPU time of each dispatch where
                            device.timing asks for it, transfers.js: through staging memory, pipelines.js,
                            packed.js: its and "cuda"'s packed variables, ../../gpu/packed.js's);
                            spirv/ (enums.js: SPIR-V's

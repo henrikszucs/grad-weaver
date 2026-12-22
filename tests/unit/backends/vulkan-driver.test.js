@@ -29,7 +29,7 @@ const SIZES = {
     "VkMemoryType": 8, "VkMemoryHeap": 16, "VkPhysicalDeviceMemoryProperties": 520, "VkBufferCreateInfo": 56, "VkMemoryRequirements": 24,
     "VkMemoryAllocateInfo": 32, "VkMemoryAllocateFlagsInfo": 24, "VkBufferDeviceAddressInfo": 24, "VkShaderModuleCreateInfo": 40,
     "VkPushConstantRange": 12, "VkPipelineLayoutCreateInfo": 48, "VkPipelineShaderStageCreateInfo": 48, "VkComputePipelineCreateInfo": 96,
-    "VkCommandPoolCreateInfo": 24, "VkQueryPoolCreateInfo": 32, "VkCommandBufferAllocateInfo": 32, "VkCommandBufferBeginInfo": 32, "VkBufferCopy": 24,
+    "VkCommandPoolCreateInfo": 24, "VkQueryPoolCreateInfo": 32, "VkCommandBufferAllocateInfo": 32, "VkCommandBufferInheritanceInfo": 56, "VkCommandBufferBeginInfo": 32, "VkBufferCopy": 24,
     "VkMemoryBarrier": 24, "VkSemaphoreCreateInfo": 24, "VkSemaphoreTypeCreateInfo": 32, "VkTimelineSemaphoreSubmitInfo": 48, "VkSubmitInfo": 72
 };
 
