@@ -1,6 +1,6 @@
 # Plan: Time between kernels on `"vulkan"` (barriers, a submit's end, recorded work replayed)
 
-**Status:** begun (2026-12-22). The owner asked on 2026-12-22 for step 8 of [faster than PyTorch](done/2026-12-16-faster-than-pytorch.md) as a plan of its own, and for its start. Step 1 done (2026-12-22): measured, [what was found](#where-the-time-goes-measured-2026-12-22), and the two tools that measure it. Step 2 done (2026-12-22, [what was found](#step-2-barriers-what-was-found-2026-12-22)): barriers of the compute and transfer stages; shakespeare's training step 1.914 ms to 1.610 (`"cuda"`: 1.514), ResNet-50's 6% faster in bfloat16, the graph networks' 7% and 14%, the GPU's time of a prediction 21% to 37% shorter for one sample and 7% to 32% for a batch. Step 4 done (2026-12-22, [what was found](#step-4-recorded-work-replayed-what-was-found-2026-12-22)): runs of dispatches seen before executed from command buffers recorded once; a prediction of shakespeare 0.294 ms to 0.210 (`"cuda"`: 0.156), a training step of california-housing 0.303 to 0.224 (`"cuda"`'s time), the graph networks' predictions 0.42 and 0.68 to 0.35 and 0.55, and no run of GPT-2 small's bfloat16 training step in NVIDIA's slow phases (none of 11, where 7 of 13 without replay fell into one). Next: step 3, which waits for the owner's [decision 2](#decisions-proposed), and step 5, which does not.
+**Status:** begun (2026-12-22). The owner asked on 2026-12-22 for step 8 of [faster than PyTorch](done/2026-12-16-faster-than-pytorch.md) as a plan of its own, and for its start. Step 1 done (2026-12-22): measured, [what was found](#where-the-time-goes-measured-2026-12-22), and the two tools that measure it. Step 2 done (2026-12-22, [what was found](#step-2-barriers-what-was-found-2026-12-22)): barriers of the compute and transfer stages; shakespeare's training step 1.914 ms to 1.610 (`"cuda"`: 1.514), ResNet-50's 6% faster in bfloat16, the graph networks' 7% and 14%, the GPU's time of a prediction 21% to 37% shorter for one sample and 7% to 32% for a batch. Step 4 done (2026-12-22, [what was found](#step-4-recorded-work-replayed-what-was-found-2026-12-22)): runs of dispatches seen before executed from command buffers recorded once; a prediction of shakespeare 0.294 ms to 0.210 (`"cuda"`: 0.156), a training step of california-housing 0.303 to 0.224 (`"cuda"`'s time), the graph networks' predictions 0.42 and 0.68 to 0.35 and 0.55, and no run of GPT-2 small's bfloat16 training step in NVIDIA's slow phases (none of 11, where 7 of 13 without replay fell into one). Step 5 done (2026-12-22, [what was found](#step-5-evaluation-what-was-found-2026-12-22)): measured, not built ([decision 5](#decisions-proposed)); an evaluation's step on `"vulkan"` is within a training step's time for all eight benchmarks and at `"cuda"`'s pace for six (1.2 times it for two), its time the host's, not its sums' reads. Next: step 3, which waits for the owner's [decision 2](#decisions-proposed), and step 6, the goal measured again.
 **Date:** 2026-12-22
 **Related:** [faster than PyTorch](done/2026-12-16-faster-than-pytorch.md) (its step 8 and its design, [time between kernels (F)](done/2026-12-16-faster-than-pytorch.md#time-between-kernels-f), which this plan takes over), [the Vulkan backend](2026-12-15-vulkan-backend.md), [the CUDA backend](2026-12-15-cuda-backend.md) (its launches replayed as CUDA graphs, `src/backend/cuda/device/launches.js`), [the zoo's gaps and float32](done/2026-12-21-zoo-gaps-and-float32.md) (its step 9: the graph networks' steps on `"vulkan"`), [docs/architecture/vulkan.md](../architecture/vulkan.md)
 
@@ -68,7 +68,7 @@ As `"cuda"`'s `launches.js` keeps runs of launches it has seen before as CUDA gr
 
 ### Evaluation's sums on the device
 
-From the design of F: an evaluation keeps its sums on the device and reads them once, a prediction gives its outputs on the device where the caller asks for them there (`predict()` already can, with inputs on the device). A pass already reads a step's losses while the next one runs (`src/model/pass.js`), so this is measured before it is built: an evaluation's step beside a training step's, on `"vulkan"` and `"cuda"`.
+From the design of F: an evaluation keeps its sums on the device and reads them once, a prediction gives its outputs on the device where the caller asks for them there (`predict()` already can, with inputs on the device). A pass already reads a step's losses while the next one runs (`src/model/pass.js`), so this is measured before it is built: an evaluation's step beside a training step's, on `"vulkan"` and `"cuda"`. Measured in [step 5](#step-5-evaluation-what-was-found-2026-12-22) and not built ([decision 5](#decisions-proposed)): an evaluation's step waits for the host, not for its sums.
 
 ## Steps
 
@@ -82,6 +82,7 @@ Each step is measured before and after with `vulkan-spans.mjs` (and `vulkan-late
 4. **Recorded work replayed** ([design](#recorded-work-replayed)). **Done when** a prediction of shakespeare and a training step of california-housing record no more than their copies and a few commands the second time (`vulkan-spans.mjs`: the calls into Vulkan by function), the `vulkan` category passes with replay and without it (a run of each), and the benchmarks are measured.
    - **Done (2026-12-22)**, [what was found](#step-4-recorded-work-replayed-what-was-found-2026-12-22).
 5. **Evaluation's sums on the device** ([design](#evaluations-sums-on-the-device)): measured first. **Done when** an evaluation's step is within a training step's time on `"vulkan"`, or it is measured and recorded here why not.
+   - **Done (2026-12-22)**: measured, and not built, [what was found](#step-5-evaluation-what-was-found-2026-12-22).
 6. **Measured.** The goal's table again, the same hour on both backends, with the large networks and the graph networks; `docs/architecture/vulkan.md`, the README's `"vulkan"` row, the website's speed comparison and `tests/bench/README.md` updated. **Done when** the goal's condition holds, or what is left is named with its measurement.
 
 ### Step 2: barriers, what was found (2026-12-22)
@@ -128,12 +129,34 @@ GPT-2 small's training step in bfloat16 (`large-clock.mjs gpt2 --backends vulkan
 
 What is left: six of the eight training steps run at `"cuda"`'s pace or within 6% of it (shakespeare's); those of fashion-mnist and cifar10, which are the host's, take 1.15 and 1.26 times its time (`"cuda"`'s cifar10 took 0.797 to 0.923 ms in the three runs). The predictions take 1.3 to 2.4 times `"cuda"`'s for one sample and 1.1 to 1.8 for a batch. `submit()` resolves 56 to 165 µs after its call, for 12 to 115 µs of the GPU's work: `vkQueueSubmit` (10 to 13 µs), the semaphore's 20 µs, its polls. Step 3 is for that part.
 
+### Step 5: evaluation, what was found (2026-12-22)
+
+`tests/bench/kernels/vulkan-evaluation.mjs` (new; on lavapipe in WSL first): each benchmark trains for an epoch of 60 steps and evaluates the same batches, the two alternated twice, steps following each other as in a `fit()` or an `evaluate()` (a step's losses read while the next one runs, `src/model/pass.js`). On the RTX 3090, ms a step by the clock, the two runs, and the GPU's busy time of an evaluation's step on `"vulkan"` in brackets:
+
+| | `"vulkan"`, a training step | `"vulkan"`, an evaluation's step | `"cuda"`, a training step | `"cuda"`, an evaluation's step |
+| --- | ---: | ---: | ---: | ---: |
+| mnist | 0.581, 0.558 | 0.534, 0.468 (0.057) | 0.573, 0.558 | 0.488, 0.496 |
+| mnist-cnn | 0.811, 0.755 | 0.520, 0.488 (0.170) | 0.835, 0.843 | 0.588, 0.511 |
+| fashion-mnist | 0.505, 0.698 | 0.490, 0.420 (0.056) | 0.517, 0.799 | 0.435, 0.509 |
+| cifar10 | 0.961, 0.979 | 0.899, 0.887 (0.157) | 0.967, 0.947 | 0.890, 0.869 |
+| cifar10-cnn | 1.232, 1.210 | 0.906, 0.942 (0.343) | 1.299, 1.317 | 0.843, 0.748 |
+| cifar100 | 0.997, 0.990 | 0.906, 0.933 (0.173) | 0.902, 0.836 | 0.758, 0.878 |
+| california-housing | 0.254, 0.253 | 0.221, 0.197 (0.023) | 0.236, 0.225 | 0.193, 0.186 |
+| shakespeare | 1.531, 1.518 | 0.336, 0.345 (0.320) | 1.551, 1.545 | 0.317, 0.327 |
+
+- **An evaluation's step is within a training step's time on `"vulkan"`** for all eight, in each run: step 5's condition.
+- **It is at `"cuda"`'s pace for six of the eight** (0.96 to 1.06 times its time, the better run of each), and takes 1.2 times it for cifar10-cnn and cifar100, whose `"cuda"` runs differ by 13% and 16% between themselves.
+- **Its sums read each step are not what it waits for.** An evaluation's step is one submit: the batch's two copies to the device, its dispatches (replayed), the copy of its sums to the host, four barriers. Its calls into Vulkan take 29 to 49 µs (the submit 15 to 27 of them; shakespeare's 85, most of them polls while its GPU works), about what `"cuda"`'s calls into CUDA take (32 to 59 µs; shakespeare's 67 to 70). The rest of a step is the host's, as on `"cuda"`: the GPU is busy 10% to 38% of the step but for shakespeare's (93% to 95%), and the read of a step's sums ends while the next step is made.
+
+So the sums are not kept on the device: that would save each step at most its submit (several steps sent at once), on every backend, and would change what a pass does with each step's losses (the callbacks after a batch, a step that fails), for a few percent of a step that `"cuda"` spends too ([decision 5](#decisions-proposed)).
+
 ## Decisions (proposed)
 
 1. **Barriers of the compute and transfer stages**, not of all commands: within Vulkan's rules for what the device records, and 1.9 µs of the GPU's time saved a barrier on the RTX 3090.
 2. **A submit's end read from the GPU's own write**, for the results' reads and the waits; the semaphore for command buffers and memory. Outside Vulkan's guarantee (above), worth about 20 µs a wait on NVIDIA's Windows driver, which is a sixth of a prediction of one sample; with `Atomics.load` on the host's side and a barrier that makes the results available before the word is written on the GPU's. If the owner would keep to the guarantee, the 20 µs stay and the rest of the plan stands.
 3. **Secondary command buffers for replay**, executed from a primary that holds the copies, not whole primaries replayed (which would need the copies' staging memory fixed per plan).
 4. **Two new benchmarks**, not a mode of `webgpu-profile.mjs`: its timing writes a timestamp before and after every dispatch, each once all the work before it has run, which changes the time between kernels that is measured here; `vulkan-spans.mjs` stamps a command buffer's start and end only. (`timestamps.js` and `docs/architecture/vulkan.md` said that timing put a barrier before every dispatch; it never did, since barriers follow hazards (2026-12-15), and both say so now.)
+5. **An evaluation's sums read each step, as now**, not kept on the device: measured in [step 5](#step-5-evaluation-what-was-found-2026-12-22), an evaluation's step on `"vulkan"` is within a training step's time and at `"cuda"`'s pace or near it, its time the host's; keeping the sums would save at most a submit a step, on every backend, and change what a pass does with each step's losses.
 
 ## Open questions
 

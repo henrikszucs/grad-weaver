@@ -60,6 +60,7 @@ Single kernels and ops at given shapes, and where a step's time goes on WebGPU.
 | `kernels/large-kernels.mjs` | the GPU time of single WebGPU kernels at the shapes of the large networks: `scatterAdd` into GPT-2 small's table of tokens, `softmax` over the scores of Stable Diffusion's largest attention for one sample and more, `logSoftmax` over GPT-2's scores, `indexAdd` as the gradient of a pad and of a roll |
 | `kernels/long-rows.mjs` | the GPU time of the WebGPU kernels that take an invocation per row (softmax, argMax, cumulativeSum, the reductions, variance, normalize) at many long rows, whole and as parts of 16,384 rows in dispatches of their own |
 | `kernels/vulkan-spans.mjs` | where a `"vulkan"` prediction's or training step's time goes between the host and the GPU: its time by the clock, the GPU's busy time from a timestamp at the start and the end of each command buffer (none between, as a step runs), the dispatches, barriers and submits, how long the device's `submit()` took to resolve, and the calls into Vulkan by function; with `--backends vulkan,cuda`, `"cuda"`'s clock and calls beside it |
+| `kernels/vulkan-evaluation.mjs` | an evaluation's step beside a training step's on `"vulkan"` and `"cuda"`: a benchmark trains for an epoch and evaluates the same batches, alternated, and each step's time by the clock, with `vulkan-spans.mjs`'s GPU busy time, dispatches, barriers, submits and calls into Vulkan or CUDA |
 | `kernels/vulkan-latency.mjs` | how late a `"vulkan"` submit's end is told: a submit that fills one word of host memory, and the µs until the word arrives, the timeline semaphore and a fence read their end, and `vkWaitSemaphores` returns; recorded each time or once, and a submit of no command buffer |
 | `kernels/split-sums.mjs` | split sums in one pass (the last workgroup of a block of results adding up the others' sums, where the device has a fence of its scope) against two: the variance and the mean of each of ResNet-50's batch normalizations at batch 16, x of bfloat16, their passes dispatched back to back, by the clock, on `"vulkan"` and `"cuda"` |
 | `kernels/cpu-attention.mjs` | the CPU time of attention and of attention with its gradient on `"js"` and `"wasm"`, at the shapes of `shakespeare` and others |
@@ -1314,3 +1315,21 @@ The large networks by the clock (`large/large-clock.mjs --backends vulkan`) and 
 | GAT | 2.08, 2.08 / 0.67, 0.68 | 2.07, 2.08 / 0.55, 0.55 |
 
 GPT-2 small's training step without replay fell into NVIDIA's slow phases (step 6 of [the hardening plan](../../docs/plans/done/2026-12-18-hardening-the-backends.md)), which take its long kernels 8 to 25 times their time for seconds at a time. Run again (`large-clock.mjs gpt2 --backends vulkan`, the lesser of two fits of 40 steps), the commit before (no replay), replay off and replay on alternated, in either order: without replay 142.97, 168.66, 273.50, 275.70, 286.88, 293.50 and 386.45 ms, and 87.54, 88.39, 88.60, 88.86, 88.88 and 90.05; with it 87.32, 87.32, 87.42, 87.47, 87.55, 87.60, 87.71, 87.72, 87.74, 88.01 and 88.04. Its prediction is 25.5 to 27.3 ms either way. Of its 4,706 submits in one run, 4,178 executed a secondary command buffer, and it recorded 2,689 dispatches in all; ResNet-50's in bfloat16, 9,728 of 11,834.
+
+### An evaluation's step on `"vulkan"`, 2026-12-22
+
+Step 5 of [time between kernels on `"vulkan"`](../../docs/plans/2026-12-22-vulkan-time-between-kernels.md) ([what was found](../../docs/plans/2026-12-22-vulkan-time-between-kernels.md#step-5-evaluation-what-was-found-2026-12-22)), on the RTX 3090 as above. `kernels/vulkan-evaluation.mjs` (60 steps; training for an epoch and evaluating the same batches alternated, twice): ms a step by the clock in each run, and the GPU's busy time of an evaluation's step on `"vulkan"` in brackets:
+
+| Benchmark | `"vulkan"`, a training step | `"vulkan"`, an evaluation's step | `"cuda"`, a training step | `"cuda"`, an evaluation's step |
+| --- | ---: | ---: | ---: | ---: |
+| `mnist` | 0.581, 0.558 | 0.534, 0.468 (0.057) | 0.573, 0.558 | 0.488, 0.496 |
+| `mnist-cnn` | 0.811, 0.755 | 0.520, 0.488 (0.170) | 0.835, 0.843 | 0.588, 0.511 |
+| `fashion-mnist` | 0.505, 0.698 | 0.490, 0.420 (0.056) | 0.517, 0.799 | 0.435, 0.509 |
+| `cifar10` | 0.961, 0.979 | 0.899, 0.887 (0.157) | 0.967, 0.947 | 0.890, 0.869 |
+| `cifar10-cnn` | 1.232, 1.210 | 0.906, 0.942 (0.343) | 1.299, 1.317 | 0.843, 0.748 |
+| `cifar100` | 0.997, 0.990 | 0.906, 0.933 (0.173) | 0.902, 0.836 | 0.758, 0.878 |
+| `california-housing` | 0.254, 0.253 | 0.221, 0.197 (0.023) | 0.236, 0.225 | 0.193, 0.186 |
+| `shakespeare` | 1.531, 1.518 | 0.336, 0.345 (0.320) | 1.551, 1.545 | 0.317, 0.327 |
+
+- An evaluation's step on `"vulkan"` is one submit: the batch's two copies to the device, its dispatches (replayed), the copy of its sums to the host and four barriers; its calls into Vulkan take 29 to 49 µs (`vkQueueSubmit` 15 to 27 of them; `shakespeare`'s 85, most of them polls while its GPU works), those of `"cuda"`'s into CUDA 32 to 59 µs (`shakespeare`'s 67 to 70).
+- The GPU is busy 10% to 38% of an evaluation's step but `shakespeare`'s (93% to 95%): the rest is the host's, on both backends, and the sums of a step are read while the next one is made.

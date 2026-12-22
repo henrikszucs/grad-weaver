@@ -45,6 +45,7 @@ const ENTRIES = [
     ["kernels/long-rows", "WebGPU kernels of an invocation per row at many long rows", ["gpu"], 3, ["--runs", "3"]],
     ["kernels/split-sums", "split sums in one pass against two: ResNet-50's batch normalizations' statistics, one kernel at a time (\"vulkan\", \"cuda\")", ["gpu"], 2, ["--runs", "1", "--kinds", "variance"]],
     ["kernels/vulkan-spans", "where a \"vulkan\" prediction's or training step's time goes between the host and the GPU: the GPU's busy time beside the clock, the barriers, the calls into Vulkan (and \"cuda\"'s beside it)", ["gpu", "datasets"], 4, ["--calls", "20", "--steps", "5"]],
+    ["kernels/vulkan-evaluation", "an evaluation's step beside a training step's on \"vulkan\" and \"cuda\": the clock, the GPU's busy time, the calls into Vulkan and CUDA", ["gpu", "datasets"], 4, ["--steps", "5", "--runs", "1"]],
     ["kernels/vulkan-latency", "how late a \"vulkan\" submit's end is told: the semaphore, a fence and vkWaitSemaphores beside a word the GPU writes", ["gpu"], 1, ["--runs", "100"]],
     ["kernels/webgpu-profile", "where a prediction's or training step's time goes on WebGPU (or \"vulkan\", or a CPU backend)", ["gpu", "datasets"], 2, ["--calls", "5"], ["cifar10"]],
     ["kernels/cpu-attention", "attention and its gradient on \"js\" and \"wasm\"", [], 5, ["--runs", "3"]],
