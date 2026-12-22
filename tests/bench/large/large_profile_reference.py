@@ -1,5 +1,5 @@
 # Where PyTorch's time goes on CUDA in the networks of large_reference.py (step 1 of
-# docs/plans/2026-12-16-faster-than-pytorch.md): a training step, an evaluation and a prediction
+# docs/plans/done/2026-12-16-faster-than-pytorch.md): a training step, an evaluation and a prediction
 # profiled by torch.profiler, each kernel's GPU time given to the aten op that launched it and
 # summed by the same kinds of work as large-profile.mjs gives GradWeaver's (products,
 # convolutions, attention, normalization, reductions, the optimizer, element-wise work and copies),

@@ -45,7 +45,7 @@
     The machine: Windows 11, an Intel Core i7-12700KF (12 cores, 20 threads), an NVIDIA GeForce
     RTX 3090 (driver 621.01, CUDA 13.5); Node.js 26.13, WebGPU through Dawn on Direct3D 12 (the
     <code>webgpu</code> package 0.6.2). GradWeaver 0.1.0, PyTorch 2.14.1 (CUDA 13.0), TensorFlow
-    2.22.0 with Keras 3.16, TensorFlow.js 4.22.0, ONNX Runtime 1.32.0; measured on 16 December 2026.
+    2.22.0 with Keras 3.16, TensorFlow.js 4.22.0, ONNX Runtime 1.32.0; measured on 22 December 2026.
     Lower is faster.
 </p>
 
@@ -59,14 +59,14 @@
     <table class="stripes">
         <thead><tr><th>Task</th><th>GradWeaver <code>"cuda"</code></th><th>GradWeaver <code>"vulkan"</code></th><th>GradWeaver <code>"webgpu"</code></th><th>PyTorch (CUDA)</th><th>TensorFlow.js (WebGPU)</th></tr></thead>
         <tbody>
-            <tr><td>MNIST</td><td>0.57</td><td>0.57</td><td>0.72</td><td>1.10</td><td>5.08</td></tr>
-            <tr><td>MNIST, convolutional</td><td>0.81</td><td>0.80</td><td>0.99</td><td>1.72</td><td>39.1</td></tr>
-            <tr><td>Fashion-MNIST</td><td>0.51</td><td>0.54</td><td>0.66</td><td>1.08</td><td>5.03</td></tr>
-            <tr><td>CIFAR-10</td><td>0.98</td><td>1.06</td><td>1.26</td><td>1.56</td><td>6.70</td></tr>
-            <tr><td>CIFAR-10, convolutional</td><td>1.33</td><td>1.30</td><td>1.30</td><td>1.68</td><td>53.0</td></tr>
-            <tr><td>CIFAR-100</td><td>0.93</td><td>1.03</td><td>1.18</td><td>1.51</td><td>6.53</td></tr>
-            <tr><td>California housing</td><td>0.24</td><td>0.28</td><td>0.44</td><td>1.26</td><td>6.15</td></tr>
-            <tr><td>Shakespeare</td><td>2.08</td><td>2.20</td><td>2.25</td><td>4.41</td><td>—</td></tr>
+<tr><td>MNIST</td><td>0.55</td><td>0.59</td><td>0.70</td><td>1.21</td><td>11.7</td></tr>
+            <tr><td>MNIST, convolutional</td><td>0.83</td><td>0.79</td><td>0.86</td><td>1.43</td><td>39.8</td></tr>
+            <tr><td>Fashion-MNIST</td><td>0.51</td><td>0.50</td><td>0.63</td><td>1.17</td><td>4.83</td></tr>
+            <tr><td>CIFAR-10</td><td>1.02</td><td>0.91</td><td>1.16</td><td>1.24</td><td>6.58</td></tr>
+            <tr><td>CIFAR-10, convolutional</td><td>1.31</td><td>1.28</td><td>1.29</td><td>1.68</td><td>54.1</td></tr>
+            <tr><td>CIFAR-100</td><td>0.96</td><td>0.93</td><td>1.21</td><td>1.28</td><td>6.48</td></tr>
+            <tr><td>California housing</td><td>0.34</td><td>0.29</td><td>0.45</td><td>1.23</td><td>5.89</td></tr>
+            <tr><td>Shakespeare</td><td>1.55</td><td>1.81</td><td>1.84</td><td>3.90</td><td>—</td></tr>
         </tbody>
     </table>
 </div>
@@ -74,37 +74,36 @@
     These networks are small: a step's arithmetic takes a fraction of a millisecond on this GPU,
     so what counts is each framework's cost per operation. GradWeaver runs a compiled step, where
     PyTorch launches every operation from Python: on every GPU backend GradWeaver trains these
-    tasks 1.2 to 5.2 times as fast as PyTorch, and <code>"webgpu"</code> 5 to 41 times as fast as
-    TensorFlow.js on the same WebGPU. On large networks, where the GPU's arithmetic decides, PyTorch leads with NVIDIA's
-    libraries: in float32, a training step of ResNet-50 takes 1.9 times as long on
-    <code>"cuda"</code> as in PyTorch, and one of GPT-2 small 1.7 times.
+    tasks 1.1 to 4.2 times as fast as PyTorch, and <code>"webgpu"</code> 5 to 47 times as fast as
+    TensorFlow.js on the same WebGPU. On large networks the GPU's arithmetic decides: see
+    <a class="link" href="#/docs/comparison/large-networks">Large networks</a> below.
 </p>
 
 <h3 class="h6 small" id="training-cpu">On the CPU</h3>
 <p>
     GradWeaver on <code>"wasm"</code>, its fastest CPU backend, on 8 threads (<code>"js"</code> is
-    1.6 to 4.7 times slower). TensorFlow.js's CPU backend takes over a minute a step of a
+    1.7 to 4.5 times slower). TensorFlow.js's CPU backend takes over a minute a step of a
     convolutional network, and is not measured there.
 </p>
 <div class="scroll">
     <table class="stripes">
         <thead><tr><th>Task</th><th>GradWeaver <code>"wasm"</code> (8 threads)</th><th>PyTorch (12 threads)</th><th>PyTorch (1 thread)</th><th>TensorFlow (20 threads)</th><th>TensorFlow (1 thread)</th><th>TensorFlow.js (1 thread)</th></tr></thead>
         <tbody>
-            <tr><td>MNIST</td><td>1.64</td><td>0.69</td><td>1.12</td><td>3.20</td><td>3.01</td><td>60.0</td></tr>
-            <tr><td>MNIST, convolutional</td><td>40.8</td><td>15.9</td><td>63.6</td><td>10.3</td><td>29.9</td><td>—</td></tr>
-            <tr><td>Fashion-MNIST</td><td>1.42</td><td>0.71</td><td>1.13</td><td>3.15</td><td>3.07</td><td>60.3</td></tr>
-            <tr><td>CIFAR-10</td><td>11.7</td><td>4.98</td><td>11.1</td><td>7.72</td><td>14.1</td><td>947</td></tr>
-            <tr><td>CIFAR-10, convolutional</td><td>79.6</td><td>24.2</td><td>89.8</td><td>14.4</td><td>50.9</td><td>—</td></tr>
-            <tr><td>CIFAR-100</td><td>12.2</td><td>4.62</td><td>11.3</td><td>7.73</td><td>14.3</td><td>972</td></tr>
-            <tr><td>California housing</td><td>0.44</td><td>0.57</td><td>0.50</td><td>2.41</td><td>2.60</td><td>3.27</td></tr>
-            <tr><td>Shakespeare</td><td>64.0</td><td>16.2</td><td>53.9</td><td>22.4</td><td>55.4</td><td>—</td></tr>
+<tr><td>MNIST</td><td>1.46</td><td>0.67</td><td>1.07</td><td>3.01</td><td>2.92</td><td>58.9</td></tr>
+            <tr><td>MNIST, convolutional</td><td>37.8</td><td>16.6</td><td>62.3</td><td>9.99</td><td>29.4</td><td>—</td></tr>
+            <tr><td>Fashion-MNIST</td><td>1.60</td><td>0.69</td><td>1.02</td><td>3.15</td><td>3.01</td><td>59.7</td></tr>
+            <tr><td>CIFAR-10</td><td>11.7</td><td>4.24</td><td>10.9</td><td>7.40</td><td>13.7</td><td>931</td></tr>
+            <tr><td>CIFAR-10, convolutional</td><td>75.6</td><td>25.0</td><td>88.2</td><td>14.0</td><td>49.8</td><td>—</td></tr>
+            <tr><td>CIFAR-100</td><td>12.0</td><td>4.56</td><td>11.1</td><td>7.60</td><td>13.9</td><td>955</td></tr>
+            <tr><td>California housing</td><td>0.42</td><td>0.48</td><td>0.53</td><td>2.30</td><td>2.27</td><td>3.24</td></tr>
+            <tr><td>Shakespeare</td><td>58.1</td><td>16.8</td><td>52.9</td><td>22.0</td><td>53.4</td><td>—</td></tr>
         </tbody>
     </table>
 </div>
 <p>
     On the CPU, native code leads: GradWeaver's WebAssembly on 8 threads trains about as fast as
-    PyTorch on one thread, and 2 to 4 times slower than PyTorch on all its threads, but for the
-    smallest network, where it is the fastest. It is 7 to 81 times as fast as TensorFlow.js's CPU
+    PyTorch on one thread, and 2 to 3.5 times slower than PyTorch on all its threads, but for the
+    smallest network, where it is the fastest. It is 8 to 80 times as fast as TensorFlow.js's CPU
     backend.
 </p>
 
@@ -118,43 +117,78 @@
     <table class="stripes">
         <thead><tr><th>Task</th><th>GradWeaver <code>"cuda"</code></th><th>GradWeaver <code>"vulkan"</code></th><th>GradWeaver <code>"webgpu"</code></th><th>PyTorch (CUDA)</th><th>ONNX Runtime (CUDA)</th><th>TensorFlow.js (WebGPU)</th></tr></thead>
         <tbody>
-            <tr><td>MNIST</td><td>0.077 / 0.12</td><td>0.12 / 0.14</td><td>0.15 / 0.21</td><td>0.12 / 0.17</td><td>0.054 / 0.094</td><td>0.31 / 0.81</td></tr>
-            <tr><td>MNIST, convolutional</td><td>0.068 / 0.23</td><td>0.15 / 0.30</td><td>0.20 / 0.39</td><td>0.32 / 0.42</td><td>0.13 / 0.27</td><td>0.52 / 1.94</td></tr>
-            <tr><td>Fashion-MNIST</td><td>0.099 / 0.12</td><td>0.11 / 0.14</td><td>0.15 / 0.21</td><td>0.089 / 0.13</td><td>0.055 / 0.099</td><td>0.30 / 0.82</td></tr>
-            <tr><td>CIFAR-10</td><td>0.081 / 0.24</td><td>0.13 / 0.29</td><td>0.21 / 0.39</td><td>0.16 / 0.28</td><td>0.073 / 0.21</td><td>0.49 / 1.47</td></tr>
-            <tr><td>CIFAR-10, convolutional</td><td>0.090 / 0.44</td><td>0.16 / 0.52</td><td>0.24 / 0.65</td><td>0.34 / 0.54</td><td>0.18 / 0.46</td><td>0.65 / 2.02</td></tr>
-            <tr><td>CIFAR-100</td><td>0.075 / 0.28</td><td>0.13 / 0.33</td><td>0.23 / 0.44</td><td>0.16 / 0.31</td><td>0.058 / 0.21</td><td>0.48 / 1.48</td></tr>
-            <tr><td>California housing</td><td>0.069 / 0.062</td><td>0.11 / 0.10</td><td>0.13 / 0.15</td><td>0.13 / 0.15</td><td>0.062 / 0.067</td><td>0.34 / 0.58</td></tr>
-            <tr><td>Shakespeare</td><td>0.21 / 0.95</td><td>0.37 / 1.02</td><td>0.43 / 1.46</td><td>0.75 / 1.17</td><td>0.35 / 0.58</td><td>—</td></tr>
+<tr><td>MNIST</td><td>0.070 / 0.13</td><td>0.10 / 0.14</td><td>0.15 / 0.20</td><td>0.081 / 0.13</td><td>0.057 / 0.15</td><td>0.30 / 0.75</td></tr>
+            <tr><td>MNIST, convolutional</td><td>0.097 / 0.23</td><td>0.15 / 0.27</td><td>0.22 / 0.35</td><td>0.24 / 0.35</td><td>0.13 / 0.27</td><td>0.50 / 1.76</td></tr>
+            <tr><td>Fashion-MNIST</td><td>0.092 / 0.12</td><td>0.11 / 0.14</td><td>0.15 / 0.19</td><td>0.079 / 0.13</td><td>0.054 / 0.099</td><td>0.28 / 0.75</td></tr>
+            <tr><td>CIFAR-10</td><td>0.055 / 0.23</td><td>0.11 / 0.29</td><td>0.19 / 0.39</td><td>0.11 / 0.24</td><td>0.065 / 0.20</td><td>0.46 / 1.49</td></tr>
+            <tr><td>CIFAR-10, convolutional</td><td>0.077 / 0.41</td><td>0.16 / 0.52</td><td>0.19 / 0.63</td><td>0.30 / 0.53</td><td>0.17 / 0.43</td><td>0.64 / 1.93</td></tr>
+            <tr><td>CIFAR-100</td><td>0.081 / 0.27</td><td>0.13 / 0.32</td><td>0.19 / 0.41</td><td>0.12 / 0.27</td><td>0.058 / 0.21</td><td>0.45 / 1.47</td></tr>
+            <tr><td>California housing</td><td>0.041 / 0.043</td><td>0.12 / 0.100</td><td>0.17 / 0.14</td><td>0.17 / 0.12</td><td>0.15 / 0.069</td><td>0.32 / 0.54</td></tr>
+            <tr><td>Shakespeare</td><td>0.17 / 0.90</td><td>0.36 / 1.01</td><td>0.42 / 1.44</td><td>0.66 / 0.83</td><td>0.36 / 0.59</td><td>—</td></tr>
         </tbody>
     </table>
 </div>
 <p>
-    <code>"cuda"</code> predicts faster than PyTorch on all but one sample of Fashion-MNIST.
-    ONNX Runtime is the fastest on the dense networks (but for California housing's batch) and on
-    the Transformer's batch; <code>"cuda"</code> on the convolutional networks and on one sample of
-    the Transformer.
+    <code>"cuda"</code> predicts faster than PyTorch, but for one sample of Fashion-MNIST and the
+    Transformer's batch, and as fast for CIFAR-100's batch. ONNX Runtime is the fastest on
+    Fashion-MNIST and CIFAR-100, on one sample of MNIST and on the batches of CIFAR-10 and the
+    Transformer; <code>"cuda"</code> on the convolutional networks, California housing, MNIST's
+    batch and one sample of CIFAR-10 and of the Transformer.
 </p>
 <h3 class="h6 small" id="prediction-cpu">On the CPU</h3>
 <div class="scroll">
     <table class="stripes">
         <thead><tr><th>Task</th><th>GradWeaver <code>"wasm"</code> (8 threads)</th><th>PyTorch (12 threads)</th><th>PyTorch (1 thread)</th><th>ONNX Runtime (12 threads)</th><th>ONNX Runtime (1 thread)</th><th>TensorFlow (20 threads)</th><th>TensorFlow (1 thread)</th><th>TensorFlow.js (1 thread)</th></tr></thead>
         <tbody>
-            <tr><td>MNIST</td><td>0.031 / 0.36</td><td>0.065 / 0.096</td><td>0.019 / 0.24</td><td>0.012 / 0.064</td><td>0.013 / 0.19</td><td>0.27 / 0.49</td><td>0.23 / 0.46</td><td>0.19 / 19.8</td></tr>
-            <tr><td>MNIST, convolutional</td><td>0.30 / 11.1</td><td>0.16 / 5.48</td><td>0.31 / 30.2</td><td>0.048 / 1.06</td><td>0.077 / 7.36</td><td>8.01 / 2.31</td><td>86.6 / 8.66</td><td>—</td></tr>
-            <tr><td>Fashion-MNIST</td><td>0.032 / 0.37</td><td>0.020 / 0.087</td><td>0.021 / 0.23</td><td>0.011 / 0.054</td><td>0.013 / 0.19</td><td>0.26 / 0.49</td><td>0.22 / 0.47</td><td>0.19 / 20.0</td></tr>
-            <tr><td>CIFAR-10</td><td>0.19 / 4.99</td><td>0.055 / 0.99</td><td>0.12 / 3.30</td><td>0.034 / 0.64</td><td>0.11 / 2.98</td><td>0.38 / 1.70</td><td>0.42 / 4.02</td><td>2.76 / 336</td></tr>
-            <tr><td>CIFAR-10, convolutional</td><td>0.49 / 21.3</td><td>0.22 / 10.6</td><td>0.50 / 53.3</td><td>0.059 / 2.08</td><td>0.12 / 14.6</td><td>16.5 / 4.40</td><td>177 / 16.5</td><td>—</td></tr>
-            <tr><td>CIFAR-100</td><td>0.22 / 5.01</td><td>0.044 / 0.96</td><td>0.12 / 3.34</td><td>0.038 / 0.67</td><td>0.11 / 3.04</td><td>0.38 / 1.73</td><td>0.41 / 4.03</td><td>2.79 / 341</td></tr>
-            <tr><td>California housing</td><td>0.015 / 0.050</td><td>0.024 / 0.042</td><td>0.031 / 0.039</td><td>0.009 / 0.019</td><td>0.009 / 0.014</td><td>0.26 / 0.28</td><td>0.22 / 0.24</td><td>0.040 / 0.60</td></tr>
-            <tr><td>Shakespeare</td><td>2.04 / 21.9</td><td>0.48 / 4.36</td><td>0.55 / 19.5</td><td>0.22 / 4.96</td><td>0.26 / 15.7</td><td>1.11 / 8.05</td><td>0.69 / 17.6</td><td>—</td></tr>
+<tr><td>MNIST</td><td>0.030 / 0.33</td><td>0.033 / 0.087</td><td>0.021 / 0.23</td><td>0.013 / 0.055</td><td>0.012 / 0.18</td><td>0.24 / 0.46</td><td>0.19 / 0.42</td><td>0.18 / 19.0</td></tr>
+            <tr><td>MNIST, convolutional</td><td>0.26 / 10.8</td><td>0.15 / 5.67</td><td>0.31 / 29.0</td><td>0.045 / 1.06</td><td>0.077 / 7.18</td><td>7.87 / 2.14</td><td>87.5 / 8.39</td><td>—</td></tr>
+            <tr><td>Fashion-MNIST</td><td>0.036 / 0.33</td><td>0.026 / 0.087</td><td>0.025 / 0.23</td><td>0.011 / 0.051</td><td>0.012 / 0.18</td><td>0.24 / 0.45</td><td>0.19 / 0.43</td><td>0.19 / 19.0</td></tr>
+            <tr><td>CIFAR-10</td><td>0.19 / 4.81</td><td>0.074 / 1.03</td><td>0.13 / 3.21</td><td>0.034 / 0.65</td><td>0.10 / 2.91</td><td>0.34 / 1.61</td><td>0.33 / 3.80</td><td>2.68 / 328</td></tr>
+            <tr><td>CIFAR-10, convolutional</td><td>0.51 / 20.3</td><td>0.21 / 11.2</td><td>0.52 / 51.7</td><td>0.080 / 2.01</td><td>0.12 / 14.0</td><td>15.6 / 4.24</td><td>177 / 16.1</td><td>—</td></tr>
+            <tr><td>CIFAR-100</td><td>0.22 / 4.76</td><td>0.060 / 1.03</td><td>0.12 / 3.26</td><td>0.032 / 0.66</td><td>0.099 / 2.95</td><td>0.35 / 1.69</td><td>0.34 / 3.82</td><td>2.75 / 333</td></tr>
+            <tr><td>California housing</td><td>0.010 / 0.048</td><td>0.024 / 0.044</td><td>0.025 / 0.034</td><td>0.008 / 0.015</td><td>0.008 / 0.013</td><td>0.23 / 0.25</td><td>0.19 / 0.21</td><td>0.043 / 0.60</td></tr>
+            <tr><td>Shakespeare</td><td>2.06 / 21.6</td><td>0.49 / 5.08</td><td>0.53 / 18.9</td><td>0.25 / 4.74</td><td>0.26 / 15.0</td><td>1.04 / 7.36</td><td>0.61 / 17.3</td><td>—</td></tr>
         </tbody>
     </table>
 </div>
 <p>
-    ONNX Runtime leads on the CPU, but for the Transformer's batch, where PyTorch does. GradWeaver
-    takes 1.2 to 5.2 times as long as PyTorch on all its threads for a batch, and is 12 to 68 times
-    as fast as TensorFlow.js's CPU backend there.
+    ONNX Runtime leads on the CPU everywhere. GradWeaver takes 1.1 to 4.7 times as long as PyTorch
+    on all its threads for a batch, and is 12 to 70 times as fast as TensorFlow.js's CPU backend
+    there.
+</p>
+
+<h2 class="h6" id="large-networks">Large networks</h2>
+<p>
+    ResNet-50 (batch 16, images of 224 × 224) and GPT-2 small (batch 4 of 1,024 tokens) on the same
+    GPU, in float32 and in mixed precision (bfloat16 values on the GPU's tensor cores, float32 sums
+    and weights: <code>compile.precision: "bfloat16"</code> in GradWeaver, autocast in PyTorch).
+    Each cell gives a training step, then a prediction of the batch, in milliseconds. GradWeaver's
+    step is timed by the clock over a <code>fit()</code> of 40 batches; PyTorch's is the median of
+    10 steps, after two seconds of warm-up, the faster of its defaults and the settings of its
+    tuning guide (channels-last images, a fused optimizer; in mixed precision TF32 and
+    <code>cudnn.benchmark</code> too). <code>torch.compile</code> needs Triton, which PyTorch's
+    Windows builds lack: it ran on the same machine under Linux (WSL), with PyTorch 2.15.
+</p>
+<div class="scroll">
+    <table class="stripes">
+        <thead><tr><th>Network</th><th>GradWeaver <code>"cuda"</code></th><th>GradWeaver <code>"vulkan"</code></th><th>PyTorch (CUDA)</th><th>PyTorch, <code>torch.compile</code></th></tr></thead>
+        <tbody>
+            <tr><td>ResNet-50, float32</td><td>42.7 / 12.1</td><td>42.2 / 12.3</td><td>43.8 / 14.5</td><td>—</td></tr>
+            <tr><td>ResNet-50, bfloat16</td><td>20.9 / 5.35</td><td>20.7 / 6.03</td><td>22.5 / 6.5</td><td>18.7 / 4.5</td></tr>
+            <tr><td>GPT-2 small, float32</td><td>249 / 75.2</td><td>—</td><td>208 / 67.1</td><td>—</td></tr>
+            <tr><td>GPT-2 small, bfloat16</td><td>85.4 / 24.9</td><td>89.5 / 27.0</td><td>84.7 / 24.2</td><td>76.0 / 21.0</td></tr>
+        </tbody>
+    </table>
+</div>
+<p>
+    Here GradWeaver's kernels meet NVIDIA's libraries, cuBLAS and cuDNN, which PyTorch calls.
+    ResNet-50 trains and predicts faster than PyTorch in both precisions, on both backends. GPT-2
+    small trains at PyTorch's pace in bfloat16 on <code>"cuda"</code> (its prediction 3% slower;
+    on <code>"vulkan"</code> 6 and 11%), and in float32 takes 1.2 times PyTorch's step and 1.1
+    times its prediction. PyTorch compiled by <code>torch.compile</code> is faster still:
+    GradWeaver takes about 1.1 times its training step and 1.2 times its prediction.
+    <code>"vulkan"</code> was not timed on GPT-2 small in float32: in long runs of it, NVIDIA's
+    Vulkan driver on this machine has lost the device.
 </p>
 
 <h2 class="h6" id="in-your-browser">In your browser</h2>
@@ -178,7 +212,9 @@ npm install
 npm run dependency -- --datasets --python   # the datasets, and PyTorch and TensorFlow in .venvs/
 npm install --no-save @tensorflow/tfjs @tensorflow/tfjs-backend-webgpu
 npm run bench:compare -- --runs 5           # training, every task, framework and device
-node tests/bench/inference/inference.mjs              # prediction (after npm run build)</code></pre>
+node tests/bench/inference/inference.mjs              # prediction (after npm run build)
+node tests/bench/large/large-clock.mjs                # the large networks in bfloat16; --precision none: float32
+.venvs/pytorch/bin/python tests/bench/large/large_reference.py --precision bf16 --guide   # PyTorch's (Scripts\python.exe on Windows)</code></pre>
 <p>
     <code>--devices gpu</code> or <code>cpu</code>, <code>--frameworks gradweaver,pytorch</code>
     and <code>--threads 8</code> narrow a run, and a task's name runs that task alone. ONNX

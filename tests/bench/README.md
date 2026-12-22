@@ -356,7 +356,7 @@ node tests/bench/training/gradient-accuracy.mjs mnist --epochs 5 --dtypes float1
 
 ## Baselines
 
-`baselines/` holds results of `compare.mjs` on the machine GradWeaver is developed on (and of `inference.mjs` there: `2026-12-13-inference-gpu.json`, `-cpu.json`, before the inference-speed plan's kernels, at commit 25ea956; the CPU's with `--calls 30`, the machine otherwise idle), under Windows and in WSL, of `browser.mjs` on a laptop and on that machine (`2026-12-15-browser-gpu.json`, with `browser-inference.mjs`'s `2026-12-15-browser-inference-gpu.json`), of `"vulkan"` beside `"webgpu"` and PyTorch on the GPU (`2026-12-15-vulkan-gpu.json`, `2026-12-15-vulkan-inference-gpu.json`), of `"cuda"` beside them (`2026-12-16-cuda-gpu.json`, `2026-12-16-cuda-inference-gpu.json`), of every framework for the first release (`2026-12-16-release-gpu.json`, `-release-cpu.json`, `-release-inference.json`), and of `quantized.mjs` in WSL. They are the reference that later work is measured against. To see how much a change gained, measure GradWeaver alone against the baseline of the system you are on:
+`baselines/` holds results of `compare.mjs` on the machine GradWeaver is developed on (and of `inference.mjs` there: `2026-12-13-inference-gpu.json`, `-cpu.json`, before the inference-speed plan's kernels, at commit 25ea956; the CPU's with `--calls 30`, the machine otherwise idle), under Windows and in WSL, of `browser.mjs` on a laptop and on that machine (`2026-12-15-browser-gpu.json`, with `browser-inference.mjs`'s `2026-12-15-browser-inference-gpu.json`), of `"vulkan"` beside `"webgpu"` and PyTorch on the GPU (`2026-12-15-vulkan-gpu.json`, `2026-12-15-vulkan-inference-gpu.json`), of `"cuda"` beside them (`2026-12-16-cuda-gpu.json`, `2026-12-16-cuda-inference-gpu.json`), of every framework for the first release (`2026-12-16-release-gpu.json`, `-release-cpu.json`, `-release-inference.json`) and again for the goal of being faster than PyTorch (`2026-12-22-goal-*.json`), and of `quantized.mjs` in WSL. They are the reference that later work is measured against. To see how much a change gained, measure GradWeaver alone against the baseline of the system you are on:
 
 ```sh
 npm run bench:compare -- --devices gpu --runs 5 --frameworks gradweaver --baseline tests/bench/baselines/2026-11-30-gpu.json
@@ -769,7 +769,7 @@ The large networks (`large.mjs --backends cuda,vulkan,webgpu --runs 5`; PyTorch'
 
 ### The first release, 2026-12-16
 
-`2026-12-16-release-gpu.json` (`compare.mjs --devices gpu --runs 5`), `2026-12-16-release-cpu.json` (`compare.mjs --devices cpu --steps 30 --runs 3 --threads 8`) and `2026-12-16-release-inference.json` (`inference.mjs --threads 8`): every framework on the machine above (NVIDIA's driver 621.01, Node 26.13; PyTorch 2.14.1, TensorFlow 2.22.0 with Keras 3.16, TensorFlow.js 4.22.0, ONNX Runtime 1.32.0), at the commit of the CUDA plan's step 8 with the release's changes (no change to `src/` beyond it), the machine otherwise idle. The website's speed comparison (`docs/website/pages/docs/comparison.html`) shows them, generated from these files. TensorFlow has no GPU on native Windows; TensorFlow.js's CPU backend does not run the convolutional networks, and its layers not the Transformer.
+`2026-12-16-release-gpu.json` (`compare.mjs --devices gpu --runs 5`), `2026-12-16-release-cpu.json` (`compare.mjs --devices cpu --steps 30 --runs 3 --threads 8`) and `2026-12-16-release-inference.json` (`inference.mjs --threads 8`): every framework on the machine above (NVIDIA's driver 621.01, Node 26.13; PyTorch 2.14.1, TensorFlow 2.22.0 with Keras 3.16, TensorFlow.js 4.22.0, ONNX Runtime 1.32.0), at the commit of the CUDA plan's step 8 with the release's changes (no change to `src/` beyond it), the machine otherwise idle. The website's speed comparison (`docs/website/pages/docs/comparison.html`) showed them, generated from these files, until [the goal measured](#the-goal-measured-2026-12-22) replaced them. TensorFlow has no GPU on native Windows; TensorFlow.js's CPU backend does not run the convolutional networks, and its layers not the Transformer.
 
 ### Large networks beside PyTorch's precisions, 2026-12-16
 
@@ -786,7 +786,7 @@ Against the same arithmetic (`float32`), GradWeaver's fastest backend takes 1.96
 
 ### The large networks beside PyTorch, step by step, 2026-12-16
 
-Step 1 of [the plan to be faster than PyTorch](../../docs/plans/2026-12-16-faster-than-pytorch.md), which has the findings. On the machine above, every measurement after two seconds of the same work, so that the GPU has its clocks (from cold, a median of ten steps was up to 1.7 times too long; `large_reference.py` warms up so since). Some seconds after a process has compiled its steps on `"vulkan"` (six, where it compiled one), NVIDIA's driver on Windows stalls the GPU once: for half a second its work runs up to 9 times as slow, then 5 and 2 times, and `nvidia-smi` hangs meanwhile; `"cuda"` has no such stall, and in 40 seconds of the same work it did not come again. It made a prediction measured then take 23 to 79 ms where it takes 13, so `large-profile.mjs` now runs each kind once, then the first for eight seconds, before it measures. It is the driver recompiling the shaders it sees most: a second or two after it, the driver appends a few kilobytes of compiled code to its shader cache (`%LOCALAPPDATA%/NVIDIA/GLCache`) though the process compiles nothing new, and ResNet-50's evaluation takes 12.40 ms of GPU where it took 12.55; `__GL_SHADER_DISK_CACHE=0` does not stop it on Windows. GPU time a step, milliseconds (`large-profile.mjs`; PyTorch's `large_reference.py`, which syncs, so its numbers are its steps by the clock):
+Step 1 of [the plan to be faster than PyTorch](../../docs/plans/done/2026-12-16-faster-than-pytorch.md), which has the findings. On the machine above, every measurement after two seconds of the same work, so that the GPU has its clocks (from cold, a median of ten steps was up to 1.7 times too long; `large_reference.py` warms up so since). Some seconds after a process has compiled its steps on `"vulkan"` (six, where it compiled one), NVIDIA's driver on Windows stalls the GPU once: for half a second its work runs up to 9 times as slow, then 5 and 2 times, and `nvidia-smi` hangs meanwhile; `"cuda"` has no such stall, and in 40 seconds of the same work it did not come again. It made a prediction measured then take 23 to 79 ms where it takes 13, so `large-profile.mjs` now runs each kind once, then the first for eight seconds, before it measures. It is the driver recompiling the shaders it sees most: a second or two after it, the driver appends a few kilobytes of compiled code to its shader cache (`%LOCALAPPDATA%/NVIDIA/GLCache`) though the process compiles nothing new, and ResNet-50's evaluation takes 12.40 ms of GPU where it took 12.55; `__GL_SHADER_DISK_CACHE=0` does not stop it on Windows. GPU time a step, milliseconds (`large-profile.mjs`; PyTorch's `large_reference.py`, which syncs, so its numbers are its steps by the clock):
 
 | | `"vulkan"` | `"cuda"` | PyTorch float32 | TF32 | bfloat16 | bfloat16, `--guide` | bfloat16, `torch.compile` (WSL) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -802,7 +802,7 @@ The products and convolutions of a training step one at a time (`large-products.
 | GPT-2 small's 219 products | 199.3 (15.2) | 206.7 (14.7) | 137.9 (22.0) | 96.1 (31.6) | 50.5 (60.1) |
 | ResNet-50's 161 convolutions | 35.7 (10.9) | 40.7 (9.5) | 25.5 (15.3) | 18.3 (21.2) | 9.9 (39.1) |
 
-Square products on the matrix units (`matrix-products.mjs`, 2026-12-16; step 4 of [the plan](../../docs/plans/2026-12-16-faster-than-pytorch.md)), on the machine above: milliseconds a product (TFLOPS), and the kernel. bfloat16 and float16 run `matmul`'s kernel of cooperative matrices (`src/backend/vulkan/kernels/matrix-product.js`), written as `mma.sync` on `"cuda"`; float32 the tiled kernel.
+Square products on the matrix units (`matrix-products.mjs`, 2026-12-16; step 4 of [the plan](../../docs/plans/done/2026-12-16-faster-than-pytorch.md)), on the machine above: milliseconds a product (TFLOPS), and the kernel. bfloat16 and float16 run `matmul`'s kernel of cooperative matrices (`src/backend/vulkan/kernels/matrix-product.js`), written as `mma.sync` on `"cuda"`; float32 the tiled kernel.
 
 | n | 1,024 | 2,048 | 4,096 | 8,192 |
 | --- | ---: | ---: | ---: | ---: |
@@ -1149,7 +1149,7 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 | GPT-2 small | 135.9 | 134.9 | 133.4 | 115.5 | 46.7 | 49.0 | 138.8 | 74.6 |
 | SmolLM-135M | 183.3 | 179.1 | 173.6 | 157.0 | 66.9 | 70.8 | 182.2 | 104.7 |
 
-- Beside the zoo's first measurement (2026-12-20, the plan's [where it stood](../../docs/plans/done/2026-12-21-zoo-gaps-and-float32.md#where-it-stands)), as a multiple of PyTorch's time on the faster of `"cuda"` and `"vulkan"`: the graph networks from about 6 to 0.68 to 0.89, the depthwise ones from 3.3 to 4.4 to 0.88 to 1.10 (ConvNeXt in bfloat16 7.3 to 1.53), the U-Nets in float32 from 1.8 and 2.0 to 1.6; the transformers and the recurrent layers about as they were. The large networks are in the goal table of [faster than PyTorch](../../docs/plans/2026-12-16-faster-than-pytorch.md#goal): ResNet-50 faster than PyTorch in both precisions on both backends, GPT-2 small in bfloat16 within 1% on `"cuda"`.
+- Beside the zoo's first measurement (2026-12-20, the plan's [where it stood](../../docs/plans/done/2026-12-21-zoo-gaps-and-float32.md#where-it-stands)), as a multiple of PyTorch's time on the faster of `"cuda"` and `"vulkan"`: the graph networks from about 6 to 0.68 to 0.89, the depthwise ones from 3.3 to 4.4 to 0.88 to 1.10 (ConvNeXt in bfloat16 7.3 to 1.53), the U-Nets in float32 from 1.8 and 2.0 to 1.6; the transformers and the recurrent layers about as they were. The large networks are in the goal table of [faster than PyTorch](../../docs/plans/done/2026-12-16-faster-than-pytorch.md#goal): ResNet-50 faster than PyTorch in both precisions on both backends, GPT-2 small in bfloat16 within 1% on `"cuda"`.
 
 ### Float32 products and attention, 2026-12-21
 
@@ -1182,3 +1182,37 @@ The large networks by the clock (`large/large-clock.mjs`, and `--precision none`
 - The four with heads of 64 at 128 to 256 tokens now run attention and its gradient as one op each on `"cuda"` and `"vulkan"` (the tiled kernels), where they were its decomposition: their steps 3 to 9% shorter, their predictions 7 to 34% (DeiT-tiny's now faster than PyTorch's on both). SmolLM-135M trains at PyTorch's pace on `"vulkan"` (0.99 times its time), GPT-2 at 1.04 times on `"cuda"`; BERT-base and DeiT-tiny take 1.14 and 1.20 times (DeiT-tiny 1.12 on `"webgpu"`, whose step is the shortest of the three). The translator's heads of 32 took the tiles already.
 - `"webgpu"` lowers both ops there, as before for the forward pass (its predictions unchanged), and the gradient is `attentionGrad`'s decomposition rather than the decomposition's derivatives: its steps 1 to 3% shorter.
 - The CPUs take attention whole at every length too (their kernels, a head at a time): a small GPT-2's training steps (the zoo's port: width 128, two heads of 64, two layers, batch 4) are 30 to 33% shorter on `"js"` and 24 to 40% on `"wasm"` (8 threads) at 128 to 512 tokens. GPT-2 small at 1,024 tokens (`large/large-clock.mjs gpt2 --backends cuda --precision none`) is as it was: 247.0 ms a step, 75.0 a prediction.
+
+### The goal measured, 2026-12-22
+
+Step 9 of [the plan to be faster than PyTorch](../../docs/plans/done/2026-12-16-faster-than-pytorch.md): every framework one after another on the machine above, otherwise idle (NVIDIA's driver 621.01, Node 26.13; PyTorch 2.14.1, TensorFlow 2.22.0 with Keras 3.16, TensorFlow.js 4.22.0, ONNX Runtime 1.32.0), at commit `b1a8cb26`. `2026-12-22-goal-gpu.json` (`compare.mjs --devices gpu --runs 5`), `2026-12-22-goal-cpu.json` (`compare.mjs --devices cpu --steps 30 --runs 3 --threads 8`), `2026-12-22-goal-inference-gpu.json` (`inference.mjs --devices gpu`) and `2026-12-22-goal-inference-cpu.json` (`inference.mjs --devices cpu --threads 8`); the website's speed comparison (`docs/website/pages/docs/comparison.html`) shows them, generated from these files as the release's were. In that run `mnist-cnn` took 1.36 to 2.86 ms a training step on `"vulkan"`, `"webgpu"` and PyTorch, which took 0.85 to 1.49 on 2026-12-20; alone right after, they took that again, and `2026-12-22-goal-gpu-mnist-cnn.json` (`compare.mjs mnist-cnn --devices gpu --runs 5 --frameworks gradweaver,pytorch`) is the row the page shows. Milliseconds a training step on the GPU:
+
+| Benchmark | `"cuda"` | `"vulkan"` | `"webgpu"` | PyTorch (CUDA) | TensorFlow.js (WebGPU) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `mnist` | 0.553 | 0.586 | 0.703 | 1.205 | 11.74 |
+| `mnist-cnn` (alone) | 0.833 | 0.793 | 0.855 | 1.428 | 39.81 (in the run) |
+| `fashion-mnist` | 0.505 | 0.503 | 0.631 | 1.165 | 4.83 |
+| `cifar10` | 1.018 | 0.914 | 1.160 | 1.238 | 6.58 |
+| `cifar10-cnn` | 1.306 | 1.276 | 1.288 | 1.678 | 54.05 |
+| `cifar100` | 0.964 | 0.934 | 1.213 | 1.284 | 6.48 |
+| `california-housing` | 0.341 | 0.294 | 0.445 | 1.230 | 5.89 |
+| `shakespeare` | 1.554 | 1.812 | 1.838 | 3.902 | — |
+
+Every GPU backend trains every benchmark faster than PyTorch: `"cuda"` in 0.28 to 0.82 times its time, `"vulkan"` 0.24 to 0.76, `"webgpu"` 0.36 to 0.94; `"webgpu"` is 5.3 to 47 times as fast as TensorFlow.js on the same WebGPU. The convolutional networks on `"cuda"` are back at the release's times (`mnist-cnn` 0.81, `cifar10-cnn` 1.33 then). On the CPU, `"wasm"` on 8 threads takes 2.2 to 3.5 times PyTorch's time on 12 threads, but for `california-housing` (0.87 times, the fastest of all), and 0.61 to 1.57 times its time on one; TensorFlow.js's CPU backend takes 7.8 to 80 times `"wasm"`'s. ONNX Runtime predicts fastest on the CPU everywhere, and on the GPU on 7 of the 16 (`"cuda"` on the other 9).
+
+The large networks (`large/large-clock.mjs`, `--precision none` for float32; PyTorch's `large/large_reference.py --devices cuda --runs 10`, with `--precision bf16 --guide` and `--precision float32` with and without `--guide`, the faster shown; `torch.compile` in WSL, PyTorch 2.15, `--precision bf16 --guide --compile default`), milliseconds a training step and a prediction of the batch:
+
+| | `"cuda"` | `"vulkan"` | PyTorch | PyTorch, `torch.compile` |
+| --- | ---: | ---: | ---: | ---: |
+| ResNet-50, batch 16, float32, a training step | 42.69 | 42.16 | 43.8 (with `--guide` 215.2) | |
+| a prediction | 12.11 | 12.30 | 14.5 | |
+| ResNet-50, bfloat16, a training step | 20.90 | 20.73 | 22.5 | 18.7 |
+| a prediction | 5.35 | 6.03 | 6.5 | 4.5 |
+| GPT-2 small, batch 4 of 1,024 tokens, float32, a training step | 249.47 | not run | 207.8 (without `--guide` 214.9) | |
+| a prediction | 75.16 | | 67.1 | |
+| GPT-2 small, bfloat16, a training step | 85.44 | 89.45 | 84.7 | 76.0 |
+| a prediction | 24.87 | 26.98 | 24.2 | 21.0 |
+
+ResNet-50 trains and predicts faster than PyTorch in both precisions on both backends. GPT-2 small in bfloat16 trains in 1.01 times PyTorch's time on `"cuda"` and 1.06 on `"vulkan"` (predicts in 1.03 and 1.11); in float32 in 1.20 times its time (predicts in 1.12) on `"cuda"`. `"vulkan"` did not run GPT-2 small in float32, where NVIDIA's driver on this machine has lost the device (2026-12-21). `torch.compile` takes 0.90 and 0.89 times our fastest steps, and 0.84 times our predictions.
+
+The speed of each backend in the README's and the website's tables (how many times as fast as `"js"` on one thread, the geometric mean of the eight benchmarks): `2026-12-22-cpu-1-thread.json` and `2026-12-22-cpu-8-threads.json` (`compare.mjs --devices cpu --steps 30 --runs 1 --frameworks gradweaver --threads 1`, and `--threads 8`, the same morning), beside the GPU's run above (`mnist-cnn` alone): `"wasm"` 2.55 on one thread and 10.0 on eight, `"js"` 3.59 on eight, `"webgpu"` 92, `"vulkan"` 110, `"cuda"` 108 (each GPU backend from about 2 times on `california-housing` to about 1,000 on `cifar10-cnn`); `"webgl2"` and `"webgl"` from `2026-12-15-browser-gpu.json` (Edge on the same GPU: 1.99 and 3.96 times `"webgpu"`'s time), about 45 and 22.

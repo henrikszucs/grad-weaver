@@ -8,7 +8,7 @@
 // instead. A plan rounds values; it does not change how an op calculates, but for the matrix
 // products, convolutions and attention of a layer whose outputs it makes float16 or bfloat16,
 // which calculate in that dtype, as PyTorch's autocast has them (decision 6 of
-// docs/plans/2026-12-16-faster-than-pytorch.md): their float operands are cast to it (rounded,
+// docs/plans/done/2026-12-16-faster-than-pytorch.md): their float operands are cast to it (rounded,
 // where they are wider) and their results are of it (the GPUs sum in float32, the CPU in float64,
 // and round once), forward and so backward, where the matrix units take them (the convolutions
 // since they have kernels on them: without, ResNet-50's training step of bfloat16 took 52.4 ms of

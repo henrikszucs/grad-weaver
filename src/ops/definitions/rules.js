@@ -21,7 +21,7 @@ export function arithmetic(a, b) {
  * The gradient `g` of a product (matmul, a convolution) whose result is `output`, as its gradient
  * products take it: where the result is float16 or bfloat16, rounded to that dtype, so that they
  * calculate in 16 bits too, as PyTorch's autocast has them (decision 6 of
- * docs/plans/2026-12-16-faster-than-pytorch.md); autodiff keeps a bfloat16 value's gradient in
+ * docs/plans/done/2026-12-16-faster-than-pytorch.md); autodiff keeps a bfloat16 value's gradient in
  * float32 (core/compiler/autodiff.js).
  */
 export function productGradient(ops, g, output) {

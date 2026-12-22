@@ -40,16 +40,24 @@ float32 and calculates at half precision.
 <table class="stripes">
 <thead><tr><th>Backend</th><th>Speed</th><th>Where</th><th>Notes</th></tr></thead>
 <tbody>
-<tr><td><code>"js"</code></td><td>★–★★</td><td>Everywhere</td><td>The CPU, in plain JavaScript. The default.</td></tr>
-<tr><td><code>"wasm"</code></td><td>★–★★</td><td>Everywhere with WebAssembly SIMD</td><td>The CPU, in WebAssembly: about twice as fast as <code>"js"</code> on one thread, with exactly its results.</td></tr>
-<tr><td><code>"webgl"</code></td><td>★★</td><td>Browsers with WebGL 1 only</td><td>The GPU, for older devices (WebGL 1 with float32 in shaders).</td></tr>
-<tr><td><code>"webgl2"</code></td><td>★★★</td><td>Browsers without WebGPU</td><td>The GPU, through WebGL 2.</td></tr>
-<tr><td><code>"webgpu"</code></td><td>★★★★</td><td>Browsers with WebGPU; Node.js with the <code>webgpu</code> package; Deno</td><td>The GPU, through WebGPU.</td></tr>
-<tr><td><code>"vulkan"</code></td><td>★★★★</td><td>Node.js 26.9 or later, Deno and Bun, on Windows and Linux: GPUs of every vendor</td><td>The GPU, through Vulkan: every op, in every dtype, float64 too; 1.0 to 1.6 times as fast as <code>"webgpu"</code> on an NVIDIA RTX 3090. Node prints an <code>ExperimentalWarning</code> for <code>node:ffi</code>, which it uses; Deno needs <code>--allow-ffi</code>. AMD and Intel GPUs are not tested yet, and <code>"auto"</code> passes over it there.</td></tr>
-<tr><td><code>"cuda"</code></td><td>★★★★</td><td>Node.js 26.9 or later on Windows and Linux: NVIDIA GPUs, Maxwell and newer</td><td>The GPU, through NVIDIA's driver of CUDA 13 alone (R580 or later; nothing of the CUDA toolkit): every op, in every dtype, float64 too, with the kernels of <code>"vulkan"</code>; about as fast as <code>"vulkan"</code> in training and the fastest of all in prediction, on an NVIDIA RTX 3090. Node prints an <code>ExperimentalWarning</code> for <code>node:ffi</code>. A driver of CUDA 12 and GPUs older than Maxwell are refused, with what to do. A kernel that fails on the GPU (it reads or writes outside its memory) ends CUDA for the process, as CUDA has it: its resources are lost, and a new one is refused until the process restarts, while <code>"auto"</code> takes another backend. On Windows, the driver lets a model larger than the GPU's memory run from the computer's memory, slowly.</td></tr>
+<tr><td><code>"js"</code></td><td>1× (one thread), 3.5× (eight)</td><td>Everywhere</td><td>The CPU, in plain JavaScript. The default.</td></tr>
+<tr><td><code>"wasm"</code></td><td>2.5× (one thread), 10× (eight)</td><td>Everywhere with WebAssembly SIMD</td><td>The CPU, in WebAssembly: about 2.5 times as fast as <code>"js"</code> on one thread, with exactly its results.</td></tr>
+<tr><td><code>"webgl"</code></td><td>20×</td><td>Browsers with WebGL 1 only</td><td>The GPU, for older devices (WebGL 1 with float32 in shaders).</td></tr>
+<tr><td><code>"webgl2"</code></td><td>45×</td><td>Browsers without WebGPU</td><td>The GPU, through WebGL 2.</td></tr>
+<tr><td><code>"webgpu"</code></td><td>90×</td><td>Browsers with WebGPU; Node.js with the <code>webgpu</code> package; Deno</td><td>The GPU, through WebGPU.</td></tr>
+<tr><td><code>"vulkan"</code></td><td>110×</td><td>Node.js 26.9 or later, Deno and Bun, on Windows and Linux: GPUs of every vendor</td><td>The GPU, through Vulkan: every op, in every dtype, float64 too; 1.0 to 1.6 times as fast as <code>"webgpu"</code> on an NVIDIA RTX 3090. Node prints an <code>ExperimentalWarning</code> for <code>node:ffi</code>, which it uses; Deno needs <code>--allow-ffi</code>. AMD and Intel GPUs are not tested yet, and <code>"auto"</code> passes over it there.</td></tr>
+<tr><td><code>"cuda"</code></td><td>110×</td><td>Node.js 26.9 or later on Windows and Linux: NVIDIA GPUs, Maxwell and newer</td><td>The GPU, through NVIDIA's driver of CUDA 13 alone (R580 or later; nothing of the CUDA toolkit): every op, in every dtype, float64 too, with the kernels of <code>"vulkan"</code>; about as fast as <code>"vulkan"</code> in training and the fastest of all in prediction, on an NVIDIA RTX 3090. Node prints an <code>ExperimentalWarning</code> for <code>node:ffi</code>. A driver of CUDA 12 and GPUs older than Maxwell are refused, with what to do. A kernel that fails on the GPU (it reads or writes outside its memory) ends CUDA for the process, as CUDA has it: its resources are lost, and a new one is refused until the process restarts, while <code>"auto"</code> takes another backend. On Windows, the driver lets a model larger than the GPU's memory run from the computer's memory, slowly.</td></tr>
 </tbody>
 </table>
 </div>
+<p>
+Speed is a rough average: how many times as fast as <code>"js"</code> on one thread each
+backend trains the small networks of the <a class="link" href="#/docs/comparison">speed
+comparison</a>, on a desktop with an NVIDIA RTX 3090. It depends on the network and the GPU: a
+GPU's lead grows with the network's size, and is smaller on a laptop's graphics. On
+<code>"vulkan"</code> and <code>"cuda"</code>, a model in bfloat16 or float16 trains up to
+about 3 times as fast again, on the GPU's matrix units.
+</p>
 <p>
 On a GPU, results match the CPU's up to small float32 rounding. What a GPU cannot do exactly
 (float64 numbers, say) runs on the CPU, and <code>model.diagnostics()</code> tells you.

@@ -385,8 +385,9 @@ await model.fit(dataset, { "epochs": 10 });
 const scores = await model.predict(new gw.data.Tensor(pixels, [1, 64]));</code></pre>
 <h2 class="h5 center-align">Runs where JavaScript runs</h2>
 <p class="center-align">
-A model trains and runs on a <em>resource</em>: a device of one backend. Speed goes from ★
-to ★★★★★, for training on the same machine.
+A model trains and runs on a <em>resource</em>: a device of one backend. Speed is a rough
+average: how many times as fast as <code>"js"</code> on one thread each backend trains small
+networks on the same machine. A GPU's lead grows with the network.
 </p>
 <div class="scroll">
 <table class="stripes">
@@ -394,13 +395,13 @@ to ★★★★★, for training on the same machine.
 <tr><th>Backend</th><th>Hardware</th><th>Runs in</th><th>Speed</th><th>State</th></tr>
 </thead>
 <tbody>
-<tr><td><code>"js"</code></td><td>CPU, one thread or several</td><td>Everywhere</td><td>★–★★</td><td>Implemented, the reference</td></tr>
-<tr><td><code>"wasm"</code></td><td>CPU, WebAssembly SIMD</td><td>Everywhere with WebAssembly SIMD</td><td>★–★★</td><td>Implemented</td></tr>
-<tr><td><code>"webgl"</code></td><td>GPU, WebGL 1</td><td>Older browsers</td><td>★★</td><td>Implemented</td></tr>
-<tr><td><code>"webgl2"</code></td><td>GPU, WebGL 2</td><td>Browsers without WebGPU</td><td>★★★</td><td>Implemented</td></tr>
-<tr><td><code>"webgpu"</code></td><td>GPU, WebGPU</td><td>Browsers with WebGPU, Node.js, Deno</td><td>★★★★</td><td>Implemented</td></tr>
-<tr><td><code>"vulkan"</code></td><td>GPU, Vulkan: every vendor</td><td>Node.js, Deno, Bun</td><td>★★★★</td><td>Implemented on Windows and Linux</td></tr>
-<tr><td><code>"cuda"</code></td><td>NVIDIA GPUs</td><td>Node.js, Deno, Bun</td><td>★★★★</td><td>Implemented on Windows and Linux</td></tr>
+<tr><td><code>"js"</code></td><td>CPU, one thread or several</td><td>Everywhere</td><td>1× (one thread), 3.5× (eight)</td><td>Implemented, the reference</td></tr>
+<tr><td><code>"wasm"</code></td><td>CPU, WebAssembly SIMD</td><td>Everywhere with WebAssembly SIMD</td><td>2.5× (one thread), 10× (eight)</td><td>Implemented</td></tr>
+<tr><td><code>"webgl"</code></td><td>GPU, WebGL 1</td><td>Older browsers</td><td>20×</td><td>Implemented</td></tr>
+<tr><td><code>"webgl2"</code></td><td>GPU, WebGL 2</td><td>Browsers without WebGPU</td><td>45×</td><td>Implemented</td></tr>
+<tr><td><code>"webgpu"</code></td><td>GPU, WebGPU</td><td>Browsers with WebGPU, Node.js, Deno</td><td>90×</td><td>Implemented</td></tr>
+<tr><td><code>"vulkan"</code></td><td>GPU, Vulkan: every vendor</td><td>Node.js, Deno, Bun</td><td>110×</td><td>Implemented on Windows and Linux</td></tr>
+<tr><td><code>"cuda"</code></td><td>NVIDIA GPUs</td><td>Node.js, Deno, Bun</td><td>110×</td><td>Implemented on Windows and Linux</td></tr>
 </tbody>
 </table>
 </div>

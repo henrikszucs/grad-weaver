@@ -104,25 +104,26 @@ them on, as they are by default.
 <h2 class="h6" id="numbers">How fast it is</h2>
 <p>
 Milliseconds per training step of the repository's benchmarks (batches of 64 or 128), on an
-NVIDIA RTX 3090 under Windows, measured on 2026-11-30. GradWeaver ran on WebGPU in Node.js,
-PyTorch on CUDA as most training scripts run it (without <code>torch.compile</code>).
+NVIDIA RTX 3090 under Windows, measured on 2026-12-22. GradWeaver ran in Node.js, PyTorch on
+CUDA as most training scripts run it (without <code>torch.compile</code>).
 </p>
 <div class="scroll">
 <table class="stripes">
-<thead><tr><th>Model</th><th>GradWeaver (WebGPU)</th><th>PyTorch (CUDA)</th></tr></thead>
+<thead><tr><th>Model</th><th>GradWeaver (WebGPU)</th><th>GradWeaver (CUDA)</th><th>PyTorch (CUDA)</th></tr></thead>
 <tbody>
-<tr><td>Dense network on MNIST</td><td>0.59 ms</td><td>1.09 ms</td></tr>
-<tr><td>Convolutional network on MNIST</td><td>1.01 ms</td><td>1.42 ms</td></tr>
-<tr><td>Convolutional network on CIFAR-10</td><td>1.71 ms</td><td>1.92 ms</td></tr>
-<tr><td>Small Transformer on Shakespeare</td><td>2.71 ms</td><td>4.04 ms</td></tr>
+<tr><td>Dense network on MNIST</td><td>0.70 ms</td><td>0.55 ms</td><td>1.21 ms</td></tr>
+<tr><td>Convolutional network on MNIST</td><td>0.86 ms</td><td>0.83 ms</td><td>1.43 ms</td></tr>
+<tr><td>Convolutional network on CIFAR-10</td><td>1.29 ms</td><td>1.31 ms</td><td>1.68 ms</td></tr>
+<tr><td>Small Transformer on Shakespeare</td><td>1.84 ms</td><td>1.55 ms</td><td>3.90 ms</td></tr>
 </tbody>
 </table>
 </div>
 <p>
 These models are small, so a step's cost is mostly starting its work, which GradWeaver keeps
-low by running a compiled step. On large models, where the GPU's arithmetic decides, PyTorch's
-CUDA libraries are likely faster. On the CPU, GradWeaver is many times slower than PyTorch's
-native code: train on a GPU where you can. The
-<a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/tests/bench/README.md">benchmarks</a>
-have every number, and how to measure on your own machine.
+low by running a compiled step. On large models the GPU's arithmetic decides: there
+<code>"cuda"</code> and <code>"vulkan"</code> train ResNet-50 faster than PyTorch, and GPT-2
+small at its pace in bfloat16 (in 1.2 times its time in float32). On the CPU, GradWeaver is
+mostly 2 to 3.5 times slower than PyTorch on all its threads: train on a GPU where you can. The
+<a class="link" href="#/docs/comparison">Speed comparison</a> has every number, and how to
+measure on your own machine.
 </p>

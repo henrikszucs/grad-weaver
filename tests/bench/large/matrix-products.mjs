@@ -1,5 +1,5 @@
 // Square matrix products on "vulkan" and "cuda", in bfloat16, float16 and float32, beside
-// torch.matmul's (step 4 of docs/plans/2026-12-16-faster-than-pytorch.md): matmul of two n x n
+// torch.matmul's (step 4 of docs/plans/done/2026-12-16-faster-than-pytorch.md): matmul of two n x n
 // matrices held on the device, repeated for about 40 ms of work so that the GPU keeps its clocks,
 // each repetition's first operand scaled by a constant of its own (1 + r/64, exact in 16 bits, so
 // that no two are merged; its kernel not counted), and timed by the device (the GPU time of the

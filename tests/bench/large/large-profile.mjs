@@ -1,5 +1,5 @@
 // Where the large networks' time goes on a GPU backend (step 1 of
-// docs/plans/2026-12-16-faster-than-pytorch.md): a training step, an evaluation and a prediction of
+// docs/plans/done/2026-12-16-faster-than-pytorch.md): a training step, an evaluation and a prediction of
 // the networks of large-networks.mjs on "vulkan" or "cuda", each dispatch timed by the device (its
 // timestamps), summed by kind of work and by kernel. Each kind's work is counted from the model's
 // graph: the multiply-adds of products, convolutions and attention, the bytes the other ops read

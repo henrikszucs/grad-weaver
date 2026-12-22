@@ -1,0 +1,597 @@
+{
+    "environment": {
+        "date": "2026-12-22T09:54:12.550Z",
+        "node": "v26.13.0",
+        "platform": "win32 x64",
+        "cpu": "12th Gen Intel(R) Core(TM) i7-12700KF (20 threads)",
+        "gpu": {
+            "name": "nvidia-geforce-rtx-3090",
+            "driver": "D3D12 driver version 32.0.16.2101"
+        }
+    },
+    "steps": 100,
+    "warmup": 10,
+    "runs": 5,
+    "skipped": {},
+    "results": [
+        {
+            "benchmark": "mnist",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.7026166666666742,
+            "samplesPerSecond": 182176.15105438995,
+            "result": {
+                "accuracy": 0.915
+            }
+        },
+        {
+            "benchmark": "mnist",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.5856500000000071,
+            "samplesPerSecond": 218560.57372150337,
+            "result": {
+                "accuracy": 0.915
+            }
+        },
+        {
+            "benchmark": "mnist",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.5527844444444378,
+            "samplesPerSecond": 231554.9963216552,
+            "result": {
+                "accuracy": 0.915
+            }
+        },
+        {
+            "benchmark": "mnist",
+            "batch": 128,
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "msPerStep": 1.2050633334891043,
+            "samplesPerSecond": 106218.4836620932,
+            "result": {
+                "accuracy": 0.916
+            }
+        },
+        {
+            "benchmark": "mnist",
+            "batch": 128,
+            "framework": "TensorFlow",
+            "version": "2.22.0",
+            "error": "no GPU: TensorFlow has none on native Windows since 2.11"
+        },
+        {
+            "benchmark": "mnist",
+            "batch": 128,
+            "framework": "TensorFlow.js",
+            "version": "4.22.0",
+            "device": "webgpu",
+            "threads": null,
+            "msPerStep": 11.742163333333338,
+            "samplesPerSecond": 10900.887371974894,
+            "result": {
+                "accuracy": 0.9155
+            },
+            "name": "nvidia-geforce-rtx-3090"
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 1.6447711111111454,
+            "samplesPerSecond": 77822.3785275071,
+            "result": {
+                "accuracy": 0.97
+            }
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 1.3618699999999888,
+            "samplesPerSecond": 93988.41299096173,
+            "result": {
+                "accuracy": 0.97
+            }
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.9039033333333565,
+            "samplesPerSecond": 141608.06280907258,
+            "result": {
+                "accuracy": 0.971
+            }
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "batch": 128,
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "msPerStep": 2.8618733333941133,
+            "samplesPerSecond": 44725.94873659033,
+            "result": {
+                "accuracy": 0.975
+            }
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "batch": 128,
+            "framework": "TensorFlow",
+            "version": "2.22.0",
+            "error": "no GPU: TensorFlow has none on native Windows since 2.11"
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "batch": 128,
+            "framework": "TensorFlow.js",
+            "version": "4.22.0",
+            "device": "webgpu",
+            "threads": null,
+            "msPerStep": 39.81014666666666,
+            "samplesPerSecond": 3215.2606990311688,
+            "result": {
+                "accuracy": 0.9745
+            },
+            "name": "nvidia-geforce-rtx-3090"
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.6308866666666291,
+            "samplesPerSecond": 202889.05561486105,
+            "result": {
+                "accuracy": 0.856
+            }
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.5028011111110876,
+            "samplesPerSecond": 254573.8208834626,
+            "result": {
+                "accuracy": 0.856
+            }
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.5054444444444218,
+            "samplesPerSecond": 253242.47087273063,
+            "result": {
+                "accuracy": 0.856
+            }
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "batch": 128,
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "msPerStep": 1.1651955554649855,
+            "samplesPerSecond": 109852.80487867982,
+            "result": {
+                "accuracy": 0.8565
+            }
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "batch": 128,
+            "framework": "TensorFlow",
+            "version": "2.22.0",
+            "error": "no GPU: TensorFlow has none on native Windows since 2.11"
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "batch": 128,
+            "framework": "TensorFlow.js",
+            "version": "4.22.0",
+            "device": "webgpu",
+            "threads": null,
+            "msPerStep": 4.831291111111108,
+            "samplesPerSecond": 26493.953077185273,
+            "result": {
+                "accuracy": 0.841
+            },
+            "name": "nvidia-geforce-rtx-3090"
+        },
+        {
+            "benchmark": "cifar10",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 1.1604766666666062,
+            "samplesPerSecond": 110299.50336500231,
+            "result": {
+                "accuracy": 0.405
+            }
+        },
+        {
+            "benchmark": "cifar10",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.9135466666665808,
+            "samplesPerSecond": 140113.25821707197,
+            "result": {
+                "accuracy": 0.409
+            }
+        },
+        {
+            "benchmark": "cifar10",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 1.0182533333333494,
+            "samplesPerSecond": 125705.45640246497,
+            "result": {
+                "accuracy": 0.399
+            }
+        },
+        {
+            "benchmark": "cifar10",
+            "batch": 128,
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "msPerStep": 1.2379588889113318,
+            "samplesPerSecond": 103396.00219888073,
+            "result": {
+                "accuracy": 0.3785
+            }
+        },
+        {
+            "benchmark": "cifar10",
+            "batch": 128,
+            "framework": "TensorFlow",
+            "version": "2.22.0",
+            "error": "no GPU: TensorFlow has none on native Windows since 2.11"
+        },
+        {
+            "benchmark": "cifar10",
+            "batch": 128,
+            "framework": "TensorFlow.js",
+            "version": "4.22.0",
+            "device": "webgpu",
+            "threads": null,
+            "msPerStep": 6.57563888888889,
+            "samplesPerSecond": 19465.78912906646,
+            "result": {
+                "accuracy": 0.393
+            },
+            "name": "nvidia-geforce-rtx-3090"
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 1.2880266666666205,
+            "samplesPerSecond": 99376.8244963908,
+            "result": {
+                "accuracy": 0.5815
+            }
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 1.2760322222222586,
+            "samplesPerSecond": 100310.94651911152,
+            "result": {
+                "accuracy": 0.5815
+            }
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 1.3064766666667613,
+            "samplesPerSecond": 97973.42980993976,
+            "result": {
+                "accuracy": 0.5755
+            }
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "batch": 128,
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "msPerStep": 1.6777444443303264,
+            "samplesPerSecond": 76292.90648677507,
+            "result": {
+                "accuracy": 0.573
+            }
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "batch": 128,
+            "framework": "TensorFlow",
+            "version": "2.22.0",
+            "error": "no GPU: TensorFlow has none on native Windows since 2.11"
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "batch": 128,
+            "framework": "TensorFlow.js",
+            "version": "4.22.0",
+            "device": "webgpu",
+            "threads": null,
+            "msPerStep": 54.05384777777779,
+            "samplesPerSecond": 2368.0090365855954,
+            "result": {
+                "accuracy": 0.5595
+            },
+            "name": "nvidia-geforce-rtx-3090"
+        },
+        {
+            "benchmark": "cifar100",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 1.2134522222221777,
+            "samplesPerSecond": 105484.169591445,
+            "result": {
+                "accuracy": 0.114
+            }
+        },
+        {
+            "benchmark": "cifar100",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.9340244444444478,
+            "samplesPerSecond": 137041.3812629215,
+            "result": {
+                "accuracy": 0.1185
+            }
+        },
+        {
+            "benchmark": "cifar100",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.9639388888890001,
+            "samplesPerSecond": 132788.500884665,
+            "result": {
+                "accuracy": 0.1185
+            }
+        },
+        {
+            "benchmark": "cifar100",
+            "batch": 128,
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "msPerStep": 1.2835388886742294,
+            "samplesPerSecond": 99724.28660280915,
+            "result": {
+                "accuracy": 0.1305
+            }
+        },
+        {
+            "benchmark": "cifar100",
+            "batch": 128,
+            "framework": "TensorFlow",
+            "version": "2.22.0",
+            "error": "no GPU: TensorFlow has none on native Windows since 2.11"
+        },
+        {
+            "benchmark": "cifar100",
+            "batch": 128,
+            "framework": "TensorFlow.js",
+            "version": "4.22.0",
+            "device": "webgpu",
+            "threads": null,
+            "msPerStep": 6.480407777777777,
+            "samplesPerSecond": 19751.843462525594,
+            "result": {
+                "accuracy": 0.1175
+            },
+            "name": "nvidia-geforce-rtx-3090"
+        },
+        {
+            "benchmark": "california-housing",
+            "batch": 64,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.44533333333351444,
+            "samplesPerSecond": 143712.57485024096,
+            "result": {
+                "meanAbsoluteError": 44080.05878403783
+            }
+        },
+        {
+            "benchmark": "california-housing",
+            "batch": 64,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.2940655555556683,
+            "samplesPerSecond": 217638.54620465546,
+            "result": {
+                "meanAbsoluteError": 44080.05878403783
+            }
+        },
+        {
+            "benchmark": "california-housing",
+            "batch": 64,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.34143666666641365,
+            "samplesPerSecond": 187443.25448364485,
+            "result": {
+                "meanAbsoluteError": 44080.05748838186
+            }
+        },
+        {
+            "benchmark": "california-housing",
+            "batch": 64,
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "msPerStep": 1.2299955557359175,
+            "samplesPerSecond": 52032.70833097297,
+            "result": {
+                "meanAbsoluteError": 43530.359864234924
+            }
+        },
+        {
+            "benchmark": "california-housing",
+            "batch": 64,
+            "framework": "TensorFlow",
+            "version": "2.22.0",
+            "error": "no GPU: TensorFlow has none on native Windows since 2.11"
+        },
+        {
+            "benchmark": "california-housing",
+            "batch": 64,
+            "framework": "TensorFlow.js",
+            "version": "4.22.0",
+            "device": "webgpu",
+            "threads": null,
+            "msPerStep": 5.888672222222223,
+            "samplesPerSecond": 10868.324400614738,
+            "result": {
+                "meanAbsoluteError": 46658.85199662298
+            },
+            "name": "nvidia-geforce-rtx-3090"
+        },
+        {
+            "benchmark": "shakespeare",
+            "batch": 64,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 1.8377166666666098,
+            "samplesPerSecond": 34825.82552624288,
+            "result": {
+                "accuracy": 0.39234375
+            }
+        },
+        {
+            "benchmark": "shakespeare",
+            "batch": 64,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 1.8121999999999794,
+            "samplesPerSecond": 35316.190265975456,
+            "result": {
+                "accuracy": 0.39234375
+            }
+        },
+        {
+            "benchmark": "shakespeare",
+            "batch": 64,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 1.5537000000001475,
+            "samplesPerSecond": 41191.993306297176,
+            "result": {
+                "accuracy": 0.39234375
+            }
+        },
+        {
+            "benchmark": "shakespeare",
+            "batch": 64,
+            "framework": "PyTorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "name": "NVIDIA GeForce RTX 3090",
+            "msPerStep": 3.9016622222132153,
+            "samplesPerSecond": 16403.265161097428,
+            "result": {
+                "accuracy": 0.403125
+            }
+        },
+        {
+            "benchmark": "shakespeare",
+            "batch": 64,
+            "framework": "TensorFlow",
+            "version": "2.22.0",
+            "error": "no GPU: TensorFlow has none on native Windows since 2.11"
+        },
+        {
+            "benchmark": "shakespeare",
+            "batch": 64,
+            "framework": "TensorFlow.js",
+            "version": "4.22.0",
+            "device": "webgpu",
+            "threads": null,
+            "error": "its Layers API has no MultiHeadAttention"
+        }
+    ]
+}

@@ -1,5 +1,5 @@
 // The products and convolutions of the large networks' training steps, one at a time, on "vulkan"
-// and "cuda" beside PyTorch's (step 1 of docs/plans/2026-12-16-faster-than-pytorch.md): every
+// and "cuda" beside PyTorch's (step 1 of docs/plans/done/2026-12-16-faster-than-pytorch.md): every
 // product and convolution of the step of large-networks.mjs, taken from the model's graph with its
 // shapes and settings (a transposed operand as the graph has it), each distinct one compiled alone,
 // repeated for about 40 ms of work so that the GPU keeps its clocks, and timed by the device (the
