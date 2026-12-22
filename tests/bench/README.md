@@ -113,6 +113,7 @@ The model zoo's networks ([the plan](../../docs/plans/done/2026-12-20-model-zoo.
 | --- | --- |
 | `zoo/zoo.mjs` | each network (`networks.mjs`) by the clock on every backend here, timed by `timing.mjs`: a training step as one `fit()` of 20 batches whose next is loaded while one runs, the least of three, after 8 s of warm-up (past NVIDIA's Vulkan driver's stall); a prediction of a batch, its input on the device, each waited for. float32 everywhere and bfloat16 on the GPUs, beside PyTorch timed alike on the zoo's own torchvision models (`zoo_reference.py`: float32 without TF32, bfloat16 under autocast, cuDNN choosing its algorithms by trying them, the batch on the device): a GPU backend beside CUDA, a CPU one beside PyTorch's CPU with as many threads (8) |
 | `zoo/zoo-browser.mjs` | the same networks in float32 on `"webgpu"` (or the backends named) in Chromium (or the engines named), a page each (`zoo-browser-page.mjs`), timed as in Node |
+| `zoo/zoo-beside.mjs` | a training step (or with `--predict` a prediction) of those networks on `"webgpu"` beside `"vulkan"` ([WebGPU's speed](../../docs/plans/2026-12-22-webgpu-speed.md)): each by the clock on its backend's own device (`timing.mjs`), then its dispatches by the GPU's timestamps, kernel by kernel, side by side (how many, their GPU time): `"webgpu"`'s through a GPUDevice of its own with `timestamp-query` and Dawn's timestamps unrounded, each dispatch in a pass of its own (`shared/webgpu-timing.mjs`), which makes small kernels longer on Direct3D 12, so their sum is not the step's time; `"vulkan"`'s through its device's timing. `--precision`, `--top`, `--batches`, `--runs` |
 | `zoo/zoo-kernels.mjs` | where a training step of those networks spends its GPU time on `"cuda"` (or `"vulkan"`), kernel by kernel: each dispatch timed by the device, as `large-clock.mjs --kernels` times the large networks', grouped by kernel (how many, how many under 5 µs, their GPU time and share). `"cuda"`'s events overstate small kernels, so a step of many (the recurrent layers') sums to more than its time by the clock; `"vulkan"`'s timestamps do not |
 
 ## The benchmarks
@@ -1444,3 +1445,24 @@ The graph networks (ms a training step / a prediction): the GCN 1.38 / 0.31 on `
 - `vulkan-spans.mjs`'s own training steps moved by up to 7% either way (`shakespeare`'s 1.61 to 1.51 ms, `cifar10-cnn`'s 1.20 to 1.26): the tool wraps every call into Vulkan, and the semaphore is called far less often now. `compare.mjs`, which wraps nothing, finds them the same.
 - A submit made at once after the word of the one before, before NVIDIA's driver has told that one's end, takes 35 µs in `vkQueueSubmit` (a scratch test of 1,000 such submits; 10 after the semaphore). A prediction's next submit comes after tens of µs of the host's own work, when the driver has told it: in the runs above `vkQueueSubmit` keeps to 10 to 14 µs.
 - `"vulkan"` predicts one sample in 1.01 to 1.54 times `"cuda"`'s time in the closing run (`mnist`'s in 2.43: `"cuda"`'s 0.038 ms is the least it has taken, 0.050 to 0.105 in its four runs above), a batch in 1.03 to 1.32 times, 1 to 59 µs more a call: the host's side of a submit, which the plan names.
+
+### WebGPU beside `"vulkan"`, 2026-12-22
+
+[WebGPU's speed](../../docs/plans/2026-12-22-webgpu-speed.md), step 1, on the machine above at commit `7cb05a5b`: `2026-12-22-webgpu-zoo.json` (`zoo/zoo.mjs gpt2 bert-base deit-tiny convnext-tiny unet resnet18 lstm gcn translator --backends webgpu,vulkan --precisions float32`; `"webgpu"` through Dawn, the `webgpu` package 0.6.2, on Direct3D 12) and `2026-12-22-webgpu-zoo-browser.json` (`zoo/zoo-browser.mjs` of the same networks, `--batches 10 --runs 2 --warm-up 4`, Chromium 159). Milliseconds a float32 training step / a prediction of the zoo's batch:
+
+| Network | Chromium, `"webgpu"` | Node, `"webgpu"` | Node, `"vulkan"` |
+| --- | ---: | ---: | ---: |
+| `resnet18` | 4.95 / 1.67 | 4.93 / 1.65 | 4.40 / 1.27 |
+| `convnext-tiny` | 203.36 / 58.38 | 200.06 / 58.50 | 192.03 / 57.29 |
+| `deit-tiny` | 128.34 / 48.23 | 128.31 / 48.88 | 133.72 / 36.12 |
+| `bert-base` | 169.66 / 55.43 | 169.34 / 55.92 | 159.61 / 49.05 |
+| `gpt2` | 131.09 / 42.63 | 131.55 / 41.90 | 122.33 / 40.82 |
+| `unet` | 36.19 / 11.43 | 35.47 / 11.47 | 34.06 / 10.77 |
+| `translator` | 17.64 / 5.13 | 17.58 / 5.26 | 13.66 / 3.76 |
+| `lstm` | 8.30 / 6.18 | 12.42 / 8.40 | 7.05 / 1.93 |
+| `gcn` | 3.36 / 0.61 | 2.11 / 0.49 | 1.27 / 0.32 |
+
+- In 16 bits `"webgpu"` is no faster (`zoo.mjs bert-base resnet18 deit-tiny unet --backends webgpu --precisions float32,bfloat16,float16`): `bert-base` 166.64 / 55.19 in float32, 175.08 / 59.84 in bfloat16, 167.26 / 57.39 in float16; `resnet18` 4.84 / 1.73, 5.19 / 2.06, 5.17 / 2.05; `deit-tiny` 127.50 / 48.32, 144.78 / 54.55, 135.80 / 51.86; `unet` 35.34 / 11.39, 36.11 / 11.98, 35.53 / 11.66. WebGPU has no matrix units, the RTX 3090 calculates f16 no faster than f32 without them, and bfloat16 is held in f32 there.
+- Kernel by kernel (`zoo/zoo-beside.mjs`, GPU ms / dispatches of `"webgpu"` against `"vulkan"`): `deit-tiny`'s prediction spends 16.06 ms in `softmax.rows`, 5.4 in `matmulTransposed.tiled` of the scores and 0.5 in transposes on `"webgpu"`, 4.62 in `attention.tiles` on `"vulkan"`; `bert-base`'s 4.9 + 1.7 + 0.4 against 1.6. The `lstm`'s prediction makes 1,599 dispatches on both, 999 of them `slice.copy` (2.86 ms against 0.51); its training step 2,858 against 2,653. `dense.tiled` is faster on `"webgpu"`: `deit-tiny`'s step 14.0 ms against 21.9, `gpt2`'s 19.8 against 24.5. `reduceSum.split`: `convnext-tiny`'s step 240 dispatches on `"webgpu"` against 55 and 65 of `reduceSum.ofFused` on `"vulkan"`.
+- The host's side (`node:inspector` at 50 µs, the LSTM's predictions in Node): of 9.78 ms a prediction, Dawn's native calls take 2.5 ms recording its 1,599 dispatches and 2.0 ms in `queue.submit()`; the GCN's step spends 1.39 ms in `queue.writeBuffer()` of its 15.5 MB of features (`"vulkan"`: 0.66 ms copying them into mapped memory).
+- The adapters: Chromium 159 and Dawn in Node offer `subgroups` (32 to 32), `subgroup-size-control`, `shader-f16`, `timestamp-query` and 32 KB of workgroup memory; Firefox 162 headless no adapter.
