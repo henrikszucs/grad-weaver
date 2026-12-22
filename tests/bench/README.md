@@ -1218,7 +1218,7 @@ The large networks (`large/large-clock.mjs`, `--precision none` for float32; PyT
 
 ResNet-50 trains and predicts faster than PyTorch in both precisions on both backends. GPT-2 small in bfloat16 trains in 1.01 times PyTorch's time on `"cuda"` and 1.06 on `"vulkan"` (predicts in 1.03 and 1.11); in float32 in 1.20 times its time (predicts in 1.12) on `"cuda"`. `"vulkan"` did not run GPT-2 small in float32, where NVIDIA's driver on this machine has lost the device (2026-12-21). `torch.compile` takes 0.90 and 0.89 times our fastest steps, and 0.84 times our predictions.
 
-The speed of each backend in the README's and the website's tables (how many times as fast as `"js"` on one thread, the geometric mean of the eight benchmarks): `2026-12-22-cpu-1-thread.json` and `2026-12-22-cpu-8-threads.json` (`compare.mjs --devices cpu --steps 30 --runs 1 --frameworks gradweaver --threads 1`, and `--threads 8`, the same morning), beside the GPU's run above (`mnist-cnn` alone): `"wasm"` 2.55 on one thread and 10.0 on eight, `"js"` 3.59 on eight, `"webgpu"` 92, `"vulkan"` 110, `"cuda"` 108 (each GPU backend from about 2 times on `california-housing` to about 1,000 on `cifar10-cnn`); `"webgl2"` and `"webgl"` from `2026-12-15-browser-gpu.json` (Edge on the same GPU: 1.99 and 3.96 times `"webgpu"`'s time), about 45 and 22.
+The speed of each backend in the README's and the website's tables (how many times as fast as `"js"` on one thread, the geometric mean of the eight benchmarks): `2026-12-22-cpu-1-thread.json` and `2026-12-22-cpu-8-threads.json` (`compare.mjs --devices cpu --steps 30 --runs 1 --frameworks gradweaver --threads 1`, and `--threads 8`, the same morning), beside the GPU's run above (`mnist-cnn` alone): `"wasm"` 2.55 on one thread and 10.0 on eight, `"js"` 3.59 on eight, `"webgpu"` 92, `"vulkan"` 110, `"cuda"` 108 (each GPU backend from about 2 times on `california-housing` to about 1,000 on `cifar10-cnn`); `"webgl2"` and `"webgl"` from `2026-12-15-browser-gpu.json` (Edge on the same GPU: 1.99 and 3.96 times `"webgpu"`'s time), about 45 and 22. The run of the afternoon ([below](#the-goal-measured-again-on-vulkan-and-cuda-2026-12-22)) gives `"vulkan"` 121, `"cuda"` 119 and `"webgpu"` 96, and the tables keep their numbers: `"cuda"`'s and `"webgpu"`'s code did not change between the two runs, so the GPU's runs differ by about 10% between themselves.
 
 ### Time between kernels on `"vulkan"`, 2026-12-22
 
@@ -1333,3 +1333,36 @@ Step 5 of [time between kernels on `"vulkan"`](../../docs/plans/2026-12-22-vulka
 
 - An evaluation's step on `"vulkan"` is one submit: the batch's two copies to the device, its dispatches (replayed), the copy of its sums to the host and four barriers; its calls into Vulkan take 29 to 49 µs (`vkQueueSubmit` 15 to 27 of them; `shakespeare`'s 85, most of them polls while its GPU works), those of `"cuda"`'s into CUDA 32 to 59 µs (`shakespeare`'s 67 to 70).
 - The GPU is busy 10% to 38% of an evaluation's step but `shakespeare`'s (93% to 95%): the rest is the host's, on both backends, and the sums of a step are read while the next one is made.
+
+### The goal measured again on `"vulkan"` and `"cuda"`, 2026-12-22
+
+Step 6 of [time between kernels on `"vulkan"`](../../docs/plans/2026-12-22-vulkan-time-between-kernels.md) ([what was found](../../docs/plans/2026-12-22-vulkan-time-between-kernels.md#step-6-measured-what-was-found-2026-12-22)), at commit `0829a0df`, on the machine above otherwise idle (NVIDIA's driver 621.01, Node 26.13; PyTorch 2.14.1, TensorFlow.js 4.22.0, ONNX Runtime 1.32.0), everything one after another within ten minutes: `2026-12-22-between-kernels-gpu.json` (`compare.mjs --devices gpu --runs 5`), `2026-12-22-between-kernels-inference-gpu.json` (`inference.mjs --devices gpu`) and `2026-12-22-between-kernels-zoo-graphs.json` (`zoo/zoo.mjs gcn gat --backends cuda,vulkan --precisions float32`). The website's speed comparison and training page show the first two now, generated from these files as before; their CPU tables stay the morning's. Milliseconds a training step on the GPU, `"vulkan"`'s in the goal's run of the morning in brackets:
+
+| Benchmark | `"cuda"` | `"vulkan"` | `"webgpu"` | PyTorch (CUDA) | TensorFlow.js (WebGPU) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `mnist` | 0.488 | 0.506 (0.586) | 0.702 | 1.085 | 4.77 |
+| `mnist-cnn` | 0.829 | 0.743 (0.793) | 0.824 | 1.482 | 39.70 |
+| `fashion-mnist` | 0.488 | 0.470 (0.503) | 0.656 | 1.096 | 4.50 |
+| `cifar10` | 0.926 | 0.920 (0.914) | 1.121 | 1.294 | 6.07 |
+| `cifar10-cnn` | 1.296 | 1.203 (1.276) | 1.244 | 1.793 | 54.14 |
+| `cifar100` | 0.987 | 1.009 (0.934) | 1.013 | 1.278 | 6.40 |
+| `california-housing` | 0.210 | 0.215 (0.294) | 0.416 | 1.149 | 5.99 |
+| `shakespeare` | 1.526 | 1.513 (1.812) | 1.844 | 4.093 | — |
+
+Milliseconds a prediction, of one sample and of the benchmark's batch, `"vulkan"`'s of the morning in brackets:
+
+| Benchmark | `"cuda"`, one | `"vulkan"`, one | Batch | `"cuda"`, the batch | `"vulkan"`, the batch |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `mnist` | 0.053 | 0.098 (0.105) | 128 | 0.124 | 0.133 (0.141) |
+| `mnist-cnn` | 0.093 | 0.126 (0.149) | 128 | 0.223 | 0.259 (0.273) |
+| `fashion-mnist` | 0.048 | 0.086 (0.111) | 128 | 0.098 | 0.123 (0.145) |
+| `cifar10` | 0.063 | 0.092 (0.110) | 128 | 0.228 | 0.261 (0.288) |
+| `cifar10-cnn` | 0.065 | 0.132 (0.157) | 128 | 0.433 | 0.470 (0.522) |
+| `cifar100` | 0.068 | 0.115 (0.127) | 128 | 0.277 | 0.302 (0.322) |
+| `california-housing` | 0.093 | 0.086 (0.117) | 64 | 0.088 | 0.079 (0.100) |
+| `shakespeare` | 0.209 | 0.236 (0.356) | 64 | 0.967 | 0.890 (1.006) |
+
+The graph networks (ms a training step / a prediction): the GCN 1.37 / 0.34 on `"vulkan"`, 1.36 / 0.29 on `"cuda"`, 1.07 / 0.28 in PyTorch; the GAT 2.07 / 0.55, 2.11 / 0.47 and 2.67 / 0.76. The large networks (`large/large-clock.mjs --backends cuda,vulkan`, `--precision none` for float32; PyTorch's `large/large_reference.py --devices cuda --runs 10` as in the morning: `--precision bf16 --guide`, and `--precision float32` with and without `--guide`, the faster shown), ms a training step / a prediction of the batch: ResNet-50 in float32 42.66 / 12.17 on `"cuda"`, 40.57 / 11.70 on `"vulkan"` (42.16 / 12.30 in the morning), 43.8 / 14.5 in PyTorch (with `--guide` 214.7); in bfloat16 20.94 / 5.36, 19.49 / 5.04 (20.73 / 6.03) and 22.4 / 6.5; GPT-2 small in bfloat16 85.55 / 24.81, 87.45 / 25.95 (89.45 / 26.98) and 84.5 / 24.2.
+
+- `"vulkan"` trains the eight benchmarks in 0.90 to 1.04 times `"cuda"`'s time and the graph networks in 1.00 and 0.98, and every large network faster than in the morning; `"cuda"`'s own steps differ between the two runs as much (its `mnist` 0.553 and 0.488, its `california-housing` 0.341 and 0.210).
+- It predicts one sample in 1.13 to 2.04 times `"cuda"`'s time (`california-housing`'s in 0.93) and a batch in 1.07 to 1.26 times (`california-housing`'s and `shakespeare`'s in 0.90 and 0.92), the graph networks in 1.19 times: a call's submit and its wait, which the plan names.
