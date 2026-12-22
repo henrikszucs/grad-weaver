@@ -1,6 +1,6 @@
 /*
  * The styles of the lessons (#/learn) and the news (#/news), on top of beercss and content.css:
- * the lessons' cards, a lesson's level and number, its figures (SVG drawn with the classes
+ * the cards of a project's sessions, a lesson's group and place, its figures (SVG drawn with the classes
  * below, so that they follow the mode and the colour), a program's output, the boxes that
  * sum a lesson up or set something to try; the news' cards, a post's kind and date, the filter.
  */
@@ -25,6 +25,11 @@
 /* Code in a sentence is never hyphenated: the hyphen would read as part of it. */
 #page.lessons :not(pre) > code {
     hyphens: manual;
+}
+
+/* A project's sessions, under their heading. */
+[data-session-list] {
+    margin-block: 1rem;
 }
 
 .lesson-card > nav {
@@ -204,6 +209,43 @@
 .figure .area {
     fill: var(--primary-container);
     opacity: 0.6;
+}
+
+/* Boxes within boxes (the map of AI): the whole, its two parts, and the parts within the second,
+   each with a title; and the examples in them. */
+.figure .region {
+    fill: var(--surface-container);
+    stroke: var(--outline);
+}
+
+.figure .region-rules {
+    fill: var(--surface-container-highest);
+    stroke: var(--outline);
+}
+
+.figure .region-learning {
+    fill: var(--tertiary-container);
+    stroke: var(--tertiary);
+}
+
+.figure .region-deep {
+    fill: var(--primary-container);
+    stroke: var(--primary);
+}
+
+.figure .region-large {
+    fill: var(--surface-container-low);
+    stroke: var(--primary);
+}
+
+.figure .chip-box {
+    fill: var(--surface);
+    stroke: var(--outline-variant);
+}
+
+.figure text.title {
+    font-size: 14px;
+    font-weight: 600;
 }
 
 /* Text in a figure. */

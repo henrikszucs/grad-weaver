@@ -1,0 +1,128 @@
+<h1 class="h4">Good habits with data</h1>
+<p class="lead">
+Many models look wonderful at home and fail in real life. Most of the time the reason is not
+the model. It is the way the data was used. These habits protect you.
+</p>
+<h2 class="h6" id="exam">The exam rule</h2>
+<p>
+Think of a school exam. If you saw the questions and answers before, a good mark says nothing.
+It is the same with a model: <strong>never test it on data it learned from.</strong>
+</p>
+<p>
+So you cut your data in three:
+</p>
+<ul>
+<li>
+the <strong>training set</strong>, to learn from. This is most of the data;
+</li>
+<li>
+the <strong>validation set</strong>, to compare your ideas while you work;
+</li>
+<li>
+the <strong>test set</strong>, for the final exam. You use it once, at the very end.
+</li>
+</ul>
+<figure class="figure" data-animation="split">
+<svg viewBox="0 0 520 262" role="img" aria-label="Forty dots in two colours are mixed, then shared out into three boxes: training, validation and test"></svg>
+<figcaption>Mix first, then cut. The two colours are cheap and expensive flats.</figcaption>
+</figure>
+<h2 class="h6" id="program">What happens if you cheat</h2>
+<p>
+In this program the answers are thrown like a coin. Nobody can learn them, so an honest test
+must give about 50 %. Watch what the other tests say.
+</p>
+<pre><code class="language-js" data-run>// Random numbers that are the same on every run.
+function randomFrom(seed) {
+    return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    };
+}
+const random = randomFrom(1);
+
+// 200 points whose answer, 0 or 1, is thrown like a coin: there is nothing to learn here, so an
+// honest test must give about 50 %.
+const points = Array.from({ "length": 200 }, () =&gt; ({ "x": random(), "answer": random() &lt; 0.5 ? 0 : 1 }));
+
+// A "model" that learns by heart: it gives the answer of the nearest point it has seen.
+function test(training, testing) {
+    const right = testing.filter(({ x, answer }) =&gt; {
+        const nearest = training.reduce((best, point) =&gt; (Math.abs(point.x - x) &lt; Math.abs(best.x - x) ? point : best));
+        return nearest.answer === answer;
+    });
+    return `${Math.round(100 * right.length / testing.length)} % right`;
+}
+
+// 1. The mistake: testing on points that were also used for training.
+console.log("tested on points it has seen:", test(points, points.slice(150)));
+
+// 2. The honest way: the last 50 points are kept apart.
+console.log("tested on new points:        ", test(points.slice(0, 150), points.slice(150)));
+
+// 3. A hidden mistake: the table has every row twice, and is split after that.
+const twice = [...points, ...points].sort((a, b) =&gt; (a.x * 7919) % 1 - (b.x * 7919) % 1);
+const mixed = twice.filter((_, i) =&gt; i % 4 !== 0);
+console.log("every row twice, then split: ", test(mixed, twice.filter((_, i) =&gt; i % 4 === 0)));</code></pre>
+<pre class="output"><code>tested on points it has seen: 100 % right
+tested on new points:         46 % right
+every row twice, then split:  100 % right</code></pre>
+<ol>
+<li>
+<strong>Tested on points it has seen:</strong> 100 %. The model only looked up the answers.
+</li>
+<li>
+<strong>Tested on new points:</strong> 46 %, about as good as throwing a coin. This is the
+truth.
+</li>
+<li>
+<strong>Copies in the table:</strong> 100 % again. The data was cut correctly, but every
+row was there twice. The copy of each test row was in the training set. This is hard to
+notice, and it is called <strong>leakage</strong>: answers leak from the test into the
+training.
+</li>
+</ol>
+<h2 class="h6" id="habits">Seven good habits</h2>
+<ol>
+<li>
+<strong>Remove copies before you cut</strong> the data.
+</li>
+<li>
+<strong>Mix the rows before you cut</strong>, unless they are in order of time. To guess
+the future, train on the past and test on the newest rows.
+</li>
+<li>
+<strong>Keep things that belong together on one side.</strong> Ten photos of the same dog
+go all to training or all to the test.
+</li>
+<li>
+<strong>Do not give the answer away.</strong> A column "date of sale" does not exist yet
+when you want to guess whether a flat will be sold.
+</li>
+<li>
+<strong>Start with a simple guess</strong>, such as always saying the average. A model that
+is not better than that is of no use.
+</li>
+<li>
+<strong>Ask who is missing.</strong> A model that learned only from photos of adults will
+be bad with children.
+</li>
+<li>
+<strong>Write down every step in a program</strong>, not by hand in a spreadsheet. Then you
+can repeat it when new data comes.
+</li>
+</ol>
+<div class="in-short">
+<p><strong>In short</strong></p>
+<ul>
+<li>Never test a model on data it learned from.</li>
+<li>Copies and hidden answers make a model look better than it is.</li>
+<li>Mix, cut in three, and keep the test set for the end.</li>
+<li>Compare with a simple guess.</li>
+</ul>
+</div>
+<p>
+Next: <a class="link" href="#/learn/flat-prices">Project: flat prices</a>, where you use all of
+this on one file.
+</p>

@@ -1,25 +1,32 @@
 <h1 class="h4">Neural networks</h1>
 <p class="lead">
-A straight line cannot follow a curve, however well it is trained. This lesson builds a model
-that can, a neural network, from the same parts as the line, and trains both on points along
-a wave.
+A straight line cannot follow a curve, however long you train it. In this lesson you build a
+model that can: a neural network. It is made of the same parts as the line.
 </p>
 <h2 class="h6" id="neuron">A neuron</h2>
 <p>
-The line model computes <var>w</var> · <var>x</var> + <var>b</var>. A
-<strong>neuron</strong>, the unit networks are built from, does the same with any number of
-inputs, and adds one step:
+A network is built from small units, called <strong>neurons</strong>. A neuron does three
+things:
 </p>
 <ol>
-<li>it multiplies each input by a weight of its own and adds the products up;</li>
-<li>it adds its bias;</li>
-<li>it passes the sum through a fixed function, its <strong>activation</strong>.</li>
+<li>
+It multiplies each input by a weight and adds the results up.
+</li>
+<li>
+It adds its bias.
+</li>
+<li>
+It passes the sum through a simple function, its <strong>activation</strong>.
+</li>
 </ol>
 <p class="formula"><var>y</var> = <var>f</var>(<var>w</var><sub>1</sub><var>x</var><sub>1</sub> + <var>w</var><sub>2</sub><var>x</var><sub>2</sub> + <var>w</var><sub>3</sub><var>x</var><sub>3</sub> + <var>b</var>)</p>
 <p>
-The weights and the bias are parameters, learned as <var>w</var> and <var>b</var> were; the
-activation <var>f</var> is chosen when the network is built. The name comes from a loose
-likeness to nerve cells, which fire when the signals they receive add up to enough; the
+The first two steps are what our line did, only with more inputs. The third step is new.
+Training finds the weights and the bias. You choose the activation <var>f</var> when you build
+the network.
+</p>
+<p>
+The name comes from nerve cells, which pass on a signal when enough signals reach them. The
 likeness ends there.
 </p>
 <figure class="figure">
@@ -73,40 +80,35 @@ likeness ends there.
 <text class="label" x="445.0" y="212.0" text-anchor="middle">16 ReLU units</text>
 <text class="label" x="535.0" y="212.0" text-anchor="middle">output</text>
 </svg>
-<figcaption>Left: one neuron, a weighted sum of its inputs plus a bias, through an activation <var>f</var>. Right: the network of the program below; each line is a weight, and each unit of the hidden layer is a neuron.</figcaption>
+<figcaption>Left: one neuron. It adds up its inputs, each times a weight, adds a bias, and applies the activation <var>f</var>. Right: the network of the program below. Each line is a weight, and each circle in the middle is a neuron.</figcaption>
 </figure>
 <h2 class="h6" id="layers">Layers</h2>
 <p>
-Neurons work in <strong>layers</strong>: a layer is several neurons that see the same inputs,
-each with weights of its own. A <code>Dense</code> layer, the layer of the line model, is such
-a layer: with <code>"units": 16</code> it has 16 neurons, and gives 16 outputs. Its weights
-form a table, its <strong>kernel</strong>, with one row per input and one column per unit.
+Neurons stand side by side in <strong>layers</strong>. All neurons of a layer see the same
+inputs, but each one has its own weights. A <code>Dense</code> layer with <code>"units":
+16</code> has 16 neurons, so it gives 16 outputs. Its table of weights is called the
+<strong>kernel</strong>.
 </p>
 <p>
-Layers are stacked: the outputs of one are the inputs of the next. The layers between the
-input and the output are called <strong>hidden</strong>, since their outputs are not seen
-from outside. The network in the figure has one hidden layer of 16 neurons, and an output
-layer of one neuron that adds up the hidden layer's outputs, each times its weight.
+Layers are stacked. What one layer gives is what the next layer gets. The layers in the middle
+are called <strong>hidden</strong> layers, because you do not see their outputs from outside.
+</p>
+<p>
+The network in the picture has one hidden layer of 16 neurons. Then one last neuron puts their
+results together:
 </p>
 <pre><code class="language-js">const input = new gw.layers.Input({ "shape": [1] });
 const hidden = new gw.layers.Dense({ "units": 16, "activation": "relu" }).connect(input);
 const output = new gw.layers.Dense({ "units": 1 }).connect(hidden);</code></pre>
-<p>
-<code>connect()</code> makes the outputs of one layer the inputs of the next, and returns the
-layer, so the last one is the model's output.
-</p>
+<code>connect()</code> joins a layer to the one before it.
 <h2 class="h6" id="activations">Why the activation</h2>
 <p>
-Without an activation, stacking layers gains nothing. Two layers of one unit without one
-compute <var>w</var><sub>2</sub> · (<var>w</var><sub>1</sub> · <var>x</var> +
-<var>b</var><sub>1</sub>) + <var>b</var><sub>2</sub>, which is
+Without an activation, stacking layers is useless. Multiply by 2 and then by 3, and you could
+have multiplied by 6 at once. In the same way, two layers without an activation do no more than
+one. The result is always a straight line.
 </p>
-<p class="formula">(<var>w</var><sub>2</sub><var>w</var><sub>1</sub>) · <var>x</var> + (<var>w</var><sub>2</sub><var>b</var><sub>1</sub> + <var>b</var><sub>2</sub>)</p>
 <p>
-a weight times <var>x</var> plus a bias: a straight line again. The same holds for layers of
-any width and any number of them: multiplying and adding, then multiplying and adding again,
-is one multiplication and addition. An activation that is not a straight line breaks the chain,
-and lets each layer bend what the one before it gave. Three are common:
+The activation bends the line. That is its whole job. Three are common:
 </p>
 <figure class="figure">
 <svg viewBox="0 0 540 170" role="img" aria-label="The curves of ReLU, sigmoid and tanh from x = -2 to 2">
@@ -145,37 +147,31 @@ and lets each layer bend what the one before it gave. Three are common:
 </figure>
 <ul>
 <li>
-<strong>ReLU</strong> (rectified linear unit), max(<var>x</var>, 0): 0 for anything
-below 0, the input itself above. It is the most used today: cheap, and its slope is 1
-wherever it is not 0, which keeps gradients from shrinking in deep networks.
+<strong>ReLU</strong> turns everything below 0 into 0, and leaves the rest as it is. It is
+simple and fast, and the most common choice.
 </li>
 <li>
-<strong>Sigmoid</strong>, 1 / (1 + e<sup>−<var>x</var></sup>): squeezes any number
-between 0 and 1, which makes it the activation of an output that is a probability.
+<strong>Sigmoid</strong> squeezes every number into the range from 0 to 1. That is useful
+when the answer is a probability.
 </li>
 <li>
-<strong>Tanh</strong>, the hyperbolic tangent: the same S-shape between −1 and 1.
+<strong>Tanh</strong> has the same S-shape, but runs from −1 to 1.
 </li>
 </ul>
 <p>
-In GradWeaver, a layer's <code>activation</code> option takes their names,
-<code>"relu"</code>, <code>"sigmoid"</code> and <code>"tanh"</code>, among
-<a class="link" href="#/docs/layers/activation">others</a>; without it, a layer has none (it
-is linear).
+In GradWeaver you write their names: <code>"activation": "relu"</code>, <code>"sigmoid"</code>
+or <code>"tanh"</code>. There are <a class="link" href="#/docs/layers/activation">more</a>. If
+you write nothing, the layer has no activation.
 </p>
 <h2 class="h6" id="bending">How a hidden layer bends</h2>
 <p>
-Take one ReLU neuron with one input: max(<var>w</var> · <var>x</var> + <var>b</var>, 0). It
-is 0 on one side of the point where <var>w</var> · <var>x</var> + <var>b</var> = 0, and a
-straight line on the other: a hinge. A hidden layer of 16 such neurons makes 16 hinges, each
-bending at a point of its own, with a slope of its own. The output neuron adds them up, each
-times its weight, and a sum of hinges is a line that bends at up to 16 places.
+Take one neuron with ReLU. Its picture is a flat line that suddenly goes up or down, like a
+hinge. The weight and the bias decide where the bend is, and how steep the line is after it.
 </p>
 <p>
-That is enough to follow a curve: training moves the bends to where the curve turns, and sets
-the slopes between them. More neurons give more bends, and a closer fit. With other
-activations the pieces are curved instead of straight, but the idea is the same: a hidden
-layer gives the network pieces, and the next layer puts them together.
+A hidden layer with 16 neurons makes 16 such hinges. The last neuron adds them up. The sum is a
+line with up to 16 bends, and such a line can follow a curve quite well. Training moves the
+bends to the right places. More neurons mean more bends, and a closer fit.
 </p>
 <figure class="figure" data-animation="hinges">
 <svg viewBox="0 0 500 265" role="img" aria-label="Seven hinges are added one after the other, and their sum bends from a flat line into one that follows a wave"></svg>
@@ -183,22 +179,24 @@ layer gives the network pieces, and the next layer puts them together.
 </figure>
 <h2 class="h6" id="parameters">Counting parameters</h2>
 <p>
-A <code>Dense</code> layer with <var>n</var> inputs and <var>m</var> units has a weight for
-each input of each unit, and a bias per unit:
+How many numbers does a layer learn? Each of its neurons has one weight for each input, and one
+bias. For <var>n</var> inputs and <var>m</var> neurons:
 </p>
 <p class="formula">parameters = <var>n</var> · <var>m</var> + <var>m</var></p>
 <p>
-The network above has 1 · 16 + 16 = 32 in its hidden layer and 16 · 1 + 1 = 17 in its output
-layer: 49 in all, against the line's 2. A network that reads pictures of 28 × 28 pixels (784
-inputs) with a hidden layer of 128 units has 784 · 128 + 128 = 100,480 in that layer alone. The
-number of parameters says how much a model can learn, and also how much memory and work it
-takes.
+Our network has 1 · 16 + 16 = 32 in the hidden layer and 16 · 1 + 1 = 17 in the last one. That
+makes 49, while the line had 2.
+</p>
+<p>
+It grows quickly. A picture of 28 × 28 pixels has 784 inputs. A layer of 128 neurons on it has
+784 · 128 + 128 = 100,480 parameters. More parameters can learn more, but they also need more
+memory and more time.
 </p>
 <h2 class="h6" id="program">The program</h2>
 <p>
-The program makes 100 points near the curve <var>y</var> = sin(<var>x</var>), a wave, and
-trains two models on them in the same way: the line of the lessons before, and the network
-above. It prints each one's loss, then both answers at a few points beside the curve's.
+The program makes 100 points near a wave, the curve <var>y</var> = sin(<var>x</var>). It trains
+two models on them: the line from before, and our network. Then it prints how wrong each one
+is, and their answers at five places.
 </p>
 <pre><code class="language-js" data-run>import gw from "gradweaver";
 
@@ -400,44 +398,49 @@ x     sin(x)  line    network
 <text class="label" x="244.0" y="234.0" text-anchor="end">-1</text>
 <text class="label" x="244.0" y="74.0" text-anchor="end">1</text>
 </svg>
-<figcaption>The 100 points, the line the first model learned (dashed), and the curve of the network: both drawn from the answers of the models of the program above.</figcaption>
+<figcaption>The 100 points, the line the first model learned (dashed), and the curve of the network.</figcaption>
 </figure>
 <p>
-The line does what a line can: it rises through the middle of the wave, and misses both of its
-bends, with a loss of 0.1916. The network follows the wave, with a loss 25 times smaller,
-0.0076. The points are moved off the curve by up to 0.1, so no model gets to 0: the sine
-itself has a loss of 0.0040 on them.
+The line does what a line can. It goes up through the middle of the wave and misses both bends.
+Its loss is 0.1916. The network follows the wave, and its loss is 25 times smaller: 0.0076. A
+loss of 0 is not possible, because the points have noise. Even the true wave has a loss of
+0.0040.
 </p>
 <p>
-The network was never told the formula. It saw 100 points, and its 49 parameters took the
-shape of the wave from them: down from −3 to about −1 at −1.5, up through 0 to about 1 at
-1.5, and down again towards 3. Its curve is made of straight pieces, one between each two
-bends, and is furthest off at the ends (−0.271 at −3, where the sine is −0.141), which have
-points on one side only. The model is still trained as the line was:
-the same loss, the same optimizer, the same <code>fit()</code>; only the layers changed.
+Nobody told the network that this is a sine wave. It only saw 100 points, and its 49 numbers
+took on their shape. It is least exact at the two ends, where it has points on one side only.
+</p>
+<p>
+And notice what did <em>not</em> change: the loss, the optimizer and <code>fit()</code> are the
+same as for the line. Only the layers are different.
 </p>
 <div class="try-it">
 <p><strong>Try it</strong></p>
 <ul>
-<li>Remove <code>"activation": "relu"</code>, and set <code>learningRate</code> to 0.01 (at 0.03 the steps grow too large, and the loss becomes <code>NaN</code>, not a number): the network's loss is 0.1918, no better than the line's 0.1914. Without an activation it is a line.</li>
-<li>Give the hidden layer 1 unit: one hinge, a loss of 0.1570. With 4 units, 0.0169.</li>
-<li>Use <code>"tanh"</code> instead of <code>"relu"</code>: smooth pieces, a loss of 0.0107.</li>
-<li>Add 6 to <code>xs</code>: sin(6) is −0.279, and the network answers −1.840. Beyond its points it carries on with its last straight piece: it learned the wave where it had examples, not the formula.</li>
+<li>Remove <code>"activation": "relu"</code>, and set <code>learningRate</code> to 0.01. The loss of the network is now 0.1918, no better than the line's 0.1914. Without an activation it <em>is</em> a line. (With a learning rate of 0.03 the steps would be too large, and the loss becomes <code>NaN</code>, which means "not a number".)</li>
+<li>Give the hidden layer 1 unit. One hinge gives a loss of 0.1570. With 4 units it is 0.0169.</li>
+<li>Use <code>"tanh"</code> instead of <code>"relu"</code>. The curve is now smooth, with a loss of 0.0107.</li>
+<li>Add 6 to <code>xs</code>. The wave is at −0.279 there, but the network says −1.840. It saw no points beyond 3, so it just goes straight on. It learned the shape of its examples, not the formula.</li>
 </ul>
 </div>
 <div class="in-short">
 <p><strong>In short</strong></p>
 <ul>
-<li>A neuron adds up its inputs, each times a weight, adds a bias, and passes the sum through an activation.</li>
-<li>A <code>Dense</code> layer is a row of neurons on the same inputs; a network stacks layers, the inner ones hidden.</li>
-<li>Without activations, any stack of layers is one straight line; with them, it can bend.</li>
-<li>ReLU, max(<var>x</var>, 0), is the common choice; sigmoid gives 0 to 1, tanh −1 to 1.</li>
-<li>A layer of <var>n</var> inputs and <var>m</var> units has <var>n</var> · <var>m</var> + <var>m</var> parameters.</li>
-<li>A network learns the shape of the data from examples, and is trained exactly as the line was.</li>
+<li>A neuron adds up its inputs, each times a weight, adds a bias, and applies an activation.</li>
+<li>Neurons stand in layers, and layers are stacked. The ones in the middle are hidden layers.</li>
+<li>Without activations, a network is only a straight line. The activation lets it bend.</li>
+<li>ReLU is the common choice. Sigmoid gives numbers from 0 to 1, and tanh from −1 to 1.</li>
+<li>A network learns the shape of its examples, and is trained just like the line.</li>
 </ul>
 </div>
 <p>
-Next: <a class="link" href="#/learn/classification">Classification</a>, networks that choose
-among classes. The documentation's <a class="link" href="#/docs/layers/core/dense">Dense</a>
-layer and <a class="link" href="#/docs/models">Models and training</a> pages give the details.
+Now build one without writing a line of code. In the demo
+<a class="link" href="#/demos/network">Build a neural network</a>, you choose the layers and the
+neurons, and watch each of them learn.
+</p>
+<p>
+Next: <a class="link" href="#/learn/network-from-scratch">A network from scratch</a>, where you
+build one without any library. For every option, see
+<a class="link" href="#/docs/layers/core/dense">Dense</a> and
+<a class="link" href="#/docs/models">Models and training</a>.
 </p>

@@ -1,20 +1,27 @@
-<h1 class="h4">Learn machine learning</h1>
+<h1 class="h4">What this site is for</h1>
 <p class="lead">
-    Lessons that start from what machine learning is and end at the networks behind language
-    models and image generators. Each one explains an idea in plain words, then shows it in a
-    program you can run.
+    This site helps you learn how AI works and build your own. It is free, it is easy to start, and
+    it is for everybody.
 </p>
-<svg class="art" viewBox="0 0 720 245" aria-hidden="true" focusable="false">
-    <path class="pc" opacity="0.4" d="M40,170 C30,100 120,40 230,48 C330,56 400,10 520,20 C620,28 700,70 690,150 C680,220 560,245 420,240 C300,236 160,250 90,232 C55,222 45,200 40,170 Z"/>
+<svg class="art" viewBox="-125 0 845 245" aria-hidden="true" focusable="false">
+    <path class="pc" opacity="0.4" d="M-108,205 C-125,130 60,56 230,48 C330,56 400,10 520,20 C620,28 700,70 690,150 C680,220 560,245 420,240 C300,236 100,250 -30,243 C-80,240 -102,228 -108,205 Z"/>
+    <rect class="cc" x="-125" y="200" width="190" height="32" rx="14"/>
+    <rect class="lc" stroke-width="2.5" x="-125" y="200" width="190" height="32" rx="14"/>
+    <text x="-30" y="221" text-anchor="middle">Introduction</text>
+    <circle class="cc" cx="-30" cy="140" r="46"/>
+    <circle class="lc" stroke-width="2.5" cx="-30" cy="140" r="46"/>
+    <circle class="paper" cx="-30" cy="152" r="31"/>
+    <circle class="lc" stroke-width="2.5" cx="-30" cy="152" r="31"/>
+    <circle class="c" cx="-30" cy="164" r="15"/>
     <rect class="pc" x="70" y="182" width="190" height="50" rx="14"/>
     <rect class="lp" stroke-width="2.5" x="70" y="182" width="190" height="50" rx="14"/>
-    <text x="165" y="216" text-anchor="middle">Basics</text>
+    <text x="165" y="216" text-anchor="middle">Data and basics</text>
     <rect class="tc" x="265" y="137" width="190" height="95" rx="14"/>
     <rect class="lt" stroke-width="2.5" x="265" y="137" width="190" height="95" rx="14"/>
-    <text x="360" y="216" text-anchor="middle">Intermediate</text>
+    <text x="360" y="216" text-anchor="middle">Training well</text>
     <rect class="wc" x="460" y="92" width="190" height="140" rx="14"/>
     <rect class="lw" stroke-width="2.5" x="460" y="92" width="190" height="140" rx="14"/>
-    <text x="555" y="216" text-anchor="middle">Advanced</text>
+    <text x="555" y="216" text-anchor="middle">Pictures and text</text>
     <path class="lo" stroke-width="2" d="M100,112 V170 H230"/>
     <circle class="p" cx="115" cy="160" r="4.5"/>
     <circle class="p" cx="130" cy="157" r="4.5"/>
@@ -66,34 +73,46 @@
     <path class="c" d="M585,54 L586.5,58.5 L591,60 L586.5,61.5 L585,66 L583.5,61.5 L579,60 L583.5,58.5 Z"/>
 </svg>
 
-<h2 class="h6" id="how">How the lessons work</h2>
+<h2 class="h6" id="goal">The goal</h2>
 <p>
-    The lessons build on each other: read them in order, or start where you know the ground. You
-    need some JavaScript (variables, functions, arrays, <code>async</code> and <code>await</code>)
-    and no mathematics beyond school: where a formula helps, the lesson says what it does in words
-    too.
+    AI is all around us: in phones, cars, search engines and chat programs. Learning how it is made
+    can be hard to start. Courses cost money. Strong computers cost money. Installing the tools can
+    take a whole evening.
 </p>
-<p>
-    The programs use GradWeaver, which trains networks in JavaScript. Each complete program is
-    shown with what it prints, and gives the same numbers every time you run it with Node.js:
-    its data comes from a fixed seed, and GradWeaver's CPU computes the same way every run. To run
-    one, <a class="link" href="#/docs/getting-started/install">install GradWeaver</a>, save the
-    program as a <code>.mjs</code> file, and run it with <code>node</code>. Most finish in a
-    second or two.
-</p>
+<p>We want to give you another way:</p>
+<ul>
+    <li><strong>It is free.</strong> You pay nothing, and you do not need an account.</li>
+    <li><strong>It is easy to start.</strong> You only need a web browser. There is nothing to install.</li>
+    <li><strong>It works on your own computer.</strong> The programs run on your machine, so what you type stays with you.</li>
+    <li><strong>It is for real use too.</strong> You can put what you build here into your own website or app, even one you sell.</li>
+</ul>
+
+<h2 class="h6" id="what-is-here">What you can find here</h2>
+<ul>
+    <li><strong>Lessons</strong> explain AI step by step, from the first ideas to the AI behind chat programs and image generators. The menu lists them, in groups.</li>
+    <li><strong><a class="link" href="#/demos">Demos</a></strong> let you play with a finished AI. Draw a number, and it tells you which one it is.</li>
+    <li><strong>The <a class="link" href="#/tools/playground">code playground</a></strong> is a place to write a program and run it, right in the page.</li>
+    <li><strong>The <a class="link" href="#/docs/getting-started">docs</a></strong> are the manual of GradWeaver, the free tool that all of this is made with. You need them only when you build something of your own.</li>
+</ul>
+
 <p class="note">
     <i>info</i>
     <span>
-        The ideas are the same in every library: what you learn here works in PyTorch, Keras and
-        TensorFlow as well. Where GradWeaver names something otherwise, the lesson says so.
+        In the lessons you build small AIs, which learn in seconds or minutes. The AI behind a chat
+        program is far bigger, and needs thousands of computers. But it is made of the same parts,
+        and you will learn those parts here.
     </span>
 </p>
 
-<div data-lesson-list></div>
-
-<h2 class="h6" id="after">After the lessons</h2>
-<ul>
-    <li>The <a class="link" href="#/demos">demos</a> run trained networks in this page: they read your handwriting and draw pictures of clothing.</li>
-    <li>The <a class="link" href="#/docs/getting-started">documentation</a> covers everything GradWeaver can do, and the <a class="link" href="#/docs/api">API overview</a> lists it.</li>
-    <li>The <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/examples/README.md">examples</a> in the repository train on real datasets: MNIST, CIFAR-10, a small Transformer on Shakespeare.</li>
-</ul>
+<div class="in-short">
+    <p><strong>In short</strong></p>
+    <ul>
+        <li>This site is free, and everybody can use it.</li>
+        <li>You only need a web browser.</li>
+        <li>Read the next lesson if you are new to AI. If you are not, see <a class="link" href="#/learn/where-to-start">Where to start</a>.</li>
+    </ul>
+</div>
+<p>
+    Next: <a class="link" href="#/learn/what-is-ai">What AI is</a>, with a picture that shows how all
+    the names fit together.
+</p>

@@ -4,7 +4,8 @@
 // router calls when the page is left. What they download (the library in lib/, the data and
 // weights in demos/) is kept for offline use once fetched; the modules are in PRECACHE.
 //
-// A demo's page asks before it loads anything (`ask`, with what it downloads, `download`), and
+// A demo's page asks before it loads anything (`ask`, with what it downloads, `download`, and
+// `cpu` where it runs on the CPU in any browser), and
 // when it is left, the demo's own clean-up runs, then the resource it ran on is freed with
 // everything on it, and the datasets it read are let go (demo() below).
 //
@@ -14,17 +15,32 @@
 // and a classification).
 // A group's slug is also the address of its section on the Demos page (#/demos/<group>), so no
 // demo's slug may be one (tests/website/website.test.js checks).
+//
+// After the demos come the planned ones (drafts.js, `draft`): a title and a description each,
+// labelled "Coming soon".
+
+import { DRAFTS } from "./drafts.js";
 
 export const DEMO_GROUPS = [
     {
+        "slug": "basics",
+        "title": "Start here",
+        "description": "See with your own eyes how a model learns. You make the problem, press Play, and watch."
+    },
+    {
         "slug": "image",
         "title": "Image tasks",
-        "description": "Networks that look at pictures. These read small grey pictures of 28 × 28 pixels, as many of the first image networks did."
+        "description": "Networks that look at pictures. The finished ones read small grey pictures of 28 × 28 pixels, as many of the first image networks did."
     },
     {
         "slug": "tabular",
         "title": "Tabular data",
         "description": "Rows of numbers and categories, as in a spreadsheet or a CSV file: measurements, prices, answers to a form."
+    },
+    {
+        "slug": "text",
+        "title": "Text",
+        "description": "Words and sentences: messages, reviews, stories."
     },
     {
         "slug": "classification",
@@ -39,7 +55,7 @@ export const DEMO_GROUPS = [
     {
         "slug": "generation",
         "title": "Generation",
-        "description": "The network makes something new, here pictures, in the style of what it learned from."
+        "description": "The network makes something new, such as a picture or a text, in the style of what it learned from."
     },
     {
         "slug": "benchmarks",
@@ -72,6 +88,28 @@ function demo(load) {
 }
 
 export const DEMOS = [
+    {
+        "slug": "line",
+        "title": "Draw a line through points",
+        "icon": "show_chart",
+        "groups": ["basics", "regression"],
+        "description": "Click to place some points, and watch the smallest model there is find the best line through them.",
+        "ask": true,
+        "cpu": true,
+        "download": "about 0.8 MB (GradWeaver itself)",
+        "load": demo(() => import("./fit-line.js"))
+    },
+    {
+        "slug": "network",
+        "title": "Build a neural network",
+        "icon": "hub",
+        "groups": ["basics", "classification", "regression"],
+        "description": "Choose a problem, or draw your own. Add layers and neurons, press Play, and watch every neuron while the network learns.",
+        "ask": true,
+        "cpu": true,
+        "download": "about 0.8 MB (GradWeaver itself)",
+        "load": demo(() => import("./builder.js"))
+    },
     {
         "slug": "digits",
         "title": "Handwritten digits",
@@ -111,7 +149,8 @@ export const DEMOS = [
         "ask": true,
         "download": "about 0.9 MB (GradWeaver itself); TensorFlow.js and ONNX Runtime Web come from the jsDelivr CDN only if you run them (1.5 to 2 MB, and 15 to 29 MB)",
         "load": demo(() => import("./speed.js"))
-    }
+    },
+    ...DRAFTS
 ];
 
 /** The demos of a group, in the order of DEMOS. */

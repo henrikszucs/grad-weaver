@@ -1,0 +1,113 @@
+<h1 class="h4">Filtering and cleaning</h1>
+<p class="lead">
+Real data has holes, copies and mistakes. A model believes everything you show it, so wrong
+rows teach it wrong things. This lesson shows how to find them and what to do with them.
+</p>
+<h2 class="h6" id="problems">What can be wrong</h2>
+<ul>
+<li>
+<strong>Missing values:</strong> somebody left a field empty.
+</li>
+<li>
+<strong>Copies:</strong> the same row is there twice, often because two files were put
+together.
+</li>
+<li>
+<strong>Impossible values:</strong> a flat of −8 square metres, or a price with two zeros
+too many.
+</li>
+<li>
+<strong>Different ways to write the same thing:</strong> "Pécs", "pecs" and "PÉCS", or
+metres in one row and feet in another.
+</li>
+</ul>
+<h2 class="h6" id="filter">Filtering</h2>
+<p>
+To <strong>filter</strong> means to ask a question about every row, and to keep only the rows
+where the answer is yes. One question after another, the bad rows fall out.
+</p>
+<figure class="figure" data-animation="cleaning">
+<svg viewBox="0 0 520 236" role="img" aria-label="A table of eight rows goes through four checks; rows that fail are crossed out"></svg>
+<figcaption>Four checks go through eight rows. Drag the bar to stop at any row.</figcaption>
+</figure>
+<h2 class="h6" id="program">The program</h2>
+<p>
+The same table and the same four checks, as a program. It prints how many rows each check
+removes.
+</p>
+<pre><code class="language-js" data-run>// A table with problems: a size is missing, a row is there twice, and a price has a typing error.
+const flats = [
+    { "id": 1, "size": 40, "price": 160 },
+    { "id": 2, "size": null, "price": 210 },
+    { "id": 3, "size": 55, "price": 230 },
+    { "id": 3, "size": 55, "price": 230 },
+    { "id": 4, "size": 62, "price": 24000 },
+    { "id": 5, "size": 70, "price": 250 },
+    { "id": 6, "size": -8, "price": 190 },
+    { "id": 7, "size": 85, "price": 330 }
+];
+console.log(`at the start: ${flats.length} rows`);
+
+// Each check is a question about a row: true keeps it, false drops it.
+const seen = new Set();
+const checks = {
+    "the size is there": (flat) =&gt; flat.size !== null,
+    "it is not a copy": (flat) =&gt; !seen.has(flat.id) &amp;&amp; seen.add(flat.id),
+    "the size is possible": (flat) =&gt; flat.size &gt;= 10 &amp;&amp; flat.size &lt;= 500,
+    "the price is possible": (flat) =&gt; flat.price &gt;= 20 &amp;&amp; flat.price &lt;= 2000
+};
+
+let rows = flats;
+for (const [name, check] of Object.entries(checks)) {
+    const kept = rows.filter(check);
+    console.log(`${name}: ${rows.length - kept.length} dropped, ${kept.length} left`);
+    rows = kept;
+}
+console.log("clean rows:", rows.map((flat) =&gt; flat.id).join(", "));</code></pre>
+<pre class="output"><code>at the start: 8 rows
+the size is there: 1 dropped, 7 left
+it is not a copy: 1 dropped, 6 left
+the size is possible: 1 dropped, 5 left
+the price is possible: 1 dropped, 4 left
+clean rows: 1, 3, 5, 7</code></pre>
+<code>filter()</code> is a part of JavaScript: it goes through a list and keeps what passes the check. Always print how many rows are gone. If a check removes half of your data, the check is probably wrong, not the data.
+<h2 class="h6" id="drop-or-fill">Drop it, or fill it in?</h2>
+<p>
+You do not have to throw away every row with a hole:
+</p>
+<ul>
+<li>
+<strong>Drop the row</strong> when only a few rows have a problem.
+</li>
+<li>
+<strong>Fill in a usual value</strong>, such as the middle value of the column, when many
+rows have a hole and the column is not the most important one.
+</li>
+<li>
+<strong>Correct it</strong> when you are sure what it should be: 24000 may be 240.00
+without its point. If you are not sure, do not guess.
+</li>
+</ul>
+<p>
+A very large or very small value is not always a mistake. A palace is a real flat too. Look at
+such rows before you remove them.
+</p>
+<div class="try-it">
+<p><strong>Try it</strong></p>
+<ul>
+<li>Change the last check so that prices up to 30000 may stay. How many rows are left?</li>
+<li>Add a flat with the id 9 and the size 45, but no price. Which check removes it?</li>
+</ul>
+</div>
+<div class="in-short">
+<p><strong>In short</strong></p>
+<ul>
+<li>A model learns from mistakes in the data as if they were true.</li>
+<li>Filter with simple questions, one at a time, and count what each one removes.</li>
+<li>Drop, fill in or correct: only correct what you are sure about.</li>
+</ul>
+</div>
+<p>
+Next: <a class="link" href="#/learn/exploring-data">Looking at data</a>, to find out what the
+clean rows say.
+</p>

@@ -1,118 +1,118 @@
 <h1 class="h4">Optimizers and learning rates</h1>
 <p class="lead">
-    An optimizer decides how the weights change after each batch. This lesson goes from plain
-    gradient descent to momentum, Adam and its relatives, compares three of them on one network,
-    and ends with learning rates that change during training.
+    The optimizer decides how the weights change after each batch. A better one can train the same
+    network many times faster. This lesson explains the most common ones, and how to choose the
+    learning rate.
 </p>
 
 <h2 class="h6" id="sgd">Gradient descent, again</h2>
 <p>
-    <a class="link" href="#/learn/learning">How a model learns</a> moved each weight against its
-    gradient, a step at a time:
+    In <a class="link" href="#/learn/learning">How a model learns</a>, we walked downhill. In each
+    step, a weight moved against its slope <var>g</var>:
 </p>
 <p class="formula"><var>w</var> ← <var>w</var> − learningRate · <var>g</var></p>
 <p>
-    where <var>g</var> is the gradient of the loss with respect to <var>w</var>. Computed on one
-    batch, a random part of the data, the gradient is a noisy estimate of the gradient on all of
-    it; gradient descent on batches is called <strong>stochastic gradient descent</strong>, SGD.
-    In GradWeaver it is <code>gw.optimizers.SGD</code>, with a learning rate of 0.01 by default.
+    This is <code>gw.optimizers.SGD</code>. It is simple, but it has two weak points:
 </p>
+<ul>
+    <li>
+        <strong>One learning rate for all weights.</strong> Some weights have steep slopes and
+        others very gentle ones. A step that is right for one is wrong for another.
+    </li>
+    <li>
+        <strong>Narrow valleys.</strong> If the ground is steep to the sides and gentle along the
+        valley, the walk goes zigzag from wall to wall, and hardly moves forward.
+    </li>
+</ul>
 <p>
-    It has two weaknesses. Its one learning rate is the same for every weight, though the
-    gradients of different weights can differ in size a thousandfold: a rate small enough for the
-    largest is too small for the others. And where the loss falls steeply in one direction and
-    gently in another, like a long, narrow valley, the gradient points mostly across the valley:
-    the steps zigzag from one side to the other and creep along it. The optimizers below each
-    address one of these.
+    The next optimizers fix these two problems.
 </p>
 
 <h2 class="h6" id="momentum">Momentum</h2>
 <p>
-    <strong>Momentum</strong> keeps a velocity <var>m</var> for each weight, which every step adds
-    its change to, and which moves the weight:
+    Think of a heavy ball that rolls down a valley. It does not turn at every small bump. It keeps
+    its speed.
 </p>
+<strong>Momentum</strong> gives each weight such a speed, <var>m</var>. Each step adds a little to it:
 <p class="formula"><var>m</var> ← momentum · <var>m</var> − learningRate · <var>g</var>,&nbsp;&nbsp; <var>w</var> ← <var>w</var> + <var>m</var></p>
 <p>
-    It works like a ball rolling downhill. Where the gradient keeps its direction from step to
-    step, the velocity builds up: with a momentum of 0.9, up to 10 times one step, since 1 / (1 −
-    0.9) = 10. Where the gradient changes its sign from step to step, as across the narrow valley,
-    the changes cancel out in the velocity. The momentum says how much of the velocity stays from
-    one step to the next; 0.9 is common.
+    If the slope keeps pointing the same way, the ball gets faster and faster. With a momentum of
+    0.9, it can become up to 10 times as fast. If the slope changes from left to right all the
+    time, the pushes cancel each other. So the zigzag gets smaller, and the way forward gets
+    quicker.
 </p>
 <figure class="figure" data-animation="valley">
     <svg viewBox="0 0 520 290" role="img" aria-label="Two paths down a long, narrow valley: gradient descent zigzags and creeps along it, momentum speeds up and reaches the lowest point"></svg>
     <figcaption>A valley 100 times as steep across as along it, with the same learning rate for both.</figcaption>
 </figure>
 <p>
-    <strong>Nesterov's momentum</strong> takes the step from where the velocity is about to carry
-    the weight, rather than from where it is, which corrects an overshoot one step earlier. In
-    GradWeaver both are options of <code>SGD</code>:
+    In GradWeaver, momentum is an option of <code>SGD</code>. The common value is 0.9. With
+    <code>nesterov</code>, the ball also looks a little ahead, so that it brakes earlier:
 </p>
 <pre><code class="language-js">const optimizer = new gw.optimizers.SGD({ "learningRate": 0.01, "momentum": 0.9, "nesterov": true });</code></pre>
 
 <h2 class="h6" id="per-weight">A learning rate per weight</h2>
 <p>
-    The other weakness, one rate for all weights, is what <strong>Adagrad</strong> and
-    <strong>RMSprop</strong> address: they divide each weight's step by the size of its own recent
-    gradients. A weight whose gradients are large takes smaller steps, one whose gradients are
-    small takes larger ones, and every weight moves at a similar pace.
+    The other idea is to give each weight steps of its own size. If a weight had steep slopes
+    lately, its steps get smaller. If its slopes were gentle, its steps get larger. So all weights
+    move at about the same pace.
 </p>
 <ul>
-    <li><strong>Adagrad</strong> adds up each weight's squared gradients, and divides its step by the square root of that sum. The sum only grows, so the steps only shrink: they slow down for good once a weight has seen many gradients, which suits weights that get gradients rarely, such as the rows of an embedding for rare words.</li>
-    <li><strong>RMSprop</strong> keeps a running average of the squared gradients instead, which forgets the old ones, so the steps keep their size:</li>
+    <li>
+        <strong>Adagrad</strong> looks at all the slopes since the beginning. Its steps only get
+        shorter over time. This suits weights that are rarely used, such as those for rare words.
+    </li>
+    <li>
+        <strong>RMSprop</strong> looks only at the recent slopes and forgets the old ones, so its
+        steps do not run out.
+    </li>
 </ul>
-<p class="formula"><var>v</var> ← rho · <var>v</var> + (1 − rho) · <var>g</var>²,&nbsp;&nbsp; <var>w</var> ← <var>w</var> − learningRate · <var>g</var> / √(<var>v</var> + <var>ε</var>)</p>
 <p>
-    Here <var>v</var> is the running average, rho (0.9 by default) says how much of it stays from
-    step to step, and <var>ε</var> (epsilon, 1e-7) keeps the division away from 0.
+    This is the rule of RMSprop. Here <var>v</var> remembers how steep the slopes were lately, and
+    the tiny number <var>ε</var> prevents a division by zero:
 </p>
+<p class="formula"><var>v</var> ← rho · <var>v</var> + (1 − rho) · <var>g</var>²,&nbsp;&nbsp; <var>w</var> ← <var>w</var> − learningRate · <var>g</var> / √(<var>v</var> + <var>ε</var>)</p>
 
 <h2 class="h6" id="adam">Adam and the others</h2>
-<p>
-    <strong>Adam</strong> does both: a running average of the gradients, as momentum, and a running
-    average of their squares, as RMSprop. Both averages start at 0, which makes them too small in
-    the first steps, so Adam divides each by the share of it that has filled up, 1 − β<sup>t</sup>
-    after <var>t</var> steps:
+<strong>Adam</strong> puts both ideas together: the rolling ball, and a step size for each weight. It is the usual first choice, and its learning rate of 0.001 is a good start for many networks.
+<strong>AdamW</strong> is Adam with weight decay, which you know from <a class="link" href="#/learn/regularization">Regularization</a>. Large language models are often trained with it.
+<p class="note">
+    <i>info</i>
+    <span>
+        For the curious, this is all of Adam: <var>m</var> is the average of the recent slopes, and
+        <var>v</var> the average of their squares. In each step, a weight moves by the learning
+        rate · <var>m</var> / √<var>v</var>. In the first steps, both averages are still too small,
+        so Adam makes them larger to correct for that.
+    </span>
 </p>
-<p class="formula"><var>m</var> ← β₁ · <var>m</var> + (1 − β₁) · <var>g</var>,&nbsp;&nbsp; <var>v</var> ← β₂ · <var>v</var> + (1 − β₂) · <var>g</var>²</p>
-<p class="formula"><var>w</var> ← <var>w</var> − learningRate · (<var>m</var> / (1 − β₁<sup><var>t</var></sup>)) / (√(<var>v</var> / (1 − β₂<sup><var>t</var></sup>)) + <var>ε</var>)</p>
 <p>
-    With β₁ = 0.9 and β₂ = 0.999, the defaults, each weight moves by about the learning rate in a
-    step, whatever the size of its gradients, so its learning rate depends less on the network
-    than SGD's does. Its default, 0.001, is a common starting point.
-    <strong>AdamW</strong> is Adam with weight decay
-    (<a class="link" href="#/learn/regularization">Regularization</a>), 0.004 by default.
+    GradWeaver has nine optimizers:
 </p>
-<p>GradWeaver has nine optimizers, with Keras's names and defaults:</p>
 <div class="scroll">
     <table class="stripes">
-        <thead><tr><th>Optimizer</th><th>What it does</th><th>Learning rate</th></tr></thead>
+        <thead><tr><th>Optimizer</th><th>In a few words</th><th>Its usual learning rate</th></tr></thead>
         <tbody>
-            <tr><td><code>SGD</code></td><td>Steps against the gradient; with <code>momentum</code> and <code>nesterov</code>, through a velocity.</td><td>0.01</td></tr>
-            <tr><td><code>Adagrad</code></td><td>Divides each step by the root of the sum of the weight's squared gradients so far.</td><td>0.001</td></tr>
-            <tr><td><code>RMSprop</code></td><td>Divides each step by the root of a running average of the squared gradients.</td><td>0.001</td></tr>
-            <tr><td><code>Adadelta</code></td><td>Gives each weight steps the size of its recent changes, divided by its recent gradients (Zeiler, 2012). At Keras's rate of 0.001 it learns slowly; the paper's is 1.</td><td>0.001</td></tr>
-            <tr><td><code>Adam</code></td><td>Running averages of the gradients and of their squares: momentum and a rate per weight.</td><td>0.001</td></tr>
-            <tr><td><code>AdamW</code></td><td>Adam with weight decay, 0.004 by default.</td><td>0.001</td></tr>
-            <tr><td><code>Adamax</code></td><td>Adam with the largest recent gradient in place of the root of the squares' average.</td><td>0.001</td></tr>
-            <tr><td><code>Nadam</code></td><td>Adam with Nesterov's momentum (Dozat, 2016).</td><td>0.001</td></tr>
-            <tr><td><code>Lion</code></td><td>Moves each weight by the whole learning rate, in the direction of the sign of its momentum and gradient mixed (Chen et al., 2023). It keeps one value per weight where Adam keeps two, and wants a learning rate 3 to 10 times smaller than Adam's.</td><td>0.001</td></tr>
+            <tr><td><code>SGD</code></td><td>Simple steps downhill, with momentum if you like.</td><td>0.01</td></tr>
+            <tr><td><code>Adagrad</code></td><td>A step size for each weight. The steps only get shorter.</td><td>0.001</td></tr>
+            <tr><td><code>RMSprop</code></td><td>A step size for each weight, from its recent slopes.</td><td>0.001</td></tr>
+            <tr><td><code>Adadelta</code></td><td>Like RMSprop, but it also looks at how much the weight changed lately. It is slow at 0.001. The people who invented it used 1.</td><td>0.001</td></tr>
+            <tr><td><code>Adam</code></td><td>Momentum and a step size for each weight.</td><td>0.001</td></tr>
+            <tr><td><code>AdamW</code></td><td>Adam with weight decay.</td><td>0.001</td></tr>
+            <tr><td><code>Adamax</code></td><td>Adam that looks at the largest recent slope.</td><td>0.001</td></tr>
+            <tr><td><code>Nadam</code></td><td>Adam that looks a little ahead, as Nesterov does.</td><td>0.001</td></tr>
+            <tr><td><code>Lion</code></td><td>Looks only at the direction, not at the steepness. It needs less memory, and a learning rate 3 to 10 times smaller than Adam's.</td><td>0.001</td></tr>
         </tbody>
     </table>
 </div>
 <p>
-    Each takes the options of <a class="link" href="#/docs/optimizers/options">every optimizer</a>:
-    <code>learningRate</code>, <code>clipNorm</code>, <code>clipValue</code>,
-    <code>weightDecay</code> and <code>excludeFromWeightDecay</code>. Their own options are in
+    All their options are on the page
     <a class="link" href="#/docs/optimizers/built-in">Optimizers</a>.
 </p>
 
 <h2 class="h6" id="comparison">Three optimizers on one network</h2>
 <p>
-    The program below trains the same network three times on 200 points near the curve
-    <var>y</var> = sin(2<var>x</var>): with SGD, SGD with a momentum of 0.9, and Adam. Each has a
-    learning rate of 0.01 and 50 epochs of 10 batches, and starts from the same weights, since
-    weights are seeded. It prints the training loss of each after some epochs.
+    The program trains the same network three times, from the same start: with SGD, with momentum,
+    and with Adam. The learning rate is always 0.01.
 </p>
 <pre><code class="language-js" data-run>import gw from "gradweaver";
 
@@ -207,75 +207,84 @@ for (const epoch of [1, 5, 10, 20, 30, 50]) {
     <figcaption>The training loss of each optimizer of the program after each of its 50 epochs.</figcaption>
 </figure>
 <ul>
-    <li><strong>SGD</strong> learns, slowly: after 50 epochs its loss is 0.0554, and still falling.</li>
-    <li><strong>Momentum</strong> starts worse, 0.9019 in the first epoch against SGD's 0.5240, then falls fast: below 0.01 by epoch 20, and 0.0050 after 50.</li>
-    <li><strong>Adam</strong> is about as fast as momentum here, and also ends at 0.0049.</li>
+    <li>
+        <strong>SGD</strong> learns, but slowly. After 50 epochs its loss is 0.0554 and still
+        falling.
+    </li>
+    <li>
+        <strong>Momentum</strong> has a bad start, but then it overtakes SGD quickly. It ends at
+        0.0050.
+    </li>
+    <li>
+        <strong>Adam</strong> is about as fast here, and ends at 0.0049.
+    </li>
 </ul>
 <p>
-    The noise of the points, uniform from −0.1 to 0.1, has a mean square of 0.0033: momentum and
-    Adam come close to it, SGD does not in 50 epochs. Part of momentum's lead is the size of its
-    steps, which add up to as much as 10 times the learning rate: plain SGD with a larger rate
-    catches up, at the price of a wild start (the second item below).
+    The data has noise, so about 0.0033 is the best that is possible. Momentum and Adam come close.
 </p>
 
 <div class="try-it">
     <p><strong>Try it</strong></p>
     <ul>
-        <li>Give Adam its default learning rate, 0.001: after 50 epochs its loss is 0.0224, behind momentum at 0.01.</li>
-        <li>Give SGD a learning rate of 0.1: its first epoch overshoots to a loss of 61.09, then it falls to 0.0061 by epoch 30, about as low as the others. At 0.05 the first epoch gives 9.9157, and epoch 50 0.0224.</li>
-        <li>Add <code>"nesterov": true</code> to the momentum: its first epoch gives 0.6987 instead of 0.9019, and epoch 50 0.0045.</li>
-        <li>Put <code>new gw.optimizers.RMSprop({ "learningRate": 0.01 })</code> in Adam's place: 0.0327 after 50 epochs, between SGD and Adam.</li>
+        <li>Give Adam its usual learning rate, 0.001. After 50 epochs its loss is 0.0224. For this small network, 0.01 is better.</li>
+        <li>Give SGD a learning rate of 0.1. The first epoch is wild, with a loss of 61.09. But by epoch 30 it is down to 0.0061, nearly as good as the others. At 0.05, the first epoch gives 9.9157 and the last 0.0224.</li>
+        <li>Add <code>"nesterov": true</code> to the momentum. The first epoch gives 0.6987 instead of 0.9019, and the last 0.0045.</li>
+        <li>Use <code>new gw.optimizers.RMSprop({ "learningRate": 0.01 })</code> instead of Adam. It ends at 0.0327, between SGD and Adam.</li>
     </ul>
 </div>
 
 <h2 class="h6" id="clipping">Clipping gradients</h2>
 <p>
-    Now and then a batch gives a very large gradient: an unusual sample, a steep wall in the loss,
-    a long chain of steps in a recurrent network. One step along it can throw the weights far from
-    where training had brought them. <strong>Clipping</strong> limits the gradients before the
-    optimizer uses them, and every optimizer in GradWeaver takes two kinds:
+    Now and then, a batch gives a huge slope, for example because of one strange sample. A single
+    step can then throw the network far away from everything it has learned.
 </p>
+<strong>Clipping</strong> puts a limit on the slopes. Every optimizer in GradWeaver has two options for it:
 <ul>
-    <li><code>clipValue</code> clips each value of each gradient to the range from −clipValue to clipValue. It changes the gradient's direction where some values are clipped and others are not.</li>
-    <li><code>clipNorm</code> measures the size of all the gradients together, the square root of the sum of all their squared values, and scales them all down by the same factor when it is above the limit. The direction stays.</li>
+    <li>
+        <code>clipNorm</code> looks at all slopes together. If they are too large, it makes all of
+        them smaller by the same factor. The direction stays the same.
+    </li>
+    <li>
+        <code>clipValue</code> cuts off each number by itself. This can change the direction a
+        little.
+    </li>
 </ul>
 <pre><code class="language-js">const optimizer = new gw.optimizers.Adam({ "learningRate": 0.001, "clipNorm": 1 });</code></pre>
-<p>With both, the values are clipped first. Both are off by default.</p>
+<p>
+    Both are off unless you turn them on.
+</p>
 
 <h2 class="h6" id="schedules">Learning rates that change</h2>
 <p>
-    A large learning rate gets near a low loss fast, then keeps jumping about it; a small one
-    settles, but takes long to get there. A <strong>learning-rate schedule</strong> uses both:
-    large steps first, smaller ones at the end. Many schedules also start with a
-    <strong>warm-up</strong>: a rate that rises from near 0 over the first steps, while the
-    optimizer's averages and the network's first, large gradients settle. Transformers are
-    usually trained with one.
+    Big steps get you near the goal quickly, but then you keep jumping over it. Small steps can hit
+    it, but take very long to get there. So use both: big steps first, small ones at the end. A
+    plan for this is called a <strong>schedule</strong>.
 </p>
 <p>
-    In GradWeaver, <code>learningRate</code> takes a number, a schedule from
-    <code>gw.optimizers.schedules</code>, or a function that gives the rate of a step. A schedule
-    counts <strong>steps</strong>, batches, from 0 for the first; a model file keeps a built-in
-    schedule with its optimizer, but not a function. These are the schedules:
+    Many schedules also begin with a <strong>warm-up</strong>. The learning rate starts near 0 and
+    grows during the first steps. This prevents a wild start, and large language models nearly
+    always use it.
+</p>
+<p>
+    In GradWeaver, you give a schedule as the <code>learningRate</code>. A schedule counts steps,
+    not epochs:
 </p>
 <div class="scroll">
     <table class="stripes">
-        <thead><tr><th>Schedule</th><th>The rate of a step</th></tr></thead>
+        <thead><tr><th>Schedule</th><th>What the learning rate does</th></tr></thead>
         <tbody>
-            <tr><td><code>ExponentialDecay</code></td><td>Multiplied by <code>decayRate</code> every <code>decaySteps</code> steps, smoothly or, with <code>staircase</code>, at once.</td></tr>
-            <tr><td><code>InverseTimeDecay</code></td><td><code>initialLearningRate / (1 + decayRate × step / decaySteps)</code>.</td></tr>
-            <tr><td><code>PiecewiseConstantDecay</code></td><td>Fixed rates between given steps: <code>values</code> and <code>boundaries</code>.</td></tr>
-            <tr><td><code>PolynomialDecay</code></td><td>From <code>initialLearningRate</code> to <code>endLearningRate</code> in <code>decaySteps</code> steps, along a line or a curve (<code>power</code>).</td></tr>
-            <tr><td><code>CosineDecay</code></td><td>Half a cosine down to <code>alpha</code> of the rate; with <code>warmupTarget</code> and <code>warmupSteps</code>, a warm-up first.</td></tr>
-            <tr><td><code>CosineDecayRestarts</code></td><td>The cosine again and again, each period <code>tMul</code> times as long as the one before (2 by default).</td></tr>
+            <tr><td><code>ExponentialDecay</code></td><td>Shrinks by the same factor again and again.</td></tr>
+            <tr><td><code>InverseTimeDecay</code></td><td>Shrinks quickly at first, then more and more slowly.</td></tr>
+            <tr><td><code>PiecewiseConstantDecay</code></td><td>Stays the same, then drops at the steps you choose.</td></tr>
+            <tr><td><code>PolynomialDecay</code></td><td>Goes from one value to another, in a straight line or a curve.</td></tr>
+            <tr><td><code>CosineDecay</code></td><td>Falls gently, then faster, then gently again. It can have a warm-up.</td></tr>
+            <tr><td><code>CosineDecayRestarts</code></td><td>Like <code>CosineDecay</code>, but it starts again and again.</td></tr>
         </tbody>
     </table>
 </div>
 <p>
-    The program below trains the network of the last program with Adam twice: once with a
-    schedule that warms up over the first 50 steps and then follows a cosine down to 0 at step
-    500, where training ends, and once at a constant 0.01. It is the program above, from step 3
-    on.
-    <code>optimizer.learningRateAt(step)</code> gives the rate of a step.
+    The program trains the network with Adam twice: once with a learning rate that stays at 0.01,
+    and once with a warm-up of 50 steps and a cosine down to 0.
 </p>
 <pre><code class="language-js" data-run>import gw from "gradweaver";
 
@@ -369,25 +378,30 @@ epoch 50: constant 0.0049, scheduled 0.0036</code></pre>
     <figcaption>The learning rate of each of the program's 500 steps, from <code>learningRateAt()</code>.</figcaption>
 </figure>
 <p>
-    At epochs 30 and 40, the two are about even. In the last epochs, the constant rate's loss goes
-    up again, from 0.0040 to 0.0049, as its steps jump about the low point; the scheduled one,
-    whose steps have become small, settles at 0.0036, near the noise's 0.0033.
+    Until epoch 40, the two are about equal. At the end, the fixed learning rate starts to jump
+    around the goal, and its loss goes up again to 0.0049. The schedule takes tiny steps by then
+    and settles at 0.0036, very near to the best possible.
 </p>
-<p>A function works too; it is not saved with the model:</p>
+<p>
+    You can also write your own function. But a saved model does not keep it:
+</p>
 <pre><code class="language-js">const optimizer = new gw.optimizers.Adam({ "learningRate": (step) =&gt; 0.01 * 0.99 ** step });</code></pre>
 
 <div class="in-short">
     <p><strong>In short</strong></p>
     <ul>
-        <li>SGD steps against the gradient with one learning rate; momentum adds up steps that keep their direction and cancels those that do not.</li>
-        <li>Adagrad and RMSprop give each weight a step size of its own; Adam combines that with momentum, and AdamW adds weight decay.</li>
-        <li><code>clipNorm</code> and <code>clipValue</code> keep one large gradient from throwing the weights away.</li>
-        <li>A schedule changes the learning rate step by step: often a warm-up, then a decay, so that training ends with small steps.</li>
+        <li>SGD takes simple steps downhill. Momentum keeps its speed, like a rolling ball.</li>
+        <li>Adagrad and RMSprop give each weight steps of its own size.</li>
+        <li>Adam does both, and is a good first choice. AdamW adds weight decay.</li>
+        <li>Clipping stops one strange batch from ruining the training.</li>
+        <li>A schedule changes the learning rate: often a warm-up, then big steps, and small ones at the end.</li>
     </ul>
 </div>
 <p>
-    Next: <a class="link" href="#/learn/deep-networks">Deep networks</a>, and what lets many layers
-    train. In the documentation: <a class="link" href="#/docs/optimizers">Optimizers</a>, with
-    <a class="link" href="#/docs/optimizers/schedules">the schedules</a> and the differences
-    <a class="link" href="#/docs/optimizers/pytorch">from PyTorch</a>.
+    Next: <a class="link" href="#/learn/deep-networks">Deep networks</a>: how to train networks
+    with many layers. In the documentation:
+    <a class="link" href="#/docs/optimizers">Optimizers</a>, their
+    <a class="link" href="#/docs/optimizers/options">options</a>,
+    <a class="link" href="#/docs/optimizers/schedules">the schedules</a> and
+    <a class="link" href="#/docs/optimizers/pytorch">differences from PyTorch</a>.
 </p>

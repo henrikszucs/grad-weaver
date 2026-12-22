@@ -1,0 +1,149 @@
+<h1 class="h4">What AI is</h1>
+<p class="lead">
+AI, machine learning, deep learning, LLM: you hear these words everywhere, and they are easy to
+mix up. This lesson shows in one picture how they fit together.
+</p>
+<h2 class="h6" id="map">The big picture</h2>
+<p>
+<strong>Artificial intelligence</strong> (AI) means a computer doing something that seems to need
+a clever mind: playing chess, reading handwriting, answering a question.
+</p>
+<p>There are two ways to make a computer do that:</p>
+<ul>
+<li><strong>Tell it the rules.</strong> People write down, step by step, what to do.</li>
+<li><strong>Show it examples.</strong> The computer looks at many of them and works out the rules by itself.</li>
+</ul>
+<p>The picture shows both. A box inside another box is one part of it.</p>
+<figure class="figure">
+<svg viewBox="0 0 520 467" role="img" aria-label="Boxes inside boxes. Artificial intelligence holds rule-based AI and machine learning. Rule-based AI: advice by rules, chess programs, route planners. Machine learning: regression, decision trees, statistics, grouping, and deep learning. Deep learning: neural networks, convolutional networks, recurrent networks, and large models. Large models: language models, visual language models, image generators, speech models.">
+<rect class="region" x="1" y="1" width="518" height="465" rx="12"/>
+<text class="title" x="15" y="24">Artificial intelligence (AI)</text>
+<text class="label" x="505" y="24" text-anchor="end">computers doing clever tasks</text>
+<rect class="region-rules" x="14" y="38" width="492" height="80" rx="12"/>
+<text class="title" x="28" y="61">Rule-based AI</text>
+<text class="label" x="492" y="61" text-anchor="end">people write the rules</text>
+<rect class="chip-box" x="28" y="74" width="147" height="30" rx="6"/>
+<text x="101.5" y="93.5" text-anchor="middle">Advice by rules</text>
+<rect class="chip-box" x="183" y="74" width="154" height="30" rx="6"/>
+<text x="260" y="93.5" text-anchor="middle">Chess programs</text>
+<rect class="chip-box" x="345" y="74" width="147" height="30" rx="6"/>
+<text x="418.5" y="93.5" text-anchor="middle">Route planners</text>
+<rect class="region-learning" x="14" y="130" width="492" height="323" rx="12"/>
+<text class="title" x="28" y="153">Machine learning</text>
+<text class="label" x="492" y="153" text-anchor="end">learns from examples</text>
+<rect class="chip-box" x="28" y="166" width="90" height="30" rx="6"/>
+<text x="73" y="185.5" text-anchor="middle">Regression</text>
+<rect class="chip-box" x="126" y="166" width="117" height="30" rx="6"/>
+<text x="184.5" y="185.5" text-anchor="middle">Decision trees</text>
+<rect class="chip-box" x="251" y="166" width="143" height="30" rx="6"/>
+<text x="322.5" y="185.5" text-anchor="middle">Statistics</text>
+<rect class="chip-box" x="402" y="166" width="90" height="30" rx="6"/>
+<text x="447" y="185.5" text-anchor="middle">Grouping</text>
+<rect class="region-deep" x="28" y="210" width="464" height="229" rx="12"/>
+<text class="title" x="42" y="233">Deep learning</text>
+<text class="label" x="478" y="233" text-anchor="end">learns in many layers</text>
+<rect class="chip-box" x="42" y="246" width="153" height="30" rx="6"/>
+<text x="118.5" y="265.5" text-anchor="middle">Neural networks (NN)</text>
+<rect class="chip-box" x="203" y="246" width="147" height="30" rx="6"/>
+<text x="276.5" y="265.5" text-anchor="middle">Convolutional (CNN)</text>
+<rect class="chip-box" x="358" y="246" width="120" height="30" rx="6"/>
+<text x="418" y="265.5" text-anchor="middle">Recurrent (RNN)</text>
+<rect class="region-large" x="42" y="290" width="436" height="135" rx="12"/>
+<text class="title" x="56" y="313">Large models</text>
+<text class="label" x="464" y="313" text-anchor="end">learned from huge amounts of data</text>
+<rect class="chip-box" x="56" y="325" width="200" height="41" rx="6"/>
+<text x="156" y="342" text-anchor="middle">Language models (LLM)</text>
+<text class="label" x="156" y="358" text-anchor="middle">read and write text</text>
+<rect class="chip-box" x="264" y="325" width="200" height="41" rx="6"/>
+<text x="364" y="342" text-anchor="middle">Visual language (VLM)</text>
+<text class="label" x="364" y="358" text-anchor="middle">understand pictures and text</text>
+<rect class="chip-box" x="56" y="372" width="200" height="41" rx="6"/>
+<text x="156" y="389" text-anchor="middle">Image generators</text>
+<text class="label" x="156" y="405" text-anchor="middle">draw what a text describes</text>
+<rect class="chip-box" x="264" y="372" width="200" height="41" rx="6"/>
+<text x="364" y="389" text-anchor="middle">Speech models</text>
+<text class="label" x="364" y="405" text-anchor="middle">listen and speak</text>
+</svg>
+<figcaption>AI is the biggest box. Machine learning is one part of AI, deep learning is one part of machine learning, and chat programs belong to the box in the middle. The white boxes are examples; there are many more.</figcaption>
+</figure>
+<h2 class="h6" id="rule-based">AI that follows rules</h2>
+<p>This is the older way. People who know the task write the rules, and the computer follows them.</p>
+<ul>
+<li><strong>Advice by rules</strong> (also called an expert system): a program asks questions and follows "if this, then that". If the lamp is off and the plug is in, then change the bulb.</li>
+<li><strong>Chess programs:</strong> the computer tries many moves ahead and picks the best one. In 1997 the computer Deep Blue beat the world champion, Garry Kasparov, this way.</li>
+<li><strong>Route planners:</strong> a map program compares roads to find the shortest way home.</li>
+</ul>
+<p>
+This works well when we know the rules. Often we do not. How do you know that a picture shows a
+cat? You see it at once, but try to write it down as rules: pointed ears? Some dogs have them.
+Whiskers? You may not see them in the picture.
+</p>
+<h2 class="h6" id="machine-learning">AI that learns from examples</h2>
+<p>
+This is <strong>machine learning</strong>. You do not explain what a cat is. You show the
+computer many pictures, and say which ones have a cat. It finds out by itself what to look for,
+much as a child does.
+</p>
+<p>There are many ways to learn. Some are simple, quick, and used every day:</p>
+<ul>
+<li><strong>Regression</strong> guesses a number. It looks at flats that were sold, and guesses the price of yours from its size.</li>
+<li><strong>Decision trees</strong> ask one question after another, like a guessing game. Is it raining? Is it cold? Then take a coat. The computer learns which questions are worth asking.</li>
+<li><strong>Statistics</strong> means counting. If an email says "you have won", and most emails with those words were junk, then this one is probably junk too.</li>
+<li><strong>Grouping</strong> (also called clustering) puts similar things together. A shop can find customers who buy the same kinds of things.</li>
+</ul>
+<h2 class="h6" id="deep-learning">Deep learning</h2>
+<p>
+<strong>Deep learning</strong> is one kind of machine learning. It uses a
+<strong>neural network</strong>: a lot of very small calculations, joined together in layers. The
+idea came from the cells of the brain, but a neural network is only arithmetic.
+</p>
+<p>
+Each layer passes what it found on to the next one. In a photo, the first layers may find lines,
+the next ones find shapes such as an ear or an eye, and the last ones find the cat. "Deep" means
+that there are many layers.
+</p>
+<p>There are different networks for different jobs:</p>
+<ul>
+<li><strong>Neural networks</strong> (NN) of the simplest kind work with lists of numbers. You build one in <a class="link" href="#/learn/neural-networks">Neural networks</a>.</li>
+<li><strong>Convolutional networks</strong> (CNN) are made for pictures. They look at a picture one small piece at a time. See <a class="link" href="#/learn/images">Images</a>.</li>
+<li><strong>Recurrent networks</strong> (RNN) are made for things that come in order, such as words or sounds. They read one after another and remember what came before. See <a class="link" href="#/learn/sequences">Sequences</a>.</li>
+<li><strong>Transformers</strong> look at all the words at once, and find out which ones belong together. Most chat programs use them. See <a class="link" href="#/learn/attention">Attention and Transformers</a>.</li>
+</ul>
+<h2 class="h6" id="large-models">Large models</h2>
+<p>
+A <strong>model</strong> is what you have when the learning is done: the finished AI, ready to
+use. Large models are very big neural networks that learned from huge amounts of text, pictures
+or sound. When people talk about AI today, they often mean these.
+</p>
+<ul>
+<li><strong>Large language models</strong> (LLM) work with text. They learned to guess the next word, again and again. That is how they write, answer questions and translate. Chat programs are built on them.</li>
+<li><strong>Visual language models</strong> (VLM) understand pictures as well as text. You can show one a photo and ask what is in it.</li>
+<li><strong>Image generators</strong> draw a picture from your words, such as "a cat on the moon".</li>
+<li><strong>Speech models</strong> write down what you say, or read a text aloud.</li>
+</ul>
+<p>
+Large models can be wrong, and still sound sure. Check what they tell you when it matters.
+</p>
+<h2 class="h6" id="which">Which one is best?</h2>
+<p>None of them is best for everything. It depends on what you want to do:</p>
+<ul>
+<li><strong>You know the rules:</strong> write them down. You do not need learning.</li>
+<li><strong>You have a table of numbers:</strong> try something simple first, such as regression or a decision tree.</li>
+<li><strong>You have many pictures, sounds or texts:</strong> use deep learning.</li>
+<li><strong>You want to talk with it, or give it many different tasks:</strong> use a large model that somebody has already made.</li>
+</ul>
+<p>These lessons are about machine learning, and most of all about deep learning.</p>
+<div class="in-short">
+<p><strong>In short</strong></p>
+<ul>
+<li>AI is a computer doing something that seems to need a clever mind.</li>
+<li>It can follow rules that people wrote, or learn from examples.</li>
+<li>Learning from examples is called machine learning.</li>
+<li>Deep learning is machine learning with neural networks of many layers.</li>
+<li>Chat programs and image generators are very large neural networks.</li>
+</ul>
+</div>
+<p>
+Next: <a class="link" href="#/learn/where-to-start">Where to start</a>, which helps you choose
+how to go on.
+</p>

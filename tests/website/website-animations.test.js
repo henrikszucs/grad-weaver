@@ -4,12 +4,12 @@
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { test } from "node:test";
 import { ANIMATIONS } from "../../docs/website/js/animations/index.js";
 
 const LESSONS = join(resolve(import.meta.dirname, "..", ".."), "docs", "website", "pages", "learn");
-const pages = new Map(readdirSync(LESSONS).map((file) => [file, readFileSync(join(LESSONS, file), "utf8")]));
+const pages = new Map(readdirSync(LESSONS, { "recursive": true }).filter((file) => file.endsWith(".html")).map((file) => [file.split(sep).join("/"), readFileSync(join(LESSONS, file), "utf8")]));
 const load = async (name) => (await ANIMATIONS[name]()).default;
 
 test("every animation has its figure in a lesson, described and empty until it is drawn", () => {
@@ -64,7 +64,18 @@ test("the animations show their lessons' numbers", async () => {
     const scores = await at("softmax", 0.6);
     ["2.0", "0.659", "0.242", "0.099"].forEach((shown) => assert.ok(scores.includes(shown), shown));
     assert.match(await at("convolution", 1), /−4 \| 10 \| −4 \| −4 \| 10 \| −4 \| −7 \| 11 \| −4/);
-    assert.ok(pages.get("generative-models.html").includes("0.722 at step 250, 0.279 at step 500"));
+    assert.ok(pages.get("diffusion.html").includes("0.722 at step 250, 0.279 at step 500"));
     assert.match(await at("noise", 250 / 999), /Step 250: 0\.722 of the picture/);
     assert.match(await at("noise", 500 / 999), /Step 500: 0\.279 of the picture/);
+    assert.ok(pages.get("cleaning-data.html").includes("clean rows: 1, 3, 5, 7"));
+    assert.match(await at("cleaning", 1), /4 of 8 rows are left/);
+    assert.ok(pages.get("exploring-data.html").includes("average 274, middle 207.5"));
+    assert.match(await at("average", 1), /The average is 274, .* stays at 207\.5\./);
+    assert.ok(pages.get("network-from-scratch.html").includes("1 and 0: 1.00 (should be 1)"));
+    assert.match(await at("scratch", 1), /1 and 0: 1\.00, should be 1 .*After round 1000: all four/);
+    assert.match(pages.get("validation.html"), /  1   0\.000            0\.144\n  3   0\.050            0\.106/);
+    assert.match(await at("neighbours", 0), /seen points 0\.000, on new points 0\.144/);
+    assert.match(await at("neighbours", 2 / 47), /seen points 0\.050, on new points 0\.106/);
+    assert.ok(pages.get("reviews/words.html").includes("2 3 4 5 0 0"));
+    assert.match(await at("tokens", 1), /the \| 2 \| music \| 3 \| was \| 4 \| weak \| 5/);
 });

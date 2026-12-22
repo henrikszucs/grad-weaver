@@ -1,0 +1,102 @@
+<h1 class="h4">Look for patterns</h1>
+<p class="lead">
+    What makes a flat expensive? Two small charts answer that, and they tell us what the model
+    needs to know.
+</p>
+
+<h2 class="h6" id="program">The program</h2>
+<p>
+    The upper part makes and cleans the file, as in the first session. The numbered part asks two
+    questions.
+</p>
+<pre><code class="language-js" data-run>// Random numbers that are the same on every run.
+function randomFrom(seed) {
+    return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    };
+}
+const random = randomFrom(1);
+
+// The file: 300 flats, made by the program, with the problems that real files have.
+function makeFile() {
+    const rows = ["id,size,district,price"];
+    for (let id = 1; id &lt;= 300; id++) {
+        const size = Math.round(25 + random() * 95);
+        const district = ["centre", "park", "station"][Math.floor(random() * 3)];
+        const price = Math.round(30 + size * { "centre": 5, "park": 4, "station": 3 }[district] + (random() - 0.5) * 40);
+        const row = `${id},${id % 29 === 0 ? "" : size},${district},${id % 41 === 0 ? price * 100 : price}`;
+        rows.push(row, ...(id % 37 === 0 ? [row] : []));
+    }
+    return rows.join("\n");
+}
+
+// Read the file, and keep the rows that can be trusted (session 1).
+const seen = new Set();
+const flats = makeFile().split("\n").slice(1)
+    .map((line) =&gt; line.split(","))
+    .map(([id, size, district, price]) =&gt; ({ id, "size": Number(size), district, "price": Number(price) }))
+    .filter((flat) =&gt; flat.size &gt;= 10 &amp;&amp; flat.price &lt;= 2000 &amp;&amp; !seen.has(flat.id) &amp;&amp; seen.add(flat.id));
+
+const average = (values) =&gt; values.reduce((sum, value) =&gt; sum + value, 0) / values.length;
+
+// 1. Does the price grow with the size? The average price of small, middle and large flats.
+for (const [name, from, to] of [["small ", 25, 55], ["middle", 55, 90], ["large ", 90, 121]]) {
+    const prices = flats.filter((flat) =&gt; flat.size &gt;= from &amp;&amp; flat.size &lt; to).map((flat) =&gt; flat.price);
+    const price = average(prices);
+    console.log(`${name} ${"█".repeat(Math.round(price / 20))} ${price.toFixed(0)}`);
+}
+
+// 2. Does the district matter? Compare the price of one square metre, so that size plays no part.
+for (const district of ["centre", "park", "station"]) {
+    const prices = flats.filter((flat) =&gt; flat.district === district).map((flat) =&gt; flat.price / flat.size);
+    console.log(`${district.padEnd(7)} ${average(prices).toFixed(2)} per square metre`);
+}</code></pre>
+<pre class="output"><code>small  ██████████ 193
+middle ████████████████ 326
+large  ███████████████████████ 467
+centre  5.49 per square metre
+park    4.45 per square metre
+station 3.48 per square metre</code></pre>
+
+<h2 class="h6" id="what-happened">What the numbers say</h2>
+<ol>
+    <li>
+        <strong>Size matters.</strong> Large flats cost more than twice as much as small ones.
+    </li>
+    <li>
+        <strong>The district matters too.</strong> A square metre costs 5.49 in the centre, but
+        only 3.48 near the station.
+    </li>
+</ol>
+<p>
+    Why the price <strong>per square metre</strong> in the second question? Suppose that the flats
+    near the station were all large. Then their average price would be high, and the station would
+    look expensive. Dividing by the size makes the comparison fair.
+</p>
+<p>
+    Now we know what to give the model: the size and the district. The number of the flat says
+    nothing about its price, so we leave it out.
+</p>
+
+<div class="try-it">
+    <p><strong>Try it</strong></p>
+    <ul>
+        <li>Count the flats in each district. Is one of them rare?</li>
+        <li>Look at the small flats only: is the centre still the most expensive?</li>
+    </ul>
+</div>
+
+<div class="in-short">
+    <p><strong>In short</strong></p>
+    <ul>
+        <li>Ask one question at a time, and answer it with a few averages.</li>
+        <li>Compare fairly: the price per square metre, not the whole price.</li>
+        <li>Size and district both matter, so the model gets both.</li>
+    </ul>
+</div>
+<p>
+    Next: <a class="link" href="#/learn/flat-prices/train">Train and guess</a>.
+</p>

@@ -1,0 +1,152 @@
+<h1 class="h4">Study the mistakes</h1>
+<p class="lead">
+"98 % right" sounds finished. But what happens with pictures of another kind? In this session
+the shapes are turned, and the network gets into trouble.
+</p>
+<h2 class="h6" id="table">A table of mistakes</h2>
+<p>
+To see <em>what</em> it gets wrong, count the answers in a table. Each row is the true shape, and each
+column is what the network said. This is called a <strong>confusion matrix</strong>. The right
+answers are on the line from the upper left to the lower right.
+</p>
+<h2 class="h6" id="program">The program</h2>
+<p>
+It trains two networks. The first one sees only upright shapes. The second one also sees turned
+ones. Both are tested on the same 300 turned shapes. This takes a few seconds.
+</p>
+<pre><code class="language-js" data-run>import gw from "gradweaver";
+
+// Random numbers that are the same on every run.
+function randomFrom(seed) {
+    return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    };
+}
+const random = randomFrom(1);
+
+const SIZE = 16;
+const SHAPES = ["circle", "square", "triangle"];
+
+// Is the place (x, y) inside the shape? The middle of the shape is (0, 0), its size is 1.
+const INSIDE = {
+    "circle": (x, y) =&gt; x * x + y * y &lt;= 1,
+    "square": (x, y) =&gt; Math.abs(x) &lt;= 0.85 &amp;&amp; Math.abs(y) &lt;= 0.85,
+    "triangle": (x, y) =&gt; y &lt;= 0.8 &amp;&amp; y &gt;= 2 * Math.abs(x) - 1
+};
+
+// A picture: SIZE x SIZE numbers, from 0 (dark) to about 1 (bright), with the shape somewhere on it.
+function draw(shape, turned = 0) {
+    const radius = 3 + random() * 3;
+    const [middleX, middleY] = [6 + random() * 3, 6 + random() * 3];
+    const angle = (random() * 2 - 1) * turned;
+    return Float32Array.from({ "length": SIZE * SIZE }, (_, i) =&gt; {
+        const [x, y] = [(i % SIZE - middleX) / radius, (Math.floor(i / SIZE) - middleY) / radius];
+        const inside = INSIDE[shape](x * Math.cos(angle) + y * Math.sin(angle), y * Math.cos(angle) - x * Math.sin(angle));
+        return (inside ? 0.7 : 0) + random() * 0.3;
+    });
+}
+
+function datasetOf(pictures) {
+    const dataset = new gw.data.Dataset(async ({ pixels, shape }) =&gt; ({
+        "x": new gw.data.Tensor(pixels, [SIZE, SIZE, 1]),
+        "y": new gw.data.Tensor(new Int32Array([SHAPES.indexOf(shape)]), [])
+    }), { "batch": 32, "shuffle": true, "seed": 1 });
+    dataset.add(...pictures);
+    return dataset;
+}
+const make = (count, turned) =&gt; Array.from({ "length": count }, (_, i) =&gt; {
+    const shape = SHAPES[i % 3];
+    return { "pixels": draw(shape, turned), shape };
+});
+
+// Two convolutions look for edges and corners; pooling makes the picture smaller in between.
+async function createModel() {
+    const input = new gw.layers.Input({ "shape": [SIZE, SIZE, 1] });
+    const edges = new gw.layers.Conv2D({ "filters": 8, "kernelSize": 3, "activation": "relu" }).connect(input);
+    const smaller = new gw.layers.MaxPooling2D({ "poolSize": 2 }).connect(edges);
+    const corners = new gw.layers.Conv2D({ "filters": 16, "kernelSize": 3, "activation": "relu" }).connect(smaller);
+    const list = new gw.layers.Flatten().connect(new gw.layers.MaxPooling2D({ "poolSize": 2 }).connect(corners));
+    const scores = new gw.layers.Dense({ "units": SHAPES.length }).connect(list);
+    return gw.model.create({
+        "inputs": [input],
+        "outputs": [scores],
+        "losses": [new gw.losses.SparseSoftmaxCrossEntropy()],
+        "metrics": [new gw.metrics.SparseCategoricalAccuracy()],
+        "optimizer": new gw.optimizers.Adam({ "learningRate": 0.005 })
+    });
+}
+
+// Counts what the model says for each shape: a row is the true shape, a column the answer.
+async function study(model, pictures) {
+    using x = new gw.data.Tensor(Float32Array.from(pictures.flatMap(({ pixels }) =&gt; [...pixels])), [pictures.length, SIZE, SIZE, 1]);
+    using y = await model.predict(x);
+    const scores = await y.data();
+    const table = SHAPES.map(() =&gt; SHAPES.map(() =&gt; 0));
+    pictures.forEach(({ shape }, i) =&gt; {
+        const own = [...scores.slice(i * 3, i * 3 + 3)];
+        table[SHAPES.indexOf(shape)][own.indexOf(Math.max(...own))]++;
+    });
+    console.log("          " + SHAPES.map((shape) =&gt; shape.padStart(9)).join(""));
+    table.forEach((row, i) =&gt; console.log(SHAPES[i].padEnd(10) + row.map((count) =&gt; String(count).padStart(9)).join("")));
+}
+
+// The test: 300 pictures whose shapes are turned, up to half a circle either way.
+const turned = make(300, Math.PI);
+
+for (const [name, angle] of [["trained on upright shapes", 0], ["trained on turned shapes", Math.PI]]) {
+    const model = await createModel();
+    await model.fit(datasetOf(make(900, angle)), { "epochs": 12 });
+    console.log(name);
+    await study(model, turned);
+    await model.dispose();
+}</code></pre>
+<pre class="output"><code>trained on upright shapes
+             circle   square triangle
+circle           96        4        0
+square           77       23        0
+triangle         29       42       29
+trained on turned shapes
+             circle   square triangle
+circle           84       14        2
+square            6       81       13
+triangle          0        2       98</code></pre>
+<h2 class="h6" id="what-happened">What the tables say</h2>
+<ul>
+<li>
+<strong>Trained on upright shapes:</strong> circles are fine, 96 of 100. A turned circle
+looks like any other circle. But 77 of 100 turned squares are called circles, and only 29
+triangles are found. This network never learned what a turned square looks like.
+</li>
+<li>
+<strong>Trained on turned shapes:</strong> now 81 squares and 98 triangles are right.
+Circles fell a little, to 84, because a turned square and a circle look alike when they are
+only a few pixels large.
+</li>
+</ul>
+<p>
+The network did not become smarter. It got better examples. Changing your pictures in ways that
+do not change the answer is called <strong>data augmentation</strong>, and nearly every network
+for photos is trained with it: photos are mirrored, cut, turned and made darker.
+</p>
+<div class="try-it">
+<p><strong>Try it</strong></p>
+<ul>
+<li>Train the second network with 3,000 pictures instead of 900. Which mistakes are left?</li>
+<li>Turn the shapes only a little: use <code>0.5</code> instead of <code>Math.PI</code> in both places.</li>
+</ul>
+</div>
+<div class="in-short">
+<p><strong>In short</strong></p>
+<ul>
+<li>A single number hides the mistakes; a table shows them.</li>
+<li>A network only knows the kinds of pictures it has seen.</li>
+<li>Data augmentation makes more kinds of pictures from the ones you have.</li>
+</ul>
+</div>
+<p>
+Next: <a class="link" href="#/learn/sequences">Sequences: text and time</a>, where the data is
+words instead of pixels.
+</p>

@@ -46,6 +46,25 @@
     inset: 3rem 0.5rem auto auto;
 }
 
+/* The bar under a program that runs it in the page: a button, and how it went. */
+.run-bar {
+    align-items: center;
+    gap: 0.75rem;
+    margin-block: 0.75rem 1rem;
+}
+
+.run-bar > * {
+    margin: 0;
+}
+
+.output .out-warn {
+    color: var(--tertiary);
+}
+
+.output .out-error {
+    color: var(--error);
+}
+
 :not(pre) > code {
     padding: 0.0625rem 0.3rem;
     border-radius: 0.25rem;

@@ -1,21 +1,23 @@
 <h1 class="h4">Data as numbers</h1>
 <p class="lead">
-    A model computes with numbers and nothing else, so everything it learns from has to become
-    numbers first: tables, pictures, text, categories. This lesson shows how, in the form a model
-    takes them, the tensor, and why data is split before training.
+    A computer can only calculate with numbers. So tables, pictures and words have to become
+    numbers before a model can learn from them. This lesson shows how.
 </p>
 
 <h2 class="h6" id="numbers">Samples, features and targets</h2>
 <p>
-    The examples a model learns from are its <strong>samples</strong>. Each sample has an input
-    and, in supervised learning, the answer for it, its <strong>target</strong> (for a class, also
-    called its <strong>label</strong>). The input is described by <strong>features</strong>:
-    numbers that each say one thing about the sample. A flat might have three: its area in square
-    metres, its number of rooms and its floor; the target is its rent.
+    Say you want to guess the rent of a flat. You collect some flats as examples. Each example is
+    called a <strong>sample</strong>.
 </p>
 <p>
-    Written as a table, each sample is a row and each feature a column. The features of all rows
-    form the inputs, called <var>x</var>, and the targets form <var>y</var>:
+    What you know about a flat are its <strong>features</strong>: its size, its number of rooms,
+    its floor. Each feature is one number. What you want to guess is the <strong>target</strong>:
+    here, the rent. When the target is a kind of thing, such as "cat" or "dog", it is also called a
+    <strong>label</strong>.
+</p>
+<p>
+    In a table, each sample is a row, and each feature is a column. All features together are
+    called <var>x</var>, and all targets <var>y</var>:
 </p>
 <figure class="figure">
     <svg viewBox="0 0 500 190" role="img" aria-label="A table of three flats with the columns area, rooms, floor and rent. The first three columns are the features x, of shape 3 by 3; the rent column is the target y, of shape 3.">
@@ -68,17 +70,19 @@
     <figcaption>Three flats as a table: the first three columns are the features, the last is the target. Each row is one sample.</figcaption>
 </figure>
 <p>
-    Which features to use is a choice, and an important one: a model can only learn from what its
-    features say. Rent depends on the neighbourhood too; without a feature for it, no model can
-    learn that part.
+    Choose your features with care, because a model knows only what they say. The rent also depends
+    on the neighbourhood. If no column tells the model about it, the model cannot learn it.
 </p>
 
 <h2 class="h6" id="tensors">Tensors: shape and dtype</h2>
 <p>
-    The numbers go into a model as <strong>tensors</strong>. A tensor is a block of numbers
-    arranged along any number of <strong>axes</strong> (also called dimensions). Its
-    <strong>shape</strong> lists how long each axis is: the table above is a tensor of shape
-    <code>[3, 3]</code>, three rows of three numbers. The number of axes is the tensor's
+    A model takes its numbers in blocks. Such a block is called a <strong>tensor</strong>. A list
+    of numbers is a tensor, and so is a table.
+</p>
+<p>
+    The <strong>shape</strong> of a tensor says how large it is. The table above has three rows of
+    three features, so its shape is <code>[3, 3]</code>. Each direction in which you can count is
+    called an <strong>axis</strong>: a list has one, a table has two. The number of axes is the
     <strong>rank</strong>:
 </p>
 <figure class="figure">
@@ -130,16 +134,16 @@
     <figcaption>A single number, a vector, a matrix, and two matrices stacked: tensors of rank 0, 1, 2 and 3. The shape has one length per axis.</figcaption>
 </figure>
 <p>
-    A tensor keeps its values in one long list, the first row first, and the shape says how to
-    read them. In GradWeaver you give both, the values and then the shape; the table's features
-    are:
+    A tensor keeps its numbers in one long list, the first row first. The shape says where each row
+    ends. In GradWeaver you give both, first the numbers and then the shape:
 </p>
 <pre><code class="language-js">new gw.data.Tensor([52, 2, 3, 78, 3, 1, 35, 1, 5], [3, 3])</code></pre>
 <p>
-    The number of values must be the product of the lengths, here 3 · 3 = 9.
+    The two must fit together: 3 rows of 3 columns need 3 · 3 = 9 numbers.
 </p>
 <p>
-    Every value of a tensor has the same number type, its <strong>dtype</strong>. The common ones:
+    All numbers of a tensor are of the same kind. This kind is called its <strong>dtype</strong>,
+    short for "data type". These four are the most common:
 </p>
 <div class="scroll">
     <table class="stripes">
@@ -153,36 +157,46 @@
     </table>
 </div>
 <p>
-    GradWeaver takes the dtype from a typed array (a <code>Uint8Array</code> gives
-    <code>uint8</code>, an <code>Int32Array</code> gives <code>int32</code>), makes a plain array
-    <code>float32</code>, and takes a <code>dtype</code> option for anything else. It has narrower
-    dtypes too, which make a trained model smaller; the
-    <a class="link" href="#/docs/data/tensors">Tensors and datasets</a> page lists them.
+    Most of the time you do not have to choose. A plain list becomes <code>float32</code>, and a
+    typed array such as <code>Uint8Array</code> keeps its own kind. The page
+    <a class="link" href="#/docs/data/tensors">Tensors and datasets</a> lists all dtypes, also the
+    small ones that make a finished model smaller.
 </p>
 
 <h2 class="h6" id="batch">The batch dimension</h2>
 <p>
-    A model works on many samples at once. Their tensors are stacked along a new first axis, the
-    <strong>batch dimension</strong>: one flat is <code>[3]</code>, three numbers; a batch of 32
-    flats is <code>[32, 3]</code>. The table above, <code>[3, 3]</code>, is a batch of three. A
-    batch of ten grey pictures of 28 × 28 pixels is <code>[10, 28, 28, 1]</code>.
+    A model works on many samples at once, because that is faster. Such a group is called a
+    <strong>batch</strong>. The samples are stacked, and the tensor gets one more axis at the
+    front, the <strong>batch dimension</strong>:
 </p>
+<ul>
+    <li>
+        one flat: <code>[3]</code>, three numbers;
+    </li>
+    <li>
+        32 flats: <code>[32, 3]</code>;
+    </li>
+    <li>
+        ten grey pictures of 28 × 28 pixels: <code>[10, 28, 28, 1]</code>.
+    </li>
+</ul>
 <p>
-    In GradWeaver, a sample is described without the batch dimension: a model's input says the
-    shape of one sample, and a dataset's loader makes one sample at a time. The dataset stacks
-    samples into batches for training, and <code>predict()</code> takes its inputs as a batch,
-    even a batch of one. Where a layer's option names an axis, the batch dimension counts as
-    axis 0.
+    When you describe a sample to GradWeaver, leave the batch dimension out. The dataset does the
+    stacking for you. Only <code>predict()</code> wants a batch from you, even if it holds just one
+    sample. If an option asks for an axis, the batch dimension is axis 0.
 </p>
 
 <h2 class="h6" id="kinds">Pictures, text and categories</h2>
 <h3 class="h6 small">Pictures</h3>
 <p>
-    A picture is a grid of pixels, and each pixel has one number per <strong>channel</strong>: one
-    for grey pictures, three (red, green, blue) for colour. A picture is then a tensor of shape
-    <code>[height, width, channels]</code>: <code>[28, 28, 1]</code> for a small grey digit,
-    <code>[224, 224, 3]</code> for a colour photo. Each value is a brightness from 0 to 255, so
-    pictures are often stored as <code>uint8</code>, and divided by 255 before the model sees them.
+    A picture is a grid of small squares, the <strong>pixels</strong>. A grey picture has one
+    number for each pixel: how bright it is, from 0 to 255. A colour picture has three: how much
+    red, green and blue. These are its <strong>channels</strong>.
+</p>
+<p>
+    The shape is <code>[height, width, channels]</code>. A small grey digit is <code>[28, 28,
+    1]</code>, and a colour photo may be <code>[224, 224, 3]</code>. Before a model sees the
+    pixels, they are usually divided by 255, so that they run from 0 to 1.
 </p>
 <figure class="figure">
     <svg viewBox="0 0 480 215" role="img" aria-label="A picture of 5 by 5 pixels showing a 7, and the same picture as 25 numbers from 0 to 255">
@@ -275,92 +289,105 @@
 <p class="note">
     <i>info</i>
     <span>
-        GradWeaver puts the channels last, <code>[height, width, channels]</code>, as Keras and
-        TensorFlow do. PyTorch puts them first: <code>[channels, height, width]</code>.
+        GradWeaver puts the channels last, as Keras and TensorFlow do. PyTorch puts them first:
+        <code>[channels, height, width]</code>.
     </span>
 </p>
 <h3 class="h6 small">Text</h3>
 <p>
-    Text is cut into <strong>tokens</strong>: words, parts of words, or single letters. Each
-    distinct token gets a number, its id, from a list called the <strong>vocabulary</strong>, and a
-    text becomes a list of ids, an <code>int32</code> tensor of shape <code>[tokens]</code>. With
-    letters as tokens and the alphabet as the vocabulary, "data" becomes 3, 0, 19, 0. An id is only
-    a name, not an amount: the model turns each one into a list of numbers that it learns (an
-    embedding, in the lesson on <a class="link" href="#/learn/sequences">sequences</a>).
+    Text is cut into small pieces, called <strong>tokens</strong>: words, parts of words, or single
+    letters. A list of all known tokens, the <strong>vocabulary</strong>, gives each one a number,
+    its id. The text then becomes a list of ids. If the tokens are the letters of the alphabet,
+    counted from 0, the word "data" becomes 3, 0, 19, 0.
+</p>
+<p>
+    An id is only a name. A token with a larger id is not "more" than another one. The lesson on
+    <a class="link" href="#/learn/sequences">sequences</a> shows how a model learns what each token
+    means.
 </p>
 <h3 class="h6 small">Categories</h3>
 <p>
-    A category, such as a kind of animal, gets a number per class: cat 0, dog 1, bird 2. As a
-    target, the class number is often enough. As a feature, it would mislead: the model would take
-    bird (2) as twice dog (1), and dog as lying between cat and bird. So a category is written
-    <strong>one-hot</strong>: a vector with one place per class, 1 at the sample's class and 0
-    elsewhere. Dog becomes [0, 1, 0]. Targets can take either form; the lesson on
-    <a class="link" href="#/learn/classification">classification</a> uses both.
+    A category, such as a kind of animal, gets a number too: cat 0, dog 1, bird 2. As a target,
+    that is often enough.
+</p>
+<p>
+    As a feature, it would mislead the model. It would think that a bird is twice a dog. So the
+    category gets one place for each possible answer, with a 1 at the right one and 0 at the
+    others. A dog becomes [0, 1, 0]. This is called <strong>one-hot</strong>. The lesson on
+    <a class="link" href="#/learn/classification">classification</a> uses both ways.
 </p>
 <h3 class="h6 small">Measurements</h3>
 <p>
-    Measurements are numbers already: a temperature, a price, a distance. Measurements taken over
-    time, such as a sensor read once a second, become a tensor of shape
-    <code>[steps, features]</code>: one row per moment.
+    Temperatures, prices and distances are numbers already. If you measure again and again, such as
+    once every second, you get one row for each moment. The shape is then <code>[steps,
+    features]</code>.
 </p>
 
 <h2 class="h6" id="scaling">Scaling features</h2>
 <p>
-    Features come in different ranges: a flat's area runs from 30 to 120, its floor from 0 to 7. A
-    model starts with weights of about the same size for every input, so a feature with large
-    values first dominates its sums, and the steps of training that suit one feature are too
-    large or too small for another: training is slower, or fails. The cure is to bring the
-    features to similar ranges before training. Two ways are common:
+    The size of a flat runs from 30 to 120, but its floor only from 0 to 7. That is a problem. The
+    feature with the large numbers drowns out the other one, and training becomes slow or fails.
+</p>
+<p>
+    So you bring all features to about the same range before training. There are two common ways:
 </p>
 <ul>
     <li>
-        <strong>Standardize</strong>: subtract the feature's mean, and divide by its spread, the
-        standard deviation (the square root of the mean squared distance from the mean). The
-        feature then has a mean of 0 and a spread of 1, and most values lie between −2 and 2:
-        <p class="formula"><var>x</var><sub>scaled</sub> = (<var>x</var> − mean) / spread</p>
+        <strong>Standardize.</strong> Take away the average, then divide by the spread. The spread
+        (its full name is standard deviation) says how far the values usually are from the average.
+        After this, the average is 0, and most values lie between −2 and 2.
     </li>
     <li>
-        <strong>Divide by the largest value</strong>, for features with a fixed range: pixels by
-        255, the floor by 7. They then run from 0 to 1.
+        <strong>Divide by the largest value.</strong> This works when the range is fixed: pixels by
+        255, the floor by 7. The values then run from 0 to 1.
     </li>
 </ul>
+<p class="formula"><var>x</var><sub>scaled</sub> = (<var>x</var> − mean) / spread</p>
 <p>
-    Large targets are scaled too (rents in thousands), and the model's answers are scaled back.
-    The mean and spread come from the training data alone (see the next section), and the same
-    numbers then scale every other sample, new ones included: a model trained on scaled inputs
-    has to be given scaled inputs. The program below takes them from all its flats, to stay short.
+    Large targets are scaled too, for example rents in thousands. The model's answers are then
+    scaled back.
+</p>
+<p>
+    Two rules keep you out of trouble. Take the average and the spread from the training data only
+    (the next section says what that is). And scale every new input with the same two numbers. The
+    short program below skips the first rule and uses all its flats.
 </p>
 
 <h2 class="h6" id="splitting">Training, validation and test sets</h2>
 <p>
-    A model is meant for inputs it has not seen. Its loss on the samples it trained on does not
-    tell how it will do on those: a large model can learn its samples by heart, answers included,
-    and still fail on the next one. So before training, the data is split in three:
+    Think of a student who gets the exam questions the day before. A good mark then says little
+    about what the student understands. It is the same with a model: it can learn its examples by
+    heart, and still fail on the next one.
+</p>
+<p>
+    So you split the data into three parts before training:
 </p>
 <ul>
-    <li><strong>The training set</strong>, most of the data, which the model learns from.</li>
     <li>
-        <strong>The validation set</strong>, which the model never learns from, measured during
-        training. You use it to choose: the learning rate, the size of the network, when to stop.
+        <strong>The training set</strong> is most of the data. The model learns from it.
     </li>
     <li>
-        <strong>The test set</strong>, kept apart until the end and measured once. Since your
-        choices were made on the validation set, they may suit it by chance; the test set has not
-        been used for anything, so its result is the honest estimate for new data.
+        <strong>The validation set</strong> is for checking during training. The model never learns
+        from it. You use it to make choices, such as how large the model should be and when to
+        stop.
+    </li>
+    <li>
+        <strong>The test set</strong> stays locked away until the end. You use it once. It tells
+        you honestly how well the model does on new data.
     </li>
 </ul>
 <p>
-    Common shares are 60 to 80 % for training and the rest split between the other two. The split
-    is random, so that each set looks like the whole, unless the order matters: to predict the
-    future from the past, the test set should be the latest data. The lesson on
-    <a class="link" href="#/learn/generalization">overfitting and generalization</a> shows what a
-    validation set reveals.
+    Often 60 to 80 % of the data goes to training, and the other two share the rest. Split at
+    random, so that the three parts look alike. There is one exception: if you want to predict the
+    future, test on the newest data. The lesson on
+    <a class="link" href="#/learn/generalization">overfitting</a> shows what a validation set can
+    tell you.
 </p>
 
 <h2 class="h6" id="program">The program</h2>
 <p>
-    This program makes the tensors of this lesson, and prints their shapes and dtypes. Then it
-    makes 100 flats, scales their features, puts them in a dataset and splits it.
+    This program makes the tensors of this lesson and prints their shapes and dtypes. Then it makes
+    100 flats, scales their features and splits them.
 </p>
 <pre><code class="language-js" data-run>import gw from "gradweaver";
 
@@ -449,44 +476,41 @@ dataset: 100 samples
 training 60, validation 20, test 20</code></pre>
 <ol>
     <li>
-        <strong>The tensors.</strong> The table's nine values become a <code>[3, 3]</code> tensor
-        of <code>float32</code>, from a plain array. The picture is a <code>Uint8Array</code>, so
-        its dtype is <code>uint8</code>; its shape has the channel last. The class number is a
-        single number, a tensor of rank 0 with the shape <code>[]</code>. <code>data()</code>
-        reads a tensor's values back; it returns a Promise, since a tensor may be on a GPU.
+        <strong>The tensors.</strong> Nine numbers become a <code>[3, 3]</code> tensor. The picture
+        has the dtype <code>uint8</code>, and its channel comes last. A single number has the empty
+        shape <code>[]</code>. <code>data()</code> reads the numbers back. You wait for it with
+        <code>await</code>, because the tensor may be on a graphics card.
     </li>
     <li>
-        <strong>The scaling.</strong> The areas run from about 31 to 119; standardized, from −1.675
-        to 1.582.
+        <strong>The scaling.</strong> The sizes run from about 31 to 119. After scaling, they run
+        from −1.675 to 1.582.
     </li>
     <li>
-        <strong>The dataset.</strong> A <code>gw.data.Dataset</code> keeps one entry per sample,
-        here the flat's numbers, and a function, the loader, that makes the sample's tensors from
-        an entry when they are needed: <code>x</code>, the input, and <code>y</code>, the target,
-        each without the batch dimension. Its <code>batch</code> option says how many samples go
-        into one batch. <code>add()</code> adds entries, and <code>size</code> counts them.
+        <strong>The dataset.</strong> A <code>gw.data.Dataset</code> keeps a list of entries, here
+        the flats. You also give it a small function that turns an entry into a sample:
+        <code>x</code>, the input, and <code>y</code>, the target. <code>batch</code> says how many
+        samples go into one batch.
     </li>
     <li>
-        <strong>The split.</strong> <code>split(0.2)</code> moves a random fifth of the entries into
-        a new dataset and returns it: 20 for testing. Splitting the remaining 80 by 0.25 gives 20
-        for validation and leaves 60 for training. The dataset's <code>seed</code> decides which
-        entries move, the same ones on every run.
+        <strong>The split.</strong> <code>split(0.2)</code> moves a random fifth of the flats into
+        a new dataset: 20 for testing. Then a quarter of the other 80 goes to validation, and 60
+        are left for training. Thanks to the <code>seed</code>, every run picks the same flats.
     </li>
 </ol>
 
 <div class="in-short">
     <p><strong>In short</strong></p>
     <ul>
-        <li>A sample is an input, described by features, and its target; a table has one row per sample.</li>
-        <li>A tensor is a block of numbers with a shape (one length per axis) and a dtype (the number type).</li>
-        <li>Samples are stacked into batches along the first axis, the batch dimension.</li>
-        <li>Pictures become <code>[height, width, channels]</code>, text a list of token ids, categories class numbers or one-hot vectors.</li>
-        <li>Features are scaled to similar ranges, with numbers taken from the training data.</li>
-        <li>Data is split into training, validation and test sets, so that the model is measured on samples it did not learn from.</li>
+        <li>A sample is one example. Its features describe it, and its target is the answer.</li>
+        <li>A tensor is a block of numbers with a shape (how large) and a dtype (what kind of numbers).</li>
+        <li>A batch is a group of samples, stacked along the first axis.</li>
+        <li>Pictures become grids of brightness, text a list of token ids, and categories a number or a one-hot list.</li>
+        <li>Features are scaled to about the same range.</li>
+        <li>Data is split into training, validation and test sets, so that you can check the model on samples it has not seen.</li>
     </ul>
 </div>
 <p>
-    Next: <a class="link" href="#/learn/first-model">A first model</a>, which trains on a dataset
-    like this one. The documentation's <a class="link" href="#/docs/data">Tensors and datasets</a>
-    covers every option of tensors and datasets.
+    Next: <a class="link" href="#/learn/getting-data">Getting data</a>: where to find data, and how
+    a file becomes a table. The page <a class="link" href="#/docs/data">Tensors and datasets</a>
+    has every option.
 </p>

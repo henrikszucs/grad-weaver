@@ -1,0 +1,125 @@
+<h1 class="h4">A network from scratch</h1>
+<p class="lead">
+A library does a lot of work for you. This time you do it yourself: a whole neural network in about 50 lines of plain JavaScript, with no library.
+</p>
+<h2 class="h6" id="task">The task</h2>
+<p>
+Two switches, each off (0) or on (1). The answer should be 1 when <strong>exactly one</strong>
+of them is on. It sounds easy, but one neuron alone cannot learn it. Draw the four cases on
+paper: no single straight line puts the two 1s on one side and the two 0s on the other. A
+network with a hidden layer can do it.
+</p>
+<figure class="figure" data-animation="scratch">
+<svg viewBox="0 0 520 245" role="img" aria-label="A map of the network's answers for every pair of inputs, and its answers to the four examples, while it learns"></svg>
+<figcaption>The network of the program below while it learns. The dark part of the map is where it answers 1.</figcaption>
+</figure>
+<h2 class="h6" id="program">The program</h2>
+<pre><code class="language-js" data-run>// Random numbers that are the same on every run.
+function randomFrom(seed) {
+    return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    };
+}
+const random = randomFrom(1);
+
+// The examples: two inputs, and the answer 1 where exactly one of them is 1.
+const EXAMPLES = [[[0, 0], 0], [[0, 1], 1], [[1, 0], 1], [[1, 1], 0]];
+
+// 1. The network: 2 inputs, 4 hidden neurons, 1 output. Every neuron has a weight for each of its
+// inputs and a bias, and all of them start at random.
+const HIDDEN = 4;
+const start = () =&gt; random() * 2 - 1;
+const hidden = Array.from({ "length": HIDDEN }, () =&gt; ({ "weights": [start(), start()], "bias": start() }));
+const output = { "weights": Array.from({ "length": HIDDEN }, start), "bias": start() };
+
+// 2. A neuron: each input times its weight, added up, and squeezed between -1 and 1.
+const sum = (neuron, inputs) =&gt; neuron.weights.reduce((total, weight, i) =&gt; total + weight * inputs[i], neuron.bias);
+function answer(inputs) {
+    const middle = hidden.map((neuron) =&gt; Math.tanh(sum(neuron, inputs)));
+    return { middle, "result": sum(output, middle) };
+}
+
+// 3. Learning from one example: how wrong is the answer, and which weight had what part in it?
+// Then every weight moves a little against its part.
+const RATE = 0.1;
+function learn(inputs, target) {
+    const { middle, result } = answer(inputs);
+    const error = result - target;
+    hidden.forEach((neuron, i) =&gt; {
+        // The neuron's part: the error, times its weight in the output, times the slope of tanh.
+        const part = error * output.weights[i] * (1 - middle[i] ** 2);
+        neuron.weights = neuron.weights.map((weight, j) =&gt; weight - RATE * part * inputs[j]);
+        neuron.bias -= RATE * part;
+    });
+    output.weights = output.weights.map((weight, i) =&gt; weight - RATE * error * middle[i]);
+    output.bias -= RATE * error;
+    return error ** 2;
+}
+
+// 4. Go through the examples again and again.
+for (let round = 1; round &lt;= 1000; round++) {
+    const loss = EXAMPLES.reduce((total, [inputs, target]) =&gt; total + learn(inputs, target), 0) / EXAMPLES.length;
+    if ([1, 10, 100, 1000].includes(round)) {
+        console.log(`round ${round}: loss ${loss.toFixed(4)}`);
+    }
+}
+for (const [inputs, target] of EXAMPLES) {
+    console.log(`${inputs.join(" and ")}: ${Math.abs(answer(inputs).result).toFixed(2)} (should be ${target})`);
+}</code></pre>
+<pre class="output"><code>round 1: loss 0.9324
+round 10: loss 0.3101
+round 100: loss 0.0083
+round 1000: loss 0.0000
+0 and 0: 0.00 (should be 0)
+0 and 1: 1.00 (should be 1)
+1 and 0: 1.00 (should be 1)
+1 and 1: 0.00 (should be 0)</code></pre>
+<h2 class="h6" id="what-happened">How it works</h2>
+<ol>
+<li>
+<strong>The network.</strong> Each neuron is a few numbers: a weight for each input, and a
+bias. At the start they are random, so the answers are nonsense.
+</li>
+<li>
+<strong>The answer.</strong> A neuron multiplies, adds up, and squeezes the sum with
+<code>tanh</code>, which keeps it between −1 and 1. The four hidden neurons feed the output
+neuron.
+</li>
+<li>
+<strong>Learning.</strong> This is the heart of it. The error is the answer minus the right
+answer. Then we go <strong>backwards</strong>: how big was the part of each hidden neuron
+in this error? A neuron with a large weight in the output had a large part. Each weight
+moves a little against its part. This is called <strong>backpropagation</strong>, and the
+largest networks in the world learn the same way.
+</li>
+<li>
+<strong>Again and again.</strong> After 100 rounds the loss is 0.0083, and after 1,000 it
+is nearly 0.
+</li>
+</ol>
+<p>
+The library does exactly this, for networks with millions of weights, and much faster.
+</p>
+<div class="try-it">
+<p><strong>Try it</strong></p>
+<ul>
+<li>Give the network only 2 hidden neurons (<code>HIDDEN = 2</code>). Does it still learn?</li>
+<li>Set <code>RATE</code> to 0.01, then to 1. What happens to the loss?</li>
+<li>Change the task: answer 1 when <em>at least one</em> switch is on.</li>
+</ul>
+</div>
+<div class="in-short">
+<p><strong>In short</strong></p>
+<ul>
+<li>A neuron multiplies, adds, and squeezes.</li>
+<li>Backpropagation gives each weight its part of the error, from the end to the start.</li>
+<li>Every weight then moves a little against its part, and this is repeated many times.</li>
+</ul>
+</div>
+<p>
+Next: <a class="link" href="#/learn/classification">Classification</a>, networks that choose
+one of several answers.
+</p>

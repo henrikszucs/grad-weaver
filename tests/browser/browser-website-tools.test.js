@@ -1,9 +1,9 @@
 // The built website's demos and tools as a reader uses them, in a browser of each engine
 // (Chromium, Firefox, WebKit; each skipped without its browser): a demo asks before it loads
-// anything, and frees its resource when its page is left; the speed demo times GradWeaver without
-// fetching the other libraries from their CDN; the code playground runs its examples,
-// a lesson's program, an error with its line, and Stop. Run alone, nothing is built: it tests
-// dist/website/ as it is, or skips.
+// anything, and frees its resource when its page is left; the digits demo reads a digit drawn on
+// its pad; the speed demo times GradWeaver without fetching the other libraries from their CDN;
+// the code playground runs its examples, a lesson's program, an error with its line, and Stop.
+// Run alone, nothing is built: it tests dist/website/ as it is, or skips.
 
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
@@ -41,7 +41,7 @@ const go = (page, hash) => page.evaluate((hash) => {
 }, hash);
 
 for (const engine of ENGINES) {
-    test(`a demo asks before it loads, and frees its resource when left, in ${engine}`, { skip }, (context) => onSite(context, engine, async (page, base) => {
+    test(`a demo asks before it loads, reads a drawn digit, and frees its resource when left, in ${engine}`, { skip }, (context) => onSite(context, engine, async (page, base) => {
         const fetched = [];
         page.on("request", (request) => fetched.push(new URL(request.url()).pathname));
         const heavy = () => fetched.filter((path) => path.endsWith("/gradweaver.mjs") || path.startsWith("/demos/"));
@@ -55,6 +55,15 @@ for (const engine of ENGINES) {
         await page.waitForFunction(() => /right on/.test(document.querySelector(".tool-body").textContent), null, { "timeout": 60000 });
         assert.ok(heavy().some((path) => path.startsWith("/demos/models/")), "the demo loads its network once asked to");
         assert.equal(await resources(), 1, "the demo runs on a resource");
+
+        // A digit drawn on the pad is read: a stroke down its middle, and the network's chances.
+        await page.locator(".demo-pad").scrollIntoViewIfNeeded();
+        const pad = await page.locator(".demo-pad").boundingBox();
+        await page.mouse.move(pad.x + pad.width / 2, pad.y + pad.height * 0.2);
+        await page.mouse.down();
+        await page.mouse.move(pad.x + pad.width / 2, pad.y + pad.height * 0.8, { "steps": 8 });
+        await page.mouse.up();
+        await page.waitForFunction(() => document.querySelector("[data-bars] li.best") !== null, null, { "timeout": 10000 });
 
         await go(page, "#/docs/getting-started");
         await page.waitForFunction(async (url) => (await import(url)).default.backend.listResources().length === 0, `${base}lib/gradweaver.mjs`, { "timeout": 10000 });
@@ -71,6 +80,46 @@ for (const engine of ENGINES) {
 }
 
 for (const engine of ENGINES) {
+    test(`the line demo and the network builder train as one watches in ${engine}`, { skip }, (context) => onSite(context, engine, async (page, base) => {
+        const text = (key) => page.textContent(`[data-${key}]`);
+        const noted = (words) => page.waitForFunction((words) => document.querySelector("[data-note]")?.textContent.includes(words), words, { "timeout": 60000 });
+        const epochs = (count) => page.waitForFunction((count) => Number(document.querySelector("[data-numbers] b")?.textContent) >= count, count, { "timeout": 60000 });
+
+        // The line arrives at the best one; a click adds a point, and another takes it away.
+        await page.goto(`${base}#/demos/line`);
+        await page.click(".gate-front [data-load]");
+        await noted("starts anywhere");
+        const dots = page.locator(".live-plot .dot");
+        const count = await dots.count();
+        await page.locator(".live-plot").click({ "position": { "x": 40, "y": 40 } });
+        assert.equal(await dots.count(), count + 1);
+        await page.locator(".live-plot").click({ "position": { "x": 40, "y": 40 } });
+        assert.equal(await dots.count(), count);
+        await page.click("[data-play]");
+        await noted("has arrived");
+
+        // The builder: a network of the reader's own layers learns the circle.
+        await go(page, "#/demos/network");
+        await page.click(".gate-front [data-load]");
+        await noted("random");
+        assert.equal(await page.locator(".net-node:not(.net-input)").count(), 6, "4 neurons and 2");
+        await page.click("[data-more=\"1\"]");
+        await page.waitForFunction(() => document.querySelectorAll(".net-node:not(.net-input)").length === 7);
+        assert.equal(await page.locator(".net-edges > path").count(), 2 * 4 + 4 * 3 + 3);
+        await page.selectOption("[data-optimizer]", "adam", { "force": true });
+        await page.selectOption("[data-speed]", "0");
+        await page.click("[data-play]");
+        await epochs(150);
+        await page.click("[data-play]");
+        assert.ok(Number(/Right on (\d+) %/.exec(await text("numbers"))[1]) >= 90, await text("numbers"));
+        await page.hover("[data-node=\"1:0\"]");
+        assert.match(await text("note"), /^Neuron 1 of layer 1\. Its weights: x: /);
+        await page.hover(".net-map");
+        assert.match(await text("note"), /the network says (blue|orange)/);
+    }));
+}
+
+for (const engine of ENGINES) {
     test(`the code playground runs programs in ${engine}`, { skip }, (context) => onSite(context, engine, async (page, base) => {
         const status = () => page.textContent("[data-status]");
         const output = () => page.textContent("[data-output]");
@@ -81,8 +130,15 @@ for (const engine of ENGINES) {
             await ended();
         };
 
-        // A lesson's program, opened from its page, prints what the lesson shows.
+        // A lesson's program run in its place prints what stood there, and says that it is done.
         await page.goto(`${base}#/learn/first-model`);
+        const own = () => page.locator(".run-bar + .code-block.output code").first().textContent();
+        const printed = await own();
+        await page.locator(".run-bar button").first().click();
+        await page.waitForFunction(() => /Done in|Stopped/.test(document.querySelector(".run-bar span[aria-live]").textContent), null, { "timeout": 120000 });
+        assert.equal((await own()).trim(), printed.trim(), "the output in the lesson");
+
+        // The program, opened from its page, prints what the lesson shows.
         const link = page.locator(".code-block .playground").first();
         const shown = await link.evaluate((element) => {
             let next = element.closest(".code-block").nextElementSibling;

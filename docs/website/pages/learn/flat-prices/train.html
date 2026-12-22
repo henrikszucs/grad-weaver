@@ -1,0 +1,144 @@
+<h1 class="h4">Train and guess</h1>
+<p class="lead">
+    Now a small neural network learns the price from the size and the district. Then you ask it
+    about a flat of your own.
+</p>
+
+<h2 class="h6" id="program">The program</h2>
+<p>
+    It keeps 60 flats apart for the test, trains on the others, and compares the network with the
+    simplest guess there is: always the average.
+</p>
+<pre><code class="language-js" data-run>import gw from "gradweaver";
+
+// Random numbers that are the same on every run.
+function randomFrom(seed) {
+    return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    };
+}
+const random = randomFrom(1);
+
+// The file: 300 flats, made by the program, with the problems that real files have.
+function makeFile() {
+    const rows = ["id,size,district,price"];
+    for (let id = 1; id &lt;= 300; id++) {
+        const size = Math.round(25 + random() * 95);
+        const district = ["centre", "park", "station"][Math.floor(random() * 3)];
+        const price = Math.round(30 + size * { "centre": 5, "park": 4, "station": 3 }[district] + (random() - 0.5) * 40);
+        const row = `${id},${id % 29 === 0 ? "" : size},${district},${id % 41 === 0 ? price * 100 : price}`;
+        rows.push(row, ...(id % 37 === 0 ? [row] : []));
+    }
+    return rows.join("\n");
+}
+
+// Read the file, and keep the rows that can be trusted (session 1).
+const seen = new Set();
+const flats = makeFile().split("\n").slice(1)
+    .map((line) =&gt; line.split(","))
+    .map(([id, size, district, price]) =&gt; ({ id, "size": Number(size), district, "price": Number(price) }))
+    .filter((flat) =&gt; flat.size &gt;= 10 &amp;&amp; flat.price &lt;= 2000 &amp;&amp; !seen.has(flat.id) &amp;&amp; seen.add(flat.id));
+
+// 1. Every flat as four numbers near 0 to 1: its size, and a 1 for its district.
+const DISTRICTS = ["centre", "park", "station"];
+const numbersOf = ({ size, district }) =&gt; [size / 100, ...DISTRICTS.map((each) =&gt; (each === district ? 1 : 0))];
+function datasetOf(list) {
+    const dataset = new gw.data.Dataset(async (flat) =&gt; ({
+        "x": new gw.data.Tensor(new Float32Array(numbersOf(flat)), [4]),
+        "y": new gw.data.Tensor(new Float32Array([flat.price / 100]), [1])
+    }), { "batch": 16, "shuffle": true, "seed": 1 });
+    dataset.add(...list);
+    return dataset;
+}
+// The last 60 flats are kept apart, to test the model on flats it has never seen.
+const training = flats.slice(0, -60);
+const testing = flats.slice(-60);
+
+// 2. A small network: 4 numbers in, 16 neurons, 1 number out.
+const input = new gw.layers.Input({ "shape": [4] });
+const hidden = new gw.layers.Dense({ "units": 16, "activation": "relu" }).connect(input);
+const output = new gw.layers.Dense({ "units": 1 }).connect(hidden);
+const model = await gw.model.create({
+    "inputs": [input],
+    "outputs": [output],
+    "losses": [new gw.losses.MeanSquaredError()],
+    "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 })
+});
+await model.fit(datasetOf(training), { "epochs": 60 });
+
+// 3. How far off is it on the flats kept apart? And how far off is always guessing the average?
+async function guess(list) {
+    using x = new gw.data.Tensor(new Float32Array(list.flatMap(numbersOf)), [list.length, 4]);
+    using y = await model.predict(x);
+    return Array.from(await y.data(), (value) =&gt; value * 100);
+}
+const error = (guesses) =&gt; guesses.reduce((sum, value, i) =&gt; sum + Math.abs(value - testing[i].price), 0) / testing.length;
+const average = training.reduce((sum, flat) =&gt; sum + flat.price, 0) / training.length;
+console.log(`always the average: off by ${error(testing.map(() =&gt; average)).toFixed(0)} thousand`);
+console.log(`the network:        off by ${error(await guess(testing)).toFixed(0)} thousand`);
+
+// 4. Ask it about flats of your own.
+const mine = DISTRICTS.map((district) =&gt; ({ "size": 60, district }));
+const prices = await guess(mine);
+mine.forEach((flat, i) =&gt; console.log(`60 m², ${flat.district}: ${prices[i].toFixed(0)} thousand`));
+await model.dispose();</code></pre>
+<pre class="output"><code>always the average: off by 116 thousand
+the network:        off by 10 thousand
+60 m², centre: 333 thousand
+60 m², park: 263 thousand
+60 m², station: 203 thousand</code></pre>
+
+<h2 class="h6" id="what-happened">What happened</h2>
+<ol>
+    <li>
+        <strong>Numbers for the network.</strong> A network needs numbers, and "park" is not a
+        number. So each district gets a place of its own: 1 for yes, 0 for no. The size is divided
+        by 100, so that all inputs are of similar size.
+    </li>
+    <li>
+        <strong>The network.</strong> Four numbers go in, 16 neurons look at them, and one number
+        comes out: the price. How this works inside is the topic of the <a class="link"
+        href="#/learn/basics">Basics</a>.
+    </li>
+    <li>
+        <strong>The test.</strong> Always guessing the average is off by 116 thousand. The network
+        is off by 10. That is almost as good as possible: the program that made the prices moved
+        each one up or down by up to 20, which is 10 on average, and nobody can guess that.
+    </li>
+    <li>
+        <strong>Your own flat.</strong> 60 square metres cost most in the centre, as we saw in
+        session 2.
+    </li>
+</ol>
+<p class="note">
+    <i>info</i>
+    <span>
+        The network knows only what was in the file: flats from 25 to 120 square metres. Ask it
+        about 1,000 square metres and it will answer, but the answer means little.
+    </span>
+</p>
+
+<div class="try-it">
+    <p><strong>Try it</strong></p>
+    <ul>
+        <li>Ask for a flat of your own: change <code>"size": 60</code>.</li>
+        <li>Train for 5 rounds instead of 60 (<code>"epochs": 5</code>). How far off is it now?</li>
+        <li>Remove the district from <code>numbersOf</code> and set both places with a 4 to 1. How much worse is it without the district?</li>
+    </ul>
+</div>
+
+<div class="in-short">
+    <p><strong>In short</strong></p>
+    <ul>
+        <li>Words become numbers: a 1 in the place of the right district.</li>
+        <li>A model is only good compared with something: here, the average.</li>
+        <li>Test on flats it has never seen.</li>
+    </ul>
+</div>
+<p>
+    Next: <a class="link" href="#/learn/what-is-machine-learning">What machine learning is</a>, the
+    start of the Basics, where you find out how the network learned this.
+</p>

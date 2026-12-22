@@ -15,5 +15,15 @@ export const ANIMATIONS = {
     "convolution": () => import("./convolution.js"),
     "recurrent": () => import("./recurrent.js"),
     "attention": () => import("./attention.js"),
-    "noise": () => import("./noise.js")
+    "noise": () => import("./noise.js"),
+    "table": () => import("./table.js"),
+    "cleaning": () => import("./cleaning.js"),
+    "average": () => import("./average.js"),
+    "split": () => import("./split.js"),
+    "scratch": () => import("./scratch.js"),
+    "neighbours": () => import("./neighbours.js"),
+    "augment": () => import("./augment.js"),
+    "tokens": () => import("./tokens.js"),
+    "temperature": () => import("./temperature.js"),
+    "ring": () => import("./ring.js")
 };

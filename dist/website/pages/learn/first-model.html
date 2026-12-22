@@ -1,19 +1,21 @@
 <h1 class="h4">A first model: fitting a line</h1>
 <p class="lead">
-The smallest model there is holds two numbers and draws a straight line. This lesson trains
-one with GradWeaver on 100 points, and reads back what it learned.
+The smallest useful model has only two numbers, and draws a straight line. In this lesson you
+train one on 100 points, and look at what it learned.
 </p>
 <h2 class="h6" id="task">The task</h2>
 <p>
-Say you measured something 100 times: a value <var>x</var> you control, and a value
-<var>y</var> that depends on it. The points lie roughly along a line, but not exactly on it:
-every measurement is off a little. You want a rule that gives <var>y</var> for an
-<var>x</var> you have not measured.
+Imagine you measured something 100 times. For example, <var>x</var> is how long a plant got
+light, and <var>y</var> is how much it grew. The points lie roughly on a line, but not exactly.
+No measurement is perfect.
 </p>
 <p>
-Here the points are made up, from the rule <var>y</var> = 2<var>x</var> + 1 with some noise
-added, so we know the answer. The model does not: it sees only the points, and has to find
-the rule from them.
+You want a rule that tells you <var>y</var> for an <var>x</var> you did not measure.
+</p>
+<p>
+Here a program makes the points, from the rule <var>y</var> = 2<var>x</var> + 1. Then it moves
+each one up or down a little. These small random mistakes are called <strong>noise</strong>. So
+we know the right answer, but the model does not. It only sees the points.
 </p>
 <figure class="figure">
 <svg viewBox="0 0 500 300" role="img" aria-label="100 points along a rising line, and the line the model learned through them">
@@ -145,39 +147,59 @@ the rule from them.
 A straight line is a rule with two numbers:
 </p>
 <p class="formula"><var>y</var> = <var>w</var> · <var>x</var> + <var>b</var></p>
+<ul>
+<li>
+<var>w</var> is the <strong>weight</strong>. It says how steep the line is: how much
+<var>y</var> grows when <var>x</var> grows by 1.
+</li>
+<li>
+<var>b</var> is the <strong>bias</strong>. It says how high the line is at <var>x</var> =
+0.
+</li>
+</ul>
 <p>
-<var>w</var>, the <strong>weight</strong>, says how steep the line is: how much
-<var>y</var> grows when <var>x</var> grows by 1. <var>b</var>, the <strong>bias</strong>,
-says where the line crosses <var>x</var> = 0. Together they are the model's
-<strong>parameters</strong>: the numbers it learns. The rule itself, multiply and add, never
-changes.
+These two numbers are the <strong>parameters</strong> of the model. Training changes them. The
+rule itself, "multiply, then add", always stays the same.
 </p>
 <p>
-In GradWeaver this model is one <code>Dense</code> layer with one unit. A <code>Dense</code>
-layer multiplies each of its inputs by a weight and adds a bias: with one input and one output,
-it is exactly <var>w</var> · <var>x</var> + <var>b</var>. Before training, <var>w</var> is a
-small random number and <var>b</var> is 0, so the line is wrong.
+In GradWeaver, this model is a <code>Dense</code> layer with one unit. Before training,
+<var>w</var> is a small random number and <var>b</var> is 0. So the line is wrong at first.
 </p>
 <h2 class="h6" id="loss">Measuring how wrong: the loss</h2>
 <p>
-To improve the line, the model needs a number that says how wrong it is. For each point, take
-the difference between the model's answer and the measured <var>y</var>, the
-<strong>error</strong>, and square it, so that a miss above and a miss below both count, and a
-big miss counts more than two small ones. The mean of these squares over the points is the
+To get better, the model must know how wrong it is. That takes three steps:
+</p>
+<ol>
+<li>
+For each point, take the difference between the model's answer and the true <var>y</var>.
+This is the <strong>error</strong>.
+</li>
+<li>
+Multiply the error by itself (square it). Now it is never negative, and a big mistake
+counts much more than a small one.
+</li>
+<li>
+Take the average over all points.
+</li>
+</ol>
+<p>
+The result is one number, the <strong>loss</strong>. This kind of loss is called the
 <strong>mean squared error</strong>:
 </p>
 <p class="formula">loss = mean of (<var>w</var> · <var>x</var> + <var>b</var> − <var>y</var>)²</p>
 <p>
-For example, with <var>w</var> = 1 and <var>b</var> = 0, the point (<var>x</var> = 2,
-<var>y</var> = 5) gets the answer 2: an error of −3, which squares to 9. The perfect line
-would have a loss of 0; with noisy points no line reaches 0, and the best one has the
-smallest loss there is. <strong>Training means finding the <var>w</var> and <var>b</var>
-with the smallest loss.</strong> The <a class="link" href="#/learn/learning">next lesson</a>
-shows how that search works; here GradWeaver does it for us.
+An example: with <var>w</var> = 1 and <var>b</var> = 0, the model answers 2 for the point
+(<var>x</var> = 2, <var>y</var> = 5). The error is −3, and its square is 9.
 </p>
 <p>
-Play the search, or drag the bar to look at any moment of it. A step moves the line a little,
-and the loss falls with the errors:
+A perfect line would have a loss of 0. Our points have noise, so no line reaches 0. But one
+line has the smallest loss of all. <strong>Training means finding the <var>w</var> and
+<var>b</var> with the smallest loss.</strong> The <a class="link" href="#/learn/learning">next
+lesson</a> shows how that search works. Here GradWeaver does it for us.
+</p>
+<p>
+Play the search, or drag the bar to any moment of it. Each step moves the line a little, and
+the loss gets smaller:
 </p>
 <figure class="figure" data-animation="line">
 <svg viewBox="0 0 500 295" role="img" aria-label="A line turns and rises step by step until it runs through the 100 points, while its errors get shorter"></svg>
@@ -185,8 +207,9 @@ and the loss falls with the errors:
 </figure>
 <h2 class="h6" id="program">The program</h2>
 <p>
-Save this as <code>line.mjs</code> and run it with <code>node line.mjs</code> (after
-<a class="link" href="#/docs/getting-started/install">installing GradWeaver</a>).
+Press <strong>Run</strong> to try it here. You can also save it as <code>line.mjs</code> and
+run it on your computer with <code>node line.mjs</code>, after
+<a class="link" href="#/docs/getting-started/install">installing GradWeaver</a>.
 </p>
 <pre><code class="language-js" data-run>import gw from "gradweaver";
 
@@ -257,72 +280,76 @@ w = 1.985, b = 1.000</code></pre>
 <ol>
 <li>
 <strong>The data.</strong> <code>randomFrom(1)</code> makes random numbers that are the
-same on every run. Each point gets an <var>x</var> from −2 to 2, and a <var>y</var> of
-2<var>x</var> + 1 moved up or down by up to 0.3.
+same on every run. Each <var>x</var> lies between −2 and 2. Each <var>y</var> is
+2<var>x</var> + 1, moved up or down by at most 0.3.
 </li>
 <li>
-<strong>The model.</strong> An <code>Input</code> of one number, connected to a
-<code>Dense</code> layer of one unit. <code>gw.model.create()</code> also takes the loss,
-mean squared error, and the <em>optimizer</em>: the method that changes <var>w</var> and
-<var>b</var> to lower the loss. <code>SGD</code> is the simplest one; its
-<code>learningRate</code> says how big a change it makes at a time.
+<strong>The model.</strong> One number goes in (<code>Input</code>), and one comes out
+(<code>Dense</code>). <code>gw.model.create()</code> also wants the loss and an
+<strong>optimizer</strong>. The optimizer is the part that changes <var>w</var> and
+<var>b</var>. <code>SGD</code> is the simplest one, and its <code>learningRate</code> says
+how big its steps are.
 </li>
 <li>
-<strong>The dataset.</strong> A <code>Dataset</code> keeps a list of what each sample is
-made from (here a point), and a function that turns one into a sample: tensors
-<code>x</code>, the input, and <code>y</code>, the answer the model should give. It hands
-the samples out in shuffled <em>batches</em> of 10.
+<strong>The dataset.</strong> It holds the points, and a small function that turns a point
+into two tensors: <code>x</code>, the input, and <code>y</code>, the right answer. It hands
+them out in groups of 10, called <strong>batches</strong>, in random order.
 </li>
 <li>
-<strong>Training.</strong> <code>fit()</code> goes over the dataset 20 times; each pass is
-an <strong>epoch</strong>. After each batch it changes <var>w</var> and <var>b</var> a
-little, in the direction that lowers the loss. The loss falls from 5.5 in the first epoch
-to about 0.036, and stays there: that is the noise, which no line can remove. (Points moved
-by up to 0.3 either way have a mean squared error of 0.03 around the true line.)
+<strong>Training.</strong> <code>fit()</code> goes through all the points 20 times. One
+time through is called an <strong>epoch</strong>. After each batch it changes <var>w</var>
+and <var>b</var> a little. The loss falls from 5.5 to about 0.036 and stays there. What is
+left is the noise, and no line can remove that.
 </li>
 <li>
-<strong>Reading the line back.</strong> <code>predict()</code> takes a batch of inputs,
-here 0 and 1, so its shape is <code>[2, 1]</code>: 2 samples of 1 number. At
-<var>x</var> = 0 the model answers <var>b</var>; at <var>x</var> = 1, <var>w</var> +
-<var>b</var>. The model found <var>w</var> = 1.985 and <var>b</var> = 1.000, near the 2
-and 1 that made the data, from the points alone.
+<strong>Looking at the line.</strong> <code>predict()</code> asks the model for its answers
+at <var>x</var> = 0 and <var>x</var> = 1. The first answer is <var>b</var>, and the second
+is <var>w</var> + <var>b</var>. The model found <var>w</var> = 1.985 and <var>b</var> =
+1.000. That is very close to the 2 and 1 that made the data.
 </li>
 </ol>
 <div class="try-it">
 <p><strong>Try it</strong></p>
 <ul>
-<li>Set <code>learningRate</code> to 0.005: after 20 epochs the line is not there yet (<var>w</var> = 1.724). At 1, each step overshoots further than the last, and the loss grows to <code>Infinity</code>.</li>
-<li>Make the noise ten times larger (<code>* 6</code>): the loss stays above 3, and <var>w</var> ends further from 2 (1.851).</li>
-<li>Make 10 points instead of 100: an epoch is then one batch, so 20 epochs change the line only 20 times, and <var>w</var> reaches 1.280. With 200 epochs it reaches 1.978.</li>
+<li>Set <code>learningRate</code> to 0.005. The steps are now too small: after 20 epochs, <var>w</var> is only 1.724. Set it to 1, and each step jumps too far. The loss grows without end, to <code>Infinity</code>.</li>
+<li>Make the noise ten times larger (<code>* 6</code>). The loss stays above 3, and <var>w</var> ends further from 2, at 1.851.</li>
+<li>Use 10 points instead of 100. Now an epoch is only one batch, so the line changes only 20 times, and <var>w</var> gets to 1.280. With 200 epochs it gets to 1.978.</li>
 </ul>
 </div>
 <h2 class="h6" id="words">The words</h2>
-<p>This lesson used most of the words the next ones build on:</p>
+<p>
+You will meet these words in every lesson:
+</p>
 <div class="scroll">
 <table class="stripes">
 <tbody>
-<tr><td><strong>Model</strong></td><td>A rule with parameters: here <var>w</var> · <var>x</var> + <var>b</var>.</td></tr>
-<tr><td><strong>Parameters, weights</strong></td><td>The numbers a model learns: <var>w</var> and <var>b</var>. "Weights" often means all of them, biases included.</td></tr>
-<tr><td><strong>Sample</strong></td><td>One example: an input, and the answer for it (the <em>target</em> or <em>label</em>).</td></tr>
-<tr><td><strong>Loss</strong></td><td>One number that says how wrong the model is on some samples; training makes it smaller.</td></tr>
-<tr><td><strong>Optimizer</strong></td><td>The method that changes the parameters to lower the loss.</td></tr>
-<tr><td><strong>Batch, epoch</strong></td><td>The samples used for one change, and one pass over all of them.</td></tr>
-<tr><td><strong>Prediction</strong></td><td>The model's answer for an input, after training.</td></tr>
+<tr><td><strong>Model</strong></td><td>A rule with numbers that can change. Here: <var>w</var> · <var>x</var> + <var>b</var>.</td></tr>
+<tr><td><strong>Parameters, weights</strong></td><td>The numbers a model learns. People often say "weights" for all of them.</td></tr>
+<tr><td><strong>Sample</strong></td><td>One example: an input, and the right answer for it (the <strong>target</strong>).</td></tr>
+<tr><td><strong>Loss</strong></td><td>One number that says how wrong the model is. Training makes it smaller.</td></tr>
+<tr><td><strong>Optimizer</strong></td><td>The part that changes the parameters.</td></tr>
+<tr><td><strong>Batch</strong></td><td>The group of samples used for one change.</td></tr>
+<tr><td><strong>Epoch</strong></td><td>One time through all the samples.</td></tr>
+<tr><td><strong>Prediction</strong></td><td>The model's answer for an input.</td></tr>
 </tbody>
 </table>
 </div>
 <div class="in-short">
 <p><strong>In short</strong></p>
 <ul>
-<li>A model is a rule with parameters; a straight line has two, a weight and a bias.</li>
-<li>The loss measures how wrong the parameters are; mean squared error averages the squared misses.</li>
-<li>Training changes the parameters, a batch at a time, until the loss is as small as it gets.</li>
-<li>The model found the rule that made the data, close enough, from noisy examples alone.</li>
+<li>A model is a rule with parameters. A straight line has two: a weight and a bias.</li>
+<li>The loss says how wrong the model is.</li>
+<li>Training changes the parameters, batch after batch, until the loss stops getting smaller.</li>
+<li>The model found the rule behind the points, although every point was a little off.</li>
 </ul>
 </div>
 <p>
-Next: <a class="link" href="#/learn/learning">How a model learns</a>, what <code>fit()</code>
-did to <var>w</var> and <var>b</var>, written out by hand. In the documentation:
+To place your own points and watch the line find its way, open the demo
+<a class="link" href="#/demos/line">Draw a line through points</a>.
+</p>
+<p>
+Next: <a class="link" href="#/learn/learning">How a model learns</a>, where you write by hand
+what <code>fit()</code> did here. More details are in
 <a class="link" href="#/docs/models">Models and training</a> and
 <a class="link" href="#/docs/data">Tensors and datasets</a>.
 </p>

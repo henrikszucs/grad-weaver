@@ -26,15 +26,18 @@ export async function releaseLibrary() {
     }
 }
 
-/** Resolves to { gw, resource, backend }; the first call loads the library (about 0.8 MB). */
-export function library() {
+/**
+ * Resolves to { gw, resource, backend }; the first call loads the library (about 0.8 MB). A demo
+ * whose network is small asks for "wasm", the CPU, which is quicker there than any GPU.
+ */
+export function library(wanted = "auto") {
     if (!open) {
         return Promise.reject(new Error("The demo was closed."));
     }
     ready ??= (async () => {
         const { "default": gw } = await import("../../lib/gradweaver.mjs");
         // "auto": WebGPU where the browser has it, else WebGL, else the CPU in WebAssembly.
-        const resource = await gw.backend.addResource({ "backend": "auto" });
+        const resource = await gw.backend.addResource({ "backend": wanted });
         const backend = gw.backend.listResources().find((info) => info.id === resource)?.backend ?? "wasm";
         return { gw, resource, backend };
     })();

@@ -1,0 +1,118 @@
+<h1 class="h4">Looking at data</h1>
+<p class="lead">
+Look at your data before you train anything. A few numbers and one simple chart show what is in
+it, and often they show a mistake too.
+</p>
+<h2 class="h6" id="average">The average and the middle</h2>
+<p>
+The <strong>average</strong> is the sum of all values, divided by how many there are. The
+<strong>middle value</strong> (also called the median) is the one in the middle when you put
+them in order: half are smaller, half are larger. Most of the time the two are close. Play the
+animation to see when they are not.
+</p>
+<figure class="figure" data-animation="average">
+<svg viewBox="0 0 520 154" role="img" aria-label="Ten prices as dots on a line; one of them grows, and the average moves with it while the middle value stays"></svg>
+<figcaption>One very expensive flat pulls the average up. The middle value does not move.</figcaption>
+</figure>
+<p>
+So when the average and the middle are far apart, look for a few very large or very small
+values.
+</p>
+<h2 class="h6" id="program">The program</h2>
+<p>
+It looks at ten flats in three ways: with single numbers, with a chart, and by comparing two
+columns.
+</p>
+<pre><code class="language-js" data-run>// Ten flats: the size in square metres, and the price in thousands.
+const sizes = [30, 38, 42, 45, 50, 55, 60, 68, 75, 90];
+const prices = [130, 150, 175, 170, 200, 215, 240, 260, 300, 900];
+
+const average = (values) =&gt; values.reduce((sum, value) =&gt; sum + value, 0) / values.length;
+const middle = (values) =&gt; {
+    const sorted = [...values].sort((a, b) =&gt; a - b);
+    const half = sorted.length / 2;
+    return sorted.length % 2 === 1 ? sorted[Math.floor(half)] : (sorted[half - 1] + sorted[half]) / 2;
+};
+
+// 1. The numbers that describe a column.
+console.log(`prices from ${Math.min(...prices)} to ${Math.max(...prices)}`);
+console.log(`average ${average(prices)}, middle ${middle(prices)}`);
+
+// 2. A chart: how many flats have a price in each range.
+for (let from = 100; from &lt; 1000; from += 100) {
+    const count = prices.filter((price) =&gt; price &gt;= from &amp;&amp; price &lt; from + 100).length;
+    console.log(`${from}-${from + 99} |${"█".repeat(count)}`);
+}
+
+// 3. Do two columns move together? 1: always, 0: not at all, -1: one rises when the other falls.
+function correlation(a, b) {
+    const [meanA, meanB] = [average(a), average(b)];
+    const together = average(a.map((value, i) =&gt; (value - meanA) * (b[i] - meanB)));
+    const spread = (values, mean) =&gt; Math.sqrt(average(values.map((value) =&gt; (value - mean) ** 2)));
+    return together / (spread(a, meanA) * spread(b, meanB));
+}
+console.log(`size and price: ${correlation(sizes, prices).toFixed(2)}`);
+console.log(`without the last flat: ${correlation(sizes.slice(0, -1), prices.slice(0, -1)).toFixed(2)}`);</code></pre>
+<pre class="output"><code>prices from 130 to 900
+average 274, middle 207.5
+100-199 |████
+200-299 |████
+300-399 |█
+400-499 |
+500-599 |
+600-699 |
+700-799 |
+800-899 |
+900-999 |█
+size and price: 0.82
+without the last flat: 0.99</code></pre>
+<ol>
+<li>
+<strong>The numbers.</strong> The average is 274, but 8 of the 10 flats cost less than
+that. The middle, 207.5, describes these flats better.
+</li>
+<li>
+<strong>The chart.</strong> A bar for each range of prices, as long as the number of flats
+in it. This kind of chart is called a <strong>histogram</strong>. The lonely bar at the
+bottom is worth a look: is it a real price?
+</li>
+<li>
+<strong>Two columns together.</strong> The <strong>correlation</strong> says whether two
+columns move together. 1 means always, 0 means not at all. Size and price have 0.82.
+Without the unusual flat it is 0.99, so one single row changed the answer a lot.
+</li>
+</ol>
+<p class="note">
+<i>info</i>
+<span>
+Moving together does not mean that one causes the other. More ice cream is sold on days
+when more people swim. Ice cream does not make people swim: both come from the sun.
+</span>
+</p>
+<h2 class="h6" id="questions">Questions to ask every time</h2>
+<ul>
+<li>
+How many rows are there? How many of each kind?
+</li>
+<li>
+What are the smallest and the largest values? Are they possible?
+</li>
+<li>
+Is there one kind that is very rare? A model will learn little about it.
+</li>
+<li>
+Which columns have something to do with the answer you want?
+</li>
+</ul>
+<div class="in-short">
+<p><strong>In short</strong></p>
+<ul>
+<li>The average follows extreme values; the middle value does not.</li>
+<li>A histogram shows how the values are spread, and which ones stand alone.</li>
+<li>Correlation says how much two columns move together, not why.</li>
+</ul>
+</div>
+<p>
+Next: <a class="link" href="#/learn/data-habits">Good habits with data</a>, the rules that keep
+your results honest.
+</p>

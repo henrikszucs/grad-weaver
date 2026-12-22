@@ -1,29 +1,32 @@
 <h1 class="h4">What machine learning is</h1>
 <p class="lead">
-    Most programs follow rules that someone wrote. Machine learning is a way to make a program find
-    its rule from examples instead. This lesson says what that means, what it is used for, and
-    names the parts that every later lesson uses.
+    Most programs follow rules that someone wrote. With machine learning, a program finds its rule
+    in examples. This lesson shows what that means, what it is good for, and which parts it is made
+    of.
 </p>
 
 <h2 class="h6" id="rules-or-examples">Rules, or examples</h2>
 <p>
-    A program written by hand applies rules that its author knew. To turn degrees Celsius into
-    degrees Fahrenheit, you write <var>F</var> = 1.8 · <var>C</var> + 32, and the program applies
-    that rule to every temperature it gets. The rule comes first; the data only passes through it.
+    Think of a program that turns degrees Celsius into degrees Fahrenheit. The rule is known:
+    multiply by 1.8, then add 32. You write it into the program, <var>F</var> = 1.8 · <var>C</var>
+    + 32, and the program uses it for every temperature it gets.
 </p>
 <p>
     For many tasks, nobody can write the rule down. Which digit is in a small picture of
     handwriting? Is this email spam? Which word comes next in this sentence? People answer such
-    questions without effort, but cannot say how in rules a program could follow: each rule someone
-    writes misses cases nobody thought of, and the list of exceptions never ends.
+    questions easily, but they cannot say how they do it. Whatever rule they write, there is always
+    a case that it gets wrong.
 </p>
 <p>
-    Machine learning turns the task around. Instead of the rule, you give the computer
-    <strong>examples</strong>: inputs, each with the answer it should give. A training program then
-    searches for a rule that gives those answers. The rule it finds is called a
-    <strong>model</strong>. When the examples are many and varied enough, the model also gives good
-    answers for inputs that were not among them, and that is the point: a rule that only repeated
-    the examples would be of no use.
+    Machine learning turns the task around. You do not give the computer the rule. You give it
+    <strong>examples</strong>: questions together with their right answers. The computer then
+    searches for a rule that gives those answers. This search is called <strong>training</strong>,
+    and the rule it finds is called a <strong>model</strong>.
+</p>
+<p>
+    A good model also answers questions that were not in the examples. That is the point of it: a
+    model that could only repeat its examples would be of no use. For this it needs many examples,
+    and different ones.
 </p>
 <figure class="figure">
     <svg viewBox="0 0 520 230" role="img" aria-label="Two diagrams. Written by hand: rules and data go into a program, which gives answers. Machine learning: data and answers go into training, which gives a rule, the model.">
@@ -60,66 +63,69 @@
     <figcaption>A program written by hand turns data into answers with rules someone wrote. Machine learning starts from data and its answers, and finds the rule.</figcaption>
 </figure>
 <p>
-    Once found, the model is used as a hand-written program is: data goes in, answers come out. The
-    difference is where the rule came from, and that it is never more than an approximation: a
-    model learned from examples can be wrong where a rule written from knowledge would be right.
+    When the training is done, you use the model like any other program: data goes in, answers come
+    out. But remember that its rule is only a good guess. A model can be wrong where a rule written
+    by a person would be right.
 </p>
 
 <h2 class="h6" id="tasks">Kinds of task</h2>
-<p>What the answer is decides the kind of task, and much of how a model is built for it:</p>
+<p>
+    There are three main kinds of task. They differ in what the answer is:
+</p>
 <ul>
     <li>
-        <strong>Regression</strong>: the answer is a number, or several. The rent of a flat from
-        its size and place; tomorrow's temperature from today's weather; degrees Fahrenheit from
-        degrees Celsius.
+        <strong>Regression</strong>: the answer is a number. What is the rent of this flat? How
+        warm will it be tomorrow?
     </li>
     <li>
-        <strong>Classification</strong>: the answer is one of a fixed set of
-        <strong>classes</strong>. Which of the ten digits a picture shows; spam or not spam;
-        which kind of clothing is in a photo. A classifier usually gives a probability for each
-        class, not only its choice.
+        <strong>Classification</strong>: the answer is one of a few fixed choices, called
+        <strong>classes</strong>. Which of the ten digits is this? Is this email spam or not? The
+        model usually also says how sure it is.
     </li>
     <li>
-        <strong>Generation</strong>: the answer is new data of the kind the model learned from. A
-        model that predicts the next word of a text writes a text when its answers are fed back to
-        it, word after word; another one turns random noise into a picture, step by step.
+        <strong>Generation</strong>: the answer is something new, such as a text or a picture. The
+        model builds it in small steps, for example one word after the other.
     </li>
 </ul>
 <p>
-    Some tasks combine them: finding the cars in a photo means saying what each object is (a class)
-    and where it is (numbers for its box).
+    Some tasks mix them. To find the cars in a photo, a model has to say what each thing is (a
+    class) and where it is (numbers).
 </p>
 
 <h2 class="h6" id="supervised">Learning with answers, and without</h2>
 <p>
-    When each example comes with its answer, the learning is <strong>supervised</strong>: the
-    answers, also called <strong>targets</strong> or <strong>labels</strong>, tell the training
-    what is right. Most of these lessons are about supervised learning. Its cost is the answers
-    themselves: someone has to label every picture, every email, every measurement.
+    There are three ways to learn from examples. They differ in where the right answers come from:
 </p>
-<p>
-    <strong>Unsupervised</strong> learning has the inputs alone, and looks for structure in them:
-    groups of customers who buy alike, or a shorter description of each picture from which it can
-    be drawn again. Between the two, <strong>self-supervised</strong> learning takes the answers
-    from the data itself: a model that learns to predict the next word of a text needs no labels,
-    since the next word is in the text already. The large language models are trained this way,
-    on a great deal of text.
-</p>
+<ul>
+    <li>
+        <strong>Supervised</strong> learning: every example comes with its right answer, called its
+        <strong>target</strong> or <strong>label</strong>. Most of these lessons work this way. The
+        hard part is the answers: someone has to write one for every picture or email.
+    </li>
+    <li>
+        <strong>Unsupervised</strong> learning: there are no answers. The computer looks for things
+        that belong together, such as customers who buy alike.
+    </li>
+    <li>
+        <strong>Self-supervised</strong> learning: the answers are already in the data. To learn to
+        guess the next word of a text, a model hides the next word, guesses it, and then looks.
+        Nobody has to write any answers. Large language models learn this way, from a great deal of
+        text.
+    </li>
+</ul>
 
 <h2 class="h6" id="parts">The parts</h2>
 <p>
-    Every lesson uses the same few parts. Here they are in a sentence each;
-    <a class="link" href="#/learn/first-model">lesson 3</a> builds each of them in a working
-    program.
+    Every lesson uses the same few parts. Here is each one in a sentence or two:
 </p>
 <div class="scroll">
     <table class="stripes">
         <tbody>
-            <tr><td><strong>Data</strong></td><td>The examples, as numbers: each <strong>sample</strong> is an input and, in supervised learning, its target.</td></tr>
-            <tr><td><strong>Model</strong></td><td>A rule with numbers in it that can be changed, its <strong>parameters</strong>. You choose the form of the rule (a straight line, a network); training finds the parameters.</td></tr>
-            <tr><td><strong>Loss</strong></td><td>One number that says how wrong the model's answers are on some samples; 0 means no error.</td></tr>
-            <tr><td><strong>Training</strong></td><td>Changing the parameters, in many small steps, so that the loss falls.</td></tr>
-            <tr><td><strong>Prediction</strong></td><td>Using the trained model: an input goes in, its answer comes out.</td></tr>
+            <tr><td><strong>Data</strong></td><td>The examples, as numbers. One example is called a <strong>sample</strong>.</td></tr>
+            <tr><td><strong>Model</strong></td><td>A rule with numbers in it that can change, its <strong>parameters</strong>. You choose the form of the rule, and training finds the numbers.</td></tr>
+            <tr><td><strong>Loss</strong></td><td>One number that says how wrong the model's answers are. 0 means no mistakes at all.</td></tr>
+            <tr><td><strong>Training</strong></td><td>Changing the parameters in many small steps, so that the loss gets smaller.</td></tr>
+            <tr><td><strong>Prediction</strong></td><td>Using the finished model: a question goes in, its answer comes out.</td></tr>
         </tbody>
     </table>
 </div>
@@ -153,11 +159,11 @@
 
 <h2 class="h6" id="first-look">A first look</h2>
 <p>
-    Here is the Celsius example done the other way: the program is not told the rule, only seven
-    temperatures in both scales. Its model is a rule of the form <var>F</var> = <var>w</var> ·
-    <var>C</var> + <var>b</var>, with two parameters, <var>w</var> and <var>b</var>, that start
-    out wrong. Training changes them until the model's answers match the examples, and
-    then the program asks for two temperatures that are not among them.
+    Here is the Celsius example done the other way. Nobody tells the program the rule. It only gets
+    seven temperatures in both scales. Its model has the form <var>F</var> = <var>w</var> ·
+    <var>C</var> + <var>b</var>. The two parameters, <var>w</var> and <var>b</var>, are wrong at
+    first. Training changes them until the answers fit the examples. Then the program asks for two
+    temperatures that were not among them.
 </p>
 <pre><code class="language-js" data-run>import gw from "gradweaver";
 
@@ -192,66 +198,89 @@ await model.dispose();</code></pre>
 <pre class="output"><code>100 °C is 212.0 °F, 37 °C is 98.6 °F
 the rule it found: F = 1.800 · C + 32.000</code></pre>
 <p>
-    It found the rule a person would write, 1.8 and 32, from the examples alone, and gives right
-    answers for temperatures it never saw. The words in the program (<code>Dense</code>,
-    <code>Dataset</code>, <code>fit</code>, an optimizer) are for later:
-    <a class="link" href="#/learn/first-model">lesson 3</a> goes through a program of the same
-    shape line by line. The next lesson comes first, since a model can only learn from numbers.
+    It found the rule a person would write, 1.8 and 32, from the examples alone. Its answers are
+    right for temperatures it never saw. You do not have to understand the program yet: the next
+    lesson, <a class="link" href="#/learn/first-model">A first model</a>, goes through one like it
+    step by step.
 </p>
 <p class="note">
     <i>info</i>
     <span>
-        For a rule that is known exactly, as this one is, a program written by hand is the better
-        choice: it is exact, and needs no training. The example is here because the right answer is
-        known, so you can see that the model found it.
+        When a rule is known exactly, as here, it is better to write it by hand. It is exact, and
+        needs no training. We use this example because you know the right answer, so you can see
+        that the model found it.
     </span>
 </p>
 
 <h2 class="h6" id="networks">Neural networks</h2>
 <p>
-    The model above is about the simplest there is: two parameters and a straight line. A
+    The model above is about the simplest there is: a straight line with two parameters. A
     <strong>neural network</strong> is a model built from many small units, called
-    <strong>neurons</strong>, arranged in <strong>layers</strong>. Each neuron multiplies its
-    inputs by its own weights, adds them up, and passes the sum through a simple function; the
-    outputs of one layer are the inputs of the next. One neuron does very little, but a network of many,
-    with up to billions of parameters in the largest, can take on very complicated rules: reading handwriting, translating text, making pictures. Networks of many layers are
-    called <strong>deep</strong>, and learning with them <strong>deep learning</strong>. They learn
-    the same way as the line above, with more parameters; GradWeaver is a library for building and
-    training them, and <a class="link" href="#/learn/neural-networks">lesson 5</a> builds the
-    first one.
+    <strong>neurons</strong>, which stand in <strong>layers</strong>. A neuron does very little. It
+    multiplies each of its inputs by a number, adds the results up, and passes the sum through a
+    simple function. What one layer gives is what the next layer gets.
+</p>
+<p>
+    Many neurons together can learn very complicated rules: reading handwriting, translating text,
+    making pictures. The largest networks have billions of parameters. A network with many layers
+    is called <strong>deep</strong>, and that is where the name <strong>deep learning</strong>
+    comes from. It still learns the way the line above did, only with more parameters.
+</p>
+<p>
+    GradWeaver is a library for building and training such networks. You build your first one in
+    <a class="link" href="#/learn/neural-networks">Neural networks</a>.
 </p>
 
 <h2 class="h6" id="when">Where it is used, and where it is not</h2>
 <p>
-    Machine learning is used where examples are plentiful and the rule is hard to write: reading
-    text and numbers from pictures, recognising speech, translating, recommending films and
-    products, spotting unusual payments, forecasting demand, finding patterns in medical images,
-    and writing text and drawing pictures on request.
+    Machine learning is a good choice when you have many examples and the rule is hard to write:
 </p>
-<p>A rule written by hand is the better choice when:</p>
 <ul>
-    <li>the rule is known and exact: taxes, unit conversions, sorting, checking a password;</li>
-    <li>every answer must be right, or you must be able to say why an answer was given;</li>
-    <li>there are few examples, or they do not cover the cases that will come up.</li>
+    <li>
+        reading handwriting, understanding speech, translating;
+    </li>
+    <li>
+        recommending films, or finding unusual payments;
+    </li>
+    <li>
+        helping doctors to look at medical pictures;
+    </li>
+    <li>
+        writing texts and drawing pictures.
+    </li>
 </ul>
 <p>
-    A model also learns whatever is in its examples, mistakes and gaps included: one trained on
-    photos taken in daylight may fail at night, and one trained on past decisions repeats their
-    unfairness. Its answers are only as good as its data.
+    A rule written by hand is the better choice when:
+</p>
+<ul>
+    <li>
+        the rule is known and exact, as for taxes or for sorting a list;
+    </li>
+    <li>
+        every answer must be right, or you must be able to explain it;
+    </li>
+    <li>
+        you have only a few examples.
+    </li>
+</ul>
+<p>
+    A model also learns the mistakes in its examples. If all its photos were taken by day, it may
+    fail at night. If people decided unfairly in the past, it repeats what they did. A model is
+    only as good as its data.
 </p>
 
 <div class="in-short">
     <p><strong>In short</strong></p>
     <ul>
-        <li>A program written by hand applies a rule someone knew; machine learning finds a rule, the model, from examples of inputs and answers.</li>
-        <li>Regression answers with numbers, classification with a class, generation with new data.</li>
-        <li>Supervised learning has an answer for every example; unsupervised learning has none, and self-supervised learning takes them from the data.</li>
-        <li>A model has parameters; training changes them to lower the loss; the trained model predicts.</li>
+        <li>Most programs follow a rule that a person wrote. Machine learning finds a rule, the model, in examples.</li>
+        <li>Regression answers with a number, classification with a class, and generation with something new.</li>
+        <li>In supervised learning every example has an answer. In unsupervised learning none has, and in self-supervised learning the answers are already in the data.</li>
+        <li>Training changes the parameters of a model so that the loss gets smaller.</li>
         <li>A neural network is a model of many neurons in layers.</li>
     </ul>
 </div>
 <p>
-    Next: <a class="link" href="#/learn/data">Data as numbers</a>, how pictures, text and tables
-    become the numbers a model learns from. To try GradWeaver now, see
+    Next: <a class="link" href="#/learn/first-model">A first model</a>, a program like the one
+    above, explained step by step. To try GradWeaver now, see
     <a class="link" href="#/docs/getting-started">Getting started</a>.
 </p>

@@ -1,4 +1,4 @@
-import{h as m,P as g}from"./app.js";var e=`// Random numbers from a seed: the same seed gives the same numbers.
+import{h as m,r as g,P as h}from"./app.js";var e=`// Random numbers from a seed: the same seed gives the same numbers.
 function randomFrom(seed) {
     return () => {
         seed = (seed + 0x6d2b79f5) | 0;
@@ -7,7 +7,7 @@ function randomFrom(seed) {
         return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
 }
-const random = randomFrom(1);`;let h=[{title:"A first model: a line through points",code:`import gw from "gradweaver";
+const random = randomFrom(1);`;let y=[{title:"A first model: a line through points",code:`import gw from "gradweaver";
 
 ${e}
 
@@ -179,12 +179,12 @@ await model.fit(windows, {
 const written = await model.generate(Array.from("twinkle", (c) => numberOf[c]), { "length": 80, "temperature": 0.5, "seed": 1 });
 console.log("twinkle" + written.map((token) => characters[token]).join(""));
 await model.dispose();
-`}],y="gradweaver-playground-code",f=new URL("lib/gradweaver.mjs",document.baseURI).href,b=new URL("./playground-worker.js",import.meta.url),v=`<div class="playground">
+`}],f="gradweaver-playground-code",b=`<div class="playground">
     <nav class="wrap playground-bar">
         <div class="field border small suffix">
             <select data-example aria-label="Examples">
                 <option value="" selected>Start from an example…</option>
-                ${h.map(({title:e},t)=>`<option value="${t}">${e.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}</option>`).join("")}
+                ${y.map(({title:e},t)=>`<option value="${t}">${e.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}</option>`).join("")}
             </select>
             <i>arrow_drop_down</i>
         </div>
@@ -204,7 +204,7 @@ await model.dispose();
         <button class="transparent small" data-clear><i>clear_all</i><span>Clear</span></button>
     </nav>
     <pre class="playground-output" data-output aria-live="polite" aria-label="Output"></pre>
-</div>`;function t(t){t.innerHTML=v;let n=e=>t.querySelector(`[data-${e}]`),[o,a,s,r]=[n("code"),t.querySelector(".playground-editor code"),n("output"),n("status")],i=null,e=0,d=!1,l=()=>{a.innerHTML=m(o.value)+`
+</div>`;function t(t){t.innerHTML=b;let a=e=>t.querySelector(`[data-${e}]`),[n,s,o,r]=[a("code"),t.querySelector(".playground-editor code"),a("output"),a("status")],i=null,e=0,l=!1,c=()=>{s.innerHTML=m(n.value)+`
 
-`},c=e=>{o.value=e,l()},p=(e,t)=>{var a=document.createElement("span");for(a.className="out-"+t,a.textContent=e+`
-`,s.append(a);2e3<s.childElementCount;)s.firstElementChild.remove();s.scrollTop=s.scrollHeight},u=e=>{i?.terminate(),i=null,n("stop").hidden=!0,void 0!==e&&(r.textContent=e)};function w(){u(),s.replaceChildren();let a=new Worker(b,{type:"module"});i=a,n("stop").hidden=!1,r.textContent="Running…",a.addEventListener("message",({data:{kind:e,text:t}})=>{a===i&&("done"===e?u(`Done in ${t} s.`):"failed"===e?(p(t,"error"),u("Stopped by the error above.")):p(t,e))}),a.addEventListener("error",e=>{e.preventDefault(),a===i&&p(e.message||"The program could not be started.","error")}),a.postMessage({code:o.value,library:f})}return o.addEventListener("input",()=>{l(),localStorage.setItem(y,o.value),clearTimeout(e),n("auto").checked&&(e=setTimeout(w,1e3))}),o.addEventListener("scroll",()=>{var e=a.parentElement;e.scrollTop=o.scrollTop,e.scrollLeft=o.scrollLeft}),o.addEventListener("keydown",e=>{(e.ctrlKey||e.metaKey)&&"Enter"===e.key?(e.preventDefault(),w()):"Escape"===e.key?d=!0:"Tab"!==e.key||d||e.shiftKey?d=!1:(e.preventDefault(),document.execCommand("insertText",!1,"    ")||(o.setRangeText("    ",o.selectionStart,o.selectionEnd,"end"),o.dispatchEvent(new Event("input"))))}),n("example").addEventListener("change",e=>{var t=h[Number(e.target.value)];t&&(c(t.code),localStorage.setItem(y,t.code),r.textContent=`"${t.title}": press Run.`),e.target.value=""}),n("run").addEventListener("click",w),n("stop").addEventListener("click",()=>{u("Stopped."),p("Stopped: the program and everything it made were ended.","note")}),n("clear").addEventListener("click",()=>s.replaceChildren()),c((()=>{var e=sessionStorage.getItem(g);return sessionStorage.removeItem(g),e??localStorage.getItem(y)??h[0].code})()),()=>{clearTimeout(e),u()}}export{t as mount};
+`},d=e=>{n.value=e,c()},p=(e,t)=>{var a=document.createElement("span");for(a.className="out-"+t,a.textContent=e+`
+`,o.append(a);2e3<o.childElementCount;)o.firstElementChild.remove();o.scrollTop=o.scrollHeight},u=e=>{i?.(),i=null,a("stop").hidden=!0,void 0!==e&&(r.textContent=e)};function w(){u(),o.replaceChildren(),a("stop").hidden=!1,r.textContent="Running…",i=g(n.value,{print:p,ended:u})}return n.addEventListener("input",()=>{c(),localStorage.setItem(f,n.value),clearTimeout(e),a("auto").checked&&(e=setTimeout(w,1e3))}),n.addEventListener("scroll",()=>{var e=s.parentElement;e.scrollTop=n.scrollTop,e.scrollLeft=n.scrollLeft}),n.addEventListener("keydown",e=>{(e.ctrlKey||e.metaKey)&&"Enter"===e.key?(e.preventDefault(),w()):"Escape"===e.key?l=!0:"Tab"!==e.key||l||e.shiftKey?l=!1:(e.preventDefault(),document.execCommand("insertText",!1,"    ")||(n.setRangeText("    ",n.selectionStart,n.selectionEnd,"end"),n.dispatchEvent(new Event("input"))))}),a("example").addEventListener("change",e=>{var t=y[Number(e.target.value)];t&&(d(t.code),localStorage.setItem(f,t.code),r.textContent=`"${t.title}": press Run.`),e.target.value=""}),a("run").addEventListener("click",w),a("stop").addEventListener("click",()=>{u("Stopped."),p("Stopped: the program and everything it made were ended.","note")}),a("clear").addEventListener("click",()=>o.replaceChildren()),d((()=>{var e=sessionStorage.getItem(h);return sessionStorage.removeItem(h),e??localStorage.getItem(f)??y[0].code})()),()=>{clearTimeout(e),u()}}export{t as mount};

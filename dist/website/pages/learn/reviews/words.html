@@ -1,0 +1,100 @@
+<h1 class="h4">From words to numbers</h1>
+<p class="lead">
+Before a network can read, somebody has to make a list of words. Each word gets a number, and
+that number is all the network will ever see.
+</p>
+<h2 class="h6" id="program">The program</h2>
+<pre><code class="language-js" data-run>// Random numbers that are the same on every run.
+function randomFrom(seed) {
+    return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    };
+}
+const random = randomFrom(1);
+
+// The reviews are made by the program: a film, and one or two opinions about it.
+const FILMS = ["the film", "the story", "the music", "the acting", "the ending"];
+const GOOD = ["was wonderful", "was great", "was funny", "was beautiful", "made me smile", "was a joy"];
+const BAD = ["was boring", "was awful", "was too long", "was a mess", "made me sleep", "was weak"];
+const pick = (list) =&gt; list[Math.floor(random() * list.length)];
+function makeReview() {
+    const good = random() &lt; 0.5;
+    const opinion = () =&gt; `${pick(FILMS)} ${pick(good ? GOOD : BAD)}`;
+    return { "text": random() &lt; 0.5 ? opinion() : `${opinion()} and ${opinion()}`, good };
+}
+
+const reviews = Array.from({ "length": 500 }, makeReview);
+console.log(`"${reviews[0].text}" is ${reviews[0].good ? "good" : "bad"}`);
+
+// 1. Cut the text into words.
+const wordsOf = (text) =&gt; text.toLowerCase().match(/[a-z]+/g) ?? [];
+console.log(wordsOf(reviews[0].text).join(" | "));
+
+// 2. Give every word a number: its place in the list of all words. Two places are special.
+const vocabulary = ["(empty)", "(unknown)", ...new Set(reviews.flatMap(({ text }) =&gt; wordsOf(text)))];
+console.log(`${vocabulary.length} words in the list`);
+
+// 3. A review becomes a list of 12 numbers.
+const LENGTH = 12;
+function numbersOf(text) {
+    const numbers = wordsOf(text).slice(0, LENGTH).map((word) =&gt; Math.max(vocabulary.indexOf(word), 1));
+    return [...numbers, ...Array(LENGTH - numbers.length).fill(0)];
+}
+console.log(numbersOf(reviews[0].text).join(" "));
+console.log(numbersOf("The dragon was great").join(" "));
+
+// 4. Which words are found mostly in good reviews? Count them.
+for (const word of ["wonderful", "boring", "music", "was"]) {
+    const having = reviews.filter(({ text }) =&gt; wordsOf(text).includes(word));
+    const good = having.filter((review) =&gt; review.good).length;
+    console.log(`${word}: in ${having.length} reviews, ${Math.round(100 * good / having.length)} % of them good`);
+}</code></pre>
+<pre class="output"><code>"the music was weak" is bad
+the | music | was | weak
+26 words in the list
+2 3 4 5 0 0 0 0 0 0 0 0
+2 1 4 15 0 0 0 0 0 0 0 0
+wonderful: in 69 reviews, 100 % of them good
+boring: in 60 reviews, 0 % of them good
+music: in 138 reviews, 54 % of them good
+was: in 459 reviews, 49 % of them good</code></pre>
+<h2 class="h6" id="what-happened">What happened</h2>
+<ol>
+<li>
+<strong>Cut.</strong> The text becomes a list of words, in small letters, so that "The" and
+"the" are the same word. The pieces are also called <strong>tokens</strong>.
+</li>
+<li>
+<strong>Number.</strong> Each word's number is its place in the list. 26 places are enough
+here. Chat programs use lists of 100,000 pieces and more.
+</li>
+<li>
+<strong>Same length.</strong> Every review becomes 12 numbers. Short ones are filled up
+with 0. "Dragon" is not in the list, so it becomes 1: unknown.
+</li>
+<li>
+<strong>Count.</strong> "Wonderful" is only in good reviews and "boring" only in bad ones.
+"Music" is in both, so it says nothing about the opinion. The network will have to find
+this out by itself.
+</li>
+</ol>
+<div class="try-it">
+<p><strong>Try it</strong></p>
+<ul>
+<li>Write a review of your own into <code>numbersOf(…)</code>. How many words are unknown?</li>
+<li>Count another word, such as "ending" or "smile".</li>
+</ul>
+</div>
+<div class="in-short">
+<p><strong>In short</strong></p>
+<ul>
+<li>Words become numbers by their place in a list.</li>
+<li>A word that is not in the list is lost: the network sees only "unknown".</li>
+</ul>
+</div>
+<p>
+Next: <a class="link" href="#/learn/reviews/train">Train the network</a>.
+</p>

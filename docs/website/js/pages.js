@@ -55,10 +55,13 @@ export function finishDoc(page, doc) {
     page.insertAdjacentHTML("beforeend", pager(address(DOC_PAGES[index - 1]), address(DOC_PAGES[index + 1])));
 }
 
+// The label of an item that is planned (`draft`): a title and a description so far.
+const COMING = "<span class=\"planned\">Coming soon</span>";
+
 // An item's card, its title a heading of `level` (h2 on a list, h3 in a group's section).
 const card = (area, item, level) => `<div class="s12 m6 l4">
     <a class="tool-card" href="#/${area}/${item.slug}"><article class="round wave">
-        <i class="large">${item.icon}</i><${level} class="${level === "h2" ? "h6" : "h6 small"}">${escape(item.title)}</${level}><p>${escape(item.description)}</p>
+        <i class="large">${item.icon}</i><${level} class="${level === "h2" ? "h6" : "h6 small"}">${escape(item.title)}</${level}><p>${escape(item.description)}</p>${item.draft ? COMING : ""}
     </article></a>
 </div>`;
 
@@ -117,8 +120,13 @@ export function itemPage(area, item) {
  * Draws an item into the page; resolves to what cleans it up, or null. `shown()` says whether
  * the page is still the item's once the module has loaded: if not, it is cleaned up at once. An
  * item with `ask` (a demo) asks first (gate.js), and loads nothing unless the reader chooses to.
+ * A planned one (`draft`) has nothing to draw: its page says so.
  */
 export async function mountItem(page, item, shown) {
+    if (item.draft) {
+        page.querySelector(".tool-body").innerHTML = `<p>${COMING}</p><p>This demo is planned, but not built yet.</p>`;
+        return null;
+    }
     if (item.ask && (!(await askToLoad(page, item)) || !shown())) {
         return null;
     }

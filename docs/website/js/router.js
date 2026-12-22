@@ -2,7 +2,8 @@
 // page: "#/" the home page; the books (routes.js), "#/docs/<page>" a page of the documentation,
 // "#/docs/<page>/<subpage>" one of its subpages, and a section of either after them
 // ("#/docs/<page>/<section>", "#/docs/<page>/<subpage>/<section>"), and the same of the lessons,
-// "#/learn/<lesson>", after their overview, "#/learn" (and its sections, "#/learn/<level>");
+// "#/learn/<lesson>"; a book alone ("#/learn") is its first page, and a group of the lessons
+// ("#/learn/<group>") the group's first lesson;
 // the news, "#/news" (its pages "#/news/page/<n>", of a kind "#/news/<kind>/page/<n>": posts.js)
 // and "#/news/<post>" (news.js); and the shelves: "#/tools", "#/tools/<tool>", "#/demos",
 // "#/demos/<demo>" and a section of the demos' page, "#/demos/<group>" (shelves.js). A page's
@@ -14,11 +15,11 @@ import { startAnimations } from "./animations/player.js";
 import { startArt } from "./art.js";
 import { enhanceCode } from "./code.js";
 import { markSide, startNavigation } from "./navigation.js";
-import { finishLesson, listLessons } from "./lessons.js";
+import { finishLesson } from "./lessons.js";
 import { NEWS } from "./news.js";
 import { finishDoc, itemPage, listItems, mountItem } from "./pages.js";
 import { finishPost, listNews, newsAddress, newsListOf } from "./posts.js";
-import { DOC_PAGES, LESSON_PAGES } from "./routes.js";
+import { DOC_PAGES, LESSON_PAGES, LESSONS } from "./routes.js";
 import { shelfOf } from "./shelves.js";
 
 const SITE = "GradWeaver";
@@ -29,17 +30,16 @@ const fragments = new Map();
 let current = null;
 let renders = 0;
 
-// The books: their pages, and the title of the page an address of the book alone shows
-// (pages/<book>.html), or null where it shows the first page.
+// The books: their pages, and the groups that have an address of their own.
 const BOOKS = {
-    "docs": { "pages": DOC_PAGES, "overview": null },
-    "learn": { "pages": LESSON_PAGES, "overview": "Learn" }
+    "docs": { "pages": DOC_PAGES, "groups": [] },
+    "learn": { "pages": LESSON_PAGES, "groups": LESSONS }
 };
 
 /**
  * What a hash shows: { key, nav, file, title, section } with what the page is: a book's page
- * (doc, book), a book's overview (overview), the news (news) or a post (post), a shelf's list
- * (shelf) or item (shelf, item); or { redirect }.
+ * (doc, book), the news (news) or a post (post), a shelf's list (shelf) or item (shelf, item);
+ * or { redirect }.
  */
 export function routeOf(hash) {
     let parts;
@@ -53,9 +53,13 @@ export function routeOf(hash) {
         return { "key": "home", "nav": "home", "file": "pages/home.html", "title": null, section };
     }
     if (Object.hasOwn(BOOKS, area)) {
-        const { pages, overview } = BOOKS[area];
-        if (name === undefined && overview === null) {
+        const { pages, groups } = BOOKS[area];
+        if (name === undefined) {
             return { "redirect": `#/${area}/${pages[0].path}` };
+        }
+        const group = groups.find((each) => each.id === name);
+        if (group !== undefined && parts.length === 2) {
+            return { "redirect": `#/${area}/${group.pages[0].slug}` };
         }
         // A subpage, else a page; a section may follow either.
         for (const length of [2, 1]) {
@@ -65,10 +69,6 @@ export function routeOf(hash) {
                 const title = doc.parent === null ? doc.title : `${doc.title} · ${doc.parent.title}`;
                 return { "key": `${area}/${path}`, "nav": area, "file": `pages/${area}/${path}.html`, title, doc, "book": area, "section": parts[1 + length] ?? null };
             }
-        }
-        // The overview, or one of its sections.
-        if (overview !== null && parts.length <= 2) {
-            return { "key": area, "nav": area, "file": `pages/${area}.html`, "title": overview, "overview": area, "section": name ?? null };
         }
     }
     if (area === "news") {
@@ -195,21 +195,19 @@ async function render() {
     page.innerHTML = content ?? failure();
     document.title = route.title === null ? `${SITE}: neural networks on any hardware` : `${route.title} · ${SITE}`;
     if (content !== null) {
+        const cleanups = [];
         if (route.book === "docs") {
             finishDoc(page, route.doc);
         }
         if (route.book === "learn") {
             finishLesson(page, route.doc);
-            current.cleanup = startAnimations(page);
-        }
-        if (route.overview === "learn") {
-            listLessons(page);
+            cleanups.push(startAnimations(page));
         }
         if (route.news || route.key === "home") {
             listNews(page, route.news ?? null);
         }
         if (route.key === "home") {
-            current.cleanup = startArt(page);
+            cleanups.push(startArt(page));
         }
         if (route.post) {
             finishPost(page, route.post);
@@ -221,7 +219,8 @@ async function render() {
             link.target = "_blank";
             link.rel = "noopener";
         }
-        enhanceCode(page);
+        cleanups.push(enhanceCode(page));
+        current.cleanup = () => cleanups.forEach((cleanup) => cleanup());
     }
     reveal(route.section, false);
     if (!first) {

@@ -1,0 +1,109 @@
+<h1 class="h4">Learn to see the noise</h1>
+<p class="lead">
+The network gets a noisy point and the step. It has to say which noise is in it. We added the
+noise ourselves, so we always know the right answer.
+</p>
+<h2 class="h6" id="network">The network</h2>
+<p>
+Four numbers go in: the two numbers of the point, and <code>keep</code> and <code>add</code>,
+which tell the network how noisy it is. Two hidden layers of 64 neurons follow. Two numbers
+come out: the noise.
+</p>
+<h2 class="h6" id="program">The program</h2>
+<pre><code class="language-js" data-run>import gw from "gradweaver";
+
+// Random numbers that are the same on every run.
+function randomFrom(seed) {
+    return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    };
+}
+const random = randomFrom(1);
+
+// Random numbers around 0, most of them small: this is what "noise" means here.
+const noise = () =&gt; Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
+
+// The data: points on a ring.
+function ringPoint() {
+    const angle = random() * 2 * Math.PI;
+    return [Math.cos(angle), Math.sin(angle)];
+}
+
+// How much of the point is left at each step, and how much noise there is: at step 0 it is all
+// point, at the last step it is all noise.
+const STEPS = 50;
+const keep = (step) =&gt; Math.cos(step / STEPS * Math.PI / 2);
+const add = (step) =&gt; Math.sin(step / STEPS * Math.PI / 2);
+
+// The network reads a noisy point and the step, and answers with the noise that is in it.
+function numbersOf([x, y], step) {
+    return [x, y, keep(step), add(step)];
+}
+const dataset = new gw.data.Dataset(async ({ input, answer }) =&gt; ({
+    "x": new gw.data.Tensor(new Float32Array(input), [4]),
+    "y": new gw.data.Tensor(new Float32Array(answer), [2])
+}), { "batch": 64, "shuffle": true, "seed": 1 });
+for (let i = 0; i &lt; 6000; i++) {
+    const [point, step, added] = [ringPoint(), 1 + Math.floor(random() * STEPS), [noise(), noise()]];
+    const noisy = point.map((value, axis) =&gt; keep(step) * value + add(step) * added[axis]);
+    dataset.add({ "input": numbersOf(noisy, step), "answer": added });
+}
+const input = new gw.layers.Input({ "shape": [4] });
+const first = new gw.layers.Dense({ "units": 64, "activation": "relu" }).connect(input);
+const second = new gw.layers.Dense({ "units": 64, "activation": "relu" }).connect(first);
+const output = new gw.layers.Dense({ "units": 2 }).connect(second);
+const model = await gw.model.create({
+    "inputs": [input],
+    "outputs": [output],
+    "losses": [new gw.losses.MeanSquaredError()],
+    "optimizer": new gw.optimizers.Adam({ "learningRate": 0.003 })
+});
+
+// Always answering 0, "there is no noise", has a loss of about 1. The network must do better.
+await model.fit(dataset, {
+    "epochs": 30,
+    "callbacks": {
+        "onEpochEnd": (epoch, logs) =&gt; {
+            if ([0, 4, 9, 19, 29].includes(epoch)) {
+                console.log(`round ${epoch + 1}: loss ${logs.losses.train[0].toFixed(3)}`);
+            }
+        }
+    }
+});
+await model.dispose();</code></pre>
+<pre class="output"><code>round 1: loss 0.454
+round 5: loss 0.352
+round 10: loss 0.331
+round 20: loss 0.321
+round 30: loss 0.314</code></pre>
+<h2 class="h6" id="what-happened">Why does the loss not go to 0?</h2>
+<p>
+If the network always answered "no noise", the loss would be about 1. It reaches 0.31. It
+cannot reach 0, because one noisy point can come from many clean ones. Where a point in the
+middle of the cloud came from, nobody can know. The network answers with the average of what is
+possible.
+</p>
+<p>
+That is good enough. When we make new points, we take away only a little noise at a time, and
+ask again after each step.
+</p>
+<div class="try-it">
+<p><strong>Try it</strong></p>
+<ul>
+<li>Train for 100 rounds. Does the loss still fall?</li>
+<li>Do not tell the network the step: replace <code>keep(step), add(step)</code> in <code>numbersOf</code> with <code>0, 0</code>. How much worse is it?</li>
+</ul>
+</div>
+<div class="in-short">
+<p><strong>In short</strong></p>
+<ul>
+<li>Input: the noisy point and the step. Answer: the noise.</li>
+<li>The loss stays above 0, because the noise can never be known exactly.</li>
+</ul>
+</div>
+<p>
+Next: <a class="link" href="#/learn/ring/create">Make new points</a>.
+</p>

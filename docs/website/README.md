@@ -46,7 +46,7 @@ css/site.css            the shell's styles, on top of beercss; css/docs.css: the
                         lessons and the demos), a page's menu of its sections and its pager; css/content.css: the
                         pages' (code, tables, home, backend labels); css/learn.css: the lessons' and the news' (cards,
                         the lessons' justified text, figures, animations and their player, a program's output, the boxes of a lesson); css/art.css: the illustrations at the top of
-                        the home, Learn, News and Getting started pages (inline SVG drawn with its classes: the theme's
+                        the home, News and Getting started pages and the first lesson (inline SVG drawn with its classes: the theme's
                         colours and two accents of its own, so they follow the mode and the colour chosen);
                         css/tools.css: the tools' (the code playground's editor and output)
 js/app.js               the entry: appearance, router, the service worker
@@ -57,8 +57,8 @@ js/navigation.js        the side navigation of the docs, the lessons and the dem
 js/pages.js             what the router adds to pages: a page's menu of its sections, a subpage's way up, pager,
                         the lists of tools and demos (the demos a section per group), an item's page
 js/routes.js            the two books: the documentation's pages, in order and in groups, and their subpages; the
-                        lessons, in order and by level
-js/lessons.js           the Learn page's list of lessons, and a lesson's frame (way up, level and number, pager)
+                        lessons, in order and by topic, and the sessions of the projects
+js/lessons.js           a lesson's frame (way up, group and place, pager), and a project's list of sessions
 js/animations/          the lessons' animations: index.js (their registry), player.js (the button and the bar), draw.js
                         (what they are drawn with), points.js (the points of the first lessons), a module for each
 js/news.js              the news: every post, newest first, with its date, kind and summary (from the
@@ -71,16 +71,22 @@ js/code.js              colours and a copy button for code blocks; a program's (
 js/gate.js              what a demo's page shows before it loads: its place blurred, under a button that loads it
 js/notify.js            short messages (beercss's snackbar)
 js/tools/index.js       the registry of tools; playground.js, the code playground (its examples in snippets.js),
-                        which runs a program in a worker of its own (playground-worker.js)
-js/demos/               the demos: index.js (their registry and their groups), library.js (loads lib/ and a resource), data.js,
+                        and runner.js, which runs a program in a worker of its own (playground-worker.js), there
+                        and in the pages
+js/demos/               the demos: index.js (their registry and their groups), drafts.js (the planned ones), library.js (loads lib/ and a resource), data.js,
                         networks.js and diffusion.js (shared with the scripts that train them), a module per demo;
                         speed.js: the speed demo (GradWeaver beside TensorFlow.js and ONNX Runtime Web), with
                         speed-runs.js (models, data, timing), speed-libraries.js, speed-onnx.js (its ONNX
-                        files), speed-results.js and speed-cdn.js
+                        files), speed-results.js and speed-cdn.js; live.js: what the demos share that show a
+                        network while it learns (the player, the chart of the loss, the colours): the line
+                        demo (fit-line.js, fit-line-model.js) and the network builder (builder.js, with
+                        builder-layout.js, builder-view.js, builder-model.js and builder-problems.js)
+css/live.css            the styles of the demos of js/demos/live.js: the plot, the chart, the network
 css/demos.css           the demos' styles: the drawing pad, pictures, chances as bars; css/speed.css: the speed
                         demo's (its choices, its charts and table)
-pages/                  the content: home.html, learn.html, demos.html, tools.html, news.html, not-found.html,
-                        docs/<page>.html, docs/<page>/<subpage>.html, learn/<lesson>.html, news/<post>.html
+pages/                  the content: home.html, demos.html, tools.html, news.html, not-found.html,
+                        docs/<page>.html, docs/<page>/<subpage>.html, learn/<lesson>.html, learn/<project>/<session>.html,
+                        news/<post>.html
 lib/                    gradweaver.mjs: the library, which npm run build copies here from dist/ (without its map)
 demos/                  the demos' data (data/: MNIST and Fashion-MNIST, IDX gzipped) and weights (models/: .gw);
                         see demos/README.md
@@ -104,9 +110,11 @@ A long page becomes a page and its subpages, as Ops and Layers are: each subpage
 
 ## Adding a lesson
 
-A lesson is `pages/learn/<slug>.html` and an entry in `LESSONS` (`js/routes.js`), in its level, with an icon and a line that says what it teaches, which the Learn page shows on its card; and a line in `PRECACHE`. Its page is `#/learn/<slug>`; the router adds the way up to the Learn page, its level and number, the menu of its sections and the links to the lessons before and after it. The Learn page has a section per level, at `#/learn/<level>`, so a lesson's slug is never a level's id (`tests/website/website.test.js` checks).
+A lesson is `pages/learn/<slug>.html` and an entry in `LESSONS` (`js/routes.js`), in its group (a topic: Data managing, Basics, Computer vision, ...), with an icon and a line that says what it teaches, which the navigation shows as a tooltip; and a line in `PRECACHE`. Its page is `#/learn/<slug>`; the router adds the way up, its group and its place in it, the menu of its sections and the links to the lessons before and after it. `#/learn` is the first lesson, "What this site is for", and `#/learn/<group>` a group's first one, so a lesson's slug is never a group's id. A lesson ends with "Next:" and a link to the lesson after it (`tests/website/website.test.js` checks both).
 
-Write it as a documentation page is written, for a reader who knows some JavaScript and no machine learning: an idea in plain words, then a program that shows it. A whole program is `<pre><code class="language-js" data-run>`, followed by what it prints, `<pre class="output"><code>`: `tests/website/website-programs.test.js` runs every such program (with `"gradweaver"` taken from `src/`) and compares, so a change of the library that changes the numbers shows there. Make its data from a seeded generator, never `Math.random()`, so that the output is the same on every run. A lesson may end with `<div class="in-short">` and set things to try in `<div class="try-it">`, and draws its figures as inline SVG with the classes of `css/learn.css` only (`line`, `dot`, `node`, `axis`, ...), so that they follow the mode and the colour.
+A larger example is a **project**: a lesson with sessions, its entry's `pages`, each `pages/learn/<project>/<session>.html` with an icon and a description of its own. The project's page says what it is about, and has an empty `<div data-session-list></div>`, where the router puts a card per session to choose from; the navigation shows them in a submenu. Each session has a whole program, which runs without the sessions before it.
+
+Write it as a documentation page is written, for a reader who knows some JavaScript and no machine learning: an idea in plain words, then a program that shows it. A whole program is `<pre><code class="language-js" data-run>`, followed by what it prints, `<pre class="output"><code>`: the page gives it a Run button, which runs it in its place, and a button that opens it in the playground. `tests/website/website-programs.test.js` runs every such program (with `"gradweaver"` taken from `src/`) and compares, so a change of the library that changes the numbers shows there. Make its data from a seeded generator, never `Math.random()`, so that the output is the same on every run. A lesson may end with `<div class="in-short">` and set things to try in `<div class="try-it">`, and draws its figures as inline SVG with the classes of `css/learn.css` only (`line`, `dot`, `node`, `axis`, ...), so that they follow the mode and the colour.
 
 ### An animation
 
@@ -120,7 +128,7 @@ A post is `pages/news/<slug>.html` and an entry in `NEWS` (`js/news.js`), at the
 
 ## Adding a tool or a demo
 
-A tool is an entry in `TOOLS` (`js/tools/index.js`) and a module in `js/tools/`, whose `mount(element)` draws the tool and may return a function that cleans it up when the page is left. Its page is `#/tools/<slug>`, and the Tools page lists it. Add the module to `PRECACHE` too. A demo is the same in `DEMOS` (`js/demos/index.js`) and `js/demos/`, with its page at `#/demos/<slug>`, and names its `groups`: the Demos navigation groups the demos by task, as the documentation groups its pages (kinds of data, such as Image tasks and Tabular data, then kinds of answer, such as Classification, Regression and Generation; `DEMO_GROUPS`), and a demo shows in each group it names. The Demos page has a section per group, at `#/demos/<group>`, so a demo's slug must not be a group's (`tests/website/website.test.js` checks); a group without a demo says "Not implemented yet". A demo's page has the way up to the Demos page, its groups, and the links to the demos before and after it. The demo gets the library and a resource from `library()` in `js/demos/library.js`, and frees its models in the function it returns (async: the resource goes after them).
+A tool is an entry in `TOOLS` (`js/tools/index.js`) and a module in `js/tools/`, whose `mount(element)` draws the tool and may return a function that cleans it up when the page is left. Its page is `#/tools/<slug>`, and the Tools page lists it. Add the module to `PRECACHE` too. A demo is the same in `DEMOS` (`js/demos/index.js`) and `js/demos/`, with its page at `#/demos/<slug>`, and names its `groups`: the Demos navigation groups the demos by task, as the documentation groups its pages (kinds of data, such as Image tasks and Tabular data, then kinds of answer, such as Classification, Regression and Generation; `DEMO_GROUPS`), and a demo shows in each group it names. The Demos page has a section per group, at `#/demos/<group>`, so a demo's slug must not be a group's (`tests/website/website.test.js` checks); a group without a demo says "Not implemented yet". A demo that is only planned is an entry in `DRAFTS` (`js/demos/drafts.js`): a title, an icon, its groups and a short description, without a module. It is listed after the others with the label "Coming soon", and its page says that it is not built yet; once built, its entry moves to `DEMOS`. A demo's page has the way up to the Demos page, its groups, and the links to the demos before and after it. The demo gets the library and a resource from `library()` in `js/demos/library.js`, and frees its models in the function it returns (async: the resource goes after them).
 
 A demo asks before it loads (`ask`, with `download`, what it fetches, in words): its page shows its place blurred, with a button "Load the demo" and what that downloads (`js/gate.js`), and nothing is fetched until the reader presses it; the rest of the page stays readable. When the page is left, the demo's own clean-up runs, then the resource it ran on is removed with everything on it, and the datasets it read are let go (`demo()` in `js/demos/index.js`), so a visitor who reads on does not keep a GPU's memory. A demo still at work after its page was left gets no new resource (`library()` rejects).
 
@@ -144,3 +152,7 @@ The networks are those of `js/demos/networks.js`, which the page builds too: tra
 ## Conventions
 
 The code style of the repository holds here too (double quotes, four spaces; `npm run lint` checks the JavaScript, but not `vendor/`). Text follows the README's: plain words, what something does rather than how good it is, and only what the library does today.
+
+Every text of the site is easy to read: short sentences with one idea each, everyday words, and a new word explained where it first appears, with an example from daily life where one helps.
+
+The starter sections (the lessons of Introduction) are for everybody, also a reader who has never written a program: no code, no formulas, no names of licenses, formats or hardware, and no word that needs another lesson. The first lessons of Basics explain an idea in the same way before its program and its formulas.
