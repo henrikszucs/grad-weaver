@@ -68,7 +68,8 @@ export namespace backend {
          * connection had ended (`errors.ResourceLostError`), and addResource() rejects. A request
          * waits behind those sent before it, so give a step's time and some. Default: no limit. For "webgpu":
          * `{ features }`, the optional WebGPU features to use (default: each one the adapter
-         * has, of "shader-f16", which lets float16 and fp8 take 16 bits on the GPU), and
+         * has, of "shader-f16", which lets float16 and fp8 take 16 bits on the GPU, and
+         * "subgroups", which lets float32 attention run by tiles), and
          * `{ api: "opengl" }`, in Node only, which reaches the GPU through OpenGL where it has no
          * Vulkan driver, as in WSL (with the environment variable GALLIUM_DRIVER=d3d12, and a
          * libEGL.so: Debian's and Ubuntu's libegl-dev); `device` is then a name. For "vulkan":

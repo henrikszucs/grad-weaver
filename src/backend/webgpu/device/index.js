@@ -32,7 +32,8 @@ export class WebGpuDevice {
     // Images into tensors and back (pixels.js); tensors and the application's GPUBuffers (buffer-copies.js).
     pixels;
     bufferCopies;
-    // What shaders are built for: { f16, maxWorkgroups, parallelWorkgroups }.
+    // What shaders are built for: { f16, maxWorkgroups, parallelWorkgroups, shuffles, subgroupSize,
+    // sharedPerBlock }.
     target;
     // The most pipelines kept by their source (pipelines.js), and the most structures of source
     // whose numbers kernels remember (kernels/batch-sizes.js); a test makes it small.
@@ -57,7 +58,12 @@ export class WebGpuDevice {
     // The compute pipelines, by their source (pipelines.js).
     #pipelines;
 
-    constructor(resource, gpu, features, name = "GPU", { own = true, pipelineLimit = PIPELINE_LIMIT } = {}) {
+    /**
+     * The device of `gpu`, a GPUDevice made with `features` (those of the backend's options it has)
+     * for `resource`. `subgroupSize`: the least size of its subgroups (its adapter's info), where
+     * `gpu` does not tell it (GPUDevice.adapterInfo).
+     */
+    constructor(resource, gpu, features, name = "GPU", { own = true, pipelineLimit = PIPELINE_LIMIT, subgroupSize = gpu.adapterInfo?.subgroupMinSize ?? 0 } = {}) {
         this.#resource = resource;
         this.#gpu = gpu;
         this.#own = own;
@@ -67,7 +73,12 @@ export class WebGpuDevice {
         this.target = Object.freeze({
             "f16": this.features.has("shader-f16") && typeof Float16Array === "function",
             "maxWorkgroups": gpu.limits.maxComputeWorkgroupsPerDimension,
-            "parallelWorkgroups": PARALLEL_WORKGROUPS
+            "parallelWorkgroups": PARALLEL_WORKGROUPS,
+            // Whether its subgroups shuffle, their least size, and the workgroup memory a kernel may
+            // take: what attention by tiles needs (shaders/attention-tiles.js).
+            "shuffles": this.features.has("subgroups"),
+            "subgroupSize": this.features.has("subgroups") ? subgroupSize ?? 0 : 0,
+            "sharedPerBlock": gpu.limits.maxComputeWorkgroupStorageSize
         });
         gpu.lost.then((info) => {
             if (!this.#destroyed) {

@@ -6,7 +6,7 @@
 // words, and a subgroup's matrices of sums written out through workgroup memory, rounded.
 
 import { attentionGeometry } from "../../gpu/geometry.js";
-import { maskAllows } from "../../webgpu/shaders/attention.js";
+import { all, GRADIENT, KEY, largestOf, MASK, maskOf, OUTPUT, QUERY, sampleOf, VALUE } from "../../webgpu/shaders/attention-tile-parts.js";
 import { gridFor } from "../../webgpu/wgsl/index.js";
 
 export const T = 16;
@@ -15,8 +15,10 @@ export const SUBGROUP = 32;
 export const WARPS = BLOCK / T;
 export const LANES = WARPS * SUBGROUP;
 
-// attentionGrad's inputs.
-export const [QUERY, KEY, VALUE, MASK, OUTPUT, GRADIENT] = [0, 1, 2, 3, 4, 5];
+// attentionGrad's inputs, the numbers of a sample's gradients in its result, the mask read once
+// where it is one value, conditions joined and the largest of values: the kernels by tiles' too
+// (../../webgpu/shaders/attention-tile-parts.js).
+export { all, GRADIENT, KEY, largestOf, MASK, maskOf, OUTPUT, QUERY, sampleOf, VALUE };
 
 /**
  * The declarations of a pass of attentionGrad's buffers: the node's inputs `inputs` (by index, as
@@ -31,32 +33,6 @@ export function bindings(shader, inputs, stats, result = true) {
     }
     return lines;
 }
-
-// The numbers of a sample's gradients in attentionGrad's result: the query's, the key's and the value's.
-export const sampleOf = ({ steps, positions, heads, keyDim, valueDim }) => steps * heads * keyDim + positions * heads * (keyDim + valueDim);
-
-/**
- * The mask of an attention node in `buffer`: { lines, allows(step, position) }, the lines that read
- * it once where it is one value (a model's attention without a mask of its own: read for each pair,
- * it took most of the gradient's first pass), and the WGSL condition that it lets a step look at a
- * position.
- */
-export function maskOf(geometry, buffer) {
-    if (geometry.maskShape.every((size) => size === 1)) {
-        return { "lines": [`    let visible = u32(${buffer}[0]) != 0u;`], "allows": () => "visible" };
-    }
-    return { "lines": [], "allows": (step, position) => maskAllows(geometry, buffer, step, position) };
-}
-
-/**
- * The WGSL condition that every one of `conditions` holds, those given as false left out (a test
- * known to pass where a length is a multiple of BLOCK: blocks start at multiples of it, so that
- * every row of one lies inside): "true" for none.
- */
-export const all = (...conditions) => conditions.filter(Boolean).join(" && ") || "true";
-
-// The largest of WGSL values `terms`, as a tree of max(), whose levels do not wait for one another.
-export const largestOf = (terms) => (terms.length === 1 ? terms[0] : `max(${largestOf(terms.slice(0, terms.length / 2))}, ${largestOf(terms.slice(terms.length / 2))})`);
 
 // The vec4s of a line of `size` 16-bit values in workgroup memory, one of padding.
 export const strideOf = (size) => size / 8 + 1;

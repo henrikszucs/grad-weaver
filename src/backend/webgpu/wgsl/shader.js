@@ -18,6 +18,10 @@ export const BYTES = { "f32": 4, "i32": 4, "u32": 4, "f64": 8 };
 // Invocations per workgroup, in every kernel but the tiled matmul.
 export const WORKGROUP = 256;
 
+// A call of a subgroup's function (subgroupShuffleXor(...)), which WGSL has only where the source
+// enables subgroups.
+const SUBGROUP_CALL = /\bsubgroup\w*\(/;
+
 /**
  * The Shader a shader for a device of `target` is built with: the target's own class where it
  * names one (the "vulkan" backend's, kernels/shader.js there, which builds the same shaders for
@@ -228,9 +232,18 @@ export class Shader {
         return this.round(this.widen(expression, from, target.compute), to);
     }
 
-    // The whole source: what the shader enables, its helper functions, then `lines`.
+    // A workgroup variable read alike by every invocation, as WGSL's uniformity analysis wants it
+    // where a barrier depends on it ("vulkan"'s Shader has no such method: its compiler checks no
+    // uniformity, and reads the variable).
+    uniformLoad(name) {
+        return `workgroupUniformLoad(&${name})`;
+    }
+
+    // The whole source: what the shader enables (f16, and subgroups where `lines` call their
+    // functions), its helper functions, then `lines`.
     source(lines) {
-        const head = this.#usesF16 ? ["enable f16;", ""] : [];
+        const enables = [...(this.#usesF16 ? ["enable f16;"] : []), ...(lines.some((line) => SUBGROUP_CALL.test(line)) ? ["enable subgroups;"] : [])];
+        const head = enables.length > 0 ? [...enables, ""] : [];
         const helpers = [...this.#helpers.values()].flatMap((helper) => [helper.source, ""]);
         return [...head, ...helpers, ...lines].join("\n");
     }

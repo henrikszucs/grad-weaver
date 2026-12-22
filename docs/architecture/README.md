@@ -153,7 +153,10 @@ src/
                            allocations.js: the buffers allocated and freed, nudges.js: empty submits while reads wait, packed.js);
                            wgsl/ (shader.js, rounding.js, functions.js, math.js: exp, log,
                            division, erf, log1p, expm1, the remainder; pow.js; trig.js: sin and cos; indexing.js,
-                           elementwise.js: the emitter); shaders/ (one file per family of ops; pixels.js);
+                           elementwise.js: the emitter); shaders/ (one file per family of ops; pixels.js;
+                           attention-tiles.js, attention-grad-tiles.js, attention-keys-tiles.js and
+                           attention-tile-parts.js: float32 attention and its gradient by tiles, where the
+                           subgroups shuffle);
                            kernels/ (index.js registers every kernel, list.js: those of the ops that are not
                            element-wise, which "vulkan" registers too, helpers.js: kernels of one shader or
                            several, batch-sizes.js: shaders that serve any batch size)
@@ -242,9 +245,7 @@ src/
                            strided transposed convolutions by phases, conv-words.js: images of channels
                            not a multiple of 8, attention-matrices.js,
                            attention-grad-matrices.js, attention-keys-matrices.js and attention-parts.js: attention
-                           and its gradient on them, attention-tiles.js, attention-grad-tiles.js,
-                           attention-keys-tiles.js and attention-tile-parts.js: float32 attention and its
-                           gradient by tiles,
+                           and its gradient on them (float32 attention by tiles is WebGPU's shaders/),
                            shader.js: the Shader, which shares WebGPU's helpers of f32, math64.js with
                            trig64.js and f64.js: the functions of float64)
         gpu/               what every GPU backend can share: ffi.js (the runtime's FFI, Node's, Deno's or

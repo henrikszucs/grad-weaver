@@ -24,6 +24,11 @@ const DROPOUT = { "rate": 0.4, "seed": 3, "stream": "conformance" };
 const dropped = (causal) => (ops, [query, key, value, mask, step, gradient]) => [
     query, key, value, mask, step, ops.attentionDropout(query, key, value, mask, step, causal, DROPOUT.rate, DROPOUT.seed, DROPOUT.stream), gradient
 ];
+// The dtypes of the cases of heads of 32, for the kernels by tiles: in 16 bits the gradient's
+// difference of two sums of 32 terms (g . v - g . o, 0 at a causal first step) is the size of a
+// step of the dtype in the interpreter's decomposition, beyond the sweep's tolerance (bfloat16's
+// gave 0.17 where the matrix units gave 0).
+const HEADS_OF_32 = ["float32", "float64"];
 // The step of a training pass, as the model feeds it.
 const step = (value) => ({ "shape": [], "dtype": "uint32", "values": [value] });
 // A mask of each position of 2 samples, which hides from the second all of them.
@@ -123,14 +128,26 @@ export const PRODUCT_CASES = [
     ["attention", [
         { "name": "unmasked", "inputs": [x([2, 3, 2, 4]), x([2, 5, 2, 4]), x([2, 5, 2, 3]), { "shape": [], "dtype": "bool", "values": [1] }] },
         { "name": "padding mask", "inputs": [x([2, 3, 2, 4]), x([2, 5, 2, 4]), x([2, 5, 2, 3]), { "shape": [2, 1, 1, 5], "dtype": "bool", "values": [1, 1, 0, 1, 0] }] },
-        { "name": "causal", "inputs": [x([2, 4, 2, 4]), x([2, 4, 2, 4]), x([2, 4, 2, 3]), { "shape": [], "dtype": "bool", "values": [1] }], "attrs": { "causal": true } }
+        { "name": "causal", "inputs": [x([2, 4, 2, 4]), x([2, 4, 2, 4]), x([2, 4, 2, 3]), { "shape": [], "dtype": "bool", "values": [1] }], "attrs": { "causal": true } },
+        // Heads of 32, which the GPUs' float32 kernels by tiles take where the device's subgroups
+        // shuffle (HEADS_OF_32).
+        { "name": "heads of 32", "inputs": [x([2, 5, 2, 32]), x([2, 7, 2, 32]), x([2, 7, 2, 32]), { "shape": [2, 1, 1, 7], "dtype": "bool", "values": [1, 1, 0, 1, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1] }], "dtypes": HEADS_OF_32 }
     ]],
-    ["attentionGrad", [false, true].map((causal) => ({
-        "name": causal ? "causal" : "masked",
-        "inputs": [x([2, 4, 2, 4]), x([2, 4, 2, 4]), x([2, 4, 2, 3]), { "shape": [2, 1, 1, 4], "dtype": "bool", "values": [1, 0, 1, 1] }, x([2, 4, 2, 3])],
-        "prepare": attended(causal),
-        "attrs": { causal }
-    }))],
+    ["attentionGrad", [
+        ...[false, true].map((causal) => ({
+            "name": causal ? "causal" : "masked",
+            "inputs": [x([2, 4, 2, 4]), x([2, 4, 2, 4]), x([2, 4, 2, 3]), { "shape": [2, 1, 1, 4], "dtype": "bool", "values": [1, 0, 1, 1] }, x([2, 4, 2, 3])],
+            "prepare": attended(causal),
+            "attrs": { causal }
+        })),
+        {
+            "name": "heads of 32, causal",
+            "inputs": [x([2, 6, 2, 32]), x([2, 6, 2, 32]), x([2, 6, 2, 32]), { "shape": [], "dtype": "bool", "values": [1] }, x([2, 6, 2, 32])],
+            "prepare": attended(true),
+            "attrs": { "causal": true },
+            "dtypes": HEADS_OF_32
+        }
+    ]],
     ["attentionDropout", [
         { "name": "padding mask", "inputs": [x([2, 3, 2, 4]), x([2, 5, 2, 4]), x([2, 5, 2, 3]), { "shape": [2, 1, 1, 5], "dtype": "bool", "values": [1, 1, 0, 1, 0] }, step(7)], "attrs": DROPOUT },
         { "name": "causal, the last step", "inputs": [x([2, 6, 2, 4]), x([2, 6, 2, 4]), x([2, 6, 2, 3]), { "shape": [], "dtype": "bool", "values": [1] }, step(2 ** 32 - 1)], "attrs": { ...DROPOUT, "causal": true } },

@@ -2,41 +2,46 @@
 // registers (attention.js gives each step an invocation, which uses each value it reads from
 // workgroup memory once: 4 TFLOPS at GPT-2's 1,024 tokens): a workgroup of 128 invocations takes
 // 64 steps of one head of one sample, their queries in workgroup memory, and walks over the
-// positions 32 at a time, their keys and values loaded there too. Invocation (ty, tx) of 16 x 8
-// works out the scores of its 4 steps (ty + 16 i) and the tile's 4 positions (tx + 8 c) from vec4s
-// of the queries and keys, and holds its steps' results in vec4s tx + 8 u of the values: rows and
-// columns apart, so that a subgroup's reads of workgroup memory fall on different banks. The 8
-// invocations of a step are neighbours in a subgroup, which find its largest score and its
+// positions a tile at a time, their keys and values loaded there too: 32 positions, or 16 where
+// the device's workgroup memory holds no more (tileOf()). Invocation (ty, tx) of 16 x 8 works out
+// the scores of its 4 steps (ty + 16 i) and of the tile's positions tx + 8 c (4 of 32, 2 of 16)
+// from vec4s of the queries and keys, and holds its steps' results in vec4s tx + 8 u of the values:
+// rows and columns apart, so that a subgroup's reads of workgroup memory fall on different banks.
+// The 8 invocations of a step are neighbours in a subgroup, which find its largest score and its
 // sum by shuffles, softmax kept online as attention.js keeps it; the weights go through workgroup
 // memory, a vec4 of the 4 steps for each position, to be multiplied by the values. A hidden pair
 // weighs nothing, and a step whose every position is hidden weighs every value alike, as attention.js's
 // kernel does. With the causal mask, the walk ends at the workgroup's last step. Float32 sequences
 // whose keys are of a multiple of 4 numbers up to 64 and values of 32 or 64 (attention's oneOp()),
 // on a device whose subgroups shuffle, of a multiple of 8 invocations (those of a step stay in
-// one), and that has the workgroup memory (workgroupBytes()): 42 KB for heads of 64, which
-// lavapipe's 32 KB lack, 26 KB for those of 32. attentionDropout stays attention.js's.
-// attention-tile-parts.js has what it shares with the gradient's kernel.
+// one), and that has the workgroup memory (workgroupBytes()): 42 KB for heads of 64 with tiles of
+// 32 positions, 30 KB with tiles of 16 (WebGPU's 32 KB, lavapipe's), 26 KB for heads of 32.
+// attentionDropout stays attention.js's. attention-tile-parts.js has what it shares with the
+// gradient's kernel.
 
 import { attentionGeometry } from "../../gpu/geometry.js";
-import { shaderFor } from "../../webgpu/wgsl/index.js";
-import { all, maskOf } from "./attention-parts.js";
-import { FOUR, indented, loadLines, LOWEST, products, range, shuffled, start } from "./attention-tile-parts.js";
+import { shaderFor } from "../wgsl/index.js";
+import { all, columnsOf, FOUR, indented, largestOf, loadLines, LOWEST, maskOf, products, range, shuffled, start, sumOf, TILES } from "./attention-tile-parts.js";
 
-const [STEPS, POSITIONS, LANES] = [64, 32, 128];
+const [STEPS, LANES] = [64, 128];
 
 /**
  * The workgroup memory of the kernel, in bytes, for keys and values of `keyDim` and `valueDim`
- * numbers: the queries (64 rows of keyDim / 4 + 1 vec4s, one of padding), a tile's keys (32 rows
- * of as many), values (32 of valueDim / 4) and weights (32 of 17).
+ * numbers and tiles of `tile` positions: the queries (64 rows of keyDim / 4 + 1 vec4s, one of
+ * padding), a tile's keys (`tile` rows of as many), values (`tile` of valueDim / 4) and weights
+ * (`tile` of 17).
  */
-export const workgroupBytes = (keyDim, valueDim) => 16 * ((STEPS + POSITIONS) * (keyDim / 4 + 1) + POSITIONS * (valueDim / 4 + STEPS / 4 + 1));
+export const workgroupBytes = (keyDim, valueDim, tile = TILES[0]) => 16 * ((STEPS + tile) * (keyDim / 4 + 1) + tile * (valueDim / 4 + STEPS / 4 + 1));
+
+// The positions of a tile on a device of `target`: the most whose workgroup memory it holds, or 0.
+const tileOf = (keyDim, valueDim, { sharedPerBlock = 0 }) => TILES.find((tile) => sharedPerBlock >= workgroupBytes(keyDim, valueDim, tile)) ?? 0;
 
 /** Whether the kernel takes an attention node on `device` (see the file's comment). */
 export function attentionTilesTake(node, device) {
     const { keyDim, valueDim, steps, positions } = attentionGeometry(node);
-    const { subgroupSize, shuffles, sharedPerBlock = 0 } = device.target;
+    const { subgroupSize, shuffles } = device.target;
     return node.inputs[0].dtype === "float32" && keyDim % 4 === 0 && keyDim <= 64 && (valueDim === 32 || valueDim === 64)
-        && steps > 0 && positions > 0 && shuffles === true && subgroupSize % 8 === 0 && sharedPerBlock >= workgroupBytes(keyDim, valueDim);
+        && steps > 0 && positions > 0 && shuffles === true && subgroupSize % 8 === 0 && tileOf(keyDim, valueDim, device.target) > 0;
 }
 
 /** The pass of a float32 attention node (see the file's comment). */
@@ -46,6 +51,8 @@ export function attentionTilesPasses(node, target) {
     const { batch, steps, heads, keyDim, positions, valueDim, causal } = geometry;
     const [K4, V4, SQ, SP] = [keyDim / 4, valueDim / 4, keyDim / 4 + 1, STEPS / 4 + 1];
     const OUTS = range(V4 / 8);
+    const POSITIONS = tileOf(keyDim, valueDim, target);
+    const COLUMNS = columnsOf(POSITIONS);
     const begin = start(shader, geometry, steps, STEPS, LANES);
     const mask = maskOf(geometry, "input3");
     const lines = [
@@ -79,25 +86,25 @@ export function attentionTilesPasses(node, target) {
         ...indented(loadLines("keys", "input1", "start", positions, heads, K4, POSITIONS, SQ, LANES), 2),
         ...indented(loadLines("values", "input2", "start", positions, heads, V4, POSITIONS, V4, LANES), 2),
         "        workgroupBarrier();",
-        ...indented(products("s", "queries", "keys", 16, SQ, K4), 2),
+        ...indented(products("s", "queries", "keys", 16, SQ, K4, COLUMNS), 2),
         // The tile's positions of this invocation (the last for one past the end, for the mask).
-        ...FOUR.flatMap((c) => [`        let p${c} = start + tx + ${8 * c}u;`, `        let pc${c} = min(p${c}, ${positions - 1}u);`]),
+        ...COLUMNS.flatMap((c) => [`        let p${c} = start + tx + ${8 * c}u;`, `        let pc${c} = min(p${c}, ${positions - 1}u);`]),
         // Each step's scores, LOWEST where hidden; its largest, its weights and their sum, over its 8 invocations.
         ...FOUR.flatMap((i) => [
-            ...FOUR.map((c) => `        let a${i}_${c} = select(${LOWEST}, s${i}_${c}, ${all(`p${c} < end`, causal && `p${c} <= r${i}`, mask.allows(`r${i}`, `pc${c}`))});`),
-            `        var tileLargest${i} = max(max(a${i}_0, a${i}_1), max(a${i}_2, a${i}_3));`,
+            ...COLUMNS.map((c) => `        let a${i}_${c} = select(${LOWEST}, s${i}_${c}, ${all(`p${c} < end`, causal && `p${c} <= r${i}`, mask.allows(`r${i}`, `pc${c}`))});`),
+            `        var tileLargest${i} = ${largestOf(COLUMNS.map((c) => `a${i}_${c}`))};`,
             ...indented(shuffled(`tileLargest${i}`, (a, b) => `max(${a}, ${b})`), 2),
             `        let newLargest${i} = max(largest${i}, tileLargest${i});`,
             `        let scale${i} = exp(largest${i} - newLargest${i});`,
-            ...FOUR.map((c) => `        let w${i}_${c} = select(0.0, exp(a${i}_${c} - newLargest${i}), a${i}_${c} > ${LOWEST});`),
-            `        var tileTotal${i} = (w${i}_0 + w${i}_1) + (w${i}_2 + w${i}_3);`,
+            ...COLUMNS.map((c) => `        let w${i}_${c} = select(0.0, exp(a${i}_${c} - newLargest${i}), a${i}_${c} > ${LOWEST});`),
+            `        var tileTotal${i} = ${sumOf(COLUMNS.map((c) => `w${i}_${c}`))};`,
             ...indented(shuffled(`tileTotal${i}`, (a, b) => `${a} + ${b}`), 2),
             `        total${i} = total${i} * scale${i} + tileTotal${i};`,
             `        largest${i} = newLargest${i};`,
             ...OUTS.map((u) => `        out${i}_${u} *= scale${i};`)
         ]),
         // The weights of the 4 steps at each of its positions, then the products with the values.
-        ...FOUR.map((c) => `        weights[(tx + ${8 * c}u) * ${SP}u + ty] = vec4f(${FOUR.map((i) => `w${i}_${c}`).join(", ")});`),
+        ...COLUMNS.map((c) => `        weights[(tx + ${8 * c}u) * ${SP}u + ty] = vec4f(${FOUR.map((i) => `w${i}_${c}`).join(", ")});`),
         "        workgroupBarrier();",
         `        for (var j = 0u; j < ${POSITIONS}u; j++) {`,
         `            let w = weights[j * ${SP}u + ty];`,

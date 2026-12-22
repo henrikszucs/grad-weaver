@@ -15,8 +15,8 @@ import { Executable } from "../../../src/core/runtime/executable/index.js";
 import { Tensor, VALUES } from "../../../src/core/tensor/index.js";
 import { caseList, check, gpuBackend, newGraph, skipCase } from "../webgpu/checks.js";
 import { onResource } from "../webgpu/tensors.js";
-import { attentionGradTilesTake } from "../../../src/backend/vulkan/kernels/attention-grad-tiles.js";
-import { attentionTilesTake } from "../../../src/backend/vulkan/kernels/attention-tiles.js";
+import { attentionGradTilesTake } from "../../../src/backend/webgpu/shaders/attention-grad-tiles.js";
+import { attentionTilesTake } from "../../../src/backend/webgpu/shaders/attention-tiles.js";
 
 export const { cases, add } = caseList();
 

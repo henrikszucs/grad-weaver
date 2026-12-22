@@ -4,8 +4,8 @@
 
 import gw from "../../../src/index.js";
 import { getResource } from "../../../src/backend/resources.js";
-import { attentionGradTilesTake } from "../../../src/backend/vulkan/kernels/attention-grad-tiles.js";
-import { attentionTilesTake } from "../../../src/backend/vulkan/kernels/attention-tiles.js";
+import { attentionGradTilesTake } from "../../../src/backend/webgpu/shaders/attention-grad-tiles.js";
+import { attentionTilesTake } from "../../../src/backend/webgpu/shaders/attention-tiles.js";
 import { blockingOf } from "../../../src/backend/webgpu/shaders/blocks.js";
 import { BATCH } from "../../../src/core/graph/batch.js";
 import { Random } from "../../../src/core/random.js";
@@ -254,11 +254,50 @@ add("attention with heads of 64 over short sequences: kept whole where the devic
     ]);
     await compare(device, graph, { fetches }, feeds, { "tolerance": 1e-4 });
     const kernels = new Set(kernelsOf(device, graph, { fetches }).nodes.filter((node) => node.op.startsWith("attention")).map((node) => node.kernel));
-    // The row kernels lose there (fusesWell()): the ops stay whole only for the tiled ones
-    // ("vulkan" and "cuda", where the device has the subgroups and the memory).
+    // The row kernels lose there (fusesWell()): the ops stay whole only for the tiled ones (where
+    // the device's subgroups shuffle and it has the workgroup memory: "webgpu" with "subgroups").
     const tiled = graph.nodes.filter((node) => node.op === "attention" || node.op === "attentionGrad")
         .every((node) => (node.op === "attention" ? attentionTilesTake : attentionGradTilesTake)(node, device));
     same([...kernels].sort(), tiled ? [gpuKernel("attention.tiles"), gpuKernel("attentionGrad.tiles")].sort() : [], "the kernels");
+});
+
+// `device` as one of `bytes` of workgroup memory: its target says so, the rest is the device's.
+const withWorkgroupMemory = (device, bytes) => new Proxy(device, {
+    get(target, key) {
+        if (key === "target") {
+            return { ...target.target, "sharedPerBlock": bytes };
+        }
+        const value = Reflect.get(target, key, target);
+        return typeof value === "function" ? value.bind(target) : value;
+    }
+});
+
+add("attention and its gradient by tiles: heads of 32 and 64 in tiles of 32 and of 16 rows, masks, the causal mask, steps that see nothing, as the interpreter's", async ({ device }) => {
+    const random = new Random(49, "attention tiles");
+    // Steps and positions not of the tiles' rows, and of them; more of either; masks per pair, per
+    // head and per position (whose second sample sees nothing), the causal mask.
+    const { graph, fetches, feeds } = attentionGraph(random, [
+        [[70, 70, 3, 64, 64], null, true],
+        [[40, 50, 2, 32, 32], [BATCH, 1, 40, 50], false],
+        [[40, 40, 2, 32, 64], [BATCH, 2, 40, 40], true],
+        [[100, 64, 2, 64, 32], [BATCH, 1, 1, 64], true],
+        [[64, 100, 3, 64, 64], [BATCH, 1, 64, 100], false],
+        [[96, 96, 1, 32, 32], null, false]
+    ]);
+    const nodes = graph.nodes.filter((node) => node.op === "attention" || node.op === "attentionGrad");
+    const takes = (on) => nodes.every((node) => (node.op === "attention" ? attentionTilesTake : attentionGradTilesTake)(node, on));
+    // As the device is (tiles of 32 rows where it has 44 KB), and as one of WebGPU's 32 KB, whose
+    // tiles of 16 rows hold heads of 64.
+    const devices = [device, withWorkgroupMemory(device, 32768)].filter(takes);
+    if (devices.length === 0) {
+        // SwiftShader's subgroups of 4 hold no row's 8 invocations; a device without subgroups.
+        return { "skipped": `${device.name} takes no attention by tiles: subgroups ${device.target.shuffles ? `of ${device.target.subgroupSize}` : "that do not shuffle"}, ${device.target.sharedPerBlock ?? 0} bytes of workgroup memory` };
+    }
+    const kernels = { "attention": gpuKernel("attention.tiles"), "attentionGrad": gpuKernel("attentionGrad.tiles") };
+    for (const on of devices) {
+        await compare(on, graph, { fetches }, feeds, { "tolerance": 1e-4, kernels });
+    }
+    return null;
 });
 
 const dropoutKernels = () => ({ "attentionDropout": gpuKernel("attentionDropout.rows"), "attentionDropoutGrad": gpuKernel("attentionDropoutGrad.rows") });

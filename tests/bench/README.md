@@ -1466,3 +1466,19 @@ The graph networks (ms a training step / a prediction): the GCN 1.38 / 0.31 on `
 - Kernel by kernel (`zoo/zoo-beside.mjs`, GPU ms / dispatches of `"webgpu"` against `"vulkan"`): `deit-tiny`'s prediction spends 16.06 ms in `softmax.rows`, 5.4 in `matmulTransposed.tiled` of the scores and 0.5 in transposes on `"webgpu"`, 4.62 in `attention.tiles` on `"vulkan"`; `bert-base`'s 4.9 + 1.7 + 0.4 against 1.6. The `lstm`'s prediction makes 1,599 dispatches on both, 999 of them `slice.copy` (2.86 ms against 0.51); its training step 2,858 against 2,653. `dense.tiled` is faster on `"webgpu"`: `deit-tiny`'s step 14.0 ms against 21.9, `gpt2`'s 19.8 against 24.5. `reduceSum.split`: `convnext-tiny`'s step 240 dispatches on `"webgpu"` against 55 and 65 of `reduceSum.ofFused` on `"vulkan"`.
 - The host's side (`node:inspector` at 50 µs, the LSTM's predictions in Node): of 9.78 ms a prediction, Dawn's native calls take 2.5 ms recording its 1,599 dispatches and 2.0 ms in `queue.submit()`; the GCN's step spends 1.39 ms in `queue.writeBuffer()` of its 15.5 MB of features (`"vulkan"`: 0.66 ms copying them into mapped memory).
 - The adapters: Chromium 159 and Dawn in Node offer `subgroups` (32 to 32), `subgroup-size-control`, `shader-f16`, `timestamp-query` and 32 KB of workgroup memory; Firefox 162 headless no adapter.
+
+### Attention by tiles on WebGPU, 2026-12-22
+
+[WebGPU's speed](../../docs/plans/2026-12-22-webgpu-speed.md), step 2: float32 attention and its gradient by tiles on `"webgpu"` where the adapter has `subgroups` (here: Chromium 159 and Dawn in Node, subgroups of 32, 32 KB of workgroup memory, so heads of 64 in tiles of 16 rows). `2026-12-22-webgpu-tiles.json` (`zoo/zoo.mjs gpt2 bert-base deit-tiny translator smollm-135m --backends webgpu,vulkan --precisions float32 --frameworks gradweaver`) and `2026-12-22-webgpu-tiles-browser.json` (`zoo/zoo-browser.mjs` of the same networks, `--batches 10 --runs 2 --warm-up 4`, Chromium 159 headless). Milliseconds of a training step / a prediction; before: step 1's baselines above.
+
+| Network | Chromium, before | Chromium | Node, `"webgpu"`, before | Node, `"webgpu"` | Node, `"vulkan"` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `deit-tiny` | 128.34 / 48.23 | 124.61 / 31.08 | 128.31 / 48.88 | 123.84 / 31.11 | 133.07 / 35.75 |
+| `bert-base` | 169.66 / 55.43 | 170.84 / 50.47 | 169.34 / 55.92 | 168.68 / 50.49 | 158.66 / 48.57 |
+| `gpt2` | 131.09 / 42.63 | 127.25 / 39.92 | 131.55 / 41.90 | 126.54 / 38.73 | 121.18 / 40.50 |
+| `translator` | 17.64 / 5.13 | 16.78 / 4.99 | 17.58 / 5.26 | 16.77 / 5.13 | 13.66 / 3.90 |
+| `smollm-135m` | | 168.47 / 52.60 | | 163.67 / 53.22 | 151.26 / 49.31 |
+
+- Predictions gain most: `deit-tiny`'s 36%, now faster than `"vulkan"`'s; `bert-base`'s 10%, `gpt2`'s 6 to 8%. Training steps 0 to 5%.
+- Kernel by kernel (`zoo/zoo-beside.mjs bert-base translator`, a training step; its timed device asks for `subgroups` and the workgroup memory since this step, and ran the row kernels before): on the GPU the kernels by tiles take 1.4 to 1.5 times `"vulkan"`'s. `bert-base`: `attentionGrad.tiles` 12.70 ms (36 dispatches) against 8.85, `attention.tiles` 2.44 against 1.59; without tiles it spent 4.69 ms in `softmax.rows`, 1.56 in transposes and 6.2 and 2.4 more in products and generated kernels, about what the kernels by tiles in tiles of 16 take: its step did not change. The `translator`'s heads of 32, in tiles of 32 on both backends: `attentionGrad.tiles` 0.68 ms against 0.48, `attention.tiles` 0.20 against 0.13.
+- Not the cause: Dawn's robustness and its zeroing of workgroup memory, each turned off for `zoo-beside.mjs`'s device (`enable-dawn-features=disable_robustness`, `disable_workgroup_init`): `bert-base`'s `attentionGrad.tiles` 12.66 and 12.50 ms, `attention.tiles` 2.52 and 2.41. The WGSL is the same on both backends; Dawn writes HLSL for Direct3D 12, which compiles it.

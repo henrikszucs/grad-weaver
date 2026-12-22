@@ -14,8 +14,8 @@ const PER_SET = 2048;
 
 // What the backend asks of an adapter for a device of its own (src/backend/webgpu/index.js): keep
 // these in step with it, so that the device timed is the backend's.
-const FEATURES = ["shader-f16"];
-const LIMITS = ["maxBufferSize", "maxStorageBufferBindingSize", "maxStorageBuffersPerShaderStage"];
+const FEATURES = ["shader-f16", "subgroups"];
+const LIMITS = ["maxBufferSize", "maxStorageBufferBindingSize", "maxStorageBuffersPerShaderStage", "maxComputeWorkgroupStorageSize"];
 
 /** A GPUDevice of `gpu`'s high-performance adapter as the backend makes one, with "timestamp-query". */
 export async function timedDevice(gpu) {

@@ -15,14 +15,16 @@ import "./kernels/index.js";
 import { requireCapable } from "./probe.js";
 
 // Optional WebGPU features the backend uses when the adapter has them. "shader-f16" lets the
-// device store float16, fp8 and fp4 in 16 bits instead of 32.
-const OPTIONAL_FEATURES = ["shader-f16"];
+// device store float16, fp8 and fp4 in 16 bits instead of 32; "subgroups" lets attention run by
+// tiles, whose invocations share values by shuffles (shaders/attention-tiles.js).
+const OPTIONAL_FEATURES = ["shader-f16", "subgroups"];
 
 // The limits a device gets as its adapter has them, not the defaults: fused kernels bind many
-// buffers, and tensors can be larger than the default binding size. In compatibility mode (OpenGL)
-// the defaults are also below the workgroups that the kernels use.
-const LIMITS = ["maxBufferSize", "maxStorageBufferBindingSize", "maxStorageBuffersPerShaderStage"];
-const WORKGROUP_LIMITS = ["maxComputeInvocationsPerWorkgroup", "maxComputeWorkgroupSizeX", "maxComputeWorkgroupSizeY", "maxComputeWorkgroupSizeZ", "maxComputeWorkgroupStorageSize"];
+// buffers, tensors can be larger than the default binding size, and attention by tiles takes more
+// workgroup memory than the default 16 KB (heads of 64: 30 KB). In compatibility mode (OpenGL) the
+// defaults are also below the workgroups that the kernels use.
+const LIMITS = ["maxBufferSize", "maxStorageBufferBindingSize", "maxStorageBuffersPerShaderStage", "maxComputeWorkgroupStorageSize"];
+const WORKGROUP_LIMITS = ["maxComputeInvocationsPerWorkgroup", "maxComputeWorkgroupSizeX", "maxComputeWorkgroupSizeY", "maxComputeWorkgroupSizeZ"];
 
 export default {
     "name": "webgpu",
@@ -52,9 +54,9 @@ export default {
      *            high-performance one. Or the application's own GPUDevice, with the features and
      *            limits it was made with, which the device computes on and leaves open
      * - options: { features }: the optional WebGPU features to use, of those the backend knows
-     *            ("shader-f16"). Default: each one the adapter (or the GPUDevice) has. And { api }:
-     *            "opengl" reaches the GPU through OpenGL (adapters.js); default: what Dawn or the
-     *            browser chooses
+     *            ("shader-f16", "subgroups"). Default: each one the adapter (or the GPUDevice)
+     *            has. And { api }: "opengl" reaches the GPU through OpenGL (adapters.js);
+     *            default: what Dawn or the browser chooses
      * A device that calculates below what the backend needs is refused (probe.js).
      */
     async createDevice({ resource, device, options = {} }) {
@@ -84,7 +86,7 @@ export default {
             "requiredFeatures": features,
             "requiredLimits": Object.fromEntries(limits.map((limit) => [limit, adapter.limits[limit]]))
         });
-        const created = new WebGpuDevice(resource, gpuDevice, features, name);
+        const created = new WebGpuDevice(resource, gpuDevice, features, name, { "subgroupSize": adapter.info?.subgroupMinSize });
         created.packed = packedVariables(created);
         await requireCapable(created, resource, true);
         return created;
