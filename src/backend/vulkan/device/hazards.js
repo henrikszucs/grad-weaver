@@ -4,9 +4,20 @@
 // bytes: a device buffer's `range`, memory.js); one that does not say gets a barrier, and so does
 // the one after it, and so does the first of each command buffer, which follows the work of
 // earlier submits. Commands without a hazard between them run side by side, but for large
-// dispatches, which run alone.
+// dispatches, which run alone. A barrier orders what the device records between a submit's start
+// and its barrier to the host: dispatches (the compute stage, their storage reads and writes through
+// buffer addresses) and copies (the transfer stage); earlier submits' work is in its first scope by
+// submission order. Barriers of all commands and all memory took the GPU 1.9 µs more each on the
+// RTX 3090 (shakespeare's training step, 158 barriers: 1.873 ms of the GPU's time to 1.569;
+// docs/plans/2026-12-22-vulkan-time-between-kernels.md, step 2).
 
-import { ALL_COMMANDS, MEMORY_READ, MEMORY_WRITE } from "../driver/flags.js";
+import { COMPUTE_SHADER, SHADER_READ, SHADER_WRITE, TRANSFER, TRANSFER_READ, TRANSFER_WRITE } from "../driver/flags.js";
+
+// The stages a barrier waits for and holds back: those of what the device records between them.
+const STAGES = COMPUTE_SHADER | TRANSFER;
+// The writes it makes available, and the accesses it makes them visible to.
+const WRITES = SHADER_WRITE | TRANSFER_WRITE;
+const ACCESSES = SHADER_READ | SHADER_WRITE | TRANSFER_READ | TRANSFER_WRITE;
 
 // The workgroups of a dispatch that runs alone, after a barrier, wherever there is work before it.
 const LARGE_DISPATCH = 128;
@@ -25,14 +36,14 @@ export class Hazards {
 
     constructor({ driver }) {
         this.#vk = driver.vk;
-        this.#barrier = driver.structure("VkMemoryBarrier", { "srcAccessMask": MEMORY_WRITE, "dstAccessMask": MEMORY_READ | MEMORY_WRITE });
+        this.#barrier = driver.structure("VkMemoryBarrier", { "srcAccessMask": WRITES, "dstAccessMask": ACCESSES });
         this.#barrierAddress = driver.pointerOf(this.#barrier.bytes);
     }
 
     // Records a barrier into `commandBuffer` before a command touching `access` where it needs one.
     before(commandBuffer, access, workgroups) {
         if (this.needsBarrier(access, workgroups)) {
-            this.#vk.vkCmdPipelineBarrier(commandBuffer, ALL_COMMANDS, ALL_COMMANDS, 0, 1, this.#barrierAddress, 0, null, 0, null);
+            this.#vk.vkCmdPipelineBarrier(commandBuffer, STAGES, STAGES, 0, 1, this.#barrierAddress, 0, null, 0, null);
             this.barrier();
         }
         this.note(access);

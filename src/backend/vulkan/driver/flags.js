@@ -3,9 +3,15 @@
 // VkCommandBufferUsageFlagBits, VkSemaphoreType), each by its Vulkan name without the prefix.
 
 // Pipeline stages.
+export const COMPUTE_SHADER = 0x800;
+export const TRANSFER = 0x1000;
 export const ALL_COMMANDS = 0x10000;
 export const HOST = 0x4000;
 // Memory accesses.
+export const SHADER_READ = 0x20;
+export const SHADER_WRITE = 0x40;
+export const TRANSFER_READ = 0x800;
+export const TRANSFER_WRITE = 0x1000;
 export const MEMORY_READ = 0x8000;
 export const MEMORY_WRITE = 0x10000;
 export const HOST_READ = 0x2000;

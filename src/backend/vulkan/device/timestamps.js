@@ -2,8 +2,9 @@
 // tests/bench/kernels/webgpu-profile.mjs sets): the GPU's timestamps before and after each dispatch of a
 // submit, in a query pool of the submit's own, read once the submit has run and handed to the
 // tool, each with its step's label (the line of the plan's description that the plan sets as
-// `timing.label`), as timing.record(label, ms). A barrier comes before every dispatch
-// (commands.js), so the time from one to the next is the dispatch's.
+// `timing.label`), as timing.record(label, ms). They are written at the bottom of the pipe, each
+// once all the work before it has run, and add no barrier (hazards.js places those): of dispatches
+// side by side, each is given the time it adds after those before it.
 
 import { check } from "../driver/results.js";
 

@@ -59,6 +59,8 @@ Single kernels and ops at given shapes, and where a step's time goes on WebGPU.
 | `kernels/kernels.mjs` | the GPU time of single kernels, at the shapes of `cifar10-cnn` |
 | `kernels/large-kernels.mjs` | the GPU time of single WebGPU kernels at the shapes of the large networks: `scatterAdd` into GPT-2 small's table of tokens, `softmax` over the scores of Stable Diffusion's largest attention for one sample and more, `logSoftmax` over GPT-2's scores, `indexAdd` as the gradient of a pad and of a roll |
 | `kernels/long-rows.mjs` | the GPU time of the WebGPU kernels that take an invocation per row (softmax, argMax, cumulativeSum, the reductions, variance, normalize) at many long rows, whole and as parts of 16,384 rows in dispatches of their own |
+| `kernels/vulkan-spans.mjs` | where a `"vulkan"` prediction's or training step's time goes between the host and the GPU: its time by the clock, the GPU's busy time from a timestamp at the start and the end of each command buffer (none between, as a step runs), the dispatches, barriers and submits, how long the device's `submit()` took to resolve, and the calls into Vulkan by function; with `--backends vulkan,cuda`, `"cuda"`'s clock and calls beside it |
+| `kernels/vulkan-latency.mjs` | how late a `"vulkan"` submit's end is told: a submit that fills one word of host memory, and the µs until the word arrives, the timeline semaphore and a fence read their end, and `vkWaitSemaphores` returns; recorded each time or once, and a submit of no command buffer |
 | `kernels/split-sums.mjs` | split sums in one pass (the last workgroup of a block of results adding up the others' sums, where the device has a fence of its scope) against two: the variance and the mean of each of ResNet-50's batch normalizations at batch 16, x of bfloat16, their passes dispatched back to back, by the clock, on `"vulkan"` and `"cuda"` |
 | `kernels/cpu-attention.mjs` | the CPU time of attention and of attention with its gradient on `"js"` and `"wasm"`, at the shapes of `shakespeare` and others |
 | `kernels/attention-dropout.mjs` | the time of attention with dropout and its gradient on `"js"` and `"wasm"` (and with `--backends webgpu`, the GPU's): as its parts, as the fused op, and without dropout, with the draws alone, at the shapes of `shakespeare` and others |
@@ -1216,3 +1218,52 @@ The large networks (`large/large-clock.mjs`, `--precision none` for float32; PyT
 ResNet-50 trains and predicts faster than PyTorch in both precisions on both backends. GPT-2 small in bfloat16 trains in 1.01 times PyTorch's time on `"cuda"` and 1.06 on `"vulkan"` (predicts in 1.03 and 1.11); in float32 in 1.20 times its time (predicts in 1.12) on `"cuda"`. `"vulkan"` did not run GPT-2 small in float32, where NVIDIA's driver on this machine has lost the device (2026-12-21). `torch.compile` takes 0.90 and 0.89 times our fastest steps, and 0.84 times our predictions.
 
 The speed of each backend in the README's and the website's tables (how many times as fast as `"js"` on one thread, the geometric mean of the eight benchmarks): `2026-12-22-cpu-1-thread.json` and `2026-12-22-cpu-8-threads.json` (`compare.mjs --devices cpu --steps 30 --runs 1 --frameworks gradweaver --threads 1`, and `--threads 8`, the same morning), beside the GPU's run above (`mnist-cnn` alone): `"wasm"` 2.55 on one thread and 10.0 on eight, `"js"` 3.59 on eight, `"webgpu"` 92, `"vulkan"` 110, `"cuda"` 108 (each GPU backend from about 2 times on `california-housing` to about 1,000 on `cifar10-cnn`); `"webgl2"` and `"webgl"` from `2026-12-15-browser-gpu.json` (Edge on the same GPU: 1.99 and 3.96 times `"webgpu"`'s time), about 45 and 22.
+
+### Time between kernels on `"vulkan"`, 2026-12-22
+
+Steps 1 and 2 of [time between kernels on `"vulkan"`](../../docs/plans/2026-12-22-vulkan-time-between-kernels.md) ([where the time goes](../../docs/plans/2026-12-22-vulkan-time-between-kernels.md#where-the-time-goes-measured-2026-12-22), [what step 2 found](../../docs/plans/2026-12-22-vulkan-time-between-kernels.md#step-2-barriers-what-was-found-2026-12-22)), on the RTX 3090 (NVIDIA's driver 621.01, Windows 11, Node 26.13). `kernels/vulkan-spans.mjs --backends vulkan,cuda` (300 predictions and 60 training steps of each benchmark, after a warm-up), before and after `hazards.js` recorded its barriers with the compute and transfer stages and the shaders' and copies' accesses (before: `ALL_COMMANDS` to `ALL_COMMANDS`, `MEMORY_WRITE` to `MEMORY_READ | MEMORY_WRITE`), the same hour: milliseconds a call or a step by the clock, which includes the tool's wrapper on each call into Vulkan or CUDA (so it is above `compare.mjs`'s and `inference.mjs`'s), the GPU's busy time in brackets (the union of the spans from a timestamp at the start to one at the end of each command buffer), and `"cuda"`'s in each of the two runs (its predictions of one sample differ by up to two times between them):
+
+| Benchmark | | `"vulkan"` before | `"vulkan"` after | `"cuda"` (the two runs) |
+| --- | --- | ---: | ---: | ---: |
+| `mnist` | a prediction of 1 | 0.122 (0.017) | 0.130 (0.012) | 0.059, 0.110 |
+|  | a prediction of 128 | 0.175 (0.050) | 0.164 (0.042) | 0.125, 0.138 |
+|  | a training step | 0.847 (0.106) | 0.695 (0.084) | 0.577, 0.550 |
+| `mnist-cnn` | a prediction of 1 | 0.164 (0.045) | 0.150 (0.032) | 0.091, 0.106 |
+|  | a prediction of 128 | 0.309 (0.183) | 0.303 (0.166) | 0.236, 0.230 |
+|  | a training step | 0.844 (0.807) | 0.780 (0.724) | 0.845, 0.830 |
+| `fashion-mnist` | a prediction of 1 | 0.093 (0.016) | 0.104 (0.011) | 0.066, 0.131 |
+|  | a prediction of 128 | 0.150 (0.050) | 0.145 (0.042) | 0.103, 0.127 |
+|  | a training step | 0.596 (0.103) | 0.600 (0.081) | 0.543, 0.577 |
+| `cifar10` | a prediction of 1 | 0.116 (0.035) | 0.121 (0.027) | 0.056, 0.058 |
+|  | a prediction of 128 | 0.308 (0.156) | 0.288 (0.143) | 0.233, 0.237 |
+|  | a training step | 1.041 (0.330) | 1.043 (0.289) | 0.814, 0.923 |
+| `cifar10-cnn` | a prediction of 1 | 0.164 (0.058) | 0.146 (0.039) | 0.070, 0.073 |
+|  | a prediction of 128 | 0.547 (0.365) | 0.528 (0.341) | 0.430, 0.419 |
+|  | a training step | 1.291 (1.252) | 1.215 (1.181) | 1.396, 1.319 |
+| `cifar100` | a prediction of 1 | 0.127 (0.033) | 0.109 (0.026) | 0.072, 0.102 |
+|  | a prediction of 128 | 0.339 (0.154) | 0.322 (0.140) | 0.277, 0.290 |
+|  | a training step | 1.074 (0.344) | 1.042 (0.309) | 0.949, 0.991 |
+| `california-housing` | a prediction of 1 | 0.110 (0.019) | 0.107 (0.012) | 0.097, 0.045 |
+|  | a prediction of 64 | 0.099 (0.022) | 0.100 (0.015) | 0.093, 0.048 |
+|  | a training step | 0.321 (0.074) | 0.303 (0.046) | 0.313, 0.316 |
+| `shakespeare` | a prediction of 1 | 0.354 (0.167) | 0.294 (0.115) | 0.167, 0.160 |
+|  | a prediction of 64 | 1.133 (0.408) | 1.076 (0.351) | 0.941, 0.951 |
+|  | a training step | 1.914 (1.873) | 1.610 (1.569) | 1.514, 1.514 |
+
+- The training steps that keep the GPU busy (`shakespeare`, `cifar10-cnn`, `mnist-cnn`: 93% to 97% of a step, after) lose what their barriers cost it, about 1.9 µs a barrier: `shakespeare`'s 158, its GPU's time 1.873 ms to 1.569. Those of Dense layers keep it busy 12% to 30%: their steps are the host's, which differ as much between runs as they changed.
+- A prediction of one sample keeps the GPU busy 9% to 39% of its time, after. The device's `submit()` resolves 64 to 170 µs after its call: `vkQueueSubmit` (11 to 14 µs), the GPU's work, the semaphore's lateness, and 12 to 96 polls of it (`vkGetSemaphoreCounterValue`, one on each turn of the event loop); `"cuda"`'s resolves 6 to 106 µs after its call, waiting inside the driver's copy to the host.
+- Recording: a prediction of one sample makes 28 to 220 calls into Vulkan (`shakespeare`'s 220 take 0.148 ms, 96 of them polls), a training step 99 to 1,194 (`shakespeare`'s 0.756 ms, while the GPU works).
+
+`kernels/vulkan-latency.mjs` (a device of its own; 2,000 submits each way after 50; µs after `vkQueueSubmit` returned, the median and the 10th to the 90th percentile; the host spins, without the event loop):
+
+| A submit | `vkQueueSubmit` | the word | the semaphore | a fence | `vkWaitSemaphores` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| a fill of a word, recorded each time | 10.7 (9.9 to 13.6) | 4.1 (3.6 to 4.6) | 25.8 (23.0 to 26.9) | | |
+| the same, recorded once | 9.8 (9.4 to 11.0) | 4.1 (3.7 to 4.5) | 23.6 (22.8 to 26.2) | | |
+| recorded each time, a fence | 10.8 (10.3 to 15.6) | 3.2 (0.8 to 3.6) | | 24.9 (21.5 to 26.1) | |
+| recorded each time, a blocking wait | 11.1 (10.7 to 12.7) | | | | 28.3 (27.7 to 29.0) |
+| no command buffer | 3.5 (3.3 to 3.9) | | 0.4 (0.3 to 0.5) | | 2.0 (1.9 to 2.1) |
+
+NVIDIA's driver tells a command buffer's end about 20 µs after the GPU has written its last word, whichever way it is asked; a submit without one it tells at once. On lavapipe in WSL (100 submits) the word arrives after 4.2 to 4.6 µs, and the semaphore and a fence tell 11 µs after the submit.
+
+The large networks by the clock (`large/large-clock.mjs --backends vulkan`, the barriers before and after alternated, two rounds; ms a training step / a prediction of the batch): ResNet-50 in bfloat16 from 20.86 and 20.80 / 6.76 and 5.80 to 19.61 and 19.62 / 5.22 and 5.24; in float32 from 42.01 and 42.20 / 13.90 and 14.04 to 40.55 and 41.04 / 12.01 and 11.93; GPT-2 small in bfloat16 from 88.72 and 88.97 / 26.77 and 26.67 to 87.27 and 88.39 / 26.29 and 26.69. The zoo's graph networks (`zoo/zoo.mjs gcn gat --backends vulkan --precisions float32`, alternated likewise; ms a training step / a prediction of the graph): the GCN from 1.40 and 1.37 / 0.47 and 0.46 to 1.29 and 1.28 / 0.41 and 0.42, the GAT from 2.42 and 2.41 / 0.79 and 0.82 to 2.05 and 2.09 / 0.68 and 0.68 (`"cuda"`'s in `2026-12-21-zoo-graphs.json`: 1.35 / 0.27 and 2.04 / 0.47).
