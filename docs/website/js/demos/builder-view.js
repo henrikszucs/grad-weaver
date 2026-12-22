@@ -70,7 +70,9 @@ export function networkView(body) {
             <div class="net-scale"><span></span><i></i><span></span></div>
         </div>`;
     const [edges, columns, map] = [".net-edges", ".net-columns", ".net-map"].map((name) => body.querySelector(name));
-    const small = new OffscreenCanvas(PLACES, PLACES);
+    // A column is painted here before it is drawn large on the map: a canvas of the page, since
+    // Playwright's WebKit on Windows has no OffscreenCanvas.
+    const small = Object.assign(document.createElement("canvas"), { "width": PLACES, "height": PLACES });
     const state = { "network": null, "points": [[], []], "tests": false, "looked": null, "place": null, "colors": null, "paths": [] };
 
     // A column of answers as a picture; `scale` is the size that gets the full colour.
