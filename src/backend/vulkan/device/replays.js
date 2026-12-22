@@ -1,5 +1,5 @@
 // Runs of a Vulkan device's dispatches, recorded once and replayed
-// (docs/plans/2026-12-22-vulkan-time-between-kernels.md, step 4). The dispatches queued between two
+// (docs/plans/done/2026-12-22-vulkan-time-between-kernels.md, step 4). The dispatches queued between two
 // other commands (a copy, a submit) are held as they come and recorded when their run ends: into
 // the command buffer being recorded the first time a run is seen, into a secondary command buffer
 // of its own the second time, and from then on only executed from there (vkCmdExecuteCommands), as

@@ -9,7 +9,7 @@
 // buffer addresses) and copies (the transfer stage); earlier submits' work is in its first scope by
 // submission order. Barriers of all commands and all memory took the GPU 1.9 µs more each on the
 // RTX 3090 (shakespeare's training step, 158 barriers: 1.873 ms of the GPU's time to 1.569;
-// docs/plans/2026-12-22-vulkan-time-between-kernels.md, step 2).
+// docs/plans/done/2026-12-22-vulkan-time-between-kernels.md, step 2).
 
 import { COMPUTE_SHADER, SHADER_READ, SHADER_WRITE, TRANSFER, TRANSFER_READ, TRANSFER_WRITE } from "../driver/flags.js";
 

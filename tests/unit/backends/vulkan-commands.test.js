@@ -5,7 +5,7 @@
 // dispatch after other work. It orders the compute and transfer stages, the shaders' and copies' writes before their reads and
 // writes (all the device records between a submit's start and its end, where a barrier to the host
 // makes the results visible), not every stage and every access, which cost the RTX 3090 1.9 µs a
-// barrier (docs/plans/2026-12-22-vulkan-time-between-kernels.md, step 2).
+// barrier (docs/plans/done/2026-12-22-vulkan-time-between-kernels.md, step 2).
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

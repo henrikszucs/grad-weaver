@@ -59,7 +59,8 @@ export class Blocks {
      * - later:     a function that calls its argument once the work recorded and sent so far has
      *              run (Commands' afterWork()): a block left empty is destroyed then, since work
      *              that still uses its memory would lose the device; or null, for memory whose
-     *              ranges are given back only after their work has run (staging)
+     *              ranges are given back only once Vulkan says their work has run (the staging
+     *              of writes; that of reads is given back once the GPU's word says so, waits.js)
      */
     constructor(context, kind, blockSize, later = null) {
         this.#context = context;

@@ -1,5 +1,5 @@
 // An evaluation's step beside a training step's on "vulkan" and "cuda" (step 5 of
-// docs/plans/2026-12-22-vulkan-time-between-kernels.md): a benchmark of workloads.mjs trains for an
+// docs/plans/done/2026-12-22-vulkan-time-between-kernels.md): a benchmark of workloads.mjs trains for an
 // epoch and evaluates the same batches, and for each this prints a step's time by the clock; on
 // "vulkan" the GPU's busy time (a timestamp at the start and the end of each command buffer: the
 // union of those spans) and its idle time between them, the dispatches, barriers and submits,

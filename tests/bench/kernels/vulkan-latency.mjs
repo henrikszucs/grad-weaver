@@ -1,4 +1,4 @@
-// How late a "vulkan" submit's end is told (docs/plans/2026-12-22-vulkan-time-between-kernels.md,
+// How late a "vulkan" submit's end is told (docs/plans/done/2026-12-22-vulkan-time-between-kernels.md,
 // step 1): a device of its own (open.js, queue.js) submits a command buffer that fills one word of
 // host-visible, coherent memory, and the host spins until each way it can learn of the end tells
 // it: the word itself (read with Atomics.load), the timeline semaphore (vkGetSemaphoreCounterValue,

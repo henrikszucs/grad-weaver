@@ -1,5 +1,5 @@
 // Where a "vulkan" prediction's or training step's time goes between the host and the GPU
-// (docs/plans/2026-12-22-vulkan-time-between-kernels.md): a benchmark of workloads.mjs predicts
+// (docs/plans/done/2026-12-22-vulkan-time-between-kernels.md): a benchmark of workloads.mjs predicts
 // (one sample, then the benchmark's batch) and trains, and for each call or step this prints its
 // time by the clock; the GPU's busy time, from a timestamp at the start and the end of each command
 // buffer and none between (the union of those spans), and its idle time from the first span's start

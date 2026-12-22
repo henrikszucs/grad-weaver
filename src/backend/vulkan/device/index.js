@@ -1,9 +1,10 @@
 // The device of the "vulkan" backend: one VkDevice, with the memory, transfers, pipelines and
 // dispatches that executables use (backend/interface.js). Its buffers are ranges of blocks of
 // device memory (memory.js), reached by kernels at their addresses; work is recorded until
-// submit() sends it (commands.js); transfers go through staging memory (transfers.js). A device
-// that Vulkan reports lost stays lost: every call throws a ResourceLostError, and the resource is
-// added again.
+// submit() sends it (commands.js), whose reads are resolved once the GPU has written the submit's
+// number into a word of host memory (waits.js); transfers go through staging memory
+// (transfers.js). A device that Vulkan reports lost stays lost: every call throws a
+// ResourceLostError, and the resource is added again.
 
 import { requireRoom } from "../../../core/memory-limit.js";
 import { trackBytes, untrackBytes } from "../../../core/memory.js";
@@ -34,6 +35,9 @@ export class VulkanDevice {
     target;
     // A tool's timing of each dispatch, or null (timestamps.js), set before the plans it times are made.
     timing = null;
+    // False to resolve reads once Vulkan's semaphore tells their submit has run, as Vulkan promises,
+    // not once the GPU has written its number (waits.js): a test's, beside the word.
+    endsByWord = true;
     #resource;
     #context;
     #memory;
@@ -59,7 +63,7 @@ export class VulkanDevice {
         this.features = new Set(features);
         this.target = targetOf(physical, this.features);
         this.dtypes = nativeDTypes(this.target);
-        this.#commands = new Commands(context, (reason) => (this.#lost ??= reason), () => this.timing);
+        this.#commands = new Commands(context, (reason) => (this.#lost ??= reason), () => this.timing, () => this.endsByWord);
         this.#memory = new Blocks(context, { "required": DEVICE_LOCAL, "avoided": HOST_VISIBLE }, BLOCK, (release) => this.#commands.afterWork(release));
         this.#transfers = new Transfers(context, this.#commands, this.target);
         this.#pipelines = new Pipelines(context, this.target.pushBytes);
@@ -183,19 +187,11 @@ export class VulkanDevice {
     async submit() {
         this.#requireAlive();
         const reads = this.#transfers.take();
-        let value;
         try {
-            value = this.#commands.submit();
-        } catch (error) {
-            const failure = this.alive ? error : this.#lostError();
-            this.#transfers.fail(reads, failure);
-            throw failure;
-        }
-        if (reads.length === 0) {
-            return;
-        }
-        try {
-            await this.#commands.until(value);
+            const value = this.#commands.submit(reads.length > 0);
+            if (reads.length > 0) {
+                await this.#commands.until(value);
+            }
         } catch (error) {
             const failure = this.alive ? error : this.#lostError();
             this.#transfers.fail(reads, failure);

@@ -1,8 +1,10 @@
 // Values between the host and a Vulkan device's buffers, through staging memory: host-visible
 // blocks (memory.js), mapped once. A write puts the values, in the type the device stores their
 // dtype in (../dtypes.js), into staging memory and records a copy from there; a read records a
-// copy into staging memory, and once that has run (the submit's semaphore) takes the values from
-// there into the dtype's typed array. Staging memory is given back once its copy has run.
+// copy into staging memory, and once that has run (the GPU's word after it, waits.js) takes the
+// values from there into the dtype's typed array. Staging memory is given back once its copy has
+// run, for work recorded after, which runs after it; a block that a read leaves empty is
+// destroyed only once Vulkan's semaphore says its submit has run, as Vulkan requires.
 
 import { getDType } from "../../../core/dtype/index.js";
 import { layoutOf } from "../dtypes.js";
@@ -26,7 +28,7 @@ export class Transfers {
         // reads, cached where the device has it. Both in the host's memory rather than the
         // GPU's where the device has both (a GPU's own host-visible memory is for buffers).
         this.#uploads = new Blocks(context, { "required": HOST_VISIBLE | HOST_COHERENT, "avoided": DEVICE_LOCAL | HOST_CACHED, "mapped": true, "spare": true }, STAGING_BLOCK);
-        this.#downloads = new Blocks(context, { "required": HOST_VISIBLE | HOST_COHERENT, "preferred": HOST_CACHED, "avoided": DEVICE_LOCAL, "mapped": true, "spare": true }, STAGING_BLOCK);
+        this.#downloads = new Blocks(context, { "required": HOST_VISIBLE | HOST_COHERENT, "preferred": HOST_CACHED, "avoided": DEVICE_LOCAL, "mapped": true, "spare": true }, STAGING_BLOCK, (release) => commands.afterWork(release));
     }
 
     /** Records a write of host values of a dtype (its typed array) into a buffer (a range). */

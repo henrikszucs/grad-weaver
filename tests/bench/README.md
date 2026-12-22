@@ -1222,7 +1222,7 @@ The speed of each backend in the README's and the website's tables (how many tim
 
 ### Time between kernels on `"vulkan"`, 2026-12-22
 
-Steps 1 and 2 of [time between kernels on `"vulkan"`](../../docs/plans/2026-12-22-vulkan-time-between-kernels.md) ([where the time goes](../../docs/plans/2026-12-22-vulkan-time-between-kernels.md#where-the-time-goes-measured-2026-12-22), [what step 2 found](../../docs/plans/2026-12-22-vulkan-time-between-kernels.md#step-2-barriers-what-was-found-2026-12-22)), on the RTX 3090 (NVIDIA's driver 621.01, Windows 11, Node 26.13). `kernels/vulkan-spans.mjs --backends vulkan,cuda` (300 predictions and 60 training steps of each benchmark, after a warm-up), before and after `hazards.js` recorded its barriers with the compute and transfer stages and the shaders' and copies' accesses (before: `ALL_COMMANDS` to `ALL_COMMANDS`, `MEMORY_WRITE` to `MEMORY_READ | MEMORY_WRITE`), the same hour: milliseconds a call or a step by the clock, which includes the tool's wrapper on each call into Vulkan or CUDA (so it is above `compare.mjs`'s and `inference.mjs`'s), the GPU's busy time in brackets (the union of the spans from a timestamp at the start to one at the end of each command buffer), and `"cuda"`'s in each of the two runs (its predictions of one sample differ by up to two times between them):
+Steps 1 and 2 of [time between kernels on `"vulkan"`](../../docs/plans/done/2026-12-22-vulkan-time-between-kernels.md) ([where the time goes](../../docs/plans/done/2026-12-22-vulkan-time-between-kernels.md#where-the-time-goes-measured-2026-12-22), [what step 2 found](../../docs/plans/done/2026-12-22-vulkan-time-between-kernels.md#step-2-barriers-what-was-found-2026-12-22)), on the RTX 3090 (NVIDIA's driver 621.01, Windows 11, Node 26.13). `kernels/vulkan-spans.mjs --backends vulkan,cuda` (300 predictions and 60 training steps of each benchmark, after a warm-up), before and after `hazards.js` recorded its barriers with the compute and transfer stages and the shaders' and copies' accesses (before: `ALL_COMMANDS` to `ALL_COMMANDS`, `MEMORY_WRITE` to `MEMORY_READ | MEMORY_WRITE`), the same hour: milliseconds a call or a step by the clock, which includes the tool's wrapper on each call into Vulkan or CUDA (so it is above `compare.mjs`'s and `inference.mjs`'s), the GPU's busy time in brackets (the union of the spans from a timestamp at the start to one at the end of each command buffer), and `"cuda"`'s in each of the two runs (its predictions of one sample differ by up to two times between them):
 
 | Benchmark | | `"vulkan"` before | `"vulkan"` after | `"cuda"` (the two runs) |
 | --- | --- | ---: | ---: | ---: |
@@ -1271,7 +1271,7 @@ The large networks by the clock (`large/large-clock.mjs --backends vulkan`, the 
 
 ### Recorded work replayed on `"vulkan"`, 2026-12-22
 
-Step 4 of [time between kernels on `"vulkan"`](../../docs/plans/2026-12-22-vulkan-time-between-kernels.md) ([what was found](../../docs/plans/2026-12-22-vulkan-time-between-kernels.md#step-4-recorded-work-replayed-what-was-found-2026-12-22)), on the RTX 3090 as above: runs of dispatches seen before executed from command buffers recorded once (`src/backend/vulkan/device/replays.js`). `kernels/vulkan-spans.mjs --backends vulkan,cuda` after step 2 (the table above) and after step 4, not alternated (the GPU's busy time of the same work stays within 1%): milliseconds a call or a step by the clock, the GPU's busy time in brackets, and `"cuda"`'s of the second run:
+Step 4 of [time between kernels on `"vulkan"`](../../docs/plans/done/2026-12-22-vulkan-time-between-kernels.md) ([what was found](../../docs/plans/done/2026-12-22-vulkan-time-between-kernels.md#step-4-recorded-work-replayed-what-was-found-2026-12-22)), on the RTX 3090 as above: runs of dispatches seen before executed from command buffers recorded once (`src/backend/vulkan/device/replays.js`). `kernels/vulkan-spans.mjs --backends vulkan,cuda` after step 2 (the table above) and after step 4, not alternated (the GPU's busy time of the same work stays within 1%): milliseconds a call or a step by the clock, the GPU's busy time in brackets, and `"cuda"`'s of the second run:
 
 | Benchmark | | after step 2 | after step 4 | `"cuda"` |
 | --- | --- | ---: | ---: | ---: |
@@ -1318,7 +1318,7 @@ GPT-2 small's training step without replay fell into NVIDIA's slow phases (step 
 
 ### An evaluation's step on `"vulkan"`, 2026-12-22
 
-Step 5 of [time between kernels on `"vulkan"`](../../docs/plans/2026-12-22-vulkan-time-between-kernels.md) ([what was found](../../docs/plans/2026-12-22-vulkan-time-between-kernels.md#step-5-evaluation-what-was-found-2026-12-22)), on the RTX 3090 as above. `kernels/vulkan-evaluation.mjs` (60 steps; training for an epoch and evaluating the same batches alternated, twice): ms a step by the clock in each run, and the GPU's busy time of an evaluation's step on `"vulkan"` in brackets:
+Step 5 of [time between kernels on `"vulkan"`](../../docs/plans/done/2026-12-22-vulkan-time-between-kernels.md) ([what was found](../../docs/plans/done/2026-12-22-vulkan-time-between-kernels.md#step-5-evaluation-what-was-found-2026-12-22)), on the RTX 3090 as above. `kernels/vulkan-evaluation.mjs` (60 steps; training for an epoch and evaluating the same batches alternated, twice): ms a step by the clock in each run, and the GPU's busy time of an evaluation's step on `"vulkan"` in brackets:
 
 | Benchmark | `"vulkan"`, a training step | `"vulkan"`, an evaluation's step | `"cuda"`, a training step | `"cuda"`, an evaluation's step |
 | --- | ---: | ---: | ---: | ---: |
@@ -1336,7 +1336,7 @@ Step 5 of [time between kernels on `"vulkan"`](../../docs/plans/2026-12-22-vulka
 
 ### The goal measured again on `"vulkan"` and `"cuda"`, 2026-12-22
 
-Step 6 of [time between kernels on `"vulkan"`](../../docs/plans/2026-12-22-vulkan-time-between-kernels.md) ([what was found](../../docs/plans/2026-12-22-vulkan-time-between-kernels.md#step-6-measured-what-was-found-2026-12-22)), at commit `0829a0df`, on the machine above otherwise idle (NVIDIA's driver 621.01, Node 26.13; PyTorch 2.14.1, TensorFlow.js 4.22.0, ONNX Runtime 1.32.0), everything one after another within ten minutes: `2026-12-22-between-kernels-gpu.json` (`compare.mjs --devices gpu --runs 5`), `2026-12-22-between-kernels-inference-gpu.json` (`inference.mjs --devices gpu`) and `2026-12-22-between-kernels-zoo-graphs.json` (`zoo/zoo.mjs gcn gat --backends cuda,vulkan --precisions float32`). The website's speed comparison and training page show the first two now, generated from these files as before; their CPU tables stay the morning's. Milliseconds a training step on the GPU, `"vulkan"`'s in the goal's run of the morning in brackets:
+Step 6 of [time between kernels on `"vulkan"`](../../docs/plans/done/2026-12-22-vulkan-time-between-kernels.md) ([what was found](../../docs/plans/done/2026-12-22-vulkan-time-between-kernels.md#step-6-measured-what-was-found-2026-12-22)), at commit `0829a0df`, on the machine above otherwise idle (NVIDIA's driver 621.01, Node 26.13; PyTorch 2.14.1, TensorFlow.js 4.22.0, ONNX Runtime 1.32.0), everything one after another within ten minutes: `2026-12-22-between-kernels-gpu.json` (`compare.mjs --devices gpu --runs 5`), `2026-12-22-between-kernels-inference-gpu.json` (`inference.mjs --devices gpu`) and `2026-12-22-between-kernels-zoo-graphs.json` (`zoo/zoo.mjs gcn gat --backends cuda,vulkan --precisions float32`). The website's speed comparison and training page show the first two now, generated from these files as before; their CPU tables stay the morning's. Milliseconds a training step on the GPU, `"vulkan"`'s in the goal's run of the morning in brackets:
 
 | Benchmark | `"cuda"` | `"vulkan"` | `"webgpu"` | PyTorch (CUDA) | TensorFlow.js (WebGPU) |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -1366,3 +1366,81 @@ The graph networks (ms a training step / a prediction): the GCN 1.37 / 0.34 on `
 
 - `"vulkan"` trains the eight benchmarks in 0.90 to 1.04 times `"cuda"`'s time and the graph networks in 1.00 and 0.98, and every large network faster than in the morning; `"cuda"`'s own steps differ between the two runs as much (its `mnist` 0.553 and 0.488, its `california-housing` 0.341 and 0.210).
 - It predicts one sample in 1.13 to 2.04 times `"cuda"`'s time (`california-housing`'s in 0.93) and a batch in 1.07 to 1.26 times (`california-housing`'s and `shakespeare`'s in 0.90 and 0.92), the graph networks in 1.19 times: a call's submit and its wait, which the plan names.
+
+### A submit's end from the GPU's word on `"vulkan"`, 2026-12-22
+
+Step 3 of [time between kernels on `"vulkan"`](../../docs/plans/done/2026-12-22-vulkan-time-between-kernels.md) ([what was found](../../docs/plans/done/2026-12-22-vulkan-time-between-kernels.md#step-3-a-submits-end-from-the-gpus-word-what-was-found-2026-12-22)), on the machine above: a read's wait ends once the GPU has written its submit's number into a word of host memory (`src/backend/vulkan/device/waits.js`), not once Vulkan's semaphore says so. Before (the sources and bundles of `c608d4bf`) and after, alternated, two rounds each. `kernels/vulkan-spans.mjs --backends vulkan,cuda`: µs from `submit()`'s call to its resolve, ms a call by the clock with the GPU's busy time in brackets, and the calls into Vulkan a call makes, the lesser of the two rounds; `"cuda"`'s clock the least of its four runs:
+
+| Benchmark | | Resolved before (µs) | After | Clock before (ms) | After | Calls before | After | `"cuda"` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `mnist` | a prediction of 1 | 74 | 52 | 0.128 (0.012) | 0.114 (0.014) | 19 | 14 | 0.068 |
+|  | a prediction of 128 | 105 | 82 | 0.165 (0.042) | 0.152 (0.043) | 42 | 16 | 0.108 |
+| `mnist-cnn` | a prediction of 1 | 81 | 63 | 0.121 (0.030) | 0.120 (0.032) | 34 | 15 | 0.067 |
+|  | a prediction of 128 | 211 | 194 | 0.268 (0.156) | 0.259 (0.160) | 130 | 26 | 0.232 |
+| `fashion-mnist` | a prediction of 1 | 57 | 41 | 0.087 (0.012) | 0.073 (0.014) | 28 | 14 | 0.059 |
+|  | a prediction of 128 | 95 | 78 | 0.142 (0.043) | 0.151 (0.044) | 47 | 16 | 0.117 |
+| `cifar10` | a prediction of 1 | 73 | 55 | 0.104 (0.027) | 0.089 (0.029) | 35 | 15 | 0.058 |
+|  | a prediction of 128 | 198 | 178 | 0.275 (0.145) | 0.265 (0.145) | 126 | 25 | 0.233 |
+| `cifar10-cnn` | a prediction of 1 | 91 | 68 | 0.133 (0.040) | 0.107 (0.041) | 41 | 16 | 0.072 |
+|  | a prediction of 128 | 412 | 376 | 0.502 (0.341) | 0.473 (0.343) | 280 | 43 | 0.422 |
+| `cifar100` | a prediction of 1 | 73 | 55 | 0.104 (0.027) | 0.087 (0.028) | 36 | 15 | 0.061 |
+|  | a prediction of 128 | 221 | 198 | 0.311 (0.141) | 0.297 (0.143) | 115 | 24 | 0.264 |
+| `california-housing` | a prediction of 1 | 64 | 42 | 0.097 (0.013) | 0.071 (0.015) | 23 | 14 | 0.047 |
+|  | a prediction of 64 | 61 | 46 | 0.089 (0.016) | 0.088 (0.018) | 26 | 14 | 0.049 |
+| `shakespeare` | a prediction of 1 | 168 | 150 | 0.216 (0.115) | 0.213 (0.117) | 105 | 23 | 0.156 |
+|  | a prediction of 64 | 687 | 671 | 0.982 (0.351) | 0.986 (0.351) | 214 | 34 | 0.916 |
+
+`inference/inference.mjs --devices gpu --frameworks gradweaver`: ms a call of `"vulkan"`, the two runs before and the two after, the lesser after as a multiple of the lesser before; `"cuda"`'s four runs, and the lesser after as a multiple of their least:
+
+| Benchmark | Batch | Before | After | After / before | `"cuda"` | After / `"cuda"` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `mnist` | 1 | 0.091, 0.098 | 0.079, 0.096 | 0.87 | 0.050, 0.105, 0.101, 0.071 | 1.58 |
+|  | 128 | 0.129, 0.130 | 0.114, 0.131 | 0.88 | 0.101, 0.116, 0.113, 0.123 | 1.13 |
+| `mnist-cnn` | 1 | 0.114, 0.116 | 0.116, 0.109 | 0.95 | 0.065, 0.094, 0.078, 0.084 | 1.67 |
+|  | 128 | 0.256, 0.250 | 0.249, 0.232 | 0.93 | 0.221, 0.228, 0.234, 0.220 | 1.05 |
+| `fashion-mnist` | 1 | 0.087, 0.089 | 0.083, 0.084 | 0.96 | 0.041, 0.087, 0.041, 0.068 | 2.04 |
+|  | 128 | 0.123, 0.124 | 0.113, 0.114 | 0.92 | 0.095, 0.118, 0.118, 0.123 | 1.18 |
+| `cifar10` | 1 | 0.110, 0.115 | 0.114, 0.091 | 0.83 | 0.063, 0.082, 0.083, 0.067 | 1.44 |
+|  | 128 | 0.270, 0.273 | 0.261, 0.241 | 0.89 | 0.227, 0.245, 0.230, 0.234 | 1.06 |
+| `cifar10-cnn` | 1 | 0.110, 0.134 | 0.108, 0.127 | 0.98 | 0.078, 0.084, 0.104, 0.095 | 1.37 |
+|  | 128 | 0.467, 0.468 | 0.444, 0.447 | 0.95 | 0.422, 0.418, 0.418, 0.424 | 1.06 |
+| `cifar100` | 1 | 0.103, 0.106 | 0.094, 0.106 | 0.91 | 0.060, 0.096, 0.075, 0.085 | 1.56 |
+|  | 128 | 0.302, 0.297 | 0.298, 0.285 | 0.96 | 0.266, 0.265, 0.275, 0.282 | 1.08 |
+| `california-housing` | 1 | 0.086, 0.079 | 0.073, 0.082 | 0.92 | 0.051, 0.095, 0.097, 0.092 | 1.43 |
+|  | 64 | 0.089, 0.086 | 0.061, 0.072 | 0.71 | 0.094, 0.045, 0.050, 0.064 | 1.34 |
+| `shakespeare` | 1 | 0.232, 0.234 | 0.233, 0.218 | 0.94 | 0.212, 0.187, 0.183, 0.198 | 1.19 |
+|  | 64 | 0.997, 0.886 | 1.012, 0.974 | 1.10 | 0.937, 0.944, 0.919, 0.909 | 1.07 |
+
+`training/compare.mjs --devices gpu --frameworks gradweaver --runs 5`, ms a training step of `"vulkan"` before and after, and `"cuda"`'s four runs:
+
+| Benchmark | Before | After | `"cuda"` |
+| --- | ---: | ---: | ---: |
+| `mnist` | 0.514, 0.485 | 0.526, 0.489 | 0.542, 0.514, 0.558, 0.493 |
+| `mnist-cnn` | 0.743, 0.744 | 0.745, 0.745 | 0.821, 0.825, 0.826, 0.834 |
+| `fashion-mnist` | 0.419, 0.472 | 0.443, 0.424 | 0.467, 0.450, 0.432, 0.491 |
+| `cifar10` | 0.900, 0.917 | 0.787, 0.902 | 0.907, 0.912, 0.894, 0.937 |
+| `cifar10-cnn` | 1.203, 1.204 | 1.207, 1.209 | 1.300, 1.309, 1.299, 1.315 |
+| `cifar100` | 0.903, 0.763 | 0.938, 0.906 | 0.974, 0.904, 0.969, 0.786 |
+| `california-housing` | 0.206, 0.176 | 0.237, 0.182 | 0.202, 0.193, 0.332, 0.200 |
+| `shakespeare` | 1.512, 1.516 | 1.517, 1.522 | 1.552, 1.525, 1.560, 1.537 |
+
+Then, after step 3, one after another within five minutes: `2026-12-22-ends-by-word-inference-gpu.json` (`inference.mjs --devices gpu`, every framework; the website's speed comparison shows it now, its training tables stay step 6's) and `2026-12-22-ends-by-word-zoo-graphs.json` (`zoo/zoo.mjs gcn gat --backends cuda,vulkan --precisions float32`), and `large/large-clock.mjs --backends cuda,vulkan`. Milliseconds a prediction, `"vulkan"`'s of step 6 (the section above) in brackets:
+
+| Benchmark | `"cuda"`, one | `"vulkan"`, one | Batch | `"cuda"`, the batch | `"vulkan"`, the batch |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `mnist` | 0.038 | 0.092 (0.098) | 128 | 0.098 | 0.129 (0.133) |
+| `mnist-cnn` | 0.066 | 0.101 (0.126) | 128 | 0.220 | 0.226 (0.259) |
+| `fashion-mnist` | 0.041 | 0.060 (0.086) | 128 | 0.096 | 0.111 (0.123) |
+| `cifar10` | 0.056 | 0.080 (0.092) | 128 | 0.228 | 0.246 (0.261) |
+| `cifar10-cnn` | 0.095 | 0.105 (0.132) | 128 | 0.423 | 0.448 (0.470) |
+| `cifar100` | 0.096 | 0.097 (0.115) | 128 | 0.276 | 0.285 (0.302) |
+| `california-housing` | 0.076 | 0.083 (0.086) | 64 | 0.053 | 0.066 (0.079) |
+| `shakespeare` | 0.180 | 0.203 (0.236) | 64 | 0.897 | 0.956 (0.890) |
+
+The graph networks (ms a training step / a prediction): the GCN 1.38 / 0.31 on `"vulkan"` (1.37 / 0.34 in step 6), 1.34 / 0.29 on `"cuda"`, 1.04 / 0.27 in PyTorch; the GAT 2.08 / 0.52 (2.07 / 0.55), 2.11 / 0.47 and 2.69 / 0.78. The large networks (ms a training step / a prediction of the batch): ResNet-50 in float32 40.54 / 11.67 on `"vulkan"` (40.57 / 11.70), 42.77 / 12.09 on `"cuda"`; in bfloat16 19.51 / 5.04 (19.49 / 5.04), 20.94 / 5.37; GPT-2 small in bfloat16 86.99 / 25.76 (87.45 / 25.95), 85.07 / 25.02.
+
+- `submit()` resolves 15 to 36 µs sooner on every prediction; for one sample, 15 to 25 µs beyond `vkQueueSubmit`'s time and the GPU's work together, from 34 to 49. A prediction's calls into Vulkan fall to 14 to 43 (the semaphore read every 16th poll), the GPU's busy time grows by 0 to 4 µs (the barrier and the fill before the word), and `vkQueueSubmit` takes 10 to 14 µs, as before.
+- A prediction takes 0.83 to 0.98 times its time before for one sample and 0.71 to 0.96 for a batch (`shakespeare`'s 1.10, whose two runs before differ by 12%); training is the same (the steps the GPU decides within 0.5%), and so are the large networks (within 1% of step 6's).
+- `vulkan-spans.mjs`'s own training steps moved by up to 7% either way (`shakespeare`'s 1.61 to 1.51 ms, `cifar10-cnn`'s 1.20 to 1.26): the tool wraps every call into Vulkan, and the semaphore is called far less often now. `compare.mjs`, which wraps nothing, finds them the same.
+- A submit made at once after the word of the one before, before NVIDIA's driver has told that one's end, takes 35 µs in `vkQueueSubmit` (a scratch test of 1,000 such submits; 10 after the semaphore). A prediction's next submit comes after tens of µs of the host's own work, when the driver has told it: in the runs above `vkQueueSubmit` keeps to 10 to 14 µs.
+- `"vulkan"` predicts one sample in 1.01 to 1.54 times `"cuda"`'s time in the closing run (`mnist`'s in 2.43: `"cuda"`'s 0.038 ms is the least it has taken, 0.050 to 0.105 in its four runs above), a batch in 1.03 to 1.32 times, 1 to 59 µs more a call: the host's side of a submit, which the plan names.

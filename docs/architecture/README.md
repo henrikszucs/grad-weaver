@@ -213,7 +213,9 @@ src/
                            float controls, instance.js: the instance and the GPUs, properties.js: what a GPU
                            has, open.js: the device and its features, memory.js: blocks of memory whose ranges
                            are the buffers, commands.js: recording, submits and the timeline semaphore,
-                           queue.js: the queue, its command pool and its semaphore,
+                           waits.js: a submit's end, told by the GPU's write of its number into a word
+                           of host memory, and the waits for it, queue.js: the queue, its command pool
+                           and its semaphore,
                            hazards.js: which commands need a barrier, by the ranges they read and write,
                            replays.js: runs of dispatches seen before, executed from a command buffer
                            recorded once, timestamps.js: the GPU time of each dispatch where

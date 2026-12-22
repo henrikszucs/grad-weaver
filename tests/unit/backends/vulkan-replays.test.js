@@ -1,5 +1,5 @@
 // A "vulkan" device's runs of dispatches, recorded once and replayed
-// (src/backend/vulkan/device/replays.js; docs/plans/2026-12-22-vulkan-time-between-kernels.md,
+// (src/backend/vulkan/device/replays.js; docs/plans/done/2026-12-22-vulkan-time-between-kernels.md,
 // step 4), on a driver of the test's own (vulkan-recorder.js), with no GPU: the dispatches between
 // two other commands are recorded into the command buffer the first time they are seen, into a
 // secondary command buffer of their own the second time, and only executed from there after that,

@@ -1,0 +1,86 @@
+{
+    "date": "2026-12-22T19:09:56.020Z",
+    "options": {
+        "names": [
+            "gcn",
+            "gat"
+        ],
+        "backends": [
+            "cuda",
+            "vulkan"
+        ],
+        "precisions": [
+            "float32"
+        ],
+        "batches": 20,
+        "runs": 3,
+        "warmUp": 8,
+        "threads": 8,
+        "frameworks": [
+            "gradweaver",
+            "pytorch"
+        ]
+    },
+    "results": [
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gcn",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 1,
+            "step": 1.3392000000000734,
+            "prediction": 0.2931300000000192
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gcn",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 1,
+            "step": 1.3774049999999989,
+            "prediction": 0.31375500000012835
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gat",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 1,
+            "step": 2.1076900000000025,
+            "prediction": 0.46506500000032247
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gat",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 1,
+            "step": 2.083720000000176,
+            "prediction": 0.5205949999999575
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "gcn",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 1,
+            "step": 1.0432499999296851,
+            "prediction": 0.27354000048944727
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "network": "gat",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 1,
+            "step": 2.6865499996347353,
+            "prediction": 0.7790650008246303
+        }
+    ]
+}

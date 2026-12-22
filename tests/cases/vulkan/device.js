@@ -87,7 +87,7 @@ add("a step of more dispatches than are recorded before a submit, each reading t
 });
 
 // A run of dispatches seen before is executed from a command buffer recorded once (replays.js, step 4
-// of docs/plans/2026-12-22-vulkan-time-between-kernels.md), counted through the process's Vulkan,
+// of docs/plans/done/2026-12-22-vulkan-time-between-kernels.md), counted through the process's Vulkan,
 // wrapped as lost.js wraps it.
 add("a prediction made again is executed from command buffers recorded once, records no dispatch from the third on, and gives the same values each time", async () => {
     const driver = await openDriver();

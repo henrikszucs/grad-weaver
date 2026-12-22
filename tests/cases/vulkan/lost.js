@@ -1,17 +1,19 @@
 // Vulkan cases: a device that Vulkan reports lost (VK_ERROR_DEVICE_LOST), at a submit and at a
-// wait (the value of its timeline semaphore). A real one resets the GPU (Windows' TDR), and with it
-// the display and every application's work, so the cases wrap the process's Vulkan (the driver's
-// functions, which the devices read at each call): the device made while it watches is told it is
-// lost, the others are not. The step and its pending reads reject with a ResourceLostError that
-// names VK_ERROR_DEVICE_LOST; another "vulkan" resource and the CPU's go on; a model of replicas on
-// the CPU and the lost GPU goes on on the CPU, the primary, with its weights; and the resource
-// added again works. Run by tests/vulkan/vulkan-lost.test.js, a process of its own (step 5 of the
-// hardening plan). Like the other GPU cases, nothing of Node is used here.
+// wait (the value of its timeline semaphore; its work taken but never run, as on a GPU that has
+// stopped, so that no word of the GPU's tells its end: device/waits.js). A real one resets the
+// GPU (Windows' TDR), and with it the display and every application's work, so the cases wrap the
+// process's Vulkan (the driver's functions, which the devices read at each call): the device made
+// while it watches is told it is lost, the others are not. The step and its pending reads reject
+// with a ResourceLostError that names VK_ERROR_DEVICE_LOST; another "vulkan" resource and the
+// CPU's go on; a model of replicas on the CPU and the lost GPU goes on on the CPU, the primary,
+// with its weights; and the resource added again works. Run by tests/vulkan/vulkan-lost.test.js, a
+// process of its own (step 5 of the hardening plan). Like the other GPU cases, nothing of Node is
+// used here.
 
 import gw from "../../../src/index.js";
 import { getResource } from "../../../src/backend/resources.js";
 import { openDriver } from "../../../src/backend/vulkan/driver/index.js";
-import { VK_ERROR_DEVICE_LOST } from "../../../src/backend/vulkan/driver/results.js";
+import { VK_ERROR_DEVICE_LOST, VK_SUCCESS } from "../../../src/backend/vulkan/driver/results.js";
 import { agree, caseList, check, rejects, same } from "../webgpu/checks.js";
 import { arrayDataset, waveSamples } from "../../helpers/models.js";
 
@@ -21,8 +23,9 @@ const byLoss = (error) => error instanceof gw.errors.ResourceLostError && /VK_ER
 
 /**
  * Wraps the process's Vulkan until `restore()`: the device opened while `watching` is true has its
- * handle and queue caught, and `failing` ("submit" or "wait") makes that one's submits or the reads
- * of its semaphore's value answer VK_ERROR_DEVICE_LOST. Every other call is Vulkan's own.
+ * handle and queue caught, and `failing` ("submit" or "wait") makes that one's submits, or the reads
+ * of its semaphore's value, answer VK_ERROR_DEVICE_LOST; at a wait, its submits are taken (VK_SUCCESS)
+ * and never run. Every other call is Vulkan's own.
  */
 async function wrappedVulkan() {
     const driver = await openDriver();
@@ -41,7 +44,12 @@ async function wrappedVulkan() {
                 };
             }
             if (name === "vkQueueSubmit") {
-                return (queue, ...rest) => (wrap.failing === "submit" && queue === wrap.target?.queue ? VK_ERROR_DEVICE_LOST : functions.vkQueueSubmit(queue, ...rest));
+                return (queue, ...rest) => {
+                    if (wrap.failing === null || queue !== wrap.target?.queue) {
+                        return functions.vkQueueSubmit(queue, ...rest);
+                    }
+                    return wrap.failing === "submit" ? VK_ERROR_DEVICE_LOST : VK_SUCCESS;
+                };
             }
             if (name === "vkGetSemaphoreCounterValue") {
                 return (device, ...rest) => (wrap.failing === "wait" && device === wrap.target?.device ? VK_ERROR_DEVICE_LOST : functions.vkGetSemaphoreCounterValue(device, ...rest));

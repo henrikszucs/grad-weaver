@@ -1,8 +1,9 @@
 // The work of a Vulkan device: recorded into a command buffer until submit() sends it to the
 // queue, signalling a timeline semaphore with the submit's own value. What the work holds (the
-// staging memory of transfers) is let go once the semaphore has reached that value, and a wait
-// for it (until()) resolves then: the semaphore is polled between tasks, as the FFI takes no
-// callbacks. A command is ordered after those recorded before it by a barrier where it reads what
+// staging memory of transfers) is let go once the semaphore has reached that value; a wait for it
+// (until()) resolves once the GPU has written the submit's number into a word of host memory, where
+// the submit was sent so, or the semaphore has reached it (waits.js): both are polled between
+// tasks, as the FFI takes no callbacks. A command is ordered after those recorded before it by a barrier where it reads what
 // one of them wrote or writes what one read or wrote (hazards.js), so that a buffer is never read
 // before it is written, nor written while it is read, across submits too; others run side by side.
 // Dispatches are held until their run ends (a copy, a submit) and a run seen before is executed
@@ -16,10 +17,10 @@ import { ALL_COMMANDS, HOST, HOST_READ, MEMORY_WRITE, ONE_TIME_SUBMIT } from "..
 import { owned } from "../driver/layouts.js";
 import { check, VK_ERROR_DEVICE_LOST } from "../driver/results.js";
 import { Hazards } from "./hazards.js";
-import { Poller } from "../../gpu/polls.js";
 import { openQueue } from "./queue.js";
 import { Replays } from "./replays.js";
 import { Timestamps } from "./timestamps.js";
+import { Waits } from "./waits.js";
 
 const FLUSH = 64;
 
@@ -30,7 +31,9 @@ export class Commands {
     #semaphore;
     #onLost;
     #timing;
+    #byWord;
     #hazards;
+    #waits;
     #replays;
     #free = [];
     // { commandBuffer, held: [release()], stamps, pipeline, dispatches } being recorded, or null.
@@ -39,19 +42,19 @@ export class Commands {
     #inFlight = [];
     #submitted = 0n;
     #done = 0n;
-    // Waits: { value, resolve, reject }, and whether a poll is under way.
-    #waits = [];
-    #poller = new Poller();
     #toHost;
 
     // `onLost(reason)` is told when Vulkan reports the device lost; `timing()` gives the device's
-    // timing, or null.
-    constructor(context, onLost, timing = () => null) {
+    // timing, or null; `byWord()`, false where waits end by the semaphore alone (the device's
+    // endsByWord), as they do while a tool times the work.
+    constructor(context, onLost, timing = () => null, byWord = () => true) {
         this.#context = context;
         this.#onLost = onLost;
         this.#timing = timing;
+        this.#byWord = byWord;
         ({ "queue": this.#queue, "pool": this.#pool, "semaphore": this.#semaphore } = openQueue(context));
         this.#hazards = new Hazards(context);
+        this.#waits = new Waits(context, () => this.#reclaim());
         this.#replays = new Replays(context, this.#pool, (release) => this.hold(release));
         this.#toHost = context.driver.structure("VkMemoryBarrier", { "srcAccessMask": MEMORY_WRITE, "dstAccessMask": HOST_READ });
     }
@@ -104,10 +107,11 @@ export class Commands {
 
     /**
      * Sends the recorded work. Returns the value the semaphore reaches once it has run (until()),
-     * that of the last submit where nothing was recorded. Throws a VulkanError where the queue
-     * refuses it (the device lost: told to onLost first).
+     * that of the last submit where nothing was recorded; with `told`, the GPU writes it into the
+     * word at the work's end (waits.js), for a wait. Throws a VulkanError where the queue refuses
+     * it (the device lost: told to onLost first).
      */
-    submit() {
+    submit(told = false) {
         this.#reclaim();
         if (this.#recording === null) {
             return this.#submitted;
@@ -116,9 +120,12 @@ export class Commands {
         const { vk, structure } = this.#context.driver;
         const { commandBuffer, held, stamps } = this.#recording;
         this.#recording = null;
+        const value = this.#submitted + 1n;
+        if (told) {
+            this.#waits.record(commandBuffer, value);
+        }
         vk.vkCmdPipelineBarrier(commandBuffer, ALL_COMMANDS, HOST, 0, 1, this.#toHost.bytes, 0, null, 0, null);
         check(vk.vkEndCommandBuffer(commandBuffer), "vkEndCommandBuffer");
-        const value = this.#submitted + 1n;
         const timeline = structure("VkTimelineSemaphoreSubmitInfo", { "signalSemaphoreValueCount": 1, "pSignalSemaphoreValues": owned(BigUint64Array, [value]) });
         const info = structure("VkSubmitInfo", {
             "pNext": timeline,
@@ -142,13 +149,7 @@ export class Commands {
 
     /** Resolves once the work of the submit that returned `value` has run; rejects where the device is lost. */
     until(value) {
-        if (value <= this.#done) {
-            return Promise.resolve();
-        }
-        return new Promise((resolve, reject) => {
-            this.#waits.push({ value, resolve, reject, "since": performance.now() });
-            this.#poll();
-        });
+        return this.#waits.until(value, this.#done, this.#byWord() && this.#timing() === null);
     }
 
     // Gives up the work recorded since the last submit, unsent.
@@ -173,7 +174,7 @@ export class Commands {
     // Ends every wait with `error`, after the device has stopped (destroy() of the device).
     destroy(error) {
         const { driver: { vk }, device } = this.#context;
-        this.#waits.splice(0).forEach((wait) => wait.reject(error));
+        this.#waits.destroy(error);
         this.#recording = null;
         this.#inFlight = [];
         this.#replays.destroy();
@@ -214,15 +215,14 @@ export class Commands {
     }
 
     // Lets go of what the submits that have run held, and resolves their waits; true if the
-    // device answered.
+    // device answered (waits.js reads it every few polls of the word).
     #reclaim() {
         const { driver: { vk }, device } = this.#context;
         const value = new BigUint64Array(1);
         const result = vk.vkGetSemaphoreCounterValue(device, this.#semaphore, value);
         if (result < 0) {
             this.#lostIf(result);
-            const error = new Error(`Vulkan: vkGetSemaphoreCounterValue failed (${result}).`);
-            this.#waits.splice(0).forEach((wait) => wait.reject(error));
+            this.#waits.fail(new Error(`Vulkan: vkGetSemaphoreCounterValue failed (${result}).`));
             return false;
         }
         this.#done = value[0];
@@ -232,14 +232,8 @@ export class Commands {
             held.forEach((release) => release());
             stamps?.finish(this.#timing());
         }
-        const ready = this.#waits.filter((wait) => wait.value <= this.#done);
-        this.#waits = this.#waits.filter((wait) => wait.value > this.#done);
-        ready.forEach((wait) => wait.resolve());
+        this.#waits.settle(this.#done);
         return true;
-    }
-
-    #poll() {
-        this.#poller.poll(() => (this.#reclaim() && this.#waits.length > 0 ? Math.min(...this.#waits.map((wait) => wait.since)) : null));
     }
 
     #lostIf(result) {

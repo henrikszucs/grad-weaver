@@ -1,9 +1,10 @@
 // The Vulkan cases in Deno and Bun, whose FFIs the "vulkan" backend reaches Vulkan with as it does
-// with Node's (src/backend/gpu/ffi.js): each runtime runs the groups of cases of the
-// device, tensors, the compiler, element-wise work and products (tests/vulkan/vulkan-runtime.mjs),
-// and every case passes, or skips for a limit of the device. Skipped where Vulkan has no device
-// here, as the category's other files; where a runtime is not installed, skipped, but failed in a
-// strict run (CI installs both before it runs this category).
+// with Node's (src/backend/gpu/ffi.js): each runtime runs the groups of cases of the device,
+// tensors, the compiler, element-wise work, products, and a submit's end told by the GPU's word,
+// which the host reads from memory the runtime maps (tests/vulkan/vulkan-runtime.mjs), and every
+// case passes, or skips for a limit of the device. Skipped where Vulkan has no device here, as the
+// category's other files; where a runtime is not installed, skipped, but failed in a strict run
+// (CI installs both before it runs this category).
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -14,7 +15,7 @@ import { skipOrFail } from "../helpers/strict.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const SCRIPT = "tests/vulkan/vulkan-runtime.mjs";
-const GROUPS = ["device", "tensors", "compiler", "elementwise", "products"];
+const GROUPS = ["device", "tensors", "compiler", "elementwise", "products", "ends"];
 const RUNTIMES = { "deno": ["run", "--allow-all", SCRIPT], "bun": [SCRIPT] };
 
 const skip = (await vulkan.isAvailable()) ? false : "no Vulkan device here";

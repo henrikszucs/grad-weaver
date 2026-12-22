@@ -117,25 +117,25 @@
     <table class="stripes">
         <thead><tr><th>Task</th><th>GradWeaver <code>"cuda"</code></th><th>GradWeaver <code>"vulkan"</code></th><th>GradWeaver <code>"webgpu"</code></th><th>PyTorch (CUDA)</th><th>ONNX Runtime (CUDA)</th><th>TensorFlow.js (WebGPU)</th></tr></thead>
         <tbody>
-            <tr><td>MNIST</td><td>0.053 / 0.12</td><td>0.098 / 0.13</td><td>0.14 / 0.19</td><td>0.080 / 0.13</td><td>0.054 / 0.095</td><td>0.30 / 0.76</td></tr>
-            <tr><td>MNIST, convolutional</td><td>0.093 / 0.22</td><td>0.13 / 0.26</td><td>0.20 / 0.37</td><td>0.25 / 0.35</td><td>0.13 / 0.27</td><td>0.53 / 1.70</td></tr>
-            <tr><td>Fashion-MNIST</td><td>0.048 / 0.098</td><td>0.086 / 0.12</td><td>0.12 / 0.19</td><td>0.084 / 0.13</td><td>0.057 / 0.096</td><td>0.27 / 0.81</td></tr>
-            <tr><td>CIFAR-10</td><td>0.063 / 0.23</td><td>0.092 / 0.26</td><td>0.20 / 0.38</td><td>0.12 / 0.24</td><td>0.068 / 0.20</td><td>0.47 / 1.46</td></tr>
-            <tr><td>CIFAR-10, convolutional</td><td>0.065 / 0.43</td><td>0.13 / 0.47</td><td>0.24 / 0.60</td><td>0.30 / 0.57</td><td>0.17 / 0.44</td><td>0.67 / 1.97</td></tr>
-            <tr><td>CIFAR-100</td><td>0.068 / 0.28</td><td>0.11 / 0.30</td><td>0.19 / 0.41</td><td>0.12 / 0.26</td><td>0.058 / 0.21</td><td>0.45 / 1.47</td></tr>
-            <tr><td>California housing</td><td>0.093 / 0.088</td><td>0.086 / 0.079</td><td>0.15 / 0.14</td><td>0.13 / 0.13</td><td>0.069 / 0.10</td><td>0.34 / 0.55</td></tr>
-            <tr><td>Shakespeare</td><td>0.21 / 0.97</td><td>0.24 / 0.89</td><td>0.40 / 1.41</td><td>0.66 / 0.89</td><td>0.34 / 0.62</td><td>—</td></tr>
+            <tr><td>MNIST</td><td>0.038 / 0.098</td><td>0.092 / 0.13</td><td>0.17 / 0.19</td><td>0.082 / 0.13</td><td>0.058 / 0.16</td><td>0.28 / 0.78</td></tr>
+            <tr><td>MNIST, convolutional</td><td>0.066 / 0.22</td><td>0.10 / 0.23</td><td>0.19 / 0.37</td><td>0.25 / 0.35</td><td>0.13 / 0.27</td><td>0.55 / 1.73</td></tr>
+            <tr><td>Fashion-MNIST</td><td>0.041 / 0.096</td><td>0.060 / 0.11</td><td>0.15 / 0.19</td><td>0.075 / 0.13</td><td>0.13 / 0.097</td><td>0.27 / 0.77</td></tr>
+            <tr><td>CIFAR-10</td><td>0.056 / 0.23</td><td>0.080 / 0.25</td><td>0.19 / 0.38</td><td>0.12 / 0.24</td><td>0.065 / 0.23</td><td>0.50 / 1.42</td></tr>
+            <tr><td>CIFAR-10, convolutional</td><td>0.095 / 0.42</td><td>0.10 / 0.45</td><td>0.21 / 0.59</td><td>0.30 / 0.53</td><td>0.18 / 0.44</td><td>0.67 / 2.04</td></tr>
+            <tr><td>CIFAR-100</td><td>0.096 / 0.28</td><td>0.097 / 0.28</td><td>0.19 / 0.40</td><td>0.12 / 0.25</td><td>0.058 / 0.20</td><td>0.48 / 1.70</td></tr>
+            <tr><td>California housing</td><td>0.076 / 0.053</td><td>0.083 / 0.066</td><td>0.14 / 0.15</td><td>0.12 / 0.13</td><td>0.064 / 0.070</td><td>0.34 / 0.55</td></tr>
+            <tr><td>Shakespeare</td><td>0.18 / 0.90</td><td>0.20 / 0.96</td><td>0.42 / 1.41</td><td>0.64 / 0.84</td><td>0.35 / 0.58</td><td>—</td></tr>
         </tbody>
     </table>
 </div>
 <p>
     <code>"cuda"</code> predicts faster than PyTorch, but for the batches of CIFAR-100 and the
     Transformer. It is the fastest on one sample of every task but CIFAR-100 and California
-    housing, and on the convolutional networks' batches; ONNX Runtime on those two samples and on
-    the batches of MNIST, Fashion-MNIST, CIFAR-10, CIFAR-100 and the Transformer;
-    <code>"vulkan"</code> on California housing's batch. <code>"vulkan"</code> takes up to 2 times
-    <code>"cuda"</code>'s time for one sample, and up to 1.3 times for a batch: a call's submit and
-    its wait cost more through Vulkan than through CUDA.
+    housing, and on the batches of every task but CIFAR-10, CIFAR-100 and the Transformer; ONNX
+    Runtime on the others. <code>"vulkan"</code> takes 1.0 to 1.5 times <code>"cuda"</code>'s time
+    for one sample (2.4 times on MNIST, which <code>"cuda"</code> predicts in 0.04 to 0.1 ms from
+    run to run), and 1.0 to 1.3 times for a batch: a call's submit costs more through Vulkan than
+    through CUDA.
 </p>
 <h3 class="h6 small" id="prediction-cpu">On the CPU</h3>
 <div class="scroll">
