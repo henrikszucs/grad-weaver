@@ -17,7 +17,7 @@ const GROUPS = {
     "tensors": () => import("../cases/cuda/tensors.js"),
     "compiler": () => import("../cases/vulkan/compiler.js"),
     "elementwise": () => import("../cases/vulkan/elementwise.js"),
-    "products": () => import("../cases/vulkan/products.js")
+    "products": () => import("../cases/webgpu/products.js")
 };
 
 const argv = globalThis.Deno?.args ?? globalThis.process.argv.slice(2);

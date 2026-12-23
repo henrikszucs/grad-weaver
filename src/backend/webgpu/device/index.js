@@ -16,10 +16,7 @@ import { Nudges } from "./nudges.js";
 import { PIPELINE_LIMIT, Pipelines } from "./pipelines.js";
 import { Pixels } from "./pixels.js";
 import { Reads } from "./reads.js";
-
-// Products are spread over at least this many workgroups where their sizes allow (shaders/
-// tiled.js), enough to keep a large GPU busy: WebGPU does not tell how many a GPU runs at once.
-const PARALLEL_WORKGROUPS = 256;
+import { isSoftware, targetOf } from "./target.js";
 
 export class WebGpuDevice {
     // Buffers are GPU memory, not ArrayBuffers: the executable moves values in and out.
@@ -32,8 +29,7 @@ export class WebGpuDevice {
     // Images into tensors and back (pixels.js); tensors and the application's GPUBuffers (buffer-copies.js).
     pixels;
     bufferCopies;
-    // What shaders are built for: { f16, maxWorkgroups, parallelWorkgroups, shuffles, subgroupSize,
-    // sharedPerBlock }.
+    // What shaders are built for (target.js).
     target;
     // The most pipelines kept by their source (pipelines.js), and the most structures of source
     // whose numbers kernels remember (kernels/batch-sizes.js); a test makes it small.
@@ -60,26 +56,17 @@ export class WebGpuDevice {
 
     /**
      * The device of `gpu`, a GPUDevice made with `features` (those of the backend's options it has)
-     * for `resource`. `subgroupSize`: the least size of its subgroups (its adapter's info), where
-     * `gpu` does not tell it (GPUDevice.adapterInfo).
+     * for `resource`. `subgroupSize`: the least size of its subgroups, and `software`: whether its
+     * adapter runs on the CPU, by its adapter's info, where `gpu` does not tell it (adapterInfo).
      */
-    constructor(resource, gpu, features, name = "GPU", { own = true, pipelineLimit = PIPELINE_LIMIT, subgroupSize = gpu.adapterInfo?.subgroupMinSize ?? 0 } = {}) {
+    constructor(resource, gpu, features, name = "GPU", { own = true, pipelineLimit = PIPELINE_LIMIT, subgroupSize = gpu.adapterInfo?.subgroupMinSize ?? 0, software = isSoftware(gpu.adapterInfo) } = {}) {
         this.#resource = resource;
         this.#gpu = gpu;
         this.#own = own;
         this.pipelineLimit = pipelineLimit;
         this.name = name;
         this.features = new Set(features);
-        this.target = Object.freeze({
-            "f16": this.features.has("shader-f16") && typeof Float16Array === "function",
-            "maxWorkgroups": gpu.limits.maxComputeWorkgroupsPerDimension,
-            "parallelWorkgroups": PARALLEL_WORKGROUPS,
-            // Whether its subgroups shuffle, their least size, and the workgroup memory a kernel may
-            // take: what attention by tiles needs (shaders/attention-tiles.js).
-            "shuffles": this.features.has("subgroups"),
-            "subgroupSize": this.features.has("subgroups") ? subgroupSize ?? 0 : 0,
-            "sharedPerBlock": gpu.limits.maxComputeWorkgroupStorageSize
-        });
+        this.target = targetOf(gpu, this.features, subgroupSize, software);
         gpu.lost.then((info) => {
             if (!this.#destroyed) {
                 this.#lost = info?.message || "the GPU device was lost";

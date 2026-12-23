@@ -37,7 +37,8 @@ export function paidSplit(M, N, K, products, target) {
  * options of tiledProduct() (M, N, K, type, loadA, loadB, aAlongK, bAlongN, products) and the
  * lines that store `sum`, element (m, n) of product p; `sizesOf(node)` returns { M, N, K,
  * products } (products: default 1) without building any; `largeSplits`, whether its split passes
- * may take blocks of 8 rows where the device's do (splitting()). Returns
+ * may take blocks of 8 rows where the device's do (splitting(): its `largestSplitBlock`, else its
+ * `largestBlock`). Returns
  * - tiled(node, target):     the product in one pass: { source, workgroups, count, occupancy }. Each
  *                            workgroup computes a tile of the result, each invocation a block
  * - split(node, target):     the product split: { passes, scratch }
@@ -49,13 +50,13 @@ export function paidSplit(M, N, K, products, target) {
 export function productShaders(productOf, sizesOf, { largeSplits = false } = {}) {
     const splitOf = (node, target) => {
         const { M, N, K, products = 1 } = sizesOf(node);
-        return splitFor(M, N, K, products, target, largeSplits ? target.largestBlock : 4);
+        return splitFor(M, N, K, products, target, largeSplits ? target.largestSplitBlock ?? target.largestBlock : 4);
     };
     return {
         "tiled": (node, target) => {
             const shader = shaderFor(target);
             const { product, store } = productOf(shader, node);
-            const { lines, workgroups, occupancy } = tiledProduct({ ...product, store, "maxWorkgroups": shader.maxWorkgroups, "parallelWorkgroups": shader.parallelWorkgroups, "largestBlock": target.largestBlock });
+            const { lines, workgroups, occupancy } = tiledProduct({ ...product, store, "maxWorkgroups": shader.maxWorkgroups, "parallelWorkgroups": shader.parallelWorkgroups, "smallBlockWorkgroups": target.smallBlockWorkgroups, "largestBlock": target.largestBlock });
             const source = shader.source([...shader.buffers(node.inputs.map((input) => input.dtype), [node.output.dtype], node.packed), "", ...lines]);
             return { source, workgroups, "count": (product.products ?? 1) * product.M * product.N, occupancy };
         },

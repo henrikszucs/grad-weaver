@@ -1,10 +1,11 @@
 // Compute shaders of the "webgpu" backend for the ops that are not element-wise, which the
 // "vulkan" backend builds too (its Shader through shaderFor()). Each function builds the WGSL
 // source for one node with concrete shapes, and the grid of workgroups to run it with; `target`
-// is { f16, maxWorkgroups, parallelWorkgroups, splitWorkgroups, largestBlock, shuffles,
-// subgroupSize, sharedPerBlock } of the device (the workgroups a product's sums are split for,
-// `parallelWorkgroups` where it has none, as WebGPU's; the largest block of a product's results an
-// invocation takes, 4 where it has none: tiled.js; whether its subgroups shuffle, their size and
+// is { f16, maxWorkgroups, parallelWorkgroups, splitWorkgroups, largestBlock, largestSplitBlock,
+// shuffles, subgroupSize, sharedPerBlock } of the device (the workgroups a product's sums are split
+// for, `parallelWorkgroups` where it has none; the largest block of a product's results an
+// invocation takes, 4 where it has none: tiled.js, and in a split product's passes, `largestBlock`
+// where it has none: products.js; whether its subgroups shuffle, their size and
 // the bytes of a workgroup's memory, which attention by tiles needs: attention-tiles.js).
 // `matmul` and the convolutions (as products, conv-tiled.js) work in tiles in workgroup memory;
 // the others are memory-bound and kept simple, and conv.js keeps the convolutions' first, direct

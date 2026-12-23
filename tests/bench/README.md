@@ -1498,3 +1498,25 @@ The graph networks (ms a training step / a prediction): the GCN 1.38 / 0.31 on `
 - The slices of a training step (`plan()` on `"webgpu"`): `lstm` 999 to none (3,240 steps to 2,041), `gru` 1,402 to 5 (3,669 to 2,072), `smollm-135m` 330 to 300, `gpt2` 36 to 24, `translator` 27 to 18, `resnet18` 8 to none.
 - The GRU's prediction on `"webgpu"` in Node took 3.45 ms in the first round and 2.59 in the second (the LSTM's 3.63 and 3.50): a prediction of many small dispatches varies with the host.
 - Kernel by kernel (`zoo/zoo-beside.mjs lstm --predict`, and a training step): a prediction is 600 dispatches on both backends, 1.52 ms of GPU time on `"webgpu"` against 1.23 on `"vulkan"`, 3.52 ms by the clock against 1.33: the rest is the host's cost of a dispatch through Dawn. A training step: 1,859 dispatches against 1,654 (1,021 generated kernels against 816, and 229 of `concat.copy` on both), 5.72 ms of GPU time against 4.11, 9.39 by the clock against 4.14.
+
+### The products' blocks on WebGPU, 2026-12-23
+
+[WebGPU's speed](../../docs/plans/2026-12-22-webgpu-speed.md), step 4: on `"webgpu"`, blocks of 8 × 8 and 8 × 4 results an invocation where the adapter's workgroup memory holds tiles of 128 (Direct3D 12's 32 KB), a split product's passes in 4 × 4, and blocks of 4 × 4 down to 64 workgroups (`src/backend/webgpu/device/target.js`, `shaders/blocks.js`). `2026-12-23-webgpu-blocks.json` (`zoo/zoo.mjs resnet18 convnext-tiny deit-tiny bert-base gpt2 unet translator lstm gcn --backends webgpu --precisions float32 --frameworks gradweaver`) and `2026-12-23-webgpu-blocks-browser.json` (`zoo/zoo-browser.mjs` of the same, `--batches 10 --runs 2 --warm-up 4`, Chromium 159 headless), the rule as taken, once. Three runs before them, each of variants from worktrees alternated with step 3's commit (A), the same hour, in Node two rounds (the better of the two below) and then each in Chromium; ms of a step / a prediction:
+
+| Network | A | B: blocks of 8 rows | C: B with 64 workgroups | E: B, split passes in 4 × 4 | I: E, blocks of 4 × 4 down to 64 workgroups |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ResNet-18 | 4.78 / 1.65 | 4.78 / 1.64 | 5.21 / 1.92 | 4.76 / 1.64 | 4.75 / 1.63 |
+| ConvNeXt-Tiny | 197.19 / 57.85 | 195.39 / 56.83 | 203.25 / 59.25 | 194.93 / 56.75 | 195.48 / 56.81 |
+| DeiT-tiny | 122.85 / 30.77 | 127.93 / 30.62 | 147.18 / 38.30 | 122.72 / 30.65 | 122.94 / 30.61 |
+| BERT-base | 169.24 / 50.48 | 163.22 / 48.49 | 159.49 / 48.04 | 163.28 / 48.46 | 163.78 / 48.44 |
+| GPT-2 small | 127.71 / 38.86 | 122.79 / 37.17 | 122.75 / 37.78 | 123.27 / 37.08 | 123.32 / 37.08 |
+| U-Net | 35.09 / 11.40 | 35.36 / 11.47 | 36.82 / 11.50 | 35.25 / 11.48 | 35.08 / 11.31 |
+| Translator | 16.70 / 5.07 | 17.24 / 5.02 | 15.00 / 4.01 | 16.67 / 5.09 | 14.01 / 3.77 |
+| LSTM | | | | 8.37 / 3.45 | 8.62 / 3.41 |
+| GRU | | | | 7.64 / 2.43 | 7.81 / 2.46 |
+| GCN | | | | 2.13 / 0.52 | 2.21 / 0.50 |
+
+- A, B and C: the first run (Node, 2 rounds). E and I: ConvNeXt-Tiny, DeiT-tiny, BERT-base and GPT-2 from the second run, whose I let blocks smaller than 4 × 4 make 64 workgroups too (the same blocks for these networks' products); the others from the third, of the rule as taken. A in the second and third runs: within 1% of the first (ResNet-18 4.76 / 1.65 and 4.77 / 1.64, the translator 16.73 / 5.09 and 16.70 / 5.02); A of the LSTM, GRU and GCN in the third run: 8.44 / 3.54, 7.70 / 2.45, 2.13 / 0.50.
+- In Chromium the same order: A against I, BERT-base 172.11 / 50.94 to 165.83 / 48.71, GPT-2 128.55 / 39.98 to 123.67 / 38.15, the translator 16.89 / 5.00 to 14.10 / 3.66; C's DeiT-tiny 148.38 / 38.53 against A's 125.14 / 31.34.
+- Kernel by kernel (`zoo/zoo-beside.mjs deit-tiny`, a training step, A and B): `matmulTransposed.split` 19.45 ms to 24.61 (146 dispatches each), the rest within 0.4 ms. The translator's prediction (`--predict`, A and C): `dense.tiled` 2.98 ms in 43 dispatches to 2.48 in 49, and `dense.split`'s 0.52 ms in 12 gone (with 64 workgroups for the splits too, those products no longer split).
+- Products one shape at a time (a scratch tool, several products of a shape a step read through a slice of one element, a step's own cost taken off, the better of two rounds; ms a product, A's target against E's): GPT-2's head (2,048 × 768 × 50,257) 9.71 to 8.25, BERT-base's 4,096 × 768 × 3,072 0.977 to 0.941 and 4,096 × 3,072 × 768 1.045 to 0.983; DeiT-tiny's weights' gradients (192 × 25,216 × 768 and 192 × 25,216 × 576, split) 0.466 and 0.383, which took 0.699 and 0.541 with split passes in 8 × 4; the translator's 2,048 × 256 × 256 0.066 in blocks of 2 × 4 for 256 workgroups and 0.023 in 4 × 4 for 128. A shape measured alone varied by up to 30% from one round to the next.

@@ -35,10 +35,12 @@ const OCCUPANCY = 2;
  * - blocks:           { rows, columns } of each invocation; default blockingOf() (blocks.js)
  * - store:            the lines that store `sum`, element (m, n) of product `p` (and `part`)
  * - maxWorkgroups, parallelWorkgroups: the device's (see Shader)
+ * - smallBlockWorkgroups: the workgroups blocks of 4 x 4 make (blockingOf()), where the device
+ *                     has fewer than its parallelWorkgroups
  * Returns { lines, workgroups, occupancy }: with blocks of 8 x 8, the workgroups a multiprocessor
  * should fit (OCCUPANCY), else null.
  */
-export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlongN, products = 1, chunks = 1, chunk = K, store, maxWorkgroups, parallelWorkgroups, largestBlock = 4, blocks = blockingOf(M, N, products * chunks, parallelWorkgroups, largestBlock, chunk) }) {
+export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlongN, products = 1, chunks = 1, chunk = K, store, maxWorkgroups, parallelWorkgroups, smallBlockWorkgroups = parallelWorkgroups, largestBlock = 4, blocks = blockingOf(M, N, products * chunks, parallelWorkgroups, largestBlock, chunk, smallBlockWorkgroups) }) {
     const zero = ZERO[type];
     const { rows, columns } = blocks;
     // Blocks of 4 or 8 a side (blocks.js): each invocation's rows and columns are neighbours, held

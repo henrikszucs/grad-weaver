@@ -1,15 +1,18 @@
-// Vulkan cases: the tiled products in the largest blocks of results an invocation takes: 8 x 8
-// where the device's workgroup memory holds tiles of 128 (largestBlock of its target: the RTX
-// 3090's; lavapipe's takes 4 x 4), for products with enough tiles (blockingOf() in
-// src/backend/webgpu/shaders/tiled.js): matmul, dense and a product of transposes, of sizes that
-// are not multiples of a tile, as the interpreter. The conformance sweep's products are too small
-// to take them. Run in Node by tests/vulkan/vulkan-products.test.js, and on "cuda" by
-// tests/cuda/cuda-products.test.js.
+// GPU cases: the tiled products in the largest blocks of results an invocation takes: 8 x 8 where
+// the device's workgroup memory holds tiles of 128 (largestBlock of its target: on the RTX 3090
+// "vulkan"'s and "cuda"'s, and "webgpu"'s where the adapter gives a kernel 17 KB or more and runs
+// on a GPU; lavapipe's and SwiftShader's take 4 x 4), for products with enough tiles (blockingOf() in
+// src/backend/webgpu/shaders/blocks.js): matmul, dense and a product of transposes, of sizes that
+// are not multiples of a tile, as the interpreter, on a device as the backend makes it (with 64
+// workgroups to keep it busy, as "vulkan" has it). The conformance sweep's products are too small
+// to take them. Run on "webgpu" in Node by tests/gpu/webgpu-products.test.js and in a browser, on
+// "vulkan" by tests/vulkan/vulkan-products.test.js, on "cuda" by tests/cuda/cuda-products.test.js,
+// and in Deno and Bun by their runners.
 
 import { getResource } from "../../../src/backend/resources.js";
 import { matmulShader } from "../../../src/backend/webgpu/shaders/index.js";
-import { caseList, check, compare, gpuBackend, newGraph } from "../webgpu/checks.js";
-import { onResource } from "../webgpu/tensors.js";
+import { caseList, check, compare, gpuBackend, newGraph } from "./checks.js";
+import { onResource } from "./tensors.js";
 
 export const { cases, add } = caseList();
 
@@ -18,7 +21,17 @@ const values = (count, seed) => Array.from({ "length": count }, (_, k) => ((k * 
 
 add("products in the largest blocks the device takes, 8 x 8 results an invocation where it can (matmul, dense, a product of transposes), agree with the interpreter", async () => {
     await onResource({ "backend": gpuBackend.name, "options": {} }, async (resource) => {
-        const { device } = getResource(resource);
+        // The device as the backend makes it, with "vulkan"'s 64 workgroups to keep a GPU busy:
+        // with WebGPU's 256, products of these sizes take blocks of 4 x 4 (blockingOf()).
+        const device = new Proxy(getResource(resource).device, {
+            get(target, key) {
+                if (key === "target") {
+                    return { ...target.target, "parallelWorkgroups": 64 };
+                }
+                const value = Reflect.get(target, key, target);
+                return typeof value === "function" ? value.bind(target) : value;
+            }
+        });
         const [M, K, N] = [2050, 70, 2060];
         // The shader of the matmul is made of the largest blocks: of 8 x 8, sums of 8 rows and 2
         // vec4s; of 4 x 4, of 4 rows and 1.

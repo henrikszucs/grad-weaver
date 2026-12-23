@@ -1,0 +1,93 @@
+// The target of a "webgpu" device (src/backend/webgpu/device/target.js), as an adapter's limits and
+// features give it, and the blocks of results its products take (src/backend/webgpu/shaders/
+// blocks.js, products.js), without a GPU: blocks of 8 rows where the workgroup memory holds tiles
+// of 128 (Direct3D 12's 32 KB, not WebGPU's default 16 KB), over short sums only where they make
+// four times the parallel workgroups; blocks of 4 x 4 down to 64 workgroups, which a smaller block
+// (of no vec4s) took three times as long to beat; a split product's passes in 4 x 4. The sizes are
+// the zoo's networks' (docs/plans/2026-12-22-webgpu-speed.md, step 4). An adapter that runs on the
+// CPU (SwiftShader, which did not compile a shader of 8 rows in five minutes) keeps 4 x 4.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { isSoftware, targetOf } from "../../../src/backend/webgpu/device/target.js";
+import { blockingOf } from "../../../src/backend/webgpu/shaders/blocks.js";
+import { matmulSplitPasses, matmulSplitPays } from "../../../src/backend/webgpu/shaders/index.js";
+
+// A GPUDevice's limits with `storage` bytes of workgroup memory: 32 KB as Direct3D 12 gives them (the
+// RTX 3090's, in Chromium and in Dawn), 16 KB as WebGPU does by default.
+const gpuOf = (storage) => ({ "limits": { "maxComputeWorkgroupsPerDimension": 65535, "maxComputeWorkgroupStorageSize": storage } });
+const FEATURES = new Set(["shader-f16", "subgroups"]);
+const f32 = (shape) => ({ shape, "dtype": "float32" });
+
+// The block a target's tiled product of M x K x N takes, as products.js asks blockingOf() for it.
+const blocksOf = (target, M, K, N) => blockingOf(M, N, 1, target.parallelWorkgroups, target.largestBlock, K, target.smallBlockWorkgroups);
+
+test("a device whose workgroup memory holds tiles of 128 takes blocks of 8 rows, over sums shorter than 2,048 terms only where they make four times its parallel workgroups", () => {
+    const large = targetOf(gpuOf(32768), FEATURES, 32);
+    const small = targetOf(gpuOf(16384), FEATURES, 32);
+    assert.equal(large.largestBlock, 8);
+    assert.equal(small.largestBlock, 4);
+    // GPT-2's head, 2,048 x 768 x 50,257: 6,288 tiles of 8 x 8, 15% faster than in 4 x 4.
+    assert.deepEqual(blocksOf(large, 2048, 768, 50257), { "rows": 8, "columns": 8 });
+    assert.deepEqual(blocksOf(small, 2048, 768, 50257), { "rows": 4, "columns": 4 });
+    // BERT-base's first feed-forward layer, 4,096 x 768 x 3,072: 768 tiles of 8 x 8, too few over a
+    // sum of 768 terms; 1,536 of 8 x 4 (4% faster than 4 x 4).
+    assert.deepEqual(blocksOf(large, 4096, 768, 3072), { "rows": 8, "columns": 4 });
+    // DeiT-tiny's queries, keys and values, 25,216 x 192 x 576: 985 tiles of 8 x 8, too few over a
+    // sum of 192 terms (they took longer than 4 x 4); 1,773 of 8 x 4.
+    assert.deepEqual(blocksOf(large, 25216, 192, 576), { "rows": 8, "columns": 4 });
+    // DeiT-tiny's second feed-forward layer, 25,216 x 768 x 192: 591 tiles of 8 x 4, too few.
+    assert.deepEqual(blocksOf(large, 25216, 768, 192), { "rows": 4, "columns": 4 });
+});
+
+test("an adapter that runs on the CPU, as its info says, keeps blocks of 4 x 4 whatever its workgroup memory", () => {
+    // The adapters' info as Chromium and Dawn give it: SwiftShader's in Chromium (32 KB of workgroup
+    // memory), Mesa's lavapipe through Dawn's Vulkan, Microsoft's WARP through Direct3D 12.
+    const software = [
+        { "vendor": "google", "architecture": "swiftshader", "device": "", "description": "" },
+        { "vendor": "mesa", "architecture": "", "device": "llvmpipe (LLVM 15.0.7, 256 bits)", "description": "" },
+        { "vendor": "microsoft", "architecture": "", "device": "", "description": "Microsoft Basic Render Driver" },
+        { "vendor": "", "architecture": "", "device": "", "description": "", "isFallbackAdapter": true }
+    ];
+    for (const info of software) {
+        assert.ok(isSoftware(info), JSON.stringify(info));
+    }
+    for (const info of [{ "vendor": "nvidia", "architecture": "ampere", "device": "", "description": "" }, { "vendor": "intel", "architecture": "xe-lpg", "device": "", "description": "" }, undefined]) {
+        assert.ok(!isSoftware(info), JSON.stringify(info));
+    }
+    const target = targetOf(gpuOf(32768), FEATURES, 4, true);
+    assert.equal(target.largestBlock, 4);
+    assert.deepEqual(blocksOf(target, 2048, 768, 50257), { "rows": 4, "columns": 4 });
+    assert.equal(targetOf(gpuOf(32768), FEATURES, 32, false).largestBlock, 8);
+});
+
+test("blocks of 4 x 4 make as few as 64 workgroups before they shrink, where the device's target says so", () => {
+    const target = targetOf(gpuOf(32768), FEATURES, 32);
+    assert.equal(target.parallelWorkgroups, 256);
+    assert.equal(target.smallBlockWorkgroups, 64);
+    // The translator's projections, 2,048 x 256 x 256: 128 tiles of 4 x 4, three times as fast as
+    // the 256 tiles of 2 x 4 that 256 workgroups took.
+    assert.deepEqual(blocksOf(target, 2048, 256, 256), { "rows": 4, "columns": 4 });
+    // Without smallBlockWorkgroups ("vulkan"'s and "cuda"'s targets, whose parallelWorkgroups are
+    // 64), the blocks aim at the parallel workgroups as they did.
+    assert.deepEqual(blockingOf(2048, 256, 1, 256, 8, 256), { "rows": 2, "columns": 4 });
+    // Fewer than 64 tiles of 4 x 4 (here 16): smaller blocks, which aim at the parallel workgroups as
+    // they did, a graph network's products of 16 columns too.
+    assert.deepEqual(blocksOf(target, 256, 256, 256), { "rows": 1, "columns": 1 });
+    assert.deepEqual(blocksOf(target, 2708, 1433, 16), blockingOf(2708, 16, 1, 256, 8, 1433));
+    assert.deepEqual(blocksOf(target, 2708, 1433, 16), { "rows": 1, "columns": 1 });
+});
+
+test("a split product's passes keep blocks of 4 x 4 on \"webgpu\", where those of 8 x 4 took up to half as long again", () => {
+    const target = targetOf(gpuOf(32768), FEATURES, 32);
+    assert.equal(target.largestSplitBlock, 4);
+    // DeiT-tiny's gradient of its first feed-forward layer's weights: x^T g, sums of 25,216 terms
+    // into 192 x 768.
+    const node = { "op": "matmulTransposed", "attrs": { "axesA": [1, 0], "axesB": null }, "inputs": [f32([25216, 192]), f32([25216, 768])], "output": f32([192, 768]) };
+    assert.ok(matmulSplitPays(node, target));
+    const source = (each) => matmulSplitPasses(node, each).passes.map((pass) => pass.source).join("\n");
+    // As a device of blocks of 4 at most splits it; a target without largestSplitBlock ("vulkan"'s)
+    // takes its largestBlock there too.
+    assert.equal(source(target), source({ ...target, "largestBlock": 4 }));
+    assert.notEqual(source({ ...target, "largestSplitBlock": undefined }), source(target));
+});

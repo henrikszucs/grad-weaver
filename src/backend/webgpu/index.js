@@ -11,6 +11,7 @@ import "../js/index.js";
 import { adapterFor, findGPU, listAdapters, nameOf, openGlAdapter } from "./adapters.js";
 import { WebGpuDevice } from "./device/index.js";
 import { packedVariables } from "./device/packed.js";
+import { isSoftware } from "./device/target.js";
 import "./kernels/index.js";
 import { requireCapable } from "./probe.js";
 
@@ -86,7 +87,7 @@ export default {
             "requiredFeatures": features,
             "requiredLimits": Object.fromEntries(limits.map((limit) => [limit, adapter.limits[limit]]))
         });
-        const created = new WebGpuDevice(resource, gpuDevice, features, name, { "subgroupSize": adapter.info?.subgroupMinSize });
+        const created = new WebGpuDevice(resource, gpuDevice, features, name, { "subgroupSize": adapter.info?.subgroupMinSize, "software": isSoftware(adapter.info) });
         created.packed = packedVariables(created);
         await requireCapable(created, resource, true);
         return created;

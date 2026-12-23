@@ -101,6 +101,7 @@ export function convPhasesPasses(node, target) {
                 ],
                 "bAlongN": false,
                 "parallelWorkgroups": shader.parallelWorkgroups,
+                "smallBlockWorkgroups": target.smallBlockWorkgroups,
                 "largestBlock": target.largestBlock,
                 ...(paidSplit(M, N, K, 1, target) ?? { "chunks": 1 })
             };

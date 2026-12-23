@@ -1,0 +1,121 @@
+{
+    "date": "2026-12-23T01:46:28.300Z",
+    "options": {
+        "names": [
+            "resnet18",
+            "convnext-tiny",
+            "deit-tiny",
+            "bert-base",
+            "gpt2",
+            "unet",
+            "translator",
+            "lstm",
+            "gcn"
+        ],
+        "backends": [
+            "webgpu"
+        ],
+        "precisions": [
+            "float32"
+        ],
+        "batches": 20,
+        "runs": 3,
+        "warmUp": 8,
+        "threads": 8,
+        "frameworks": [
+            "gradweaver"
+        ]
+    },
+    "results": [
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "resnet18",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 128,
+            "step": 4.763284999999996,
+            "prediction": 1.6312200000000303
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "convnext-tiny",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 64,
+            "step": 195.23091999999997,
+            "prediction": 56.74085500000001
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "deit-tiny",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 128,
+            "step": 123.0642200000002,
+            "prediction": 30.5757749999997
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "bert-base",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 32,
+            "step": 163.64194999999964,
+            "prediction": 48.455079999999725
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gpt2",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 8,
+            "step": 123.36400500000018,
+            "prediction": 37.247584999999525
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "unet",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 16,
+            "step": 35.22949499999959,
+            "prediction": 11.366589999999997
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "translator",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 64,
+            "step": 14.085580000000482,
+            "prediction": 3.791414999999688
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "lstm",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 32,
+            "step": 8.673984999999812,
+            "prediction": 3.506845000000612
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gcn",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 1,
+            "step": 2.1684949999995298,
+            "prediction": 0.4975899999990361
+        }
+    ]
+}

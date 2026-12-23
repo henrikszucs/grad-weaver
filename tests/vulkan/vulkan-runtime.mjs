@@ -15,7 +15,7 @@ const GROUPS = {
     "device": () => import("../cases/vulkan/device.js"),
     "elementwise": () => import("../cases/vulkan/elementwise.js"),
     "ends": () => import("../cases/vulkan/ends.js"),
-    "products": () => import("../cases/vulkan/products.js"),
+    "products": () => import("../cases/webgpu/products.js"),
     "tensors": () => import("../cases/vulkan/tensors.js")
 };
 

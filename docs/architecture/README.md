@@ -150,7 +150,8 @@ src/
         webgpu/            index.js (the backend), adapters.js (finding WebGPU, its adapters), probe.js (the probe's shader in
                            WGSL), dtypes.js (how the device holds each dtype); device/ (WebGpuDevice, with
                            buffers.js, commands.js, error-scopes.js, pipelines.js, reads.js, pixels.js, buffer-copies.js,
-                           allocations.js: the buffers allocated and freed, nudges.js: empty submits while reads wait, packed.js);
+                           allocations.js: the buffers allocated and freed, nudges.js: empty submits while reads wait, packed.js,
+                           target.js: what its kernels are made for: the products' blocks, attention's subgroups and memory);
                            wgsl/ (shader.js, rounding.js, functions.js, math.js: exp, log,
                            division, erf, log1p, expm1, the remainder; pow.js; trig.js: sin and cos; indexing.js,
                            group-inputs.js: a fused group's loads, through views too, elementwise.js: the emitter); shaders/ (one file per family of ops; pixels.js;

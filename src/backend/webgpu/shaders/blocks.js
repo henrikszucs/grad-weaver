@@ -41,9 +41,10 @@ const LONG_SUM = 2048;
  * largest that makes `workgroups` workgroups (the device's parallelWorkgroups) of a product of
  * `layers` layers (a batch of products), or single results. Larger blocks use every loaded value
  * more often; more workgroups keep more of a GPU busy, which wins for a small product. `K`: the
- * terms of each sum.
+ * terms of each sum. `smallWorkgroups`: the workgroups that blocks of 4 x 4 make, where a device
+ * has fewer (its smallBlockWorkgroups): default `workgroups`.
  */
-export function blockingOf(M, N, layers, workgroups, largest = 4, K = 0) {
+export function blockingOf(M, N, layers, workgroups, largest = 4, K = 0, smallWorkgroups = workgroups) {
     const sizes = blockSizes(M, N, largest);
     // A block of 8 rows holds a workgroup to its multiprocessor longer (one of 8 x 8 fits it alone
     // in 130 registers on "cuda", 128 asked), and starts and stores more for each tile: over sums
@@ -53,6 +54,10 @@ export function blockingOf(M, N, layers, workgroups, largest = 4, K = 0) {
     // longer ones it pays with as many: GPT-2's weights' gradients, sums of 4,096 terms into
     // 768 x 3,072, took 18% less time on "vulkan" and "cuda" (2026-12-21,
     // docs/plans/done/2026-12-21-float32-products-and-attention.md, step 2).
-    const enough = (blocks) => tileCount(M, N, blocks) * layers >= workgroups * (blocks.rows === 8 && K < LONG_SUM ? 4 : 1);
+    // A block smaller than 4 x 4 holds no vec4s: on "webgpu" a product of 2,048 x 256 x 256 took
+    // three times as long in blocks of 2 x 4 for 256 workgroups as in 4 x 4 for 128, so its blocks
+    // of 4 x 4 make as few as 64 (docs/plans/2026-12-22-webgpu-speed.md, step 4).
+    const vectors = (blocks) => blocks.rows === 4 && blocks.columns === 4;
+    const enough = (blocks) => tileCount(M, N, blocks) * layers >= (blocks.rows === 8 ? workgroups * (K < LONG_SUM ? 4 : 1) : vectors(blocks) ? smallWorkgroups : workgroups);
     return sizes.find(enough) ?? sizes.at(-1);
 }
