@@ -6,6 +6,7 @@ import { castCases, elementwiseCases } from "./elementwise.js";
 import { INDEXING_CASES } from "./indexing.js";
 import { PRODUCT_CASES } from "./products.js";
 import { REDUCTION_CASES } from "./reductions.js";
+import { SEQUENCE_CASES } from "./sequences.js";
 import { SHAPE_CASES } from "./shapes.js";
 
 // Ops the sweep does not run alone, and why.
@@ -22,6 +23,7 @@ const WRITTEN = new Map([
     ...SHAPE_CASES,
     ...REDUCTION_CASES,
     ...PRODUCT_CASES,
+    ...SEQUENCE_CASES,
     ...INDEXING_CASES
 ]);
 

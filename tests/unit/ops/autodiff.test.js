@@ -585,6 +585,41 @@ test("attentionDropout, through the ops of its gradient, with and without masks"
     await checkGradients([wide, wide, narrow], (ops, q, k, v) => ops.reduceSum(ops.mul(dropped(ops, q, k, v, null, true), ops.constant([1.5, -2], [2, 1, 1], "float64"))));
 });
 
+test("lstm and gru, through the ops of their gradients: forwards and backwards, masked, of a batch of any size; and lstmGrad's and gruGrad's own", async () => {
+    const [steps, units] = [3, 2];
+    // The first sample's second step and the second's last masked.
+    const mask = (ops) => ops.constant([1, 0, 1, 1, 1, 0], [2, steps], "bool");
+    const all = (ops) => ops.constant(1, [], "bool");
+    for (const cell of ["lstm", "gru"]) {
+        const width = (cell === "lstm" ? 4 : 3) * units;
+        const count = cell === "lstm" ? 2 : 1;
+        const projected = (symbolic) => [spread(2 * steps * width, 30), [2, steps, width], symbolic ? [BATCH, steps, width] : undefined];
+        const recurrent = [spread(units * width, 31).map((value) => value / 4), [units, width]];
+        const bias = [spread(width, 32), [width]];
+        const weights = spread(steps * count * units, 33);
+        const weighed = (ops, result) => ops.reduceSum(ops.mul(result, ops.constant(weights, [steps, count * units], "float64")));
+        const sequence = (ops, x, kernel, b, allowed, reverse) => (cell === "lstm" ? ops.lstm(x, kernel, allowed, reverse) : ops.gru(x, kernel, b, allowed, reverse));
+        const inputs = (symbolic) => (cell === "lstm" ? [projected(symbolic), recurrent] : [projected(symbolic), recurrent, bias]);
+        for (const reverse of [false, true]) {
+            // A batch of any size, unmasked; a mask is of a batch of two.
+            await checkGradients(inputs(true), (ops, x, kernel, b) => weighed(ops, sequence(ops, x, kernel, b, null, reverse)));
+            await checkGradients(inputs(false), (ops, x, kernel, b) => weighed(ops, sequence(ops, x, kernel, b, mask(ops), reverse)));
+        }
+        // The gradients of the gradients, through lstmGrad's and gruGrad's decompositions.
+        const gradient = (ops) => ops.constant(spread(2 * steps * count * units, 34), [2, steps, count * units], "float64");
+        const parts = cell === "lstm" ? 1 : 2;
+        await checkGradients(inputs(false), (ops, x, kernel, b) => {
+            const result = sequence(ops, x, kernel, b, mask(ops), true);
+            const gates = cell === "lstm" ? ops.lstmGrad(x, kernel, mask(ops), result, gradient(ops), true) : ops.gruGrad(x, kernel, b, mask(ops), result, gradient(ops), true);
+            return ops.reduceSum(ops.mul(gates, ops.constant(spread(steps * parts * width, 35), [steps, parts * width], "float64")));
+        });
+        await checkGradients(inputs(false), (ops, x, kernel, b) => {
+            const result = sequence(ops, x, kernel, b, all(ops), false);
+            return ops.reduceSum(cell === "lstm" ? ops.lstmGrad(x, kernel, all(ops), result, gradient(ops)) : ops.gruGrad(x, kernel, b, all(ops), result, gradient(ops)));
+        });
+    }
+});
+
 test("random numbers pass no gradient: dropout's gradient is its mask", async () => {
     await checkGradients([A], (ops, a) => {
         const draws = ops.randomUniform(ops.constant(3, [], "uint32"), [2, 3], 1, "drop");

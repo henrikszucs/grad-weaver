@@ -385,8 +385,17 @@ function everyOp() {
     const attentionGradient = ops.attentionGrad(sequence, sequence, sequence, ops.constant(1, [], "bool"), attended, attended, true);
     const dropped = ops.attentionDropout(sequence, sequence, sequence, null, step, false, 0.25, 5, "every op");
     const droppedGradient = ops.attentionDropoutGrad(sequence, sequence, sequence, ops.constant(1, [], "bool"), step, dropped, dropped, false, 0.25, 5, "every op");
+    // An LSTM of 3 steps and a GRU of 2, of one unit, and their gradients: every attribute set.
+    const gates = ops.reshape(ops.concat([flat, flat], 1), [BATCH, 3, 4]);
+    const lstmKernel = ops.constant([0.5, -0.25, 0.75, 0.1], [1, 4]);
+    const remembered = ops.lstm(gates, lstmKernel, null, true, "softsign", "hardSigmoid", "bfloat16", "float32");
+    const rememberedGradient = ops.lstmGrad(gates, lstmKernel, ops.constant(1, [], "bool"), remembered, remembered, true, "softsign", "hardSigmoid", "bfloat16", "float32");
+    const parts = ops.reshape(flat, [BATCH, 2, 3]);
+    const [gruKernel, gruBias] = [ops.constant([0.3, -0.6, 0.2], [1, 3]), ops.constant([0.1, 0.2, -0.1], [3])];
+    const gated = ops.gru(parts, gruKernel, gruBias, ops.greater(ops.reshape(ops.slice(flat, 1, 0, 2), [BATCH, 2]), -0.4));
+    const gatedGradient = ops.gruGrad(parts, gruKernel, gruBias, ops.constant(1, [], "bool"), gated, gated);
     const composites = [ops.softmax(flat), ops.logSoftmax(flat, 0), ops.sigmoid(flat), ops.variance(flat, [0], true), normal, backward, given, layer, convolved2, transposedProduct, maxGradient,
-        attended, attentionGradient, dropped, droppedGradient]
+        attended, attentionGradient, dropped, droppedGradient, remembered, rememberedGradient, gated, gatedGradient]
         .map((value) => ops.reduceSum(value)).reduce((a, b) => ops.add(a, b));
     // Quantization.
     const quarter = ops.constant(0.25, []);

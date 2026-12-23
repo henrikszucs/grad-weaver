@@ -140,6 +140,14 @@ function simplifyOnce(program, op, attrs, inputs, output) {
         }
         case "slice":
             return partOfConcat(program, attrs, a, output);
+        case "select":
+            // A condition of one constant bool: the input it picks, where that is the result (the
+            // mask of one true that lstm and attention take without one).
+            if (program.isConstant(a) && program.values[a].data.length === 1) {
+                const picked = program.values[a].data[0] ? b : inputs[2];
+                return program.sameAs(output, picked) ? picked : null;
+            }
+            return null;
         case "transpose": {
             const inner = program.producerOf(a);
             if (inner?.op !== "transpose") {

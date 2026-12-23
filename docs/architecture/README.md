@@ -87,6 +87,9 @@ src/
                            the ops defined by a decomposition (softmax.js, normalize.js, layer-ops.js,
                            matmul-transposed.js, max-grad.js, attention.js, attention-grad.js,
                            attention-dropout.js: attention with dropout and its gradient,
+                           recurrent.js, recurrent-grad.js: lstm and gru, a recurrent layer's whole
+                           sequence, and their gradients, with recurrent-cells.js: the cells and the loop
+                           over the steps, which the layers unrolled share,
                            elementwise.js: comparisons, trunc, clip, ...; activations.js: softplus, elu, ...;
                            arrange.js: flip, roll, tile, repeat, stack; pad.js; one-hot.js; reduce.js:
                            reduceMin, argMin, logSumExp, reduceAny, reduceAll; random.js: randomNormal;
@@ -364,7 +367,7 @@ src/
                            heads.js (AttentionHeads: projections into heads, attend()), multi-head.js
                            (MultiHeadAttention), grouped.js (GroupQueryAttention), scored.js (Attention,
                            AdditiveAttention), rotary.js (rotary positions: the rotation of queries and keys)
-        recurrent/         recurrent.js (Recurrent: the variables, unrolling the steps, masks), cells.js
+        recurrent/         recurrent.js (Recurrent: the variables, the op of a whole sequence or the steps unrolled, masks), cells.js
                            (SimpleRNN, LSTM, GRU: one step each), bidirectional.js (Bidirectional)
     metrics/               metric.js (Metric), accuracy.js, top-k.js, class-counts.js (ClassCounts: the counts
                            per class that the next two follow from), precision-recall.js (Precision, Recall,

@@ -142,7 +142,7 @@ async function check(device, backend, op, given, placed) {
             placed.push(onDevice);
             results.forEach(({ dtype, values }, fetch) => {
                 const references = [alike, rounded].filter((each) => each !== null).map((each) => each[fetch]);
-                const at = firstDisagreement(name, dtype, values, expected[fetch], { references, "magnitudes": magnitudes?.[fetch] ?? null, largest, promise });
+                const at = firstDisagreement(name, dtype, values, expected[fetch], { references, "magnitudes": magnitudes?.[fetch] ?? null, largest, promise, "values": built.x });
                 if (at >= 0) {
                     const others = references.map((reference) => ` or ${shown(reference[at])}`).join("");
                     throw new Error(`fetch ${fetch} (${dtype})[${at}]: ${shown(values[at])}, not ${shown(expected[fetch][at])}${others}`);

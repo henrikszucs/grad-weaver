@@ -81,7 +81,9 @@ test("ops that do nothing are removed, and only when that is exact", () => {
         ops.broadcastTo(x, [BATCH, 2]),
         ops.transpose(ops.transpose(x)),
         ops.stopGradient(x),
-        ops.reshape(ops.reshape(ops.reshape(x, [BATCH, 1, 2]), [BATCH, 2, 1]), [BATCH, 2])
+        ops.reshape(ops.reshape(ops.reshape(x, [BATCH, 1, 2]), [BATCH, 2, 1]), [BATCH, 2]),
+        ops.select(ops.constant(1, [], "bool"), x, 7),
+        ops.select(ops.constant(0, [], "bool"), 3, x)
     ];
     const program = buildProgram(graph, { "fetches": same });
     assert.equal(program.instructions.length, 0);
@@ -93,9 +95,10 @@ test("ops that do nothing are removed, and only when that is exact", () => {
         ops.mul(x, ops.constant(1, [], "float64")),     // widens to float64
         ops.mul(x, ops.constant([1], [1, 1, 1])),       // adds a dimension
         ops.transpose(ops.transpose(x), [0, 1]),        // the two do not undo each other
-        ops.cast(x, "int32")
+        ops.cast(x, "int32"),
+        ops.select(ops.constant(1, [], "bool"), 5, x)   // picks one number, which the result broadcasts
     ];
-    assert.equal(buildProgram(graph, { "fetches": different }).instructions.length, 6);
+    assert.equal(buildProgram(graph, { "fetches": different }).instructions.length, 7);
 
     // Two reshapes in a row become one.
     const chained = buildProgram(graph, { "fetches": [ops.reshape(ops.reshape(x, [BATCH, 1, 2]), [BATCH, 2, 1])] });

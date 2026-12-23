@@ -161,10 +161,12 @@ const vectors = new gw.layers.Embedding({ "inputDim": 7, "outputDim": 8 }).conne
 <p class="note">
     <i>info</i>
     <span>
-        GradWeaver unrolls a recurrent layer when it builds the model: each step becomes ops of its
-        own. Hundreds of steps are fine; a layer of more than 10,000 ops (an <code>LSTM</code>
-        over about 550 steps) gets a <code>"many-ops"</code> warning from
-        <code>model.diagnostics()</code>, since it is slow to compile and to run.
+        GradWeaver makes an <code>LSTM</code> and a <code>GRU</code> one op for the whole
+        sequence, whose steps run one after another inside it. Other recurrent layers it unrolls
+        when it builds the model: each step becomes ops of its own. Hundreds of steps are fine; a
+        layer of more than 10,000 ops (a <code>SimpleRNN</code> over about 2,000 steps) gets a
+        <code>"many-ops"</code> warning from <code>model.diagnostics()</code>, since it is slow
+        to compile and to run.
     </span>
 </p>
 

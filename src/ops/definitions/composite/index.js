@@ -16,6 +16,8 @@ import "./max-grad.js";
 import "./attention.js";
 import "./attention-grad.js";
 import "./attention-dropout.js";
+import "./recurrent.js";
+import "./recurrent-grad.js";
 import "./arrange.js";
 import "./pad.js";
 import "./one-hot.js";

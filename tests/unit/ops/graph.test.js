@@ -843,6 +843,63 @@ test("attention is one op with a gradient of its own where it can be, and its de
     assert.ok(!decomposed.has("attentionGrad") && decomposed.has("softmax"), [...decomposed].join(", "));
 });
 
+test("lstm, gru and their gradients: their shapes and dtypes, and what they refuse", () => {
+    const { ops } = newGraph();
+    const projected = ops.input("projected", [BATCH, 5, 8]);
+    const recurrent = ops.input("recurrent", [2, 8]);
+    const mask = ops.input("mask", [BATCH, 5], "bool");
+    // An LSTM's output and cell after every step, side by side.
+    const output = ops.lstm(projected, recurrent, mask, true, "relu", "hardSigmoid");
+    assert.deepEqual([output.shape, output.dtype], [[BATCH, 5, 4], "float32"]);
+    assert.deepEqual(output.node.attrs, { "reverse": true, "activation": "relu", "recurrentActivation": "hardSigmoid", "productDType": null, "accumulate": "float64" });
+    // Without a mask, one that allows every step: a single true; Keras's activations.
+    const unmasked = ops.lstm(projected, recurrent);
+    assert.deepEqual([unmasked.node.inputs[2].shape, unmasked.node.attrs.reverse, unmasked.node.attrs.activation, unmasked.node.attrs.recurrentActivation], [[], false, "tanh", "sigmoid"]);
+    const parts = ops.input("parts", [BATCH, 5, 6]);
+    const kernel = ops.input("kernel", [2, 6]);
+    const bias = ops.input("bias", [6]);
+    const state = ops.gru(parts, kernel, bias, mask);
+    assert.deepEqual([state.shape, state.dtype], [[BATCH, 5, 2], "float32"]);
+    const brain = (x) => ops.cast(x, "bfloat16");
+    assert.equal(ops.lstm(brain(projected), brain(recurrent)).dtype, "bfloat16");
+    assert.equal(ops.gru(ops.cast(parts, "float64"), ops.cast(kernel, "float64"), ops.cast(bias, "float64")).dtype, "float64");
+    // The gradient of the input's part of every gate; a GRU's of the state's part too, after it;
+    // of bfloat16 in float32, as autodiff keeps a packed dtype's gradient.
+    assert.deepEqual([ops.lstmGrad(projected, recurrent, mask, output, output).shape, ops.gruGrad(parts, kernel, bias, mask, state, state).shape], [[BATCH, 5, 8], [BATCH, 5, 12]]);
+    const half = ops.lstm(brain(projected), brain(recurrent));
+    const all = ops.constant(1, [], "bool");
+    assert.equal(ops.lstmGrad(brain(projected), brain(recurrent), all, half, half).dtype, "float32");
+    assert.equal(ops.lstmGrad(brain(projected), brain(recurrent), all, half, ops.cast(half, "float32")).dtype, "float32");
+    for (const name of ["lstm", "gru", "lstmGrad", "gruGrad"]) {
+        assert.equal(typeof getOp(name).decompose, "function", name);
+        assert.equal(hasReferenceKernel(name), false, name);
+    }
+    assert.throws(() => ops.lstm(ops.input("flat", [BATCH, 8]), recurrent), /lstm: the input's part of the gates must be \[batch, steps, 4 \* units\] of one step or more, but it is \[batch, 8\]/);
+    assert.throws(() => ops.lstm(ops.input("odd", [BATCH, 5, 6]), recurrent), /must be \[batch, steps, 4 \* units\] of one step or more, but it is \[batch, 5, 6\]/);
+    assert.throws(() => ops.lstm(ops.input("none", [BATCH, 0, 8]), recurrent), /of one step or more, but it is \[batch, 0, 8\]/);
+    assert.throws(() => ops.gru(ops.input("batched", [2, BATCH, 6]), kernel, bias), /gru: the input's part of the gates must be \[batch, steps, 3 \* units\]/);
+    assert.throws(() => ops.lstm(projected, ops.input("wide", [3, 8])), /lstm: the recurrent kernel must be \[2, 8\] \(units, 4 \* units\), but it is \[3, 8\]/);
+    assert.throws(() => ops.lstm(projected, recurrent, ops.input("long", [BATCH, 6], "bool")), /lstm: the mask must be \[batch, 5\] \(batch, steps\) or one bool, but it is \[batch, 6\]/);
+    assert.throws(() => ops.lstm(projected, recurrent, ops.input("numbers", [BATCH, 5])), /lstm takes a mask of bools, but it is float32/);
+    assert.throws(() => ops.gru(parts, kernel, ops.input("short", [3]), mask), /gru: the recurrent bias must be \[6\], but it is \[3\]/);
+    assert.throws(() => ops.lstm(projected, recurrent, mask, false, "leakyRelu"), /lstm: "activation" must be one of linear, relu, sigmoid, tanh, .*, not "leakyRelu"/);
+    assert.throws(() => ops.gru(parts, kernel, bias, mask, false, "tanh", "softmax"), /gru: "recurrentActivation" must be one of/);
+    // The products in a 16-bit dtype of wider values, as a precision plan has them, or in the values' own.
+    assert.equal(ops.lstm(projected, recurrent, mask, false, "tanh", "sigmoid", "bfloat16").dtype, "float32");
+    assert.equal(ops.lstm(brain(projected), brain(recurrent), mask, false, "tanh", "sigmoid", "bfloat16").dtype, "bfloat16");
+    assert.throws(() => ops.lstm(projected, recurrent, mask, false, "tanh", "sigmoid", "int8"), /lstm: the products calculate in the values' dtype, or in float16 or bfloat16 where the values are float32 or float64, not in int8 where they are float32/);
+    assert.throws(() => ops.lstm(projected, recurrent, mask, false, "tanh", "sigmoid", "float64"), /not in float64 where they are float32/);
+    assert.throws(() => ops.gru(brain(parts), brain(kernel), brain(bias), mask, false, "tanh", "sigmoid", "float16"), /gru: the products .* not in float16 where they are bfloat16/);
+    assert.throws(() => ops.lstmGrad(brain(projected), brain(recurrent), all, half, half, false, "tanh", "sigmoid", "float32"), /lstmGrad: the products .* not in float32 where they are bfloat16/);
+    assert.throws(() => ops.lstm(projected, recurrent, mask, false, "tanh", "sigmoid", null, "float16"), /lstm: "accumulate" must be "float64" or "float32", not "float16"/);
+    assert.throws(() => ops.lstm(projected, ops.cast(recurrent, "float16")), /lstm takes values of one dtype of float16, bfloat16, float32, float64, but got float32, float16/);
+    assert.throws(() => ops.gru(ops.input("ints", [BATCH, 5, 6], "int32"), ops.cast(kernel, "int32"), ops.cast(bias, "int32")), /gru takes values of one dtype of float16, bfloat16, float32, float64, but got int32, int32, int32/);
+    assert.throws(() => ops.lstmGrad(projected, recurrent, mask, output, ops.input("few", [BATCH, 5, 2])), /lstmGrad: the gradient must be \[batch, 5, 4\], as the op's result, but it is \[batch, 5, 2\]/);
+    assert.throws(() => ops.gruGrad(parts, kernel, bias, mask, output, state), /gruGrad: the result must be \[batch, 5, 2\], as the op's result, but it is \[batch, 5, 4\]/);
+    assert.throws(() => ops.lstmGrad(projected, recurrent, mask, output, ops.cast(output, "float16")), /lstmGrad takes a gradient of float32, as its values, but it is float16/);
+    assert.throws(() => ops.lstmGrad(brain(projected), brain(recurrent), all, half, ops.cast(half, "float64")), /lstmGrad takes a gradient of bfloat16 or float32, as its values, but it is float64/);
+});
+
 test("quantize, dequantize and quantizedMatmul: their shapes and dtypes, and what they refuse", () => {
     const { ops } = newGraph();
     const x = ops.input("x", [BATCH, 4, 3]);

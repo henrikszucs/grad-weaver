@@ -1,12 +1,15 @@
 // Recurrent: the base class of the recurrent layers (cells.js), which read a sequence step by step
-// and keep a state, a memory of what they have read. A layer is unrolled when the graph is built:
-// the number of steps is known then, so each step's cell becomes ops of the graph. See "Recurrent
-// layers" in docs/plans/done/2026-12-07-ops-and-layers.md.
+// and keep a state, a memory of what they have read. An LSTM's or a GRU's whole sequence is one op
+// where it can be (lstm, gru: ops/definitions/composite/recurrent.js), whose decomposition is the
+// layer's cells; any other layer is unrolled when the graph is built: the number of steps is known
+// then, so each step's cell becomes ops of the graph. See "Recurrent layers" in
+// docs/plans/done/2026-12-07-ops-and-layers.md and docs/plans/2026-12-23-recurrent-layers-as-one-op.md.
 
 import { resolve as resolveActivation } from "../../activations/index.js";
 import { getDType } from "../../core/dtype/index.js";
 import { isBatch } from "../../core/graph/batch.js";
 import { formatShape } from "../../core/graph/shape.js";
+import { stepThrough } from "../../ops/definitions/composite/recurrent-cells.js";
 import { GlorotUniform, Orthogonal, Zeros } from "../../initializers/index.js";
 import { Layer, requireInitializer, requireRegularizer } from "../layer.js";
 import { differsFrom } from "../mask.js";
@@ -118,8 +121,8 @@ export class Recurrent extends Layer {
     }
 
     call(inputs, ops) {
-        const { outputs, states } = this.unroll(inputs, ops);
-        const result = this.returnSequences ? this.sequenceOf(ops, outputs) : outputs.at(-1);
+        const { sequence, states } = this.unroll(inputs, ops);
+        const result = this.returnSequences ? sequence(true, false) : states[0];
         return this.returnState ? [result, ...states] : result;
     }
 
@@ -154,11 +157,14 @@ export class Recurrent extends Layer {
     }
 
     /**
-     * Emits every step: { outputs, states }, each step's output in the order read (from the last
-     * step with goBackwards), and the states after the last. With `zeroMasked`, a masked step's
-     * output is zeros, not the output before it (Bidirectional's sequences, as in Keras).
+     * Emits every step: { states, sequence(read, zeroMasked) }, the states after the last step read
+     * (the first step with goBackwards), and a function that gives every step's output, [batch,
+     * steps, units], in the order read (`read`, from the last step with goBackwards: Keras's
+     * sequences) or of the steps, with `zeroMasked` zeros at a masked step, not the output before
+     * it (Bidirectional's sequences, as in Keras). One op where the cell can be one (sequenceOp()),
+     * else step by step.
      */
-    unroll(inputs, ops, { zeroMasked = false } = {}) {
+    unroll(inputs, ops) {
         const [x, mask = null] = inputs;
         if (inputs.length !== (this.mask ? 2 : 1)) {
             throw new RangeError(`Layer "${this.name}" takes ${this.mask ? "a sequence and its mask" : "one sequence"}, but got ${inputs.length} inputs.`);
@@ -181,28 +187,52 @@ export class Recurrent extends Layer {
         if (weights.inputBias) {
             projected = ops.add(projected, weights.inputBias);
         }
-        const width = projected.shape[2];
-        let zeros = null;
-        const zero = () => (zeros ??= ops.broadcastTo(ops.constant(0, [], projected.dtype), [batch, this.units]));
-
-        // The states start at zero, which null stands for: a cell skips what zeros would add.
-        let states = new Array(this.constructor.states).fill(null);
-        const outputs = [];
-        for (let read = 0; read < steps; read++) {
-            const step = this.goBackwards ? steps - 1 - read : read;
-            const part = ops.reshape(ops.slice(projected, 1, step, 1), [batch, width]);
-            let next = this.step(ops, part, states, weights);
-            let output = next[0];
-            if (allowed) {
-                // A masked step keeps the states as they were.
-                const kept = ops.reshape(ops.slice(allowed, 1, step, 1), [batch, 1]);
-                next = next.map((state, index) => ops.select(kept, state, states[index] ?? zero()));
-                output = zeroMasked ? ops.select(kept, next[0], zero()) : next[0];
-            }
-            states = next;
-            outputs.push(output);
+        const last = this.goBackwards ? 0 : steps - 1;
+        const result = this.sequenceOp(ops, projected, allowed, weights);
+        if (result !== null) {
+            return this.cut(ops, result, allowed, last);
         }
-        return { outputs, states };
+        // The states start at zero, which null stands for: a cell skips what zeros would add. A
+        // masked step keeps the states as they were.
+        const after = stepThrough(ops, projected, allowed, {
+            "reverse": this.goBackwards, "count": this.constructor.states, "units": this.units, "cell": (part, states) => this.step(ops, part, states, weights)
+        });
+        // Zeros at the masked steps by one select of the whole sequence, as cut() has them.
+        const sequence = (read, zeroMasked) => {
+            const reversed = read && this.goBackwards;
+            const outputs = this.sequenceOf(ops, Array.from({ "length": steps }, (_, index) => after[reversed ? steps - 1 - index : index][0]));
+            if (!zeroMasked || allowed === null) {
+                return outputs;
+            }
+            const kept = ops.reshape(allowed, [batch, steps, 1]);
+            return ops.select(reversed ? ops.flip(kept, [1]) : kept, outputs, ops.constant(0, [], outputs.dtype));
+        };
+        return { "states": after[last], sequence };
+    }
+
+    // { states, sequence } (see unroll()) of an op's result [batch, steps, states * units], the
+    // states after each step, the last read at step `last`.
+    cut(ops, result, allowed, last) {
+        const [batch, steps] = result.shape;
+        const { units } = this;
+        const count = this.constructor.states;
+        const after = ops.slice(result, 1, last, 1);
+        const states = Array.from({ "length": count }, (_, index) => ops.reshape(count === 1 ? after : ops.slice(after, 2, index * units, units), [batch, units]));
+        const sequence = (read, zeroMasked) => {
+            let outputs = count === 1 ? result : ops.slice(result, 2, 0, units);
+            if (zeroMasked && allowed !== null) {
+                outputs = ops.select(ops.reshape(allowed, [batch, steps, 1]), outputs, ops.constant(0, [], outputs.dtype));
+            }
+            return read && this.goBackwards ? ops.flip(outputs, [1]) : outputs;
+        };
+        return { states, sequence };
+    }
+
+    // The whole sequence as one op, from the input's part of every gate (`projected`), the mask
+    // of bools (or null) and the weights (weightsOf()): its result, or null where the cell cannot
+    // be one, which unroll() then emits step by step.
+    sequenceOp(ops, projected, allowed, weights) {
+        return null;
     }
 
     // The cell: the states after one step, from the input's part `part` [batch, gates * units]

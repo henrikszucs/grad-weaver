@@ -101,8 +101,8 @@ function masterWeights(variables, resource) {
     });
 }
 
-// A layer of more ops than this in one pass gets a "many-ops" warning: an LSTM over about 550
-// steps, a GRU over about 430.
+// A layer of more ops than this in one pass gets a "many-ops" warning: an LSTM unrolled over about
+// 550 steps (one with an activation of its own: else it is one op), a GRU over about 430.
 const MANY_OPS = 10000;
 
 /**
@@ -131,7 +131,7 @@ function manyOpsWarnings(manyOps, resource) {
     return manyOps.map(({ layer, ops }) => ({
         "level": "warning",
         "code": "many-ops",
-        "message": `Layer "${layer}" is ${ops} ops in each pass, which makes the model slow to compile, and slower to run than fewer, larger ops would. A recurrent layer is unrolled into ops for every step of its sequences: shorter sequences make fewer.`,
+        "message": `Layer "${layer}" is ${ops} ops in each pass, which makes the model slow to compile, and slower to run than fewer, larger ops would. A recurrent layer that is not one op (a SimpleRNN, a GRU without resetAfter or a bias, an activation of one's own) is unrolled into ops for every step of its sequences: shorter sequences make fewer.`,
         resource,
         "ops": [],
         "layers": [layer]

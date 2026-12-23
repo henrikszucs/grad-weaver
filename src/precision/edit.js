@@ -31,6 +31,11 @@ import { ancestorsOf, rootsOf, tensorsOf } from "./tensors.js";
 // the positions of the operands they take in it (attention's mask stays bools); and those dtypes.
 const PRODUCTS = new Map([["matmul", [0, 1]], ["conv2d", [0, 1]], ["conv2dTranspose", [0, 1]], ["attention", [0, 1, 2]]]);
 const HALVES = new Set(["float16", "bfloat16"]);
+// The ops of a recurrent layer's whole sequence, whose state's products are its matrix products:
+// they calculate in the dtype by their attribute `productDType`, as the products of the layer
+// unrolled did (ops/definitions/composite/recurrent.js), their values staying in their own: of
+// values of 16 bits, only in that dtype (the op's rule).
+const SEQUENCES = new Set(["lstm", "gru"]);
 
 // The saved form with a master pass added: the nodes of the inference pass copied (but the graph
 // inputs, which every pass shares) after the others, and the description's master entries.
@@ -153,7 +158,10 @@ export function applyPlan(saved, plan) {
                 inputs = inputs.map((input, index) => (input.dtype === node.inputs[index].dtype ? input : cast(input, node.inputs[index].dtype, scope)));
             }
         }
-        const outputs = add(node.op, inputs, node.attrs, node.version, scope);
+        const values = inputs[0]?.dtype;
+        const sequenceHalf = SEQUENCES.has(node.op) && !masterOnly.has(node.id) && !(HALVES.has(values) && values !== halves.get(scope)) ? halves.get(scope) : undefined;
+        const attrs = sequenceHalf === undefined ? node.attrs : { ...node.attrs, "productDType": sequenceHalf };
+        const outputs = add(node.op, inputs, attrs, node.version, scope);
         // An assignment has no outputs: it is the node added last.
         nodes.set(node, graph.nodes.at(-1));
         node.outputs.forEach((output, index) => own.set(output, outputs[index]));

@@ -7,6 +7,10 @@
 //   and for a sum (SUMS) the sum of its terms' magnitudes and its largest input (weights of its
 //   own, as resampling's, may cancel); a narrow float within a step of its own, since a float32
 //   near a tie may round either way;
+// - the ops whose results come through a chain of roundings of their values' dtype, a
+//   recurrence's steps one after another (CHAINS), each op of which may differ by a step: of
+//   values of a narrow float within CHAIN_STEPS steps of it, whatever the dtype of their result
+//   (bfloat16's gradients are float32);
 // - a sum whose finite terms' magnitudes pass float32's largest number may overflow on the way:
 //   then any infinity or NaN agrees;
 // - float32's subnormal numbers may be read and written as zero (WGSL and GLSL allow it): a value
@@ -43,6 +47,12 @@ export const SUMS = new Set([
     "attention", "attentionGrad", "attentionDropout", "attentionDropoutGrad", "normalize", "normalizeWith", "normalizeGrad", "softmax", "logSoftmax"
 ]);
 
+// The ops whose results come through a chain of roundings of their values' dtype, and how many
+// steps of a narrow one they may differ by (the cases' recurrences on "webgpu" differed by up to
+// 5 of float16's, a GRU's gradient of 3 steps).
+export const CHAINS = new Set(["lstm", "gru", "lstmGrad", "gruGrad"]);
+const CHAIN_STEPS = 8;
+
 // What a backend promises beyond float32 precision: NaN and infinities (`specials`), and -0.
 export const PROMISES = {
     "webgpu": { "specials": true, "signedZeros": true },
@@ -66,6 +76,12 @@ function toleranceOf(dtype) {
     return dtype === "float32" || dtype === "float64" ? TOLERANCE : Math.max(TOLERANCE, stepOf(dtype));
 }
 
+// The relative tolerance of `op`'s results of `dtype`, from values of `values` (CHAINS).
+function toleranceFor(op, dtype, values) {
+    const own = toleranceOf(dtype);
+    return CHAINS.has(op) && toleranceOf(values) > TOLERANCE ? Math.max(own, CHAIN_STEPS * toleranceOf(values)) : own;
+}
+
 // True if `a` agrees with the reference's `e`, where `scale` is the magnitude a sum's error
 // grows with; under `promise` (PROMISES).
 function close(a, e, exact, tolerance, scale, promise) {
@@ -87,12 +103,13 @@ function close(a, e, exact, tolerance, scale, promise) {
  * with instead (on flushed inputs, where they had subnormal numbers, and on 32-bit integer
  * operands rounded to float32); `magnitudes`: for a sum, the reference on the
  * inputs' absolute values, their infinities and NaN as 0, else null; `largest`, for a sum, its
- * largest finite input; `promise`, the backend's (PROMISES).
+ * largest finite input; `promise`, the backend's (PROMISES); `values`, the dtype of the case's
+ * values, where it is not the result's.
  */
-export function firstDisagreement(op, dtype, actual, expected, { references, magnitudes, largest, promise }) {
+export function firstDisagreement(op, dtype, actual, expected, { references, magnitudes, largest, promise, values = dtype }) {
     const { kind } = getDType(dtype);
     const exact = kind !== "float" || EXACT.has(op);
-    const tolerance = exact ? 0 : toleranceOf(dtype);
+    const tolerance = exact ? 0 : toleranceFor(op, dtype, values);
     for (let i = 0; i < expected.length; i++) {
         const a = actual[i];
         const scale = magnitudes === null ? 0 : Math.max(Math.abs(magnitudes[i]), largest);

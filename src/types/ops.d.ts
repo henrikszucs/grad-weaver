@@ -104,7 +104,7 @@ export namespace ops {
      * compiler runs the decomposition instead. Their kernels give the decomposition's results:
      * bit for bit on "js", within float32 precision on a GPU. They are softmax, logSoftmax,
      * sigmoid, variance, normalize, normalizeWith, normalizeGrad, reduceMaxGrad, attention, attentionGrad,
-     * attentionDropout, attentionDropoutGrad, dense, conv2dBias, matmulTransposed, dequantize,
+     * attentionDropout, attentionDropoutGrad, lstm, gru, lstmGrad, gruGrad, dense, conv2dBias, matmulTransposed, dequantize,
      * quantizedMatmul, dequantizedMatmul and dequantizedDense; the comparisons less, lessEqual,
      * greaterEqual and notEqual, logicalXor, trunc, square, reciprocal, rsqrt and clip; the
      * activations softplus, softsign, elu, selu, hardSigmoid, hardSilu, mish, logSigmoid, gelu,
@@ -693,7 +693,54 @@ export namespace ops {
          * `stream` as attentionDropout's. Composite.
          */
         attentionDropoutGrad(query: SymbolicTensor, key: SymbolicTensor, value: SymbolicTensor, mask: SymbolicTensor, step: SymbolicTensor, output: SymbolicTensor, gradient: SymbolicTensor, causal: boolean, rate: number, seed?: number, stream?: string): SymbolicTensor;
+        /**
+         * An LSTM layer's whole sequence, as one op, as Keras computes it: `projected` is the
+         * input's part of the four gates (input, forget, candidate, output) with their bias, for
+         * every step, [batch, steps, 4 * units] (the input times the kernel, plus the bias: one
+         * product, made outside); `recurrent` the recurrent kernel, [units, 4 * units]; `mask`
+         * [batch, steps] of bools, where a false step keeps the states before it (default: one
+         * true, every step). The states start at zeros. The result is the output and the cell
+         * after every step, side by side, [batch, steps, 2 * units], in the order of the steps
+         * even where `reverse` reads them from the last (a layer's goBackwards). `activation`
+         * (default "tanh") and `recurrentActivation`, of the gates (default "sigmoid"), name
+         * activations of one op each. `productDType`: float16 or bfloat16, the dtype the state's
+         * products calculate in where the values are float32 or float64, as a precision plan has
+         * them (default: the values' own). Values of float16, bfloat16, float32 or float64.
+         * Composite: its decomposition is the cells step after step, as the LSTM layer emitted
+         * them before, so that a backend without a kernel computes what the layer did unrolled.
+         * The LSTM layer emits it where its activations are such names.
+         */
+        lstm(projected: SymbolicTensor, recurrent: SymbolicTensor, mask?: SymbolicTensor | null, reverse?: boolean, activation?: SequenceActivation, recurrentActivation?: SequenceActivation, productDType?: DTypeLike | null): SymbolicTensor;
+        /**
+         * A GRU layer's whole sequence, as one op: as lstm, of Keras's GRU with resetAfter (its
+         * default: the reset gate scales the state's product, which has a bias of its own).
+         * `projected` is [batch, steps, 3 * units] (update, reset, candidate), `recurrent`
+         * [units, 3 * units] and `recurrentBias` [3 * units]; the result is the output after
+         * every step, [batch, steps, units]. The GRU layer emits it with resetAfter and a bias.
+         * Composite.
+         */
+        gru(projected: SymbolicTensor, recurrent: SymbolicTensor, recurrentBias: SymbolicTensor, mask?: SymbolicTensor | null, reverse?: boolean, activation?: SequenceActivation, recurrentActivation?: SequenceActivation, productDType?: DTypeLike | null): SymbolicTensor;
+        /**
+         * The gradient of what is sequential in lstm, as one op, which computes the states again
+         * and walks the steps back from the last: from lstm's inputs (`mask` not optional here),
+         * its `result` and the result's `gradient`, the gradient of `projected`, which is every
+         * gate's sum's, [batch, steps, 4 * units]; lstm's gradient rule makes the recurrent
+         * kernel's of it, one product over all the steps. Of bfloat16 values in float32, as
+         * autodiff keeps a packed dtype's gradient. Composite.
+         */
+        lstmGrad(projected: SymbolicTensor, recurrent: SymbolicTensor, mask: SymbolicTensor, result: SymbolicTensor, gradient: SymbolicTensor, reverse?: boolean, activation?: SequenceActivation, recurrentActivation?: SequenceActivation, productDType?: DTypeLike | null): SymbolicTensor;
+        /**
+         * The same of gru: the gradient of `projected`, then that of the state's part of every
+         * gate (the state's product with the recurrent kernel, plus the recurrent bias), which
+         * the reset gate scales, side by side, [batch, steps, 6 * units]. Composite.
+         */
+        gruGrad(projected: SymbolicTensor, recurrent: SymbolicTensor, recurrentBias: SymbolicTensor, mask: SymbolicTensor, result: SymbolicTensor, gradient: SymbolicTensor, reverse?: boolean, activation?: SequenceActivation, recurrentActivation?: SequenceActivation, productDType?: DTypeLike | null): SymbolicTensor;
     }
+
+    /**
+     * The activations of lstm and gru, by name: those of gw.activations that are one op each.
+     */
+    export type SequenceActivation = "linear" | "relu" | "sigmoid" | "tanh" | "gelu" | "geluExact" | "silu" | "elu" | "selu" | "softplus" | "softsign" | "hardSigmoid" | "hardSilu" | "mish" | "exp";
 
     /** The types an op's attribute can have. "values" is a typed array; "shape" may hold BATCH. */
     export type AttributeType = "int" | "number" | "bool" | "string" | "dtype" | "ints" | "shape" | "values";

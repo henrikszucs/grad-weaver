@@ -1245,7 +1245,11 @@ export namespace layers {
      * decide what of the cell to forget, what to add and what to output, so it remembers over
      * many steps. Its weights are Keras's, with the gates in Keras's order (input, forget,
      * candidate, output): kernel [features, 4 * units], recurrent kernel [units, 4 * units],
-     * bias [4 * units]. Its states are the output and the cell.
+     * bias [4 * units]. Its states are the output and the cell. Where its activations are
+     * built-in ones of one op each (not leakyRelu or softmax, nor a function of one's own) and
+     * its weights are of the sequence's dtype or a wider one (not float32 weights for a float64
+     * sequence), its whole sequence is one op (ops.lstm); otherwise it is unrolled, as a
+     * SimpleRNN.
      */
     export class LSTM extends Layer {
         constructor(options: LSTMOptions);
@@ -1265,7 +1269,9 @@ export namespace layers {
      * A gated recurrent unit: an LSTM with fewer gates and no separate cell. Its weights are
      * Keras's, with the gates in Keras's order (update, reset, candidate): kernel
      * [features, 3 * units], recurrent kernel [units, 3 * units], and a bias of [2, 3 * units]
-     * (the input's and the state's) with `resetAfter`, [3 * units] without.
+     * (the input's and the state's) with `resetAfter`, [3 * units] without. With `resetAfter`, a
+     * bias, and activations and dtypes as an LSTM's that is one op, its whole sequence is one op
+     * (ops.gru); otherwise it is unrolled, as a SimpleRNN.
      */
     export class GRU extends Layer {
         constructor(options: GRUOptions);

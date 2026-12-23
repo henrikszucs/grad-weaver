@@ -56,6 +56,20 @@ export function gradients(graph, ops, target, sources) {
     return sources.map((source) => arrived.get(source) ?? null);
 }
 
+/**
+ * The gradients of `sources` through the nodes added to `graph` from index `start` on, from
+ * `seeds` ([[value, gradient]], of values those nodes made): what the decomposition of a composite
+ * op's gradient takes where it differentiates arithmetic it emits itself, and wants the gradients
+ * of values made inside it besides its inputs' (a GRU's state part of every gate,
+ * ops/definitions/composite/recurrent-grad.js). null for a source no gradient reaches.
+ */
+export function gradientsThrough(graph, ops, start, seeds, sources) {
+    const emitted = graph.nodes.slice(start);
+    const arrived = new Map(seeds);
+    backward(graph, ops, emitted, markRelevant(emitted, new Set(sources)), arrived);
+    return sources.map((source) => arrived.get(source) ?? null);
+}
+
 // Adds to `relevant` the outputs of the nodes that use a relevant value, and returns it.
 function markRelevant(nodes, relevant) {
     for (const node of nodes) {

@@ -742,7 +742,8 @@ export namespace model {
      * - "master-weights" (an info): `variables` of `dtype` are kept and trained in
      *   `masterDType`, and every forward pass uses them rounded to `dtype`.
      * - "many-ops" (a warning): a layer is more than 10,000 ops in a pass, which is slow to
-     *   compile and to run: a recurrent layer unrolled over long sequences (`layers`).
+     *   compile and to run: a recurrent layer unrolled over long sequences (a SimpleRNN, a GRU
+     *   without resetAfter or a bias, activations of one's own; `layers`).
      * - "kernel-missing", "kernel-not-found", "kernel-not-usable", "kernel-not-applicable": the
      *   errors of kernel selection and of the compile option `kernels`.
      * - "export-opset-raised", "export-codes-widened" (infos of the model, after an ONNX export):

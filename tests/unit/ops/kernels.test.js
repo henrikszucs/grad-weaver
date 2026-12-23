@@ -9,6 +9,7 @@ import { dtypes } from "../../../src/index.js";
 import { quantizeValues } from "../../../src/model/quantize.js";
 import { erf } from "../../../src/ops/reference/functions.js";
 import { assertClose, assertSameValues, evaluate, newGraph } from "../../helpers/helpers.js";
+import { numbers, referenceRecurrent } from "../../helpers/recurrent-reference.js";
 
 // Builds a graph with one float32 input per entry of `inputs`, applies `build`, and runs it.
 // `opArithmetic`: built as an op's own arithmetic is (Graph's opArithmetic: a plain number next to
@@ -1277,4 +1278,89 @@ test("attentionGrad: the three gradients of a sample, flattened one after the ot
     });
     assert.deepEqual(none.shape, [0, 5]);
     assert.deepEqual(none.values, []);
+});
+
+// An op of a whole sequence (lstm, gru) on the input's part of every gate `x` [batch, steps,
+// width] in float64, and what the float64 reference makes of it (an identity kernel and no bias
+// of the input, so that x is that part): the outputs by step and the states after the last read.
+async function sequenceAndReference(cell, { batch, steps, units, reverse = false, mask = null }) {
+    const width = (cell === "lstm" ? 4 : 3) * units;
+    const x = numbers(batch * steps * width, 3, 1);
+    const recurrent = numbers(units * width, 4);
+    const recurrentBias = numbers(width, 5);
+    const inputs = [[x, [batch, steps, width], "float64"], [recurrent, [units, width], "float64"], ...(cell === "gru" ? [[recurrentBias, [width], "float64"]] : [])];
+    const result = await compute([...inputs, ...(mask === null ? [] : [[mask, [batch, steps], "bool"]])], (ops, projected, kernel, ...rest) => (cell === "lstm"
+        ? ops.lstm(projected, kernel, rest[0] ?? null, reverse)
+        : ops.gru(projected, kernel, rest[0], rest[1] ?? null, reverse)));
+    const identity = Array.from({ "length": width * width }, (_, index) => (Math.floor(index / width) === index % width ? 1 : 0));
+    const bias = cell === "gru" ? [...new Array(width).fill(0), ...recurrentBias] : null;
+    const expected = referenceRecurrent(cell, x, [batch, steps, width], units, { "kernel": identity, recurrent, bias, "goBackwards": reverse, mask });
+    return { result, expected };
+}
+
+test("lstm and gru: the states after every step, by step whichever way they read, a masked step keeping those before", async () => {
+    const [batch, steps, units] = [2, 4, 3];
+    // The second sample's first and last steps masked, the first's second.
+    const mask = [1, 0, 1, 1, 0, 1, 1, 0];
+    for (const cell of ["lstm", "gru"]) {
+        const count = cell === "lstm" ? 2 : 1;
+        for (const reverse of [false, true]) {
+            for (const masked of [null, mask]) {
+                const { result, expected } = await sequenceAndReference(cell, { batch, steps, units, reverse, "mask": masked });
+                assert.deepEqual([result.shape, result.dtype], [[batch, steps, count * units], "float64"]);
+                const at = (sample, step, state) => result.values.slice(((sample * steps + step) * count + state) * units, ((sample * steps + step) * count + state + 1) * units);
+                expected.forEach(({ outputs, states }, sample) => {
+                    // The reference's outputs are in the order read; the op's by step.
+                    const byStep = reverse ? [...outputs].reverse() : outputs;
+                    byStep.forEach((values, step) => assertClose(at(sample, step, 0), values, 1e-12));
+                    states.forEach((values, state) => assertClose(at(sample, reverse ? 0 : steps - 1, state), values, 1e-12));
+                });
+            }
+        }
+    }
+});
+
+test("lstm and gru: of one step, of one sample, and zeros wherever a mask of one bool is false", async () => {
+    for (const cell of ["lstm", "gru"]) {
+        for (const [batch, steps] of [[1, 1], [3, 1], [1, 6]]) {
+            const { result, expected } = await sequenceAndReference(cell, { batch, steps, "units": 2 });
+            assertClose(result.values.filter((_, index) => cell === "gru" || Math.floor(index / 2) % 2 === 0), expected.flatMap(({ outputs }) => outputs.flat()), 1e-12);
+        }
+        const width = cell === "lstm" ? 8 : 6;
+        const none = await compute([[numbers(2 * 3 * width, 6, 1), [2, 3, width]], [numbers(2 * width, 7), [2, width]], ...(cell === "gru" ? [[numbers(width, 8), [width]]] : [])], (ops, projected, kernel, bias) => {
+            const off = ops.constant(0, [], "bool");
+            return cell === "lstm" ? ops.lstm(projected, kernel, off) : ops.gru(projected, kernel, bias, off);
+        });
+        assert.deepEqual(none.values, new Array(2 * 3 * (cell === "lstm" ? 4 : 2)).fill(0), cell);
+    }
+});
+
+test("lstmGrad and gruGrad: the gradients of every gate's sum, by hand for a step; a GRU's of the state's part after them", async () => {
+    const sigmoid = (value) => 1 / (1 + Math.exp(-value));
+    // An LSTM of one unit, one step: no state before, so no forget gate.
+    const p = [0.3, -0.7, 0.9, 0.2];
+    const [dh, dc] = [0.5, -1.5];
+    const lstm = await compute([[p, [1, 1, 4], "float64"], [[0.1, 0.2, 0.3, 0.4], [1, 4], "float64"], [[dh, dc], [1, 1, 2], "float64"]], (ops, projected, kernel, gradient) => {
+        const all = ops.constant(1, [], "bool");
+        return ops.lstmGrad(projected, kernel, all, ops.lstm(projected, kernel, all), gradient);
+    });
+    const [i, g, o] = [sigmoid(p[0]), Math.tanh(p[2]), sigmoid(p[3])];
+    const c = i * g;
+    const total = dc + dh * o * (1 - Math.tanh(c) ** 2);
+    assert.deepEqual([lstm.shape, lstm.dtype], [[1, 1, 4], "float64"]);
+    assertClose(lstm.values, [total * g * i * (1 - i), 0, total * i * (1 - g * g), dh * Math.tanh(c) * o * (1 - o)], 1e-12);
+    // A GRU of one unit, one step: the state's part of every gate is the recurrent bias.
+    const q = [0.4, -0.2, 0.6];
+    const b = [0.1, -0.3, 0.8];
+    const gru = await compute([[q, [1, 1, 3], "float64"], [[0.5, -0.5, 0.25], [1, 3], "float64"], [b, [3], "float64"], [[dh], [1, 1, 1], "float64"]], (ops, projected, kernel, bias, gradient) => {
+        const all = ops.constant(1, [], "bool");
+        return ops.gruGrad(projected, kernel, bias, all, ops.gru(projected, kernel, bias, all), gradient);
+    });
+    const [z, r] = [sigmoid(q[0] + b[0]), sigmoid(q[1] + b[1])];
+    const n = Math.tanh(q[2] + r * b[2]);
+    const [dz, dn] = [-dh * n, dh * (1 - z)];
+    const candidate = dn * (1 - n * n);
+    const reset = candidate * b[2] * r * (1 - r);
+    assert.deepEqual(gru.shape, [1, 1, 6]);
+    assertClose(gru.values, [dz * z * (1 - z), reset, candidate, dz * z * (1 - z), reset, candidate * r], 1e-12);
 });

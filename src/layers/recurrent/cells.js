@@ -1,18 +1,26 @@
 // The recurrent layers SimpleRNN, LSTM and GRU: each is the cell that the base class
-// (recurrent.js) runs at every step. Their weights are Keras's: a kernel [features, gates * units]
-// for the input, a recurrent kernel [units, gates * units] for the state, and a bias, with the
-// gates in Keras's order (LSTM: input, forget, candidate, output; GRU: update, reset, candidate).
+// (recurrent.js) runs at every step, an LSTM's and a GRU's those of the ops of a whole sequence
+// (ops/definitions/composite/recurrent-cells.js), which they emit where they can. Their weights are
+// Keras's: a kernel [features, gates * units] for the input, a recurrent kernel [units, gates *
+// units] for the state, and a bias, with the gates in Keras's order (LSTM: input, forget,
+// candidate, output; GRU: update, reset, candidate).
 
-import { resolve as resolveActivation } from "../../activations/index.js";
+import { nameOf, resolve as resolveActivation } from "../../activations/index.js";
 import { Initializer } from "../../initializers/index.js";
+import { gate, gruCell, gruInner, gruMix, lstmCell, plus, sequenceTakes } from "../../ops/definitions/composite/recurrent-cells.js";
 import { requireBoolean } from "../options.js";
 import { Recurrent } from "./recurrent.js";
 
-// a + b, where null stands for zeros.
-const plus = (ops, a, b) => (b === null ? a : ops.add(a, b));
-
-// Part `index` of the gates' values [..., gates * units].
-const gate = (ops, value, index, units) => ops.slice(value, -1, index * units, units);
+// The names of a layer's activations, which the ops of a whole sequence take, if it can be one:
+// the input's part `projected` in a dtype they take, its activations ones they know
+// (sequenceTakes()), and the state's `weights` of projected's dtype, as the ops take them. Of
+// another (a sequence of float64 into weights of float32, as a model in compile's float64 is
+// built before its plan), the layer is unrolled, its products promoting as they did.
+// [activation, recurrentActivation], or null.
+function sequenceNames(layer, projected, ...weights) {
+    const names = [nameOf(layer.activation), nameOf(layer.recurrentActivation)];
+    return weights.every((weight) => weight.dtype === projected.dtype) && sequenceTakes(projected.dtype, ...names) ? names : null;
+}
 
 /**
  * The simplest recurrent layer: each step's state is activation(input · kernel + bias + state
@@ -75,14 +83,14 @@ export class LSTM extends Recurrent {
         return this.unitForgetBias ? new UnitForgetBias(this.biasInitializer) : this.biasInitializer;
     }
 
-    step(ops, part, [output, cell], weights) {
-        const { units } = this;
-        const sum = output === null ? part : ops.add(part, ops.matmul(output, weights.recurrent));
-        const input = this.recurrentActivation(gate(ops, sum, 0, units), ops);
-        const added = ops.mul(input, this.activation(gate(ops, sum, 2, units), ops));
-        const kept = cell === null ? added : ops.add(ops.mul(this.recurrentActivation(gate(ops, sum, 1, units), ops), cell), added);
-        const shown = this.recurrentActivation(gate(ops, sum, 3, units), ops);
-        return [ops.mul(shown, this.activation(kept, ops)), kept];
+    sequenceOp(ops, projected, allowed, weights) {
+        const names = sequenceNames(this, projected, weights.recurrent);
+        return names === null ? null : ops.lstm(projected, weights.recurrent, allowed, this.goBackwards, ...names);
+    }
+
+    step(ops, part, states, weights) {
+        const { units, activation, recurrentActivation } = this;
+        return lstmCell(ops, part, states, { units, activation, recurrentActivation, "product": (output) => ops.matmul(output, weights.recurrent) });
     }
 }
 
@@ -138,28 +146,24 @@ export class GRU extends Recurrent {
         };
     }
 
+    // One op with resetAfter and a bias (the recurrent bias is the op's input); else unrolled.
+    sequenceOp(ops, projected, allowed, weights) {
+        const names = this.resetAfter && weights.recurrentBias !== null ? sequenceNames(this, projected, weights.recurrent, weights.recurrentBias) : null;
+        return names === null ? null : ops.gru(projected, weights.recurrent, weights.recurrentBias, allowed, this.goBackwards, ...names);
+    }
+
     step(ops, part, [state], weights) {
-        const { units } = this;
-        let update;
-        let candidate;
+        const { units, activation, recurrentActivation } = this;
         if (this.resetAfter) {
             // The state's part of every gate with its bias, or the bias alone while the state is zero.
-            let inner = state === null ? null : ops.matmul(state, weights.recurrent);
-            if (weights.recurrentBias !== null) {
-                inner = inner === null ? weights.recurrentBias : ops.add(inner, weights.recurrentBias);
-            }
-            const own = (index) => (inner === null ? null : gate(ops, inner, index, units));
-            update = this.recurrentActivation(plus(ops, gate(ops, part, 0, units), own(0)), ops);
-            const scaled = inner === null ? null : ops.mul(this.recurrentActivation(plus(ops, gate(ops, part, 1, units), own(1)), ops), own(2));
-            candidate = this.activation(plus(ops, gate(ops, part, 2, units), scaled), ops);
-        } else {
-            const both = state === null ? null : ops.matmul(state, weights.gates);
-            const own = (index) => (both === null ? null : gate(ops, both, index, units));
-            update = this.recurrentActivation(plus(ops, gate(ops, part, 0, units), own(0)), ops);
-            const reset = state === null ? null : this.recurrentActivation(plus(ops, gate(ops, part, 1, units), own(1)), ops);
-            candidate = this.activation(plus(ops, gate(ops, part, 2, units), reset === null ? null : ops.matmul(ops.mul(reset, state), weights.candidate)), ops);
+            const inner = gruInner(ops, state, weights.recurrentBias, (before) => ops.matmul(before, weights.recurrent));
+            return gruCell(ops, part, state, inner, { units, activation, recurrentActivation });
         }
-        const fresh = ops.mul(ops.sub(1, update), candidate);
-        return [state === null ? fresh : ops.add(ops.mul(update, state), fresh)];
+        const both = state === null ? null : ops.matmul(state, weights.gates);
+        const own = (index) => (both === null ? null : gate(ops, both, index, units));
+        const update = recurrentActivation(plus(ops, gate(ops, part, 0, units), own(0)), ops);
+        const reset = state === null ? null : recurrentActivation(plus(ops, gate(ops, part, 1, units), own(1)), ops);
+        const candidate = activation(plus(ops, gate(ops, part, 2, units), reset === null ? null : ops.matmul(ops.mul(reset, state), weights.candidate)), ops);
+        return [gruMix(ops, update, state, candidate)];
     }
 }

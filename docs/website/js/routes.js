@@ -95,7 +95,7 @@ export const DOCS = [
                     { "slug": "activations", "title": "Activations" },
                     { "slug": "products", "title": "Products, convolutions, pooling and resampling" },
                     { "slug": "reductions", "title": "Reductions and normalization" },
-                    { "slug": "attention", "title": "Attention and quantization" }
+                    { "slug": "attention", "title": "Attention, recurrence and quantization" }
                 ]
             }
         ]

@@ -82,11 +82,12 @@ export class Bidirectional extends Layer {
     call(inputs, ops) {
         const { forwardLayer, backwardLayer } = this;
         const sequences = forwardLayer.returnSequences;
-        const forward = forwardLayer.unroll(inputs, ops, { "zeroMasked": sequences });
-        const backward = backwardLayer.unroll(inputs, ops, { "zeroMasked": sequences });
-        // The backward layer read the steps from the last: its outputs go back in their order.
-        const ahead = sequences ? forwardLayer.sequenceOf(ops, forward.outputs) : forward.outputs.at(-1);
-        const behind = sequences ? backwardLayer.sequenceOf(ops, [...backward.outputs].reverse()) : backward.outputs.at(-1);
+        const forward = forwardLayer.unroll(inputs, ops);
+        const backward = backwardLayer.unroll(inputs, ops);
+        // Both sequences in the order of the steps (the backward layer read them from the last),
+        // a masked step's outputs zeros.
+        const ahead = sequences ? forward.sequence(false, true) : forward.states[0];
+        const behind = sequences ? backward.sequence(false, true) : backward.states[0];
         const states = forwardLayer.returnState ? [...forward.states, ...backward.states] : [];
         return [...this.merged(ops, ahead, behind), ...states];
     }

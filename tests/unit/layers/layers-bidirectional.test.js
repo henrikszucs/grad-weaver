@@ -161,15 +161,20 @@ test("recurrent models train, save and load, and predict the same", async () => 
     await Promise.all([model.dispose(), loaded.dispose()]);
 });
 
-test("a layer unrolled over long sequences gets a many-ops warning, which a loaded model keeps", async () => {
-    const short = await chain([100, 1], new LSTM({ "units": 1 }));
-    assert.deepEqual(short.diagnostics().filter((diagnostic) => diagnostic.code === "many-ops"), []);
-    const model = await chain([600, 1], new LSTM({ "units": 1, "name": "long" }));
+test("a layer unrolled over long sequences gets a many-ops warning, which a loaded model keeps; one op does not", async () => {
+    // An activation of one's own: the layer is unrolled, its steps' cells ops of the graph.
+    const own = (x, ops) => ops.tanh(x);
+    const short = await chain([100, 1], new LSTM({ "units": 1, "activation": own }));
+    const whole = await chain([600, 1], new LSTM({ "units": 1 }));
+    for (const quiet of [short, whole]) {
+        assert.deepEqual(quiet.diagnostics().filter((diagnostic) => diagnostic.code === "many-ops"), []);
+    }
+    const model = await chain([600, 1], new LSTM({ "units": 1, "name": "long", "activation": own }));
     const [warning] = model.diagnostics().filter((diagnostic) => diagnostic.code === "many-ops");
     assert.equal(warning.level, "warning");
     assert.deepEqual(warning.layers, ["long"]);
-    assert.match(warning.message, /^Layer "long" is \d+ ops in each pass, which makes the model slow to compile, .* A recurrent layer is unrolled into ops for every step of its sequences: shorter sequences make fewer\.$/);
+    assert.match(warning.message, /^Layer "long" is \d+ ops in each pass, which makes the model slow to compile, .* A recurrent layer that is not one op \(.*\) is unrolled into ops for every step of its sequences: shorter sequences make fewer\.$/);
     const loaded = await gw.model.import(await exportBytes(model));
     assert.deepEqual(loaded.diagnostics().filter((diagnostic) => diagnostic.code === "many-ops"), [warning]);
-    await Promise.all([short.dispose(), model.dispose(), loaded.dispose()]);
+    await Promise.all([short.dispose(), whole.dispose(), model.dispose(), loaded.dispose()]);
 });
