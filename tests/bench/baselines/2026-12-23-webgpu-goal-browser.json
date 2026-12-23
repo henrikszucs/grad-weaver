@@ -1,0 +1,213 @@
+{
+    "date": "2026-12-23T10:40:30.411Z",
+    "options": {
+        "names": [
+            "gpt2",
+            "bert-base",
+            "deit-tiny",
+            "smollm-135m",
+            "translator",
+            "resnet18",
+            "mobilenet-v3-small",
+            "efficientnet-b0",
+            "convnext-tiny",
+            "unet",
+            "ddpm",
+            "tcn",
+            "lstm",
+            "gru",
+            "gcn",
+            "gat"
+        ],
+        "backends": [
+            "webgpu"
+        ],
+        "engines": [
+            "chromium"
+        ],
+        "batches": 10,
+        "runs": 2,
+        "warmUp": 4,
+        "threads": 8,
+        "headed": false,
+        "limit": 20
+    },
+    "results": [
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.78",
+            "network": "gpt2",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 8,
+            "stage": null,
+            "step": 137.09950000047684,
+            "prediction": 44.526749999821185
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.78",
+            "network": "bert-base",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 32,
+            "stage": null,
+            "step": 166.6964999973774,
+            "prediction": 48.63075000047684
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.78",
+            "network": "deit-tiny",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 128,
+            "stage": null,
+            "step": 210.9610000014305,
+            "prediction": 37.296500000357625
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.78",
+            "network": "smollm-135m",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 8,
+            "stage": null,
+            "step": 199.63850000202655,
+            "prediction": 104.28875000029802
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.78",
+            "network": "translator",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 64,
+            "stage": null,
+            "step": 25.2169999986887,
+            "prediction": 7.316249999403953
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.78",
+            "network": "resnet18",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 128,
+            "stage": null,
+            "step": 10.236500000953674,
+            "prediction": 3.2462500005960466
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.78",
+            "network": "mobilenet-v3-small",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 128,
+            "stage": null,
+            "step": 70.8169999986887,
+            "prediction": 17.244750000536442
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.78",
+            "network": "efficientnet-b0",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 64,
+            "stage": null,
+            "step": 101.23199999928474,
+            "prediction": 36.61650000065565
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.78",
+            "network": "convnext-tiny",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 64,
+            "stage": null,
+            "step": 213.06850000023843,
+            "prediction": 56.98725000023842
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.78",
+            "network": "unet",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 16,
+            "stage": null,
+            "step": 65.76500000059605,
+            "prediction": 20.705000001192094
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.78",
+            "network": "ddpm",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 64,
+            "stage": null,
+            "step": 211.19249999821187,
+            "prediction": 64.2452500000596
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.78",
+            "network": "tcn",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 32,
+            "stage": null,
+            "step": 3.3009999990463257,
+            "prediction": 0.795499999821186
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.78",
+            "network": "lstm",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 32,
+            "stage": null,
+            "step": 11.3875,
+            "prediction": 4.596999999880791
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.78",
+            "network": "gru",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 32,
+            "stage": null,
+            "step": 10.233499997854233,
+            "prediction": 3.2342500001192094
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.78",
+            "network": "gcn",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 1,
+            "stage": null,
+            "step": 3.568000000715256,
+            "prediction": 0.9907499998807907
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.78",
+            "network": "gat",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 1,
+            "stage": null,
+            "step": 5.094499999284745,
+            "prediction": 1.6404999986290931
+        }
+    ]
+}

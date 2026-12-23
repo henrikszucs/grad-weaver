@@ -4,7 +4,7 @@
 // of 128 (Direct3D 12's 32 KB, not WebGPU's default 16 KB), over short sums only where they make
 // four times the parallel workgroups; blocks of 4 x 4 down to 64 workgroups, which a smaller block
 // (of no vec4s) took three times as long to beat; a split product's passes in 4 x 4. The sizes are
-// the zoo's networks' (docs/plans/2026-12-22-webgpu-speed.md, step 4). An adapter that runs on the
+// the zoo's networks' (docs/plans/done/2026-12-22-webgpu-speed.md, step 4). An adapter that runs on the
 // CPU (SwiftShader, which did not compile a shader of 8 rows in five minutes) keeps 4 x 4.
 
 import assert from "node:assert/strict";

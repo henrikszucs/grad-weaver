@@ -1,5 +1,5 @@
 // A training step (or a prediction) of the zoo's networks on "webgpu" beside the same on "vulkan",
-// kernel by kernel (docs/plans/2026-12-22-webgpu-speed.md, step 1). Both run the same WGSL, so a
+// kernel by kernel (docs/plans/done/2026-12-22-webgpu-speed.md, step 1). Both run the same WGSL, so a
 // kernel that takes longer on one, or that one has and the other lacks, says where "webgpu" loses
 // on the GPU; and each backend's time by the clock beside its GPU's says what is the host's. The
 // clock: timing.mjs's stepTime() or predictionTime() on a resource of the backend's own device,

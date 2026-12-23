@@ -1,0 +1,330 @@
+{
+    "environment": {
+        "date": "2026-12-23T11:04:27.114Z",
+        "node": "v26.13.0",
+        "platform": "win32 x64",
+        "cpu": "12th Gen Intel(R) Core(TM) i7-12700KF (20 threads)",
+        "gpu": {
+            "name": "nvidia-geforce-rtx-3090",
+            "driver": "D3D12 driver version 32.0.16.2101"
+        }
+    },
+    "steps": 100,
+    "warmup": 10,
+    "runs": 3,
+    "skipped": {},
+    "results": [
+        {
+            "benchmark": "mnist",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.6978466666666665,
+            "samplesPerSecond": 183421.38196547478,
+            "result": {
+                "accuracy": 0.904
+            }
+        },
+        {
+            "benchmark": "mnist",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.5236166666666678,
+            "samplesPerSecond": 244453.63974917986,
+            "result": {
+                "accuracy": 0.904
+            }
+        },
+        {
+            "benchmark": "mnist",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.5780477777777782,
+            "samplesPerSecond": 221434.9832674345,
+            "result": {
+                "accuracy": 0.904
+            }
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.8411255555555525,
+            "samplesPerSecond": 152177.04319476735,
+            "result": {
+                "accuracy": 0.9585
+            }
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.7392499999999977,
+            "samplesPerSecond": 173148.46127832314,
+            "result": {
+                "accuracy": 0.9585
+            }
+        },
+        {
+            "benchmark": "mnist-cnn",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.8145288888888849,
+            "samplesPerSecond": 157146.05306953247,
+            "result": {
+                "accuracy": 0.9585
+            }
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.6270877777777767,
+            "samplesPerSecond": 204118.15464430852,
+            "result": {
+                "accuracy": 0.846
+            }
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.45197111111110644,
+            "samplesPerSecond": 283203.94125485205,
+            "result": {
+                "accuracy": 0.846
+            }
+        },
+        {
+            "benchmark": "fashion-mnist",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.5382400000000012,
+            "samplesPerSecond": 237812.12841854885,
+            "result": {
+                "accuracy": 0.846
+            }
+        },
+        {
+            "benchmark": "cifar10",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 1.0332277777777765,
+            "samplesPerSecond": 123883.6225205802,
+            "result": {
+                "accuracy": 0.348
+            }
+        },
+        {
+            "benchmark": "cifar10",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.8019566666666631,
+            "samplesPerSecond": 159609.6214674948,
+            "result": {
+                "accuracy": 0.3585
+            }
+        },
+        {
+            "benchmark": "cifar10",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.9558466666666593,
+            "samplesPerSecond": 133912.6917148507,
+            "result": {
+                "accuracy": 0.3585
+            }
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 1.2989877777777818,
+            "samplesPerSecond": 98538.26355392928,
+            "result": {
+                "accuracy": 0.5205
+            }
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 1.1978366666666664,
+            "samplesPerSecond": 106859.31025654585,
+            "result": {
+                "accuracy": 0.5175
+            }
+        },
+        {
+            "benchmark": "cifar10-cnn",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 1.290887777777789,
+            "samplesPerSecond": 99156.56666944885,
+            "result": {
+                "accuracy": 0.5105
+            }
+        },
+        {
+            "benchmark": "cifar100",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 1.1239333333333383,
+            "samplesPerSecond": 113885.758348656,
+            "result": {
+                "accuracy": 0.097
+            }
+        },
+        {
+            "benchmark": "cifar100",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.9756855555555578,
+            "samplesPerSecond": 131189.80728080624,
+            "result": {
+                "accuracy": 0.097
+            }
+        },
+        {
+            "benchmark": "cifar100",
+            "batch": 128,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.9636533333333217,
+            "samplesPerSecond": 132827.84957246197,
+            "result": {
+                "accuracy": 0.097
+            }
+        },
+        {
+            "benchmark": "california-housing",
+            "batch": 64,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.42347222222221415,
+            "samplesPerSecond": 151131.51853066866,
+            "result": {
+                "meanAbsoluteError": 48993.005860596895
+            }
+        },
+        {
+            "benchmark": "california-housing",
+            "batch": 64,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.2027688888888911,
+            "samplesPerSecond": 315630.2742037973,
+            "result": {
+                "meanAbsoluteError": 48993.005860596895
+            }
+        },
+        {
+            "benchmark": "california-housing",
+            "batch": 64,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 0.2544622222222137,
+            "samplesPerSecond": 251510.81147169598,
+            "result": {
+                "meanAbsoluteError": 48993.005837500095
+            }
+        },
+        {
+            "benchmark": "shakespeare",
+            "batch": 64,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "webgpu",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 1.7450833333333422,
+            "samplesPerSecond": 36674.46635786238,
+            "result": {
+                "accuracy": 0.35390625
+            }
+        },
+        {
+            "benchmark": "shakespeare",
+            "batch": 64,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "vulkan",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 1.5189588888888668,
+            "samplesPerSecond": 42134.12256787056,
+            "result": {
+                "accuracy": 0.35390625
+            }
+        },
+        {
+            "benchmark": "shakespeare",
+            "batch": 64,
+            "framework": "GradWeaver",
+            "version": "0.1.0",
+            "device": "cuda",
+            "name": "nvidia-geforce-rtx-3090",
+            "msPerStep": 1.5146500000000136,
+            "samplesPerSecond": 42253.986069388586,
+            "result": {
+                "accuracy": 0.35390625
+            }
+        }
+    ]
+}

@@ -56,7 +56,7 @@ export function blockingOf(M, N, layers, workgroups, largest = 4, K = 0, smallWo
     // docs/plans/done/2026-12-21-float32-products-and-attention.md, step 2).
     // A block smaller than 4 x 4 holds no vec4s: on "webgpu" a product of 2,048 x 256 x 256 took
     // three times as long in blocks of 2 x 4 for 256 workgroups as in 4 x 4 for 128, so its blocks
-    // of 4 x 4 make as few as 64 (docs/plans/2026-12-22-webgpu-speed.md, step 4).
+    // of 4 x 4 make as few as 64 (docs/plans/done/2026-12-22-webgpu-speed.md, step 4).
     const vectors = (blocks) => blocks.rows === 4 && blocks.columns === 4;
     const enough = (blocks) => tileCount(M, N, blocks) * layers >= (blocks.rows === 8 ? workgroups * (K < LONG_SUM ? 4 : 1) : vectors(blocks) ? smallWorkgroups : workgroups);
     return sizes.find(enough) ?? sizes.at(-1);

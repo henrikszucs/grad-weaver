@@ -1,5 +1,5 @@
 // Slices read where they are used, on a device with memory of its own (core/runtime/executable/
-// sides.js), after fusion and the joins after it (docs/plans/2026-12-22-webgpu-speed.md, step 3).
+// sides.js), after fusion and the joins after it (docs/plans/done/2026-12-22-webgpu-speed.md, step 3).
 // A slice copies part of a value; a fused unit that reads the part can read it from the value
 // itself, at the slice's offset and with the value's strides. Where every reader of a part (or of
 // a reshape or a slice of it: a reshape keeps the order of the elements) is a fused unit whose

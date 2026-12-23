@@ -23,7 +23,7 @@ registerGenerator("webgpu", {
     // groups read slices where they are used (core/compiler/views.js). Not "vulkan"'s sums that
     // work out the group before them (core/compiler/prologues.js): in two passes, without a fence
     // of the device's scope, they made the transformers' training 1 to 4% slower
-    // (docs/plans/2026-12-22-webgpu-speed.md, step 5).
+    // (docs/plans/done/2026-12-22-webgpu-speed.md, step 5).
     canJoinStatistics,
     joinsStatistics,
     canView,
