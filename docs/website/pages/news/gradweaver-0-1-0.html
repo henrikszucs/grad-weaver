@@ -74,6 +74,20 @@
     weights</a>, <a class="link" href="#/docs/saving/quantize">Quantized files</a>).
 </p>
 
+<h2 class="h6" id="tested">Tested beside PyTorch</h2>
+<p>
+    Nineteen published and well-known networks are written with the public API, as you would port
+    them, and tested beside PyTorch's own implementations (torchvision's and transformers' classes,
+    or torch.nn's as their papers describe them), from the same weights on the same batches:
+    ResNet-18; MobileNetV3-Small, EfficientNet-B0, ConvNeXt-Tiny, DeiT-tiny, BERT, GPT-2 small and
+    SmolLM-135M with their published weights; a U-Net and DDPM's; an LSTM, a GRU and a temporal
+    convolutional network; GCN and GAT over a graph; a Transformer that translates; a recommender,
+    a network over a table's columns, and DQN on a cart-pole. Their predictions, a training step's
+    change of every weight and a short run's losses are held to PyTorch's own error in the same
+    arithmetic: float32 on the CPU, <code>"webgpu"</code>, <code>"vulkan"</code> and
+    <code>"cuda"</code>, and bfloat16 on the GPUs.
+</p>
+
 <h2 class="h6" id="speed">Speed</h2>
 <p>
     On a desktop with an NVIDIA RTX 3090, the benchmarks' small networks train faster on
@@ -81,7 +95,15 @@
     them eagerly, and in a fraction of TensorFlow.js's time. On large networks, against NVIDIA's
     libraries, ResNet-50 trains faster than PyTorch on <code>"cuda"</code> and
     <code>"vulkan"</code>, in float32 and in bfloat16 on the GPU's tensor cores; GPT-2 small trains
-    at PyTorch's pace in bfloat16, and in float32 takes 1.2 times its step. The numbers are in the
+    at PyTorch's pace in bfloat16, and in float32 takes 1.2 times its step. Of the networks above,
+    15 of the 19 train in float32 in at most 1.2 times PyTorch's step on <code>"vulkan"</code>, 10
+    of them faster; the U-Nets take about 1.6 times its step, waiting on 3 × 3 convolutions that
+    cuDNN calculates by Winograd's algorithm, and the LSTM and the GRU 3.6 to 4 times, each of
+    their time steps a dozen small kernels where cuDNN spends about 5.5 µs on one. In Node.js,
+    <code>"webgpu"</code> trains the larger of them within 8% of <code>"vulkan"</code>'s time. On
+    that desktop, NVIDIA's Vulkan driver has lost the device in long float32 runs of GPT-2 small
+    and SmolLM-135M on <code>"vulkan"</code>; <code>"auto"</code> takes <code>"cuda"</code> first
+    on NVIDIA's GPUs. The numbers are in the
     <a class="link" href="#/docs/comparison">Speed comparison</a>.
 </p>
 

@@ -15,7 +15,7 @@ export const NEWS = [
     {
         "slug": "gradweaver-0-1-0",
         "title": "GradWeaver 0.1.0, the first release",
-        "date": "2026-12-16",
+        "date": "2026-12-23",
         "kind": "release",
         "summary": "GradWeaver is on npm: Keras-like models that train and run on the CPU, WebGPU, WebGL, Vulkan and CUDA, in browsers, Node.js, Deno and Bun."
     }
