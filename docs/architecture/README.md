@@ -162,7 +162,8 @@ src/
                            attention-tile-parts.js: float32 attention and its gradient by tiles, where the
                            subgroups shuffle; statistics.js: a value's mean and variance, "vulkan"'s too;
                            recurrent.js, with recurrent-parts.js: lstm's and gru's whole sequence in one
-                           dispatch, a workgroup a sample);
+                           dispatch, a workgroup a sample; recurrent-grad.js, with recurrent-gates.js:
+                           their gradients, every step's gates recomputed, then the steps walked back);
                            kernels/ (index.js registers every kernel, list.js: those of the ops that are not
                            element-wise, which "vulkan" registers too, helpers.js: kernels of one shader or
                            several, batch-sizes.js: shaders that serve any batch size, statistics.js: the

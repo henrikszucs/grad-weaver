@@ -261,16 +261,19 @@ add("attention with heads of 64 over short sequences: kept whole where the devic
     same([...kernels].sort(), tiled ? [gpuKernel("attention.tiles"), gpuKernel("attentionGrad.tiles")].sort() : [], "the kernels");
 });
 
-// `device` as one of `bytes` of workgroup memory: its target says so, the rest is the device's.
-const withWorkgroupMemory = (device, bytes) => new Proxy(device, {
+// `device` with its target changed by `changes`: the rest is the device's.
+const withTarget = (device, changes) => new Proxy(device, {
     get(target, key) {
         if (key === "target") {
-            return { ...target.target, "sharedPerBlock": bytes };
+            return { ...target.target, ...changes };
         }
         const value = Reflect.get(target, key, target);
         return typeof value === "function" ? value.bind(target) : value;
     }
 });
+
+// `device` as one of `bytes` of workgroup memory: its target says so.
+const withWorkgroupMemory = (device, bytes) => withTarget(device, { "sharedPerBlock": bytes });
 
 add("attention and its gradient by tiles: heads of 32 and 64 in tiles of 32 and of 16 rows, masks, the causal mask, steps that see nothing, as the interpreter's", async ({ device }) => {
     const random = new Random(49, "attention tiles");
@@ -300,19 +303,29 @@ add("attention and its gradient by tiles: heads of 32 and 64 in tiles of 32 and 
     return null;
 });
 
-add("lstm and gru on the GPU: a sequence in one dispatch, masked or by one bool, either way, of the activations the kernel takes; a layer too wide for it, its decomposition", async ({ device }) => {
-    const random = new Random(51, "recurrent");
-    const numbers = (count, scale) => Array.from({ "length": count }, () => random.normal() * scale);
+add("lstm and gru on the GPU: a sequence in one dispatch or in parts, masked or by one bool, either way, of the activations the kernel takes, of two columns an invocation too; a layer too wide for it, its decomposition", async ({ device }) => {
     for (const cell of ["lstm", "gru"]) {
         const gates = cell === "lstm" ? 4 : 3;
-        // The widest layer of 256 columns or fewer, and one of more, which the kernel leaves to the
-        // decomposition; a step of one unit; masks per step, and one bool that masks every step.
+        // The widest layer of a column an invocation (256 columns); a step of one unit; masks per step,
+        // and one bool that masks every step. Linear gates multiply the cell step after step: their
+        // inputs are smaller, so that it stays finite. `parts`: on a device that walks so many steps
+        // a dispatch, a sequence in parts. Then layers of two columns an invocation, the first's
+        // weights in registers and the second's read from memory (99 units: a GRU's columns do not
+        // divide evenly, so that the last invocations' second is past the last column), in parts too;
+        // the widest the kernel takes, of 128 units, and one wider, which it leaves to the
+        // decomposition.
         const widest = Math.floor(256 / gates);
         const layers = [
             [1, 1, { "mask": "steps" }], [5, 7, { "mask": "steps", "reverse": true }], [16, 33, { "mask": "false" }], [widest, 40, {}],
-            [8, 9, { "activation": "relu", "recurrentActivation": "linear" }], [widest + 1, 6, { "reverse": true }]
+            [8, 9, { "activation": "relu", "recurrentActivation": "linear", "scale": 0.5 }],
+            [5, 13, { "mask": "steps", "parts": 4 }], [widest, 10, { "reverse": true, "parts": 3 }],
+            [widest + 1, 6, { "reverse": true }], [99, 8, { "mask": "steps", "parts": 3 }], [128, 7, { "mask": "steps", "reverse": true, "parts": 3 }], [129, 3, {}]
         ];
-        for (const [units, steps, { mask = "none", reverse = false, activation = "tanh", recurrentActivation = "sigmoid" }] of layers) {
+        for (const [index, [units, steps, { mask = "none", reverse = false, activation = "tanh", recurrentActivation = "sigmoid", scale = 1, parts = 0 }]] of layers.entries()) {
+            // Numbers of the layer's own, whatever the layers before it draw.
+            const random = new Random(51, `recurrent ${cell} ${index}`);
+            const numbers = (count, size) => Array.from({ "length": count }, () => random.normal() * size);
+            const on = parts > 0 ? withTarget(device, { "stepsPerDispatch": parts }) : device;
             const { graph, ops } = newGraph();
             const width = gates * units;
             const projected = ops.input("projected", [BATCH, steps, width]);
@@ -322,15 +335,62 @@ add("lstm and gru on the GPU: a sequence in one dispatch, masked or by one bool,
             const result = ops[cell](projected, recurrent, ...bias, allowed, reverse, activation, recurrentActivation);
             const batch = 3;
             const feeds = {
-                "projected": [numbers(batch * steps * width, 1), [batch, steps, width]],
-                "recurrent": [numbers(units * width, 1 / Math.sqrt(units)), [units, width]],
-                ...(cell === "gru" ? { "bias": [numbers(width, 0.5), [width]] } : {}),
+                "projected": [numbers(batch * steps * width, scale), [batch, steps, width]],
+                "recurrent": [numbers(units * width, scale / Math.sqrt(units)), [units, width]],
+                ...(cell === "gru" ? { "bias": [numbers(width, scale / 2), [width]] } : {}),
                 ...(mask === "steps" ? { "mask": [Array.from({ "length": batch * steps }, (_, index) => (index % 3 === 1 ? 0 : 1)), [batch, steps], "bool"] } : {})
             };
-            const label = `${cell} of ${units} units over ${steps} steps (mask ${mask}, reverse ${reverse}, ${activation} and ${recurrentActivation})`;
-            const kernels = kernelsOf(device, graph, { "fetches": [result] }).nodes.filter((node) => node.op === cell).map((node) => node.kernel);
-            same(kernels, units <= widest ? [gpuKernel(`${cell}.sequence`)] : [], `${label}: the kernels`);
-            await compare(device, graph, { "fetches": [result] }, feeds, { "tolerance": 1e-4 });
+            const label = `${cell} of ${units} units over ${steps} steps (mask ${mask}, reverse ${reverse}, ${activation} and ${recurrentActivation}, parts of ${parts || steps})`;
+            const kernels = kernelsOf(on, graph, { "fetches": [result] }).nodes.filter((node) => node.op === cell).map((node) => node.kernel);
+            same(kernels, units <= 128 ? [gpuKernel(`${cell}.sequence`)] : [], `${label}: the kernels`);
+            const [values] = await compare(on, graph, { "fetches": [result] }, feeds, { "tolerance": 1e-4 }).catch((error) => {
+                throw new Error(`${label}: ${error.message}`);
+            });
+            check(values.every((value) => Math.abs(value) < 1000), `${label}: its values stay small, so that float32's roundings do not decide`);
+        }
+    }
+});
+
+add("lstmGrad and gruGrad on the GPU: a sequence's gradient in two passes, the walk back in parts too, masked or by one bool, either way, of the activations the kernel takes, of two blocks an invocation too; a layer too wide for it, its decomposition", async ({ device }) => {
+    for (const cell of ["lstm", "gru"]) {
+        const gates = cell === "lstm" ? 4 : 3;
+        const states = cell === "lstm" ? 2 : 1;
+        const widest = Math.floor(256 / gates);
+        const layers = [
+            [1, 1, { "mask": "steps" }], [5, 7, { "mask": "steps", "reverse": true }], [16, 33, { "mask": "false" }], [widest, 40, {}],
+            [8, 9, { "activation": "relu", "recurrentActivation": "linear", "scale": 0.5 }], [3, 6, { "mask": "true", "reverse": true }],
+            [5, 13, { "mask": "steps", "parts": 4 }], [widest, 10, { "reverse": true, "parts": 3 }],
+            [widest + 1, 6, { "reverse": true }], [99, 8, { "mask": "steps", "parts": 3 }], [128, 7, { "mask": "steps", "reverse": true, "parts": 3 }], [129, 3, {}]
+        ];
+        for (const [index, [units, steps, { mask = "none", reverse = false, activation = "tanh", recurrentActivation = "sigmoid", scale = 1, parts = 0 }]] of layers.entries()) {
+            // Numbers of the layer's own, whatever the layers before it draw.
+            const random = new Random(52, `recurrent gradients ${cell} ${index}`);
+            const numbers = (count, size) => Array.from({ "length": count }, () => random.normal() * size);
+            const on = parts > 0 ? withTarget(device, { "stepsPerDispatch": parts }) : device;
+            const { graph, ops } = newGraph();
+            const width = gates * units;
+            const projected = ops.input("projected", [BATCH, steps, width]);
+            const recurrent = ops.input("recurrent", [units, width]);
+            const bias = cell === "gru" ? [ops.input("bias", [width])] : [];
+            const allowed = { "none": null, "true": ops.constant(1, [], "bool"), "false": ops.constant(0, [], "bool"), "steps": ops.input("mask", [BATCH, steps], "bool") }[mask];
+            const result = ops[cell](projected, recurrent, ...bias, allowed, reverse, activation, recurrentActivation);
+            const gradient = ops.input("gradient", [BATCH, steps, states * units]);
+            const gradients = ops[`${cell}Grad`](projected, recurrent, ...bias, allowed ?? ops.constant(1, [], "bool"), result, gradient, reverse, activation, recurrentActivation);
+            const batch = 3;
+            const feeds = {
+                "projected": [numbers(batch * steps * width, scale), [batch, steps, width]],
+                "recurrent": [numbers(units * width, scale / Math.sqrt(units)), [units, width]],
+                "gradient": [numbers(batch * steps * states * units, 1), [batch, steps, states * units]],
+                ...(cell === "gru" ? { "bias": [numbers(width, scale / 2), [width]] } : {}),
+                ...(mask === "steps" ? { "mask": [Array.from({ "length": batch * steps }, (_, index) => (index % 3 === 1 ? 0 : 1)), [batch, steps], "bool"] } : {})
+            };
+            const label = `${cell}Grad of ${units} units over ${steps} steps (mask ${mask}, reverse ${reverse}, ${activation} and ${recurrentActivation}, parts of ${parts || steps})`;
+            const kernels = kernelsOf(on, graph, { "fetches": [gradients] }).nodes.filter((node) => node.op === `${cell}Grad`).map((node) => node.kernel);
+            same(kernels, units <= 128 ? [gpuKernel(`${cell}Grad.sequence`)] : [], `${label}: the kernels`);
+            const [values] = await compare(on, graph, { "fetches": [gradients] }, feeds, { "tolerance": 1e-4 }).catch((error) => {
+                throw new Error(`${label}: ${error.message}`);
+            });
+            check(values.every((value) => Math.abs(value) < 1000), `${label}: its values stay small, so that float32's roundings do not decide`);
         }
     }
 });

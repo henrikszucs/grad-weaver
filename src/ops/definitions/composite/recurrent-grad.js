@@ -14,7 +14,7 @@ import { getDType } from "../../../core/dtype/index.js";
 import { formatShape, sameShape } from "../../../core/graph/shape.js";
 import { defineOp } from "../../registry.js";
 import { inDType } from "../rules.js";
-import { CELLS, gruSequence, lstmSequence, SEQUENCE_ARGS, SEQUENCE_ATTRS, sequenceDType, sequenceSizes } from "./recurrent.js";
+import { CELLS, gruSequence, lstmSequence, SEQUENCE_ARGS, SEQUENCE_ATTRS, sequenceDType, sequenceSizes, takesValues } from "./recurrent.js";
 
 // The dtype a gradient of values of `dtype` is kept in: the float a packed one widens to
 // (bfloat16's float32), as autodiff keeps it.
@@ -55,6 +55,7 @@ defineOp({
     "args": SEQUENCE_ARGS,
     "shape": ([projected, recurrent, mask, result, gradient], attrs) => gradShape("lstmGrad", "lstm", { projected, recurrent, mask, result, gradient }, attrs, 1),
     "dtype": ([projected, recurrent, mask, result, gradient], attrs) => gradDType("lstmGrad", { projected, recurrent, mask, result, gradient }, attrs),
+    "kernelInputs": (dtypes, output) => takesValues(dtypes, output, 2),
     // The result is the op's, emitted again, which a kernel takes instead.
     "decompose": (ops, [projected, recurrent, mask, , gradient], attrs) => {
         const start = projected.graph.nodes.length;
@@ -71,6 +72,7 @@ defineOp({
     "args": SEQUENCE_ARGS,
     "shape": ([projected, recurrent, bias, mask, result, gradient], attrs) => gradShape("gruGrad", "gru", { projected, recurrent, bias, mask, result, gradient }, attrs, 2),
     "dtype": ([projected, recurrent, bias, mask, result, gradient], attrs) => gradDType("gruGrad", { projected, recurrent, bias, mask, result, gradient }, attrs),
+    "kernelInputs": (dtypes, output) => takesValues(dtypes, output, 3),
     // The gradient of each step's state part of every gate joins the input's part's, in its dtype.
     "decompose": (ops, [projected, recurrent, bias, mask, , gradient], attrs) => {
         const graph = projected.graph;
