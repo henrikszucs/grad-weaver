@@ -47,6 +47,7 @@ const ENTRIES = [
     ["kernels/vulkan-spans", "where a \"vulkan\" prediction's or training step's time goes between the host and the GPU: the GPU's busy time beside the clock, the barriers, the calls into Vulkan (and \"cuda\"'s beside it)", ["gpu", "datasets"], 4, ["--calls", "20", "--steps", "5"]],
     ["kernels/vulkan-evaluation", "an evaluation's step beside a training step's on \"vulkan\" and \"cuda\": the clock, the GPU's busy time, the calls into Vulkan and CUDA", ["gpu", "datasets"], 4, ["--steps", "5", "--runs", "1"]],
     ["kernels/vulkan-latency", "how late a \"vulkan\" submit's end is told: the semaphore, a fence and vkWaitSemaphores beside a word the GPU writes", ["gpu"], 1, ["--runs", "100"]],
+    ["kernels/recurrent-sequence", "an LSTM's whole sequence in one dispatch (a prototype) beside the layer's time steps unrolled: a prediction by the clock on \"vulkan\", \"cuda\" and \"webgpu\"", ["gpu"], 1, ["--seconds", "0.5"]],
     ["kernels/webgpu-profile", "where a prediction's or training step's time goes on WebGPU (or \"vulkan\", or a CPU backend)", ["gpu", "datasets"], 2, ["--calls", "5"], ["cifar10"]],
     ["kernels/cpu-attention", "attention and its gradient on \"js\" and \"wasm\"", [], 5, ["--runs", "3"]],
     ["kernels/attention-dropout", "attention with dropout: as its parts, fused, without", [], 5, ["--runs", "3"]],
