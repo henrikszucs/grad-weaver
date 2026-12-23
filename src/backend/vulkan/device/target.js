@@ -44,6 +44,10 @@ export function targetOf(physical, features) {
         "signedZeroInfNanPreserve": physical.signedZeroInfNanPreserve,
         "denormPreserve": physical.denormPreserve,
         "deviceFence": true,
+        // A recurrent layer's products in 16 bits read the recurrent kernel from a copy rounded to
+        // them (../../webgpu/shaders/recurrent.js): rounded as they were loaded, NVIDIA's compiler took
+        // the forward kernel twice as long.
+        "roundedCopy": true,
         Shader
     });
 }

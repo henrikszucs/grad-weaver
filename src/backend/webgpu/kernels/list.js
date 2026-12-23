@@ -168,9 +168,9 @@ export function shaderKernels({ backend, passesKernel, shaderKernel }) {
     add({ "name": `${backend}.attentionGrad.tiles`, ...passesKernel("attentionGrad", attentionGradTilesPasses, { "cost": () => 0.1 }), "dtypes": ["float32"], "supports": attentionGradTilesTake });
 
     // lstm and gru, a recurrent layer's whole sequence in one dispatch (shaders/recurrent.js), and
-    // their gradients in two passes (shaders/recurrent-grad.js): float32, where the kernels take the
-    // node (recurrentCost(): up to 128 units, no 16-bit products); elsewhere they are
-    // lowered.
+    // their gradients in two passes (shaders/recurrent-grad.js): float32 values, their products in
+    // float32 or a precision plan's 16 bits, where the kernels take the node (recurrentCost(): up to
+    // 128 units); elsewhere they are lowered.
     add({ "name": `${backend}.lstm.sequence`, ...passesKernel("lstm", recurrentPasses, { "cost": recurrentCost }), "dtypes": ["float32"] });
     add({ "name": `${backend}.gru.sequence`, ...passesKernel("gru", recurrentPasses, { "cost": recurrentCost }), "dtypes": ["float32"] });
     add({ "name": `${backend}.lstmGrad.sequence`, ...passesKernel("lstmGrad", recurrentGradPasses, { "cost": recurrentCost }), "dtypes": ["float32"] });

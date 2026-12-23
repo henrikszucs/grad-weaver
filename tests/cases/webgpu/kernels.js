@@ -451,6 +451,63 @@ add("lstm and gru and their gradients on the GPU: every activation the ops take,
     }
 });
 
+add("lstm and gru and their gradients on the GPU: the state's products in float16 and bfloat16, as a precision plan's layer has them, in the kernels, rounded as the decomposition rounds them", async ({ device }) => {
+    // A layer of a column an invocation, masked and backwards, and one of two (99 units: the second
+    // column's weights read from memory at each step), in parts, on the target's other way of reading
+    // the forward kernel's weights (rounded as they are loaded, or from a copy rounded by a pass
+    // before: `roundedCopy`, "vulkan"'s), so that each backend runs both; the walk back's from the
+    // copy that its first pass writes rounded. A GPU sums a product in float32 where the CPU sums it
+    // in float64, and calculates its activations within float32's precision: a state or a sum near a
+    // tie of the 16-bit dtype may round to the value beside it, which the steps after carry. So every
+    // value agrees within a few steps of the dtype, and most within float32's precision (SHARE): 99.7%
+    // or more on every GPU backend, where any one of the roundings left out left 62 to 86% of a
+    // bfloat16 layer's values (float16's steps are too small for most values to show it).
+    const SHARE = 0.9;
+    for (const cell of ["lstm", "gru"]) {
+        const gates = cell === "lstm" ? 4 : 3;
+        const states = cell === "lstm" ? 2 : 1;
+        for (const half of ["float16", "bfloat16"]) {
+            for (const [index, [units, steps, { masked = false, reverse = false, parts = 0 }]] of [[6, 7, { "masked": true, "reverse": true }], [99, 6, { "parts": 3 }]].entries()) {
+                const random = new Random(54, `recurrent products ${half} ${cell} ${index}`);
+                const numbers = (count, size) => Array.from({ "length": count }, () => random.normal() * size);
+                const on = parts > 0 ? withTarget(device, { "stepsPerDispatch": parts, "roundedCopy": device.target.roundedCopy !== true }) : device;
+                const { graph, ops } = newGraph();
+                const width = gates * units;
+                const batch = 3;
+                const projected = ops.input("projected", [BATCH, steps, width]);
+                const recurrent = ops.input("recurrent", [units, width]);
+                const bias = cell === "gru" ? [ops.input("bias", [width])] : [];
+                const allowed = masked ? ops.input("mask", [BATCH, steps], "bool") : ops.constant(1, [], "bool");
+                const result = ops[cell](projected, recurrent, ...bias, allowed, reverse, "tanh", "sigmoid", half);
+                const gradient = ops.input("gradient", [BATCH, steps, states * units]);
+                const gradients = ops[`${cell}Grad`](projected, recurrent, ...bias, allowed, result, gradient, reverse, "tanh", "sigmoid", half);
+                const feeds = {
+                    "projected": [numbers(batch * steps * width, 0.5), [batch, steps, width]],
+                    "recurrent": [numbers(units * width, 1 / Math.sqrt(units)), [units, width]],
+                    "gradient": [numbers(batch * steps * states * units, 1), [batch, steps, states * units]],
+                    ...(cell === "gru" ? { "bias": [numbers(width, 0.25), [width]] } : {}),
+                    ...(masked ? { "mask": [Array.from({ "length": batch * steps }, (_, at) => (at % 3 === 1 ? 0 : 1)), [batch, steps], "bool"] } : {})
+                };
+                const label = `${cell} of ${units} units over ${steps} steps, its products in ${half}`;
+                const kernels = kernelsOf(on, graph, { "fetches": [result, gradients] }).nodes.filter((node) => node.op.startsWith(cell)).map((node) => node.kernel);
+                same(kernels, [gpuKernel(`${cell}.sequence`), gpuKernel(`${cell}Grad.sequence`)], `${label}: the kernels`);
+                const steps16 = 8 * stepOf(half);
+                const actual = await compare(on, graph, { "fetches": [result, gradients] }, feeds, { "tolerance": steps16 }).catch((error) => {
+                    throw new Error(`${label}: ${error.message}`);
+                });
+                const tensors = Object.fromEntries(Object.entries(feeds).map(([name, [values, shape, dtype]]) => [name, new Tensor(values, shape, dtype ? { dtype } : {})]));
+                const expected = run(graph, { "feeds": tensors, "fetches": [result, gradients] });
+                expected.forEach((tensor, fetch) => {
+                    const reference = Array.from(tensor[VALUES]);
+                    const close = reference.filter((value, at) => Math.abs(actual[fetch][at] - value) <= 1e-4 * Math.max(1, Math.abs(value))).length;
+                    check(close >= SHARE * reference.length, `${label}: fetch ${fetch}, ${close} of ${reference.length} values within float32's precision`);
+                });
+                [...expected, ...Object.values(tensors)].forEach((tensor) => tensor.dispose());
+            }
+        }
+    }
+});
+
 const dropoutKernels = () => ({ "attentionDropout": gpuKernel("attentionDropout.rows"), "attentionDropoutGrad": gpuKernel("attentionDropoutGrad.rows") });
 
 add("attention with dropout and its gradient on the GPU: the pairs the interpreter drops, in rows of any length, also of steps that see nothing", async ({ device }) => {

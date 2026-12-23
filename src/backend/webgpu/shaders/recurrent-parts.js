@@ -3,6 +3,7 @@
 // columns an invocation takes, the parts a long sequence is walked in, and the lines that open the
 // forward kernel's shader and each of its time steps, with the state's product with the columns.
 
+import { getDType } from "../../../core/dtype/index.js";
 import { gridFor } from "../wgsl/index.js";
 import { ACTIVATIONS } from "./recurrent-activations.js";
 
@@ -36,26 +37,31 @@ export function widthOf(columns) {
 
 /**
  * The sizes of an lstm, gru, lstmGrad or gruGrad node, with `shader`, and the WGSL its kernels
- * use: { gru, batch, steps, columns, units, states, reverse, activation, recurrentActivation, grid,
- * each, invocations, exact, sums, act(x), gateAct(x), stepAt(i), before(t), columnAt(m) }: the
- * columns an invocation takes (widthOf()), whether they divide evenly, whether the gradient reads
- * each activation's x, the gate's sum, rather than its value (`sum` of recurrent-activations.js: {
- * activation, recurrentActivation }), the activations of a value (activationLines()), the step
- * read `i`th, the step read before step t (where t is not the first read), and the invocation's mth
+ * use: { gru, batch, steps, columns, units, states, reverse, activation, recurrentActivation, half,
+ * grid, each, invocations, exact, sums, narrow(x), act(x), gateAct(x), stepAt(i), before(t),
+ * columnAt(m) }: the dtype the state's products calculate in where it is 16 bits (a precision
+ * plan's `productDType`; else null), the columns an invocation takes (widthOf()), whether they
+ * divide evenly, whether the gradient reads each activation's x, the gate's sum, rather than its
+ * value (`sum` of recurrent-activations.js: { activation, recurrentActivation }), a value rounded to
+ * `half` (itself where that is null), the activations of a value (activationLines()), the step read
+ * `i`th, the step read before step t (where t is not the first read), and the invocation's mth
  * column (j, then c1, which columnLines() declares).
  */
 export function recurrentSizes(node, shader) {
     const gru = node.op.startsWith("gru");
-    const { reverse, activation, recurrentActivation } = node.attrs;
+    const { reverse, activation, recurrentActivation, productDType } = node.attrs;
     const [batch, steps, columns] = node.inputs[0].shape;
     const units = node.inputs[1].shape[0];
     const { each, invocations } = widthOf(columns);
+    const products = productDType === null ? null : getDType(productDType).name;
+    const half = products === "float16" || products === "bfloat16" ? products : null;
     return {
-        gru, batch, steps, columns, units, reverse, activation, recurrentActivation, each, invocations,
+        gru, batch, steps, columns, units, reverse, activation, recurrentActivation, half, each, invocations,
         "states": gru ? 1 : 2,
         "exact": each * invocations === columns,
         "grid": gridFor(batch, 1, shader.maxWorkgroups),
         "sums": { "activation": ACTIVATIONS[activation].sum, "recurrentActivation": ACTIVATIONS[recurrentActivation].sum },
+        "narrow": (x) => (half === null ? x : shader.round(x, half)),
         "act": (x) => `activationOf(${x})`,
         "gateAct": (x) => `gateActivationOf(${x})`,
         "stepAt": (i) => (reverse ? `${steps - 1}u - (${i})` : i),
@@ -111,19 +117,26 @@ export function partsOf(steps, target) {
 export const partWorkgroups = ([x, y], { count }) => Array.from({ "length": count }, (_, part) => [x, y, part + 1]);
 
 /**
- * An lstm or gru node's sizes (recurrentSizes()) and the WGSL of its forward kernel: allowed,
- * whether the mask keeps step t of sample b, and partAt(i, column), the input's part of a column at
- * the step read `i`th.
+ * An lstm or gru node's sizes (recurrentSizes()), with `shader` for a device of `target`, and the
+ * WGSL of its forward kernel: copied, whether it reads the recurrent kernel of 16-bit products from
+ * a copy rounded to them (the target's `roundedCopy`: "vulkan"'s, whose compiler took the kernel
+ * twice as long rounding the registers as it loads them; WebGPU's took longer from the copy);
+ * allowed, whether the mask keeps step t of sample b; partAt(i, column), the input's part of a column
+ * at the step read `i`th; and weightAt(index), the recurrent kernel's value at an index as the
+ * products take it: rounded to their 16 bits where they are, or read from its copy.
  */
-export function sequenceOf(node, shader) {
+export function sequenceOf(node, shader, target) {
     const sizes = recurrentSizes(node, shader);
-    const { gru, steps, columns, stepAt } = sizes;
+    const { gru, steps, columns, half, narrow, stepAt } = sizes;
+    const copied = half !== null && target.roundedCopy === true;
     const maskAt = gru ? 3 : 2;
     const maskIndex = node.inputs[maskAt].shape.length === 0 ? "0u" : `b * ${steps}u + t`;
     return {
         ...sizes,
+        copied,
         "allowed": `${shader.load(`input${maskAt}[${maskIndex}]`, "bool")} != 0u`,
-        "partAt": (i, column) => `input0[(b * ${steps}u + ${stepAt(i)}) * ${columns}u + ${column}]`
+        "partAt": (i, column) => `input0[(b * ${steps}u + ${stepAt(i)}) * ${columns}u + ${column}]`,
+        "weightAt": (index) => (copied ? `scratch[${index}]` : narrow(`input1[${index}]`))
     };
 }
 
@@ -131,11 +144,11 @@ export function sequenceOf(node, shader) {
  * The lines of main() before its loop: the sample b (the workgroup's), and of `parts` (partsOf())
  * more than one, the part's first step read and the step after its last (start and end; the
  * workgroups of the other parts return); the invocation's columns; the registers w0, ... of its
- * first column of the recurrent kernel; a GRU's bias of each column; and the part's first step's
- * part of the input of each column (part0, ...).
+ * first column of the recurrent kernel (weightAt()); a GRU's bias of each column; and the part's
+ * first step's part of the input of each column (part0, ...).
  */
 export function headLines(sequence, { size, count }) {
-    const { gru, batch, steps, units, columns, grid, partAt, columnAt } = sequence;
+    const { gru, batch, steps, units, columns, grid, partAt, weightAt, columnAt } = sequence;
     const mine = mineOf(sequence);
     return [
         `    let b = group.x + group.y * ${grid.stride}u;`,
@@ -144,7 +157,7 @@ export function headLines(sequence, { size, count }) {
         "    }",
         ...(count > 1 ? [`    let start = (groups.z - 1u) * ${size}u;`, `    let end = min(start + ${size}u, ${steps}u);`] : []),
         ...columnLines(sequence),
-        ...Array.from({ "length": units }, (_, k) => `    let w${k} = input1[${k * columns}u + j];`),
+        ...Array.from({ "length": units }, (_, k) => `    let w${k} = ${weightAt(`${k * columns}u + j`)};`),
         ...(gru ? mine.map((m) => `    let bias${m} = input2[${columnAt(m)}];`) : []),
         ...mine.map((m) => `    var part${m} = ${partAt(count > 1 ? "start" : "0u", columnAt(m))};`)
     ];
@@ -155,14 +168,17 @@ export function headLines(sequence, { size, count }) {
  * invocation's columns; the next step's parts loaded ahead; and the state's product with each
  * column, into product0, ...: none at the first step, whose state is zeros. The first column's
  * weights are the registers; the second's are read from memory, SUMS rows of the recurrent kernel an
- * iteration of a loop, in SUMS sums as the registers' are.
+ * iteration of a loop, in SUMS sums as the registers' are (weightAt()). Where the products are 16
+ * bits, as the op's decomposition has them: the state rounded to them (`held`, which the step before
+ * wrote), the weights too (their copy), and each product's sum.
  */
 export function stepLines(sequence) {
-    const { steps, units, columns, stepAt, partAt, columnAt } = sequence;
+    const { steps, units, columns, half, narrow, stepAt, partAt, weightAt, columnAt } = sequence;
     const sums = Math.min(SUMS, units);
     const mine = mineOf(sequence);
     const whole = units - (units % sums);
-    const weight = (m, k) => `input1[${k} * ${columns}u + ${columnAt(m)}]`;
+    const weight = (m, k) => weightAt(`${k} * ${columns}u + ${columnAt(m)}`);
+    const state = half === null ? "state" : "held";
     return [
         `        let t = ${stepAt("i")};`,
         ...mine.map((m) => `        let x${m} = part${m};`),
@@ -172,16 +188,16 @@ export function stepLines(sequence) {
         ...mine.map((m) => `        var product${m} = 0.0;`),
         "        if (i > 0u) {",
         ...Array.from({ "length": sums }, (_, s) => `            var s${s} = 0.0;`),
-        ...Array.from({ "length": units }, (_, k) => `            s${k % sums} = fma(state[${k}], w${k}, s${k % sums});`),
-        `            product0 = ${added("s", sums)};`,
+        ...Array.from({ "length": units }, (_, k) => `            s${k % sums} = fma(${state}[${k}], w${k}, s${k % sums});`),
+        `            product0 = ${narrow(added("s", sums))};`,
         ...mine.slice(1).flatMap((m) => [
             ...Array.from({ "length": sums }, (_, s) => `            var r${m}_${s} = 0.0;`),
             `            for (var k = 0u; k < ${whole}u; k += ${sums}u) {`,
             ...Array.from({ "length": sums }, (_, s) => `                let v${s} = ${weight(m, `(k + ${s}u)`)};`),
-            ...Array.from({ "length": sums }, (_, s) => `                r${m}_${s} = fma(state[k + ${s}u], v${s}, r${m}_${s});`),
+            ...Array.from({ "length": sums }, (_, s) => `                r${m}_${s} = fma(${state}[k + ${s}u], v${s}, r${m}_${s});`),
             "            }",
-            ...Array.from({ "length": units - whole }, (_, n) => `            r${m}_${(whole + n) % sums} = fma(state[${whole + n}], ${weight(m, `${whole + n}u`)}, r${m}_${(whole + n) % sums});`),
-            `            product${m} = ${added(`r${m}_`, sums)};`
+            ...Array.from({ "length": units - whole }, (_, n) => `            r${m}_${(whole + n) % sums} = fma(${state}[${whole + n}], ${weight(m, `${whole + n}u`)}, r${m}_${(whole + n) % sums});`),
+            `            product${m} = ${narrow(added(`r${m}_`, sums))};`
         ]),
         "        }"
     ];

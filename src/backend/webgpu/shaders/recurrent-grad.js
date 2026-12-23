@@ -1,4 +1,4 @@
-// The kernel of lstmGrad and gruGrad (ops/definitions/composite/recurrent-grad.js) on the GPU, for
+// The kernel of lstmGrad and gruGrad (ops/definitions/composite/recurrent-grad.js) on the GPU, of
 // float32: the gradient of a layer's whole sequence in two passes. The first recomputes every
 // step's gates (recurrent-gates.js); the second walks the steps back from the last read, a
 // workgroup a sample, as the forward kernel (recurrent.js) walks them forward. An invocation a unit
@@ -16,7 +16,9 @@
 // the first pass then keeps (recurrent-activations.js). A masked step passes its states' gradients
 // on and has none of its own; the first step read has no state's product. A long sequence is walked
 // back in parts, a dispatch each (partsOf()), from the last: each part leaves the part before it the
-// gradients of the states before its first step, in scratch memory.
+// gradients of the states before its first step, in scratch memory. Of products in 16 bits, the
+// gates' gradients and the product's whole sum are rounded to them, as its decomposition has them,
+// and the registers are read from the copy transposed, which the first pass writes rounded.
 
 import { shaderFor } from "../wgsl/index.js";
 import { activationLines, valueOf } from "./recurrent-activations.js";
@@ -117,12 +119,14 @@ function productLines(sizes, transposed) {
 }
 
 // Where the recurrent kernel transposed is in scratch memory, after the gates and what the parts
-// carry, of a node of two blocks an invocation, whose walk reads it: its registers too, so that
-// where a compiler loads them again at each step (NVIDIA's of Vulkan, which cannot be told to give an
-// invocation more registers), a warp's loads are one, where those of the recurrent kernel itself are
-// each of a row of its own; null of another node.
-function transposedAt({ batch, steps, units, each }, parts) {
-    return each > 1 ? batch * steps * 4 * units + (parts.count > 1 ? batch * 2 * units : 0) : null;
+// carry, of a node of two blocks an invocation, whose walk reads it, or of products in 16 bits: its
+// registers too, so that where a compiler loads them again at each step (NVIDIA's of Vulkan, which
+// cannot be told to give an invocation more registers), a warp's loads are one, where those of the
+// recurrent kernel itself are each of a row of its own, and are not rounded again (the first pass
+// writes the copy rounded: the walk of the zoo's bfloat16 LSTM 13% faster on "vulkan", 3% on
+// "webgpu"); null of another node.
+function transposedAt({ batch, steps, units, each, half }, parts) {
+    return each > 1 || half !== null ? batch * steps * 4 * units + (parts.count > 1 ? batch * 2 * units : 0) : null;
 }
 
 // The passes that walk the steps back, a part of the sequence each, from the last (partsOf()):
@@ -132,7 +136,7 @@ function transposedAt({ batch, steps, units, each }, parts) {
 function walkPasses(node, target) {
     const shader = shaderFor(target);
     const sizes = recurrentSizes(node, shader);
-    const { gru, batch, steps, columns, units, grid, invocations } = sizes;
+    const { gru, batch, steps, columns, units, grid, invocations, narrow } = sizes;
     const parts = partsOf(steps, target);
     const several = parts.count > 1;
     const gates = gru ? 3 : 4;
@@ -156,7 +160,10 @@ function walkPasses(node, target) {
     const stores = gru
         ? ["ds0", "ds1", "ds2", "ds0", "ds1", "ds3"].map((value, at) => `            output0[row * ${width}u + ${at * units}u + k] = ${value};`)
         : ["ds0", "ds1", "ds2", "ds3"].map((value, q) => `            output0[row * ${width}u + ${q * units}u + k] = ${value};`);
-    const shared = (gru ? ["ds0", "ds1", "ds3"] : ["ds0", "ds1", "ds2", "ds3"]).map((value, q) => `            gradients[${q * units}u + k] = ${value};`);
+    const shared = (gru ? ["ds0", "ds1", "ds3"] : ["ds0", "ds1", "ds2", "ds3"]).map((value, q) => `            gradients[${q * units}u + k] = ${narrow(value)};`);
+    // The gradient of the state before a step from the state's product: the blocks' sum, rounded to
+    // 16 bits where the products are (the product's whole sum is, as its decomposition's gradient's).
+    const product = narrow(blocks.join(" + "));
     const registers = gru ? ["gh", "vz", "vr", "vn", "gi", "hp"] : ["gh", "gc", "vi", "vf", "vg", "vo", "ct", "cp"];
     const carried = `${batch * steps * 4 * units}u + b * ${2 * units}u + k`;
     const [hi, lo] = several ? ["hi", "lo"] : [`${steps}u`, "0u"];
@@ -196,7 +203,7 @@ function walkPasses(node, target) {
         `        if (j < ${units}u) {`,
         "            var dh = gh + through;",
         "            if (n > 0u) {",
-        `                dh += ${blocks.join(" + ")};`,
+        `                dh += ${product};`,
         "            }",
         ...(gru ? [] : ["            let dc = gc + carry;"]),
         "            var ds0 = 0.0;",
@@ -221,7 +228,7 @@ function walkPasses(node, target) {
         "            workgroupBarrier();",
         "        }",
         "    }",
-        ...(several ? [`    if (lo > 0u && j < ${units}u) {`, `        scratch[${carried}] = through + ${blocks.join(" + ")};`, `        scratch[${carried} + ${units}u] = carry;`, "    }"] : []),
+        ...(several ? [`    if (lo > 0u && j < ${units}u) {`, `        scratch[${carried}] = through + ${product};`, `        scratch[${carried} + ${units}u] = carry;`, "    }"] : []),
         "}"
     ];
     const source = shader.source(lines);
@@ -230,8 +237,8 @@ function walkPasses(node, target) {
 
 /**
  * The kernel's passes for an lstmGrad or gruGrad node, and its scratch memory: the gates, then of a
- * sequence in parts what each part leaves the part before it, then where the walk reads blocks of
- * the recurrent kernel from memory, the recurrent kernel transposed (which the first pass writes).
+ * sequence in parts what each part leaves the part before it, then where the walk reads it
+ * (transposedAt()), the recurrent kernel transposed (which the first pass writes).
  */
 export function recurrentGradPasses(node, target) {
     const sizes = recurrentSizes(node, shaderFor(target));

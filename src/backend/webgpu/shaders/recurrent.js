@@ -1,4 +1,4 @@
-// The kernel of lstm and gru (ops/definitions/composite/recurrent.js) on the GPU, for float32: a
+// The kernel of lstm and gru (ops/definitions/composite/recurrent.js) on the GPU, of float32: a
 // layer's whole sequence in one dispatch, as cuDNN runs it ("The kernel" of
 // docs/plans/2026-12-23-recurrent-layers-as-one-op.md). A workgroup takes a sample: samples do not
 // depend on each other, so no workgroup waits for another (neither WebGPU nor Vulkan promises that
@@ -13,29 +13,34 @@
 // (widthOf()): the first's weights in registers, the second's read from memory at each step, where
 // the caches hold them. A masked step keeps the states as they were; the first step read has no
 // state's product (its state is zeros), as the decomposition, which the CPU runs, has none. Its
-// activations are functions of the shader (recurrent-activations.js), every one the op takes. Layers
-// of more than 128 units run the decomposition (recurrentCost()). A long sequence is walked in
-// parts, a dispatch each (partsOf()), each part starting from the states the part before wrote to
-// the result.
+// activations are functions of the shader (recurrent-activations.js), every one the op takes. Of a
+// precision plan's products in 16 bits, the state, the weights and each product's sum are rounded to
+// them, as the decomposition rounds them: the state kept in workgroup memory a second time, rounded,
+// for the next step's products, and the weights as they are loaded, or on a target of `roundedCopy`
+// read from a copy that a pass before the walk rounds (roundedPass()). Layers of more than 128 units
+// run the decomposition (recurrentCost()). A long sequence is walked in parts, a dispatch each
+// (partsOf()), each part starting from the states the part before wrote to the result.
 
-import { getDType } from "../../../core/dtype/index.js";
-import { shaderFor } from "../wgsl/index.js";
+import { perElement, shaderFor, usesOf } from "../wgsl/index.js";
 import { ACTIVATIONS, activationLines } from "./recurrent-activations.js";
 import { guarded, headLines, mineOf, occupancyOf, partsOf, partWorkgroups, sequenceOf, stepLines, UNITS } from "./recurrent-parts.js";
 
 /**
- * True if the kernels take an lstm or gru node, its values float32 (their dtype): up to 128 units
- * (UNITS), the state's products in the values' dtype (no precision plan's 16 bits), and activations
- * they calculate (every one the op takes).
+ * True if the kernels take an lstm or gru node, its values float32 (their dtype), its state's
+ * products in them or in a precision plan's 16 bits: up to 128 units (UNITS), and activations they
+ * calculate (every one the op takes).
  */
 export function recurrentTakes({ attrs, inputs }) {
-    const { productDType, activation, recurrentActivation } = attrs;
-    return inputs[1].shape[0] <= UNITS && (productDType === null || getDType(productDType).name === "float32")
-        && Object.hasOwn(ACTIVATIONS, activation) && Object.hasOwn(ACTIVATIONS, recurrentActivation);
+    const { activation, recurrentActivation } = attrs;
+    return inputs[1].shape[0] <= UNITS && Object.hasOwn(ACTIVATIONS, activation) && Object.hasOwn(ACTIVATIONS, recurrentActivation);
 }
 
 /** The kernels' cost: Infinity where they do not take the node, which then runs the decomposition. */
 export const recurrentCost = (node) => (recurrentTakes(node) ? 0.5 : Infinity);
+
+// Of 16-bit products, the unit's state rounded to them for the next step's (`held`), indented by
+// `indent`.
+const heldLines = ({ half, narrow }, indent) => (half === null ? [] : [`${indent}held[j] = ${narrow("state[j]")};`]);
 
 // An LSTM's step after the product: the gates of each column (input, forget, candidate, output),
 // then the states.
@@ -58,6 +63,7 @@ function lstmLines(sequence) {
         "                cell = kept;",
         `                state[j] = gates[${3 * units}u + j] * ${act("kept")};`,
         "            }",
+        ...heldLines(sequence, "            "),
         `            let at = (b * ${steps}u + t) * ${2 * units}u + j;`,
         "            output0[at] = state[j];",
         `            output0[at + ${units}u] = cell;`,
@@ -88,6 +94,7 @@ function gruLines(sequence) {
         `            if (${allowed}) {`,
         "                state[j] = next;",
         "            }",
+        ...heldLines(sequence, "            "),
         `            output0[(b * ${steps}u + t) * ${units}u + j] = state[j];`,
         "        }"
     ];
@@ -95,33 +102,68 @@ function gruLines(sequence) {
 
 // The states before the first step of a part but the first: those the part before wrote, after the
 // step read before the part's first, in the result.
-function resumeLines({ gru, steps, units, states, stepAt }) {
+function resumeLines(sequence) {
+    const { gru, steps, units, states, stepAt } = sequence;
     return [
         "        if (start > 0u) {",
         `            let at = (b * ${steps}u + ${stepAt("start - 1u")}) * ${states * units}u + j;`,
         "            state[j] = output0[at];",
+        ...heldLines(sequence, "            "),
         ...(gru ? [] : [`            cell = output0[at + ${units}u];`]),
         "        }"
     ];
 }
 
-/** The kernel's passes for an lstm or gru node, a part of its sequence each: { passes, scratch }. */
+// Of products in 16 bits on a target of `roundedCopy`, the pass before the walk: the recurrent
+// kernel rounded to them, into scratch memory, whence the walk reads its weights. Rounding its
+// registers as it loaded them, the forward kernel of the zoo's bfloat16 LSTM took 0.229 ms of an RTX
+// 3090 on "vulkan", 0.116 ms so (float32's 0.094), as though NVIDIA's compiler loaded and rounded them
+// again at each step; on "webgpu" 0.145 ms, and 0.205 ms so.
+function roundedPass(node, { units, columns, half }, target) {
+    const shader = shaderFor(target);
+    const count = units * columns;
+    const main = perElement(count, shader.maxWorkgroups);
+    const lines = [
+        ...shader.buffers([node.inputs[1].dtype], []),
+        "@group(0) @binding(1) var<storage, read_write> scratch: array<f32>;",
+        "",
+        ...main.lines,
+        `    scratch[i] = ${shader.round("input0[i]", half)};`,
+        "}"
+    ];
+    return { "source": shader.source(lines), "workgroups": main.workgroups, count, "inputs": [1], "result": false };
+}
+
+/**
+ * The kernel's passes for an lstm or gru node, a part of its sequence each, after the recurrent
+ * kernel's copy rounded where it is read from one (`copied`, roundedPass()): { passes, scratch }.
+ */
 export function recurrentPasses(node, target) {
     const shader = shaderFor(target);
-    const sequence = sequenceOf(node, shader);
-    const { gru, batch, steps, columns, units, grid, invocations } = sequence;
+    const sequence = sequenceOf(node, shader, target);
+    const { gru, batch, steps, columns, units, grid, invocations, copied } = sequence;
     const parts = partsOf(steps, target);
     const several = parts.count > 1;
+    const inputs = node.inputs.map((input) => input.dtype);
     const lines = [
-        ...shader.buffers(node.inputs.map((input) => input.dtype), [node.output.dtype]),
+        ...(copied
+            ? [
+                ...shader.buffers(inputs, []),
+                `@group(0) @binding(${inputs.length}) var<storage, read> scratch: array<f32>;`,
+                `@group(0) @binding(${inputs.length + 1}) var<storage, read_write> output0: array<f32>;`
+            ]
+            : shader.buffers(inputs, [node.output.dtype])),
         "",
         ...activationLines(shader, sequence, false),
         `var<workgroup> state: array<f32, ${units}>;`,
         `var<workgroup> gates: array<f32, ${columns}>;`,
         ...(gru ? [`var<workgroup> fresh: array<f32, ${units}>;`] : []),
+        ...(sequence.half === null ? [] : [`var<workgroup> held: array<f32, ${units}>;`]),
         "",
         `@compute @workgroup_size(${invocations})`,
         `fn main(@builtin(workgroup_id) group: vec3u, ${several ? "@builtin(num_workgroups) groups: vec3u, " : ""}@builtin(local_invocation_index) j: u32) {`,
+        // The recurrent kernel is bound as every input is, and read from its copy.
+        ...(copied ? usesOf(["input1"]) : []),
         ...headLines(sequence, parts),
         ...(gru ? [] : ["    var cell = 0.0;"]),
         // Of the first part read only by this invocation until the first step's barriers: a masked
@@ -139,5 +181,6 @@ export function recurrentPasses(node, target) {
         "}"
     ];
     const source = shader.source(lines);
-    return { "passes": partWorkgroups(grid.workgroups, parts).map((workgroups) => ({ source, workgroups, "count": batch, "occupancy": occupancyOf(sequence) })), "scratch": 0 };
+    const walks = partWorkgroups(grid.workgroups, parts).map((workgroups) => ({ source, workgroups, "count": batch, "occupancy": occupancyOf(sequence) }));
+    return copied ? { "passes": [roundedPass(node, sequence, target), ...walks], "scratch": 4 * units * columns } : { "passes": walks, "scratch": 0 };
 }

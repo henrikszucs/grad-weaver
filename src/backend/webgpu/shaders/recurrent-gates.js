@@ -7,9 +7,11 @@
 // gates, its candidate and the state's part of it before the reset gate scales it (which the
 // gradient of the reset gate needs); of a gate whose activation's gradient reads x, its sum in its
 // place (`sum` of recurrent-activations.js). The first step read has no state's product, as the
-// forward pass has none. Where the walk back reads blocks of the recurrent kernel from memory, the
-// invocations of the first rows also write it transposed to scratch memory, a row of units each:
-// the columns they read.
+// forward pass has none. Of products in 16 bits, the states, the weights and each product's sum are
+// rounded to them, as in the forward pass. Where the walk back reads the recurrent kernel transposed
+// (of two blocks an invocation, or of products in 16 bits: transposedAt() of recurrent-grad.js), the
+// invocations of the first rows also write it so to scratch memory (rounded as they read it), a row
+// of units each: the columns they read.
 
 import { gridFor, shaderFor } from "../wgsl/index.js";
 import { activationLines } from "./recurrent-activations.js";
@@ -29,7 +31,7 @@ const SIZE = 64;
 export function gatesPass(node, target, transposed) {
     const shader = shaderFor(target);
     const sizes = recurrentSizes(node, shader);
-    const { gru, batch, steps, columns, units, states, reverse, act, gateAct, sums } = sizes;
+    const { gru, batch, steps, columns, units, states, reverse, act, gateAct, sums, narrow } = sizes;
     const inputs = gru ? [0, 1, 2, 4] : [0, 1, 3];
     const result = `input${inputs.length - 1}`;
     const rows = batch * steps;
@@ -67,10 +69,10 @@ export function gatesPass(node, target, transposed) {
         ]),
         ...each.flatMap((r) => parts.map((q) => `    var a${q}_${r} = 0.0;`)),
         `    for (var kk = 0u; kk < ${units}u; kk++) {`,
-        ...parts.map((q) => `        let w${q} = input1[kk * ${columns}u + ${q * units}u + k];`),
+        ...parts.map((q) => `        let w${q} = ${narrow(`input1[kk * ${columns}u + ${q * units}u + k]`)};`),
         ...(transposed === null ? [] : ["        if (first == 0u) {", ...parts.map((q) => `            scratch[${transposed}u + (${q * units}u + k) * ${units}u + kk] = w${q};`), "        }"]),
         ...each.flatMap((r) => [
-            `        let h${r} = select(0.0, ${result}[prev${r} + kk], live${r});`,
+            `        let h${r} = select(0.0, ${narrow(`${result}[prev${r} + kk]`)}, live${r});`,
             ...parts.map((q) => `        a${q}_${r} = fma(h${r}, w${q}, a${q}_${r});`)
         ]),
         "    }",
@@ -80,16 +82,16 @@ export function gatesPass(node, target, transposed) {
             `        let at = row${r} * ${4 * units}u + k;`,
             ...(gru
                 ? [
-                    "        let innerZ = a0_R + input2[k];",
-                    `        let innerR = a1_R + input2[${units}u + k];`,
-                    `        let innerN = a2_R + input2[${2 * units}u + k];`,
+                    `        let innerZ = ${narrow("a0_R")} + input2[k];`,
+                    `        let innerR = ${narrow("a1_R")} + input2[${units}u + k];`,
+                    `        let innerN = ${narrow("a2_R")} + input2[${2 * units}u + k];`,
                     `        let reset = ${gateAct(`input0[x + ${units}u] + innerR`)};`,
                     `        scratch[at] = ${kept("recurrentActivation", "input0[x] + innerZ")};`,
                     `        scratch[at + ${units}u] = ${sums.recurrentActivation ? `input0[x + ${units}u] + innerR` : "reset"};`,
                     `        scratch[at + ${2 * units}u] = ${kept("activation", `input0[x + ${2 * units}u] + reset * innerN`)};`,
                     `        scratch[at + ${3 * units}u] = innerN;`
                 ].map((line) => line.replaceAll("_R", `_${r}`))
-                : parts.map((q) => `        scratch[at + ${q * units}u] = ${kept(q === 2 ? "activation" : "recurrentActivation", `input0[x + ${q * units}u] + a${q}_${r}`)};`)),
+                : parts.map((q) => `        scratch[at + ${q * units}u] = ${kept(q === 2 ? "activation" : "recurrentActivation", `input0[x + ${q * units}u] + ${narrow(`a${q}_${r}`)}`)};`)),
             "    }"
         ]),
         "}"
