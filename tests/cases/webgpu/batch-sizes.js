@@ -99,3 +99,31 @@ add("a step at batch sizes after its first runs shaders that serve them all, as 
         check(sources.length === 0, `batch ${size} compiles nothing: ${sources.length} shaders`);
     }
 });
+
+// Slices read where they are used (core/compiler/views.js) at several batch sizes: a step of a
+// sequence through a reshape and two gates out of their sum.
+add("a step whose units read slices where they are used serves every batch size, as the interpreter", async () => {
+    const { graph, ops } = newGraph();
+    const sequence = ops.input("sequence", [BATCH, 4, 8]);
+    const sum = ops.add(ops.reshape(ops.slice(sequence, 1, 1, 1), [BATCH, 8]), ops.input("bias", [8]));
+    const fetches = [ops.mul(ops.sigmoid(ops.slice(sum, -1, 0, 4)), ops.tanh(ops.slice(sum, -1, 4, 4)))];
+    const counted = await countedDevice("test-batch-sizes-views");
+    const executable = new Executable(graph, { fetches }, { "backend": "webgpu", "device": counted.gpu });
+    const random = new Random(12, "batch-sizes views");
+    const bias = new Tensor(Float32Array.from({ "length": 8 }, () => random.normal()), [8]);
+    try {
+        for (const size of [6, 3, 9, 1]) {
+            const x = new Tensor(Float32Array.from({ "length": size * 32 }, () => random.normal()), [size, 4, 8]);
+            const feeds = { "sequence": x, bias };
+            const expected = run(graph, { feeds, fetches, "variables": new VariableStore(graph) });
+            const actual = await executable.run({ feeds, "variables": new DeviceVariableStore(graph, counted.gpu) });
+            actual.forEach((tensor, index) => agree(tensor[VALUES], expected[index][VALUES], "float32", 1e-5, `fetch ${index} at batch ${size}`));
+            [...actual, ...expected, x].forEach((tensor) => tensor.dispose());
+        }
+    } finally {
+        executable.dispose();
+        bias.dispose();
+        counted.close();
+    }
+    check(counted.sources.some((source) => source.includes("var<storage, read> parameters") && source.includes("let w0 = ")), "a shader that reads through a view serves other sizes");
+});

@@ -4,7 +4,7 @@
 // before kernels can be registered for them, hence the import of their definitions.
 
 import "../../../ops/definitions/index.js";
-import { groupOfOne } from "../../gpu/elementwise.js";
+import { canView, groupOfOne } from "../../gpu/elementwise.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
 import { computeDTypeOf } from "../dtypes.js";
 import { canEmit, elementwiseOps, elementwiseShader } from "../wgsl/index.js";
@@ -16,6 +16,8 @@ registerGenerator("webgpu", {
     "canGenerate": () => true,
     canEmit,
     "emit": emitElementwise,
+    // Its plain groups read slices where they are used (core/compiler/views.js).
+    canView,
     "computeDType": computeDTypeOf
 });
 

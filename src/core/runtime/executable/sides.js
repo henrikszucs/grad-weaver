@@ -3,8 +3,8 @@
 // which composite ops a step keeps, where each instruction runs (compiler/placement.js), which
 // element-wise work each side fuses (compiler/fusion.js), which reductions the device works out
 // through the work before them (compiler/prologues.js), which products it finishes with the
-// work after them (compiler/epilogues.js), and which of its small fused units it merges
-// (compiler/siblings.js).
+// work after them (compiler/epilogues.js), which of its small fused units it merges
+// (compiler/siblings.js), and which slices its groups read where they are used (compiler/views.js).
 
 import { generalKernels, getGenerator, kernelNode, kernelUsable, listKernels } from "../../../backend/kernels.js";
 import { getOp } from "../../../ops/registry.js";
@@ -14,6 +14,7 @@ import { fuse } from "../../compiler/fusion.js";
 import { copiesForReductions, startReductions } from "../../compiler/prologues.js";
 import { mergeSiblings } from "../../compiler/siblings.js";
 import { joinStatistics } from "../../compiler/statistics.js";
+import { readThroughViews } from "../../compiler/views.js";
 import { DEVICE, HOST, place } from "../../compiler/placement.js";
 
 // What host work runs on when the device has memory of its own: the "js" kernels, which
@@ -185,7 +186,9 @@ export class Sides {
      * on it reads is joined with it (compiler/epilogues.js), and a value's mean and variance on it
      * are joined into one unit where the generator works both out in one pass (its
      * canJoinStatistics(): compiler/statistics.js). Last, small fused units on the device of one
-     * shape that do not depend on each other are merged (compiler/siblings.js).
+     * shape that do not depend on each other are merged (compiler/siblings.js), and slices on it
+     * that only its groups read are read where they are used, where its generator reads through
+     * views (its canView(): compiler/views.js).
      */
     fuseProgram(program) {
         const forced = (instruction) => Object.hasOwn(this.#overrides, instruction.op);
@@ -221,6 +224,10 @@ export class Sides {
         if (typeof generator?.canJoinStatistics === "function") {
             fused = joinStatistics(fused, (mean, variance) => onDevice(mean, mean, fused.values) && onDevice(variance, variance, fused.values) && generator.canJoinStatistics(mean, variance, fused, device));
         }
-        return mergeSiblings(fused, (unit) => (this.locationOf(unit) === DEVICE ? DEVICE : unit), device.maxBindings);
+        fused = mergeSiblings(fused, (unit) => (this.locationOf(unit) === DEVICE ? DEVICE : unit), device.maxBindings);
+        if (typeof generator?.canView === "function") {
+            fused = readThroughViews(fused, (unit) => this.locationOf(unit) === DEVICE && generator.canView(unit), (instruction) => onDevice(instruction, instruction, fused.values));
+        }
+        return fused;
     }
 }

@@ -1482,3 +1482,19 @@ The graph networks (ms a training step / a prediction): the GCN 1.38 / 0.31 on `
 - Predictions gain most: `deit-tiny`'s 36%, now faster than `"vulkan"`'s; `bert-base`'s 10%, `gpt2`'s 6 to 8%. Training steps 0 to 5%.
 - Kernel by kernel (`zoo/zoo-beside.mjs bert-base translator`, a training step; its timed device asks for `subgroups` and the workgroup memory since this step, and ran the row kernels before): on the GPU the kernels by tiles take 1.4 to 1.5 times `"vulkan"`'s. `bert-base`: `attentionGrad.tiles` 12.70 ms (36 dispatches) against 8.85, `attention.tiles` 2.44 against 1.59; without tiles it spent 4.69 ms in `softmax.rows`, 1.56 in transposes and 6.2 and 2.4 more in products and generated kernels, about what the kernels by tiles in tiles of 16 take: its step did not change. The `translator`'s heads of 32, in tiles of 32 on both backends: `attentionGrad.tiles` 0.68 ms against 0.48, `attention.tiles` 0.20 against 0.13.
 - Not the cause: Dawn's robustness and its zeroing of workgroup memory, each turned off for `zoo-beside.mjs`'s device (`enable-dawn-features=disable_robustness`, `disable_workgroup_init`): `bert-base`'s `attentionGrad.tiles` 12.66 and 12.50 ms, `attention.tiles` 2.52 and 2.41. The WGSL is the same on both backends; Dawn writes HLSL for Direct3D 12, which compiles it.
+
+### Slices read where they are used, 2026-12-23
+
+[WebGPU's speed](../../docs/plans/2026-12-22-webgpu-speed.md), step 3: a slice whose part only plain fused groups read is read by them through a view of its source (`src/core/compiler/views.js`), on `"webgpu"`, `"vulkan"` and `"cuda"`. `2026-12-23-webgpu-views.json` (`zoo/zoo.mjs lstm gru translator smollm-135m resnet18 --backends webgpu,vulkan --precisions float32 --frameworks gradweaver`, the second of two rounds) and `2026-12-23-webgpu-views-browser.json` (`zoo/zoo-browser.mjs` of the same networks, `--batches 10 --runs 2 --warm-up 4`, Chromium 159 headless). Before: the same from a worktree of the commit before (step 2's), alternated with after, the same hour; in Node the better of two rounds of each.
+
+| Network | Chromium, before | Chromium | Node, `"webgpu"`, before | Node, `"webgpu"` | Node, `"vulkan"`, before | Node, `"vulkan"` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| LSTM | 8.82 / 6.22 | 6.97 / 2.76 | 12.02 / 8.44 | 8.74 / 3.50 | 6.65 / 1.92 | 4.13 / 1.33 |
+| GRU | 9.06 / 6.67 | 6.12 / 1.98 | 12.08 / 9.41 | 7.77 / 2.59 | 7.23 / 1.92 | 3.89 / 1.06 |
+| Translator | 16.83 / 5.01 | 16.67 / 4.89 | 16.63 / 4.98 | 16.60 / 5.06 | 13.56 / 3.90 | 13.60 / 3.78 |
+| SmolLM-135M | 168.91 / 52.53 | 168.50 / 52.50 | 162.40 / 52.57 | 162.23 / 52.55 | 150.83 / 48.99 | 150.78 / 49.01 |
+| ResNet-18 | 5.10 / 1.68 | 5.09 / 1.68 | 4.86 / 1.68 | 4.79 / 1.64 | 4.36 / 1.23 | 4.32 / 1.23 |
+
+- The slices of a training step (`plan()` on `"webgpu"`): `lstm` 999 to none (3,240 steps to 2,041), `gru` 1,402 to 5 (3,669 to 2,072), `smollm-135m` 330 to 300, `gpt2` 36 to 24, `translator` 27 to 18, `resnet18` 8 to none.
+- The GRU's prediction on `"webgpu"` in Node took 3.45 ms in the first round and 2.59 in the second (the LSTM's 3.63 and 3.50): a prediction of many small dispatches varies with the host.
+- Kernel by kernel (`zoo/zoo-beside.mjs lstm --predict`, and a training step): a prediction is 600 dispatches on both backends, 1.52 ms of GPU time on `"webgpu"` against 1.23 on `"vulkan"`, 3.52 ms by the clock against 1.33: the rest is the host's cost of a dispatch through Dawn. A training step: 1,859 dispatches against 1,654 (1,021 generated kernels against 816, and 229 of `concat.copy` on both), 5.72 ms of GPU time against 4.11, 9.39 by the clock against 4.14.

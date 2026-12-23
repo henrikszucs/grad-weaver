@@ -6,9 +6,10 @@
 // an entry here to run on this backend.
 
 import { getDType, integerRange, promote } from "../../../core/dtype/index.js";
-import { sameShape, sizeOf } from "../../../core/graph/shape.js";
+import { sizeOf } from "../../../core/graph/shape.js";
 import { canEmitWith, quotientDType, ROUNDED } from "../../gpu/elementwise.js";
-import { broadcastSteps, offsetExpression, perElement } from "../../webgpu/wgsl/indexing.js";
+import { inputLines } from "../../webgpu/wgsl/group-inputs.js";
+import { perElement } from "../../webgpu/wgsl/indexing.js";
 import { layoutOf, supports } from "../dtypes.js";
 import { isFiniteOf, isNaNOf } from "./f64.js";
 import { Shader, ZERO } from "./shader.js";
@@ -174,7 +175,8 @@ export const canEmit = canEmitWith(EXPRESSION, supports, widest);
 
 /**
  * The compute shader of a fused group for concrete shapes, as WebGPU's (its `aliases`: inputs
- * read from an output's buffer; `packed`: inputs held packed). `target`: the device's.
+ * read from an output's buffer; `packed`: inputs held packed; `views`: values read through views
+ * of slices). `target`: the device's.
  * Returns { source, workgroups, count }; the shader binds the group's inputs, then its outputs.
  */
 export function elementwiseShader(group, values, shapes, target) {
@@ -188,19 +190,7 @@ export function elementwiseShader(group, values, shapes, target) {
     const lines = shader.buffers(bound.map((input) => values[input].dtype), group.outputs.map((output) => values[output].dtype), new Map(bound.flatMap((input, position) => (packed.has(input) ? [[position, packed.get(input)]] : []))));
     lines.push("", ...main.lines);
     const operands = new Map();
-    group.inputs.forEach((input, position) => {
-        const shape = shapes[input];
-        let index = offsetExpression("i", resultShape, broadcastSteps(shape, resultShape));
-        if (sameShape(shape, resultShape)) {
-            index = "i";
-        } else if (sizeOf(shape) === 1) {
-            index = "0u";
-        }
-        const dtype = values[input].dtype;
-        const array = aliases.has(input) ? `output${group.outputs.indexOf(aliases.get(input))}` : `input${bound.indexOf(input)}`;
-        lines.push(`    let r${position} = ${packed.has(input) ? shader.unpacked(array, index, packed.get(input), dtype) : shader.load(`${array}[${index}]`, dtype)};`);
-        operands.set(input, { "name": `r${position}`, dtype });
-    });
+    lines.push(...inputLines(shader, group, values, shapes, resultShape, bound, operands));
     lines.push(...memberLines(shader, group.members, values, operands));
     group.outputs.forEach((output, position) => lines.push(`    output${position}[i] = ${shader.store(operands.get(output).name, values[output].dtype)};`));
     lines.push("}");

@@ -58,7 +58,7 @@ src/
                            epilogues.js (products finished by the fused work after them), prologues.js
                            (reductions that read through the fused work before them), statistics.js
                            (a value's mean and variance as one unit), siblings.js (small fused
-                           units of one shape merged),
+                           units of one shape merged), views.js (slices read where they are used),
                            placement.js, rewrite.js, diagnostics.js; program/: a graph
                            as a program (build-program.js, program-builder.js, simplify.js: the exact
                            simplifications, fold.js: constant folding, lower.js: composite ops lowered, reshapes.js:
@@ -153,7 +153,7 @@ src/
                            allocations.js: the buffers allocated and freed, nudges.js: empty submits while reads wait, packed.js);
                            wgsl/ (shader.js, rounding.js, functions.js, math.js: exp, log,
                            division, erf, log1p, expm1, the remainder; pow.js; trig.js: sin and cos; indexing.js,
-                           elementwise.js: the emitter); shaders/ (one file per family of ops; pixels.js;
+                           group-inputs.js: a fused group's loads, through views too, elementwise.js: the emitter); shaders/ (one file per family of ops; pixels.js;
                            attention-tiles.js, attention-grad-tiles.js, attention-keys-tiles.js and
                            attention-tile-parts.js: float32 attention and its gradient by tiles, where the
                            subgroups shuffle);
@@ -259,7 +259,7 @@ src/
                            "webgpu", "vulkan" and "cuda", each through device/packed.js),
                            dtypes.js (how a dtype's results are rounded, which sums of saturating
                            integers overflow), elementwise.js (what both emitters share: canEmit()
-                           from a table of expressions, a node as a group of one),
+                           from a table of expressions, a node as a group of one; canView()),
                            geometry.js (what both write shaders from: a convolution's strides, padding and
                            dilations, attention's sizes, a reduction's kept and reduced axes),
                            math.js (float32 literals, polynomials, the constants of sin, cos, log1p, expm1, pow's log2),

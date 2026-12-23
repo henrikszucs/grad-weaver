@@ -52,6 +52,8 @@ export function unitsAt(unit, { generator, device }, values, shapeOf, shapes) {
         [...mean.inputs, mean.output, variance.output].forEach(shapeOf);
         return generator.joinsStatistics(unit, values, shapes, device) ? [unit] : [mean, variance];
     }
+    // A group that reads through views (core/compiler/views.js) reads the values along them too.
+    unit.views?.forEach((view) => view.chain.forEach((instruction) => shapeOf(instruction.output)));
     return [unit];
 }
 

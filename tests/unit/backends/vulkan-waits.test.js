@@ -13,11 +13,26 @@ import { Waits } from "../../../src/backend/vulkan/device/waits.js";
 import { kinds, recording } from "./vulkan-recorder.js";
 
 // What `promise` has done after `turns` turns of the event loop, in which the waits are polled:
-// "resolved", "rejected" or "pending".
+// "resolved", "rejected" or "pending". For a wait that must not end yet.
 async function after(promise, turns) {
     let state = "pending";
     promise.then(() => (state = "resolved"), () => (state = "rejected"));
     for (let turn = 0; turn < turns; turn++) {
+        await new Promise((resolve) => setImmediate(resolve));
+    }
+    return state;
+}
+
+// What `promise` has done once it settles, or after `ms` milliseconds, the event loop turning
+// meanwhile. For a wait that must end: a poller polls on each turn only while its waits are young
+// (gpu/polls.js), then by a timer (15.6 ms on Windows), and a loaded machine can stall a test for
+// longer than that, so that turns alone would not tell (the eight waits at once failed so once in
+// npm test).
+async function settled(promise, ms = 5000) {
+    let state = "pending";
+    promise.then(() => (state = "resolved"), () => (state = "rejected"));
+    const end = performance.now() + ms;
+    while (state === "pending" && performance.now() < end) {
         await new Promise((resolve) => setImmediate(resolve));
     }
     return state;
@@ -56,11 +71,11 @@ test("a wait resolves once the word has its submit's number, before the semaphor
     const first = commands.until(sent(device));
     assert.equal(await after(first, 40), "pending", "nothing has run");
     write(1);
-    assert.equal(await after(first, 2), "resolved", "the word told it, the semaphore not yet");
+    assert.equal(await settled(first), "resolved", "the word told it, the semaphore not yet");
     const waited = commands.until(sent(device));
     finish();
-    assert.equal(await after(waited, 40), "resolved", "the semaphore told it, the word not");
-    assert.equal(await after(commands.until(1n), 1), "resolved", "a wait for a submit that has run");
+    assert.equal(await settled(waited), "resolved", "the semaphore told it, the word not");
+    assert.equal(await settled(commands.until(1n)), "resolved", "a wait for a submit that has run");
 }));
 
 test("every wait resolves, however the word moves while the waits are checked: eight at once, the GPU writing the next number between any two reads of the word", () => withCommands(async (device) => {
@@ -88,7 +103,7 @@ test("every wait resolves, however the word moves while the waits are checked: e
                 submitted += 1;
                 return commands.until(value);
             });
-            const states = await Promise.all(waits.map((wait) => after(wait, 200)));
+            const states = await Promise.all(waits.map((wait) => settled(wait)));
             assert.deepEqual(states, Array(8).fill("resolved"), `round ${round}`);
         }
     } finally {
@@ -102,7 +117,7 @@ for (const [how, settings] of [["the device's endsByWord is false", [null, () =>
         device.write(1);
         assert.equal(await after(wait, 40), "pending", "the word has the number");
         device.finish();
-        assert.equal(await after(wait, 2), "resolved", "the semaphore tells, read at each poll");
+        assert.equal(await settled(wait), "resolved", "the semaphore tells");
     }, ...settings));
 }
 
@@ -117,8 +132,8 @@ test("the word is compared by its low 32 bits: a number past 2^32 is told by the
             assert.equal(await after(wait, 2), "pending", `the word holds ${earlier}`);
         }
         write(3, 1);
-        assert.equal(await after(wait, 2), "resolved");
-        assert.equal(await after(waits.until(value - 1n, 0n, true), 1), "resolved", "the submit before it has run");
+        assert.equal(await settled(wait), "resolved");
+        assert.equal(await settled(waits.until(value - 1n, 0n, true)), "resolved", "the submit before it has run");
         const later = waits.until(value + 1n, 0n, true);
         assert.equal(await after(later, 4), "pending", "a submit after the last that writes the word waits for the semaphore");
         waits.fail(new Error("done"));
@@ -139,7 +154,7 @@ test("a poll still asked for when the device ends reads nothing of it, neither t
     await Promise.resolve();
     const reads = counts.vkGetSemaphoreCounterValue;
     commands.destroy(new Error("removed"));
-    assert.equal(await after(wait, 4), "resolved");
+    assert.equal(await settled(wait), "resolved");
     assert.equal(counts.vkGetSemaphoreCounterValue, reads, "the semaphore, destroyed");
     await assert.rejects(commands.until(5n), /removed/);
 });

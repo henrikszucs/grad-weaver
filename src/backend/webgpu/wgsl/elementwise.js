@@ -3,10 +3,11 @@
 // element-wise op needs an entry there to run on the GPU.
 
 import { integerRange } from "../../../core/dtype/index.js";
-import { sameShape, sizeOf } from "../../../core/graph/shape.js";
+import { sizeOf } from "../../../core/graph/shape.js";
 import { canEmitWith, quotientDType, ROUNDED } from "../../gpu/elementwise.js";
 import { layoutOf, supports } from "../dtypes.js";
-import { broadcastSteps, offsetExpression, perElement } from "./indexing.js";
+import { inputLines } from "./group-inputs.js";
+import { perElement } from "./indexing.js";
 import { Shader, ZERO } from "./shader.js";
 
 // A float with its subnormal numbers as 0, from the bits, for the comparisons: a GPU may compare
@@ -155,7 +156,8 @@ export const canEmit = canEmitWith(EXPRESSION, supports, layoutOf);
 /**
  * The compute shader of a fused group for concrete shapes.
  * - group:  a fused unit (see core/compiler/fusion.js); `packed`, its inputs held packed: value
- *           index -> bits
+ *           index -> bits; `views`, the values it reads through views of slices
+ *           (core/compiler/views.js)
  * - values: the program's values
  * - shapes: value index -> concrete shape
  * - target: { f16, maxWorkgroups } of the device
@@ -177,21 +179,10 @@ export function elementwiseShader(group, values, shapes, target) {
         "",
         ...main.lines
     );
-    // Value index -> the operand that holds its element i.
+    // Value index -> the operand that holds its element i: the inputs as loaded (group-inputs.js),
+    // then each member's result.
     const operands = new Map();
-    group.inputs.forEach((input, position) => {
-        const shape = shapes[input];
-        let index = offsetExpression("i", resultShape, broadcastSteps(shape, resultShape));
-        if (sameShape(shape, resultShape)) {
-            index = "i";
-        } else if (sizeOf(shape) === 1) {
-            index = "0u";
-        }
-        const dtype = values[input].dtype;
-        const array = aliases.has(input) ? `output${group.outputs.indexOf(aliases.get(input))}` : `input${bound.indexOf(input)}`;
-        lines.push(`    let r${position} = ${packed.has(input) ? shader.unpacked(array, index, packed.get(input), dtype) : shader.load(`${array}[${index}]`, dtype)};`);
-        operands.set(input, { "name": `r${position}`, dtype });
-    });
+    lines.push(...inputLines(shader, group, values, shapes, resultShape, bound, operands));
     group.members.forEach((member, position) => {
         const dtype = values[member.output].dtype;
         const expression = EXPRESSION[member.op](member.inputs.map((input) => operands.get(input)), dtype, shader);

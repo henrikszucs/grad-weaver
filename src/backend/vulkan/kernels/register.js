@@ -12,7 +12,7 @@
 // before kernels can be registered for them.
 
 import "../../../ops/definitions/index.js";
-import { groupOfOne } from "../../gpu/elementwise.js";
+import { canView, groupOfOne } from "../../gpu/elementwise.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
 import { shaderKernels } from "../../webgpu/kernels/list.js";
 import { computeDTypeOf } from "../dtypes.js";
@@ -50,6 +50,7 @@ export function registerShaderKernels(backend) {
         starts,
         canJoinStatistics,
         joinsStatistics,
+        canView,
         "computeDType": computeDTypeOf
     });
     // Every element-wise op the emitter knows also has a kernel of its own: a group of one. (One that

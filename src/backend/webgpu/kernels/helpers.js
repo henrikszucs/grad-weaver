@@ -101,7 +101,9 @@ export function shaderKernel(op, shader, options) {
 // that the group reads from an output's buffer (group.aliases) is not bound on its own. Its
 // parameters, where its source serves every batch size, are its constant.
 export function emitElementwise(group, values, shapes, device) {
-    const indices = [...group.inputs, ...group.outputs, ...group.members.map((member) => member.output)];
+    // The values of the group, and those it reads through views (core/compiler/views.js).
+    const viewed = [...(group.views ?? new Map()).values()].flatMap((view) => view.chain.map((instruction) => instruction.output));
+    const indices = [...group.inputs, ...group.outputs, ...group.members.map((member) => member.output), ...viewed];
     const shapesAt = (batch) => {
         const at = [];
         indices.forEach((index) => {

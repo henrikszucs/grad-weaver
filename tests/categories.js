@@ -136,6 +136,8 @@ export const COVERS = [
     { "prefix": "src/core/compiler/siblings.js", "run": ["unit/compiler", "vulkan/vulkan-training.test.js", "cuda/cuda-training.test.js", "gpu/webgpu-training.test.js"] },
     { "prefix": "src/core/compiler/prologues.js", "run": ["unit/compiler", "vulkan/vulkan-fused-reductions.test.js", "cuda/cuda-fused-reductions.test.js"] },
     { "prefix": "src/core/compiler/statistics.js", "run": ["unit/compiler", "vulkan/vulkan-split-sums.test.js", "cuda/cuda-split-sums.test.js"] },
+    // Slices read where they are used run on the GPUs alone: their element-wise groups (cases/webgpu/elementwise.js).
+    { "prefix": "src/core/compiler/views.js", "run": ["unit/compiler", "unit/backends/gpu-views.test.js", "gpu/webgpu-elementwise.test.js", "gpu/webgpu-batch-sizes.test.js", "vulkan/vulkan-elementwise-shared.test.js", "cuda/cuda-elementwise-shared.test.js", "browser/browser-webgpu.test.js"] },
     { "prefix": "src/ops/", "run": ["unit", "conformance"] },
     { "prefix": "src/dtypes/", "run": ["unit", "conformance"] },
     { "prefix": "src/backend/", "run": ["unit", "conformance", "gpu", "vulkan", "cuda"] },

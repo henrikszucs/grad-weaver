@@ -1,0 +1,128 @@
+{
+    "date": "2026-12-23T00:03:36.294Z",
+    "options": {
+        "names": [
+            "lstm",
+            "gru",
+            "translator",
+            "smollm-135m",
+            "resnet18"
+        ],
+        "backends": [
+            "webgpu",
+            "vulkan"
+        ],
+        "precisions": [
+            "float32"
+        ],
+        "batches": 20,
+        "runs": 3,
+        "warmUp": 8,
+        "threads": 8,
+        "frameworks": [
+            "gradweaver"
+        ]
+    },
+    "results": [
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "lstm",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 32,
+            "step": 8.807520000000022,
+            "prediction": 3.502124999999978
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "lstm",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 32,
+            "step": 4.167074999999931,
+            "prediction": 1.3717599999999948
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gru",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 32,
+            "step": 7.773295000000144,
+            "prediction": 2.5897499999999125
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "gru",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 32,
+            "step": 3.8936399999998685,
+            "prediction": 1.0563050000000658
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "translator",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 64,
+            "step": 16.596449999999823,
+            "prediction": 5.05705999999991
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "translator",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 64,
+            "step": 13.60017500000031,
+            "prediction": 3.926690000000235
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "smollm-135m",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 8,
+            "step": 162.39572499999994,
+            "prediction": 52.546220000000176
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "smollm-135m",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 8,
+            "step": 150.80416499999993,
+            "prediction": 49.01304499999969
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "resnet18",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 128,
+            "step": 4.785640000000422,
+            "prediction": 1.6414399999994203
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "resnet18",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 128,
+            "step": 4.334854999999516,
+            "prediction": 1.2339349999994738
+        }
+    ]
+}

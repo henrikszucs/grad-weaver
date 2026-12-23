@@ -1,8 +1,8 @@
 // What the element-wise emitters of the GPU backends share (webgpu/wgsl/elementwise.js,
 // webgl/glsl/elementwise.js), each with its own table of expressions: which instructions an
 // emitter has code for, the ops whose expressions need no rounding or only take operands of the
-// result's dtype, a kernel's node as a fused group of one instruction, and the dtype quantize's
-// quotient is rounded to.
+// result's dtype, which fused units read through views, a kernel's node as a fused group of one
+// instruction, and the dtype quantize's quotient is rounded to.
 
 import { getDType, promote } from "../../core/dtype/index.js";
 
@@ -27,6 +27,16 @@ export function canEmitWith(expressions, supports, layoutOf) {
             && instruction.inputs.every((input) => layoutOf(values[input].dtype) !== null)
             && (!SAME_DTYPE.has(instruction.op) || (getDType(dtype).kind === "float" && instruction.inputs.every((input) => values[input].dtype === dtype)));
     };
+}
+
+/**
+ * The generator's canView(unit) of the backends whose emitters load a group's inputs with
+ * inputLines() (webgpu/wgsl/group-inputs.js): whether the kernel of a fused unit reads values
+ * through views of slices (core/compiler/views.js). A plain group's does; one that finishes a
+ * product, works out the work before a reduction, or a value's statistics loads its own.
+ */
+export function canView(unit) {
+    return !unit.product && !unit.reduction && !unit.statistics;
 }
 
 /**

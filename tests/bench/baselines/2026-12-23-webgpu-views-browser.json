@@ -1,0 +1,81 @@
+{
+    "date": "2026-12-23T00:05:20.831Z",
+    "options": {
+        "names": [
+            "lstm",
+            "gru",
+            "translator",
+            "smollm-135m",
+            "resnet18"
+        ],
+        "backends": [
+            "webgpu"
+        ],
+        "engines": [
+            "chromium"
+        ],
+        "batches": 10,
+        "runs": 2,
+        "warmUp": 4,
+        "threads": 8,
+        "headed": false,
+        "limit": 20
+    },
+    "results": [
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.72",
+            "network": "lstm",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 32,
+            "stage": null,
+            "step": 6.973999997973442,
+            "prediction": 2.7592500001192093
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.72",
+            "network": "gru",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 32,
+            "stage": null,
+            "step": 6.123999997973442,
+            "prediction": 1.9807500004768372
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.72",
+            "network": "translator",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 64,
+            "stage": null,
+            "step": 16.67199999988079,
+            "prediction": 4.887999999523163
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.72",
+            "network": "smollm-135m",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 8,
+            "stage": null,
+            "step": 168.49799999892713,
+            "prediction": 52.502500000596044
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.72",
+            "network": "resnet18",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 128,
+            "stage": null,
+            "step": 5.09200000166893,
+            "prediction": 1.6752499997615815
+        }
+    ]
+}

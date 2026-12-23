@@ -340,3 +340,33 @@ add("a group with more inputs than a kernel can bind is split", async ({ device 
     const feeds = Object.fromEntries(inputs.map((_, index) => [`x${index}`, [[index, -index, 0.5], [1, 3]]]));
     same(await compare(device, graph, { "fetches": [total] }, feeds), [[(count * (count - 1)) / 2, -(count * (count - 1)) / 2, count / 2]], "sum");
 });
+
+
+// An LSTM's step, as compiler/views.js has it read where its slices are used: its part of the
+// projected sequence through a reshape, its gates out of their sum and its mask's step.
+add("slices read where they are used: a step of a sequence through a reshape, gates out of their sum, a mask's step, as the interpreter's, without their copies", async ({ device }) => {
+    const random = new Random(52, "views");
+    for (const dtype of ["float32", "int32"]) {
+        const { graph, ops } = newGraph();
+        const sequence = ops.input("sequence", [BATCH, 5, 12], dtype);
+        const state = ops.input("state", [BATCH, 3], dtype);
+        const sum = ops.add(ops.reshape(ops.slice(sequence, 1, 2, 1), [BATCH, 12]), ops.input("recurrent", [BATCH, 12], dtype));
+        const gates = [0, 1, 2, 3].map((index) => ops.slice(sum, -1, 3 * index, 3));
+        const [gated, squash] = dtype === "float32" ? [(v) => ops.sigmoid(v), (v) => ops.tanh(v)] : [(v) => ops.neg(v), (v) => ops.abs(v)];
+        const cell = ops.add(ops.mul(gated(gates[1]), state), ops.mul(gated(gates[0]), squash(gates[2])));
+        const kept = ops.reshape(ops.slice(ops.input("mask", [BATCH, 5], "bool"), 1, 2, 1), [BATCH, 1]);
+        // The last gate leaves the step too: its slice stays, the other five go.
+        const fetches = [ops.select(kept, ops.mul(gated(gates[3]), squash(cell)), state), cell, gates[3]];
+        const slices = kernelsOf(device, graph, { fetches }).nodes.filter((node) => node.op === "slice");
+        same(slices.length, 1, `the slices left in ${dtype}`);
+        for (const batch of [1, 3]) {
+            const numbers = (count) => Array.from({ "length": count }, () => (dtype === "int32" ? random.below(19) - 9 : random.normal()));
+            await compare(device, graph, { fetches }, {
+                "sequence": [numbers(batch * 60), [batch, 5, 12], dtype],
+                "recurrent": [numbers(batch * 12), [batch, 12], dtype],
+                "state": [numbers(batch * 3), [batch, 3], dtype],
+                "mask": [Array.from({ "length": batch * 5 }, () => random.below(2)), [batch, 5], "bool"]
+            }, dtype === "int32" ? { "exact": true } : { "tolerance": 1e-5 });
+        }
+    }
+});

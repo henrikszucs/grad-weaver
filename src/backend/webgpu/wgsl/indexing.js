@@ -1,7 +1,7 @@
 // Index arithmetic for shaders: the offset that an element reads when broadcasting, transposing
-// or reducing, the grid of workgroups that covers a number of invocations, and the lines that
-// shaders of one invocation per element, of a sum shared by a workgroup and of several passes
-// over the same buffers are written with.
+// or reducing, or through a view of a slice; the grid of workgroups that covers a number of
+// invocations, and the lines that shaders of one invocation per element, of a sum shared by a
+// workgroup and of several passes over the same buffers are written with.
 
 import { broadcastSteps, stridesOf } from "../../../ops/reference/util.js";
 import { WORKGROUP } from "./shader.js";
@@ -27,6 +27,29 @@ export function offsetExpression(index, shape, steps) {
         terms.push(steps[dimension] === 1 ? coordinate : `${coordinate} * ${steps[dimension]}u`);
     });
     return terms.length === 0 ? "0u" : terms.join(" + ");
+}
+
+/**
+ * Where element `index` of a value read through a view (core/compiler/views.js) is in the view's
+ * source: the view's chain walked back from the value, at concrete `shapes`. A reshape keeps the
+ * index, since it keeps the order of the elements; a slice takes it to its input's element, the
+ * coordinates in its own shape along its input's strides, from its start on.
+ */
+export function viewIndex(index, { chain }, shapes) {
+    let expression = index;
+    for (let at = chain.length - 1; at >= 0; at--) {
+        const { op, inputs, output, attrs } = chain[at];
+        if (op !== "slice") {
+            continue;
+        }
+        const from = shapes[inputs[0]];
+        const strides = stridesOf(from);
+        const axis = attrs.axis < 0 ? attrs.axis + from.length : attrs.axis;
+        const inner = offsetExpression(/^\w+$/.test(expression) ? expression : `(${expression})`, shapes[output], strides);
+        const start = attrs.start * strides[axis];
+        expression = start === 0 ? inner : `${inner} + ${start}u`;
+    }
+    return expression;
 }
 
 /**
