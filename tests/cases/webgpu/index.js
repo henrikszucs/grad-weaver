@@ -19,6 +19,7 @@ import { cases as pixels } from "./pixels.js";
 import { cases as precision } from "./precision.js";
 import { cases as probe } from "./probe.js";
 import { cases as products } from "./products.js";
+import { cases as statistics } from "./statistics.js";
 import { cases as stepEdgeCases } from "./step-edge-cases.js";
 import { cases as tensorDatasets } from "./tensor-datasets.js";
 import { cases as tensors } from "./tensors.js";
@@ -26,4 +27,4 @@ import { cases as training } from "./training.js";
 
 export { openDevices } from "./checks.js";
 
-export const cases = [...elementwise, ...mathEdgeCases, ...kernels, ...products, ...device, ...fallback, ...precision, ...training, ...distribution, ...tensors, ...tensorDatasets, ...pixels, ...applicationDevice, ...edgeCases, ...stepEdgeCases, ...batchSizes, ...probe];
+export const cases = [...elementwise, ...mathEdgeCases, ...kernels, ...products, ...statistics, ...device, ...fallback, ...precision, ...training, ...distribution, ...tensors, ...tensorDatasets, ...pixels, ...applicationDevice, ...edgeCases, ...stepEdgeCases, ...batchSizes, ...probe];

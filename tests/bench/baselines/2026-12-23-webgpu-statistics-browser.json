@@ -1,0 +1,81 @@
+{
+    "date": "2026-12-23T09:28:45.583Z",
+    "options": {
+        "names": [
+            "resnet18",
+            "mobilenet-v3-small",
+            "efficientnet-b0",
+            "unet",
+            "deit-tiny"
+        ],
+        "backends": [
+            "webgpu"
+        ],
+        "engines": [
+            "chromium"
+        ],
+        "batches": 10,
+        "runs": 2,
+        "warmUp": 4,
+        "threads": 8,
+        "headed": false,
+        "limit": 20
+    },
+    "results": [
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.78",
+            "network": "resnet18",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 128,
+            "stage": null,
+            "step": 10.396500000357628,
+            "prediction": 3.3502499997615813
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.78",
+            "network": "mobilenet-v3-small",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 128,
+            "stage": null,
+            "step": 70.71599999964238,
+            "prediction": 17.43674999922514
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.78",
+            "network": "efficientnet-b0",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 64,
+            "stage": null,
+            "step": 94.40600000023842,
+            "prediction": 37.85300000011921
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.78",
+            "network": "unet",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 16,
+            "stage": null,
+            "step": 64.63849999904633,
+            "prediction": 19.11350000053644
+        },
+        {
+            "engine": "chromium",
+            "version": "159.0.4402.78",
+            "network": "deit-tiny",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 128,
+            "stage": null,
+            "step": 216.66749999821187,
+            "prediction": 35.403999999165535
+        }
+    ]
+}

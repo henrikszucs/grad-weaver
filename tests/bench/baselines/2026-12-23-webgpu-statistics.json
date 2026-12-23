@@ -1,0 +1,77 @@
+{
+    "date": "2026-12-23T09:21:54.599Z",
+    "options": {
+        "names": [
+            "resnet18",
+            "mobilenet-v3-small",
+            "efficientnet-b0",
+            "unet",
+            "deit-tiny"
+        ],
+        "backends": [
+            "webgpu"
+        ],
+        "precisions": [
+            "float32"
+        ],
+        "batches": 20,
+        "runs": 3,
+        "warmUp": 8,
+        "threads": 8,
+        "frameworks": [
+            "gradweaver"
+        ]
+    },
+    "results": [
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "resnet18",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 128,
+            "step": 4.693514999999934,
+            "prediction": 1.65003999999999
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "mobilenet-v3-small",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 128,
+            "step": 38.069245000000045,
+            "prediction": 10.099495000000024
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "efficientnet-b0",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 64,
+            "step": 80.32003000000005,
+            "prediction": 22.190669999999955
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "unet",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 16,
+            "step": 34.710489999999844,
+            "prediction": 11.416305000000284
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.1.0",
+            "network": "deit-tiny",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 128,
+            "step": 123.10352499999935,
+            "prediction": 30.693020000000253
+        }
+    ]
+}

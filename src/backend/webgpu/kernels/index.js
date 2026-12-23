@@ -10,13 +10,22 @@ import { computeDTypeOf } from "../dtypes.js";
 import { canEmit, elementwiseOps, elementwiseShader } from "../wgsl/index.js";
 import { emitElementwise, passesKernel, shaderKernel } from "./helpers.js";
 import { shaderKernels } from "./list.js";
+import { canJoinStatistics, emitStatistics, joinsStatistics } from "./statistics.js";
 
 registerGenerator("webgpu", {
     // WGSL is compiled by the device, so no content security policy stands in the way.
     "canGenerate": () => true,
     canEmit,
-    "emit": emitElementwise,
-    // Its plain groups read slices where they are used (core/compiler/views.js).
+    "emit": (group, values, shapes, device) => (group.statistics
+        ? { ...emitStatistics(group, values, shapes, device), "name": "webgpu.statistics.moments" }
+        : emitElementwise(group, values, shapes, device)),
+    // A value's mean and variance are one kernel (core/compiler/statistics.js), and its plain
+    // groups read slices where they are used (core/compiler/views.js). Not "vulkan"'s sums that
+    // work out the group before them (core/compiler/prologues.js): in two passes, without a fence
+    // of the device's scope, they made the transformers' training 1 to 4% slower
+    // (docs/plans/2026-12-22-webgpu-speed.md, step 5).
+    canJoinStatistics,
+    joinsStatistics,
     canView,
     "computeDType": computeDTypeOf
 });

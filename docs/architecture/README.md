@@ -157,10 +157,11 @@ src/
                            group-inputs.js: a fused group's loads, through views too, elementwise.js: the emitter); shaders/ (one file per family of ops; pixels.js;
                            attention-tiles.js, attention-grad-tiles.js, attention-keys-tiles.js and
                            attention-tile-parts.js: float32 attention and its gradient by tiles, where the
-                           subgroups shuffle);
+                           subgroups shuffle; statistics.js: a value's mean and variance, "vulkan"'s too);
                            kernels/ (index.js registers every kernel, list.js: those of the ops that are not
                            element-wise, which "vulkan" registers too, helpers.js: kernels of one shader or
-                           several, batch-sizes.js: shaders that serve any batch size)
+                           several, batch-sizes.js: shaders that serve any batch size, statistics.js: the
+                           generator's kernel of a value's mean and variance)
         webgl/             index.js (both backends), context.js (contexts, their limits, software renderers),
                            probe.js (the probe's shader in either dialect),
                            dtypes.js (the dtypes each kind of texels holds, and their conversions),
