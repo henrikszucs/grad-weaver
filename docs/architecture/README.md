@@ -160,7 +160,9 @@ src/
                            group-inputs.js: a fused group's loads, through views too, elementwise.js: the emitter); shaders/ (one file per family of ops; pixels.js;
                            attention-tiles.js, attention-grad-tiles.js, attention-keys-tiles.js and
                            attention-tile-parts.js: float32 attention and its gradient by tiles, where the
-                           subgroups shuffle; statistics.js: a value's mean and variance, "vulkan"'s too);
+                           subgroups shuffle; statistics.js: a value's mean and variance, "vulkan"'s too;
+                           recurrent.js, with recurrent-parts.js: lstm's and gru's whole sequence in one
+                           dispatch, a workgroup a sample);
                            kernels/ (index.js registers every kernel, list.js: those of the ops that are not
                            element-wise, which "vulkan" registers too, helpers.js: kernels of one shader or
                            several, batch-sizes.js: shaders that serve any batch size, statistics.js: the

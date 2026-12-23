@@ -170,6 +170,13 @@ export function recurrentGradient(ops, result, inner, { reverse, productDType, a
     return ops.matmul(ops.transpose(rowsOf(ops, states)), rowsOf(ops, gradient), accumulate);
 }
 
+/**
+ * The inputs a kernel of the ops takes (kernelInputs): values of the result's dtype and the mask's
+ * bools, at `maskAt` (by default every input would be of the result's dtype). A kernel's own limits
+ * are its cost's.
+ */
+export const takesValues = (dtypes, output, maskAt) => dtypes.every((dtype, index) => (index === maskAt ? dtype === "bool" : dtype === output));
+
 // The positional attributes of the gradient's op, from the op's.
 const argsOf = (attrs) => SEQUENCE_ARGS.map((name) => attrs[name]);
 
@@ -183,6 +190,7 @@ defineOp({
         return [batch, steps, 2 * units];
     },
     "dtype": ([projected, recurrent, mask], attrs) => sequenceDType("lstm", { projected, recurrent, mask }, attrs),
+    "kernelInputs": (dtypes, output) => takesValues(dtypes, output, 2),
     "decompose": lstmSequence,
     // The gradient of every gate's sum is the input's part's and the state's part's alike.
     "grad": (ops, [projected, recurrent, mask], [result], [gradient], attrs) => {
@@ -201,6 +209,7 @@ defineOp({
         return [batch, steps, units];
     },
     "dtype": ([projected, recurrent, bias, mask], attrs) => sequenceDType("gru", { projected, recurrent, mask, bias }, attrs),
+    "kernelInputs": (dtypes, output) => takesValues(dtypes, output, 3),
     "decompose": gruSequence,
     // gruGrad gives the gradient of the input's part of every gate, then of the state's part,
     // which the reset gate scales: the recurrent kernel's and the recurrent bias's come from it.

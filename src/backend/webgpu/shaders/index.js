@@ -29,6 +29,7 @@ export { indexAddListedPasses, indexAddListsPay, indexAddShader, indexSelectShad
 export { maxPoolGradPasses, maxPoolShader } from "./pool.js";
 export { randomUniformShader } from "./random.js";
 export { reduceSplitPasses, splitPays } from "./reduce-split.js";
+export { recurrentCost, recurrentPasses } from "./recurrent.js";
 export { reducePasses } from "./reduce.js";
 export { resampleShader } from "./resample.js";
 export { argMaxPasses, cumulativeSumPasses } from "./scan.js";

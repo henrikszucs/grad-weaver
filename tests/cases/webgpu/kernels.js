@@ -1,6 +1,6 @@
 // GPU cases: the kernels that are not element-wise. Products (tiled, split, of transposes),
-// reductions, attention, convolutions, gathering and joining, random numbers, composite ops,
-// rewrite rules and quantization.
+// reductions, attention, a recurrent layer's sequence, convolutions, gathering and joining, random
+// numbers, composite ops, rewrite rules and quantization.
 
 import gw from "../../../src/index.js";
 import { getResource } from "../../../src/backend/resources.js";
@@ -298,6 +298,41 @@ add("attention and its gradient by tiles: heads of 32 and 64 in tiles of 32 and 
         await compare(on, graph, { fetches }, feeds, { "tolerance": 1e-4, kernels });
     }
     return null;
+});
+
+add("lstm and gru on the GPU: a sequence in one dispatch, masked or by one bool, either way, of the activations the kernel takes; a layer too wide for it, its decomposition", async ({ device }) => {
+    const random = new Random(51, "recurrent");
+    const numbers = (count, scale) => Array.from({ "length": count }, () => random.normal() * scale);
+    for (const cell of ["lstm", "gru"]) {
+        const gates = cell === "lstm" ? 4 : 3;
+        // The widest layer of 256 columns or fewer, and one of more, which the kernel leaves to the
+        // decomposition; a step of one unit; masks per step, and one bool that masks every step.
+        const widest = Math.floor(256 / gates);
+        const layers = [
+            [1, 1, { "mask": "steps" }], [5, 7, { "mask": "steps", "reverse": true }], [16, 33, { "mask": "false" }], [widest, 40, {}],
+            [8, 9, { "activation": "relu", "recurrentActivation": "linear" }], [widest + 1, 6, { "reverse": true }]
+        ];
+        for (const [units, steps, { mask = "none", reverse = false, activation = "tanh", recurrentActivation = "sigmoid" }] of layers) {
+            const { graph, ops } = newGraph();
+            const width = gates * units;
+            const projected = ops.input("projected", [BATCH, steps, width]);
+            const recurrent = ops.input("recurrent", [units, width]);
+            const bias = cell === "gru" ? [ops.input("bias", [width])] : [];
+            const allowed = { "none": null, "false": ops.constant(0, [], "bool"), "steps": ops.input("mask", [BATCH, steps], "bool") }[mask];
+            const result = ops[cell](projected, recurrent, ...bias, allowed, reverse, activation, recurrentActivation);
+            const batch = 3;
+            const feeds = {
+                "projected": [numbers(batch * steps * width, 1), [batch, steps, width]],
+                "recurrent": [numbers(units * width, 1 / Math.sqrt(units)), [units, width]],
+                ...(cell === "gru" ? { "bias": [numbers(width, 0.5), [width]] } : {}),
+                ...(mask === "steps" ? { "mask": [Array.from({ "length": batch * steps }, (_, index) => (index % 3 === 1 ? 0 : 1)), [batch, steps], "bool"] } : {})
+            };
+            const label = `${cell} of ${units} units over ${steps} steps (mask ${mask}, reverse ${reverse}, ${activation} and ${recurrentActivation})`;
+            const kernels = kernelsOf(device, graph, { "fetches": [result] }).nodes.filter((node) => node.op === cell).map((node) => node.kernel);
+            same(kernels, units <= widest ? [gpuKernel(`${cell}.sequence`)] : [], `${label}: the kernels`);
+            await compare(device, graph, { "fetches": [result] }, feeds, { "tolerance": 1e-4 });
+        }
+    }
 });
 
 const dropoutKernels = () => ({ "attentionDropout": gpuKernel("attentionDropout.rows"), "attentionDropoutGrad": gpuKernel("attentionDropoutGrad.rows") });
