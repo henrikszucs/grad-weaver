@@ -169,7 +169,7 @@ export function shaderKernels({ backend, passesKernel, shaderKernel }) {
 
     // lstm and gru, a recurrent layer's whole sequence in one dispatch (shaders/recurrent.js), and
     // their gradients in two passes (shaders/recurrent-grad.js): float32, where the kernels take the
-    // node (recurrentCost(): up to 128 units, activations they calculate); elsewhere they are
+    // node (recurrentCost(): up to 128 units, no 16-bit products); elsewhere they are
     // lowered.
     add({ "name": `${backend}.lstm.sequence`, ...passesKernel("lstm", recurrentPasses, { "cost": recurrentCost }), "dtypes": ["float32"] });
     add({ "name": `${backend}.gru.sequence`, ...passesKernel("gru", recurrentPasses, { "cost": recurrentCost }), "dtypes": ["float32"] });

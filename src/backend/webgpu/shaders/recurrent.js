@@ -12,19 +12,21 @@
 // than 256 columns (an LSTM of more than 64 units, a GRU of more than 85) an invocation takes two
 // (widthOf()): the first's weights in registers, the second's read from memory at each step, where
 // the caches hold them. A masked step keeps the states as they were; the first step read has no
-// state's product (its state is zeros), as the decomposition, which the CPU runs, has none. Layers
-// of more than 128 units and the activations the kernels do not calculate (recurrent-parts.js) run
-// the decomposition (recurrentCost()). A long sequence is walked in parts, a dispatch each
-// (partsOf()), each part starting from the states the part before wrote to the result.
+// state's product (its state is zeros), as the decomposition, which the CPU runs, has none. Its
+// activations are functions of the shader (recurrent-activations.js), every one the op takes. Layers
+// of more than 128 units run the decomposition (recurrentCost()). A long sequence is walked in
+// parts, a dispatch each (partsOf()), each part starting from the states the part before wrote to
+// the result.
 
 import { getDType } from "../../../core/dtype/index.js";
 import { shaderFor } from "../wgsl/index.js";
-import { ACTIVATIONS, guarded, headLines, mineOf, occupancyOf, partsOf, partWorkgroups, sequenceOf, stepLines, UNITS } from "./recurrent-parts.js";
+import { ACTIVATIONS, activationLines } from "./recurrent-activations.js";
+import { guarded, headLines, mineOf, occupancyOf, partsOf, partWorkgroups, sequenceOf, stepLines, UNITS } from "./recurrent-parts.js";
 
 /**
  * True if the kernels take an lstm or gru node, its values float32 (their dtype): up to 128 units
  * (UNITS), the state's products in the values' dtype (no precision plan's 16 bits), and activations
- * they calculate.
+ * they calculate (every one the op takes).
  */
 export function recurrentTakes({ attrs, inputs }) {
     const { productDType, activation, recurrentActivation } = attrs;
@@ -113,6 +115,7 @@ export function recurrentPasses(node, target) {
     const lines = [
         ...shader.buffers(node.inputs.map((input) => input.dtype), [node.output.dtype]),
         "",
+        ...activationLines(shader, sequence, false),
         `var<workgroup> state: array<f32, ${units}>;`,
         `var<workgroup> gates: array<f32, ${columns}>;`,
         ...(gru ? [`var<workgroup> fresh: array<f32, ${units}>;`] : []),

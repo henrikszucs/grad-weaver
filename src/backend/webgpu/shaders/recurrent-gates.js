@@ -5,12 +5,14 @@
 // each gate (the column read once for the rows), and writes the gates to scratch memory, a row of
 // 4 * units each: an LSTM's input, forget, candidate and output gates, a GRU's update and reset
 // gates, its candidate and the state's part of it before the reset gate scales it (which the
-// gradient of the reset gate needs). The first step read has no state's product, as the forward
-// pass has none. Where the walk back reads blocks of the recurrent kernel from memory, the
+// gradient of the reset gate needs); of a gate whose activation's gradient reads x, its sum in its
+// place (`sum` of recurrent-activations.js). The first step read has no state's product, as the
+// forward pass has none. Where the walk back reads blocks of the recurrent kernel from memory, the
 // invocations of the first rows also write it transposed to scratch memory, a row of units each:
 // the columns they read.
 
 import { gridFor, shaderFor } from "../wgsl/index.js";
+import { activationLines } from "./recurrent-activations.js";
 import { recurrentSizes } from "./recurrent-parts.js";
 
 // The rows an invocation takes: the column of the recurrent kernel is read once for them.
@@ -26,7 +28,8 @@ const SIZE = 64;
  */
 export function gatesPass(node, target, transposed) {
     const shader = shaderFor(target);
-    const { gru, batch, steps, columns, units, states, reverse, act, gateAct } = recurrentSizes(node, shader);
+    const sizes = recurrentSizes(node, shader);
+    const { gru, batch, steps, columns, units, states, reverse, act, gateAct, sums } = sizes;
     const inputs = gru ? [0, 1, 2, 4] : [0, 1, 3];
     const result = `input${inputs.length - 1}`;
     const rows = batch * steps;
@@ -38,10 +41,14 @@ export function gatesPass(node, target, transposed) {
     // The read index of step t, and the step read before it.
     const readOf = (t) => (reverse ? `(${steps - 1}u - ${t})` : t);
     const before = (t) => (reverse ? `${t} + 1u` : `${t} - 1u`);
+    // What is kept of a gate: its value, or where the gradient of its activation (`kind`, "activation"
+    // or "recurrentActivation") reads x, its sum.
+    const kept = (kind, sum) => (sums[kind] ? sum : (kind === "activation" ? act : gateAct)(sum));
     const lines = [
         ...shader.buffers(inputs.map((index) => node.inputs[index].dtype), []),
         `@group(0) @binding(${inputs.length}) var<storage, read_write> scratch: array<f32>;`,
         "",
+        ...activationLines(shader, sizes, false),
         `@compute @workgroup_size(${SIZE})`,
         "fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) local: u32) {",
         `    let id = (group.x + group.y * ${grid.stride}u) * ${SIZE}u + local;`,
@@ -77,12 +84,12 @@ export function gatesPass(node, target, transposed) {
                     `        let innerR = a1_R + input2[${units}u + k];`,
                     `        let innerN = a2_R + input2[${2 * units}u + k];`,
                     `        let reset = ${gateAct(`input0[x + ${units}u] + innerR`)};`,
-                    `        scratch[at] = ${gateAct("input0[x] + innerZ")};`,
-                    `        scratch[at + ${units}u] = reset;`,
-                    `        scratch[at + ${2 * units}u] = ${act(`input0[x + ${2 * units}u] + reset * innerN`)};`,
+                    `        scratch[at] = ${kept("recurrentActivation", "input0[x] + innerZ")};`,
+                    `        scratch[at + ${units}u] = ${sums.recurrentActivation ? `input0[x + ${units}u] + innerR` : "reset"};`,
+                    `        scratch[at + ${2 * units}u] = ${kept("activation", `input0[x + ${2 * units}u] + reset * innerN`)};`,
                     `        scratch[at + ${3 * units}u] = innerN;`
                 ].map((line) => line.replaceAll("_R", `_${r}`))
-                : parts.map((q) => `        scratch[at + ${q * units}u] = ${(q === 2 ? act : gateAct)(`input0[x + ${q * units}u] + a${q}_${r}`)};`)),
+                : parts.map((q) => `        scratch[at + ${q * units}u] = ${kept(q === 2 ? "activation" : "recurrentActivation", `input0[x + ${q * units}u] + a${q}_${r}`)};`)),
             "    }"
         ]),
         "}"

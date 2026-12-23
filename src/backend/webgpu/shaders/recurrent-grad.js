@@ -11,19 +11,23 @@
 // before. Of more than 256 columns an invocation takes two blocks, as the forward kernel takes two
 // columns (widthOf()): the first held in registers, the second read at each step from a copy of the
 // recurrent kernel transposed, which the first pass writes to scratch memory, so that a warp's reads
-// are one. The values a step reads are loaded during the step after it. A masked step passes its states' gradients on and has none of its own; the first step read has
-// no state's product. A long sequence is walked back in parts, a dispatch each (partsOf()), from the
-// last: each part leaves the part before it the gradients of the states before its first step, in
-// scratch memory.
+// are one. The values a step reads are loaded during the step after it. A gate's gradient through
+// its activation is from its value, or where the activation's gradient reads x, from its sum, which
+// the first pass then keeps (recurrent-activations.js). A masked step passes its states' gradients
+// on and has none of its own; the first step read has no state's product. A long sequence is walked
+// back in parts, a dispatch each (partsOf()), from the last: each part leaves the part before it the
+// gradients of the states before its first step, in scratch memory.
 
 import { shaderFor } from "../wgsl/index.js";
+import { activationLines, valueOf } from "./recurrent-activations.js";
 import { gatesPass } from "./recurrent-gates.js";
-import { added, columnLines, DERIVATIVES, guarded, mineOf, occupancyOf, partsOf, partWorkgroups, recurrentSizes, SUMS } from "./recurrent-parts.js";
+import { added, columnLines, guarded, mineOf, occupancyOf, partsOf, partWorkgroups, recurrentSizes, SUMS } from "./recurrent-parts.js";
 
 // The values of a step that the invocation of unit k reads, loaded for the step read `ri`th into
-// registers declared before the loop: an LSTM's gradients of its output and cell, its gates, its
-// cell after the step and before it; a GRU's gradient of its state, its gates, the state's part of
-// its candidate and its state before the step; and whether the mask keeps the step.
+// registers declared before the loop: an LSTM's gradients of its output and cell, what the first
+// pass kept of its gates, its cell after the step and before it; a GRU's gradient of its state, what
+// was kept of its gates, the state's part of its candidate and its state before the step; and
+// whether the mask keeps the step.
 function loadLines({ gru, steps, units, states, stepAt, before }, ri, buffers) {
     const { mask, result, gradient, maskIndex } = buffers;
     const gates = Array.from({ "length": 4 }, (_, q) => `scratch[here * ${4 * units}u + ${q * units}u + k]`);
@@ -38,16 +42,16 @@ function loadLines({ gru, steps, units, states, stepAt, before }, ri, buffers) {
         ...(gru
             ? [
                 `    gh = ${gradient}[here * ${units}u + k];`,
-                `    gz = ${gates[0]};`,
-                `    gr = ${gates[1]};`,
-                `    gn = ${gates[2]};`,
+                `    vz = ${gates[0]};`,
+                `    vr = ${gates[1]};`,
+                `    vn = ${gates[2]};`,
                 `    gi = ${gates[3]};`,
                 `    hp = select(0.0, ${result}[prev * ${units}u + k], live);`
             ]
             : [
                 `    gh = ${gradient}[here * ${states * units}u + k];`,
                 `    gc = ${gradient}[here * ${states * units}u + ${units}u + k];`,
-                ...["gi", "gf", "gg", "go"].map((name, q) => `    ${name} = ${gates[q]};`),
+                ...["vi", "vf", "vg", "vo"].map((name, q) => `    ${name} = ${gates[q]};`),
                 `    ct = ${result}[here * ${states * units}u + ${units}u + k];`,
                 `    cp = select(0.0, ${result}[prev * ${states * units}u + ${units}u + k], live);`
             ]),
@@ -56,14 +60,17 @@ function loadLines({ gru, steps, units, states, stepAt, before }, ri, buffers) {
 }
 
 // An LSTM's gradients of its gates' sums at a step kept, from dh and dc, its state's gradients.
-function lstmLines({ act, actDer, gateDer }) {
+function lstmLines(sizes) {
+    const { act, actDer, gateDer, sums } = sizes;
     return [
+        ...["i", "f", "o"].map((name) => `            let g${name} = ${valueOf(sizes, "recurrentActivation", `v${name}`)};`),
+        `            let gg = ${valueOf(sizes, "activation", "vg")};`,
         `            let squashed = ${act("ct")};`,
-        `            let dcell = ${actDer("squashed", "dh * go")} + dc;`,
-        `            ds0 = ${gateDer("gi", "dcell * gg")};`,
-        `            ds1 = select(${gateDer("gf", "dcell * cp")}, 0.0, read == 0u);`,
-        `            ds2 = ${actDer("gg", "dcell * gi")};`,
-        `            ds3 = ${gateDer("go", "dh * squashed")};`,
+        `            let dcell = ${actDer(sums.activation ? "ct" : "squashed", "dh * go")} + dc;`,
+        `            ds0 = ${gateDer("vi", "dcell * gg")};`,
+        `            ds1 = select(${gateDer("vf", "dcell * cp")}, 0.0, read == 0u);`,
+        `            ds2 = ${actDer("vg", "dcell * gi")};`,
+        `            ds3 = ${gateDer("vo", "dh * squashed")};`,
         "            carry = dcell * gf;",
         "            through = 0.0;"
     ];
@@ -71,11 +78,14 @@ function lstmLines({ act, actDer, gateDer }) {
 
 // A GRU's at a step kept: of its update and reset gates and its candidate, the latter's state part
 // (ds3, which the reset gate scales) after them.
-function gruLines({ actDer, gateDer }) {
+function gruLines(sizes) {
+    const { actDer, gateDer } = sizes;
     return [
-        `            ds2 = ${actDer("gn", "dh * (1.0 - gz)")};`,
-        `            ds0 = ${gateDer("gz", "dh * hp - dh * gn")};`,
-        `            ds1 = ${gateDer("gr", "ds2 * gi")};`,
+        ...["z", "r"].map((name) => `            let g${name} = ${valueOf(sizes, "recurrentActivation", `v${name}`)};`),
+        `            let gn = ${valueOf(sizes, "activation", "vn")};`,
+        `            ds2 = ${actDer("vn", "dh * (1.0 - gz)")};`,
+        `            ds0 = ${gateDer("vz", "dh * hp - dh * gn")};`,
+        `            ds1 = ${gateDer("vr", "ds2 * gi")};`,
         "            ds3 = ds2 * gr;",
         "            through = dh * gz;"
     ];
@@ -122,7 +132,7 @@ function transposedAt({ batch, steps, units, each }, parts) {
 function walkPasses(node, target) {
     const shader = shaderFor(target);
     const sizes = recurrentSizes(node, shader);
-    const { gru, batch, steps, columns, units, grid, activation, recurrentActivation, invocations } = sizes;
+    const { gru, batch, steps, columns, units, grid, invocations } = sizes;
     const parts = partsOf(steps, target);
     const several = parts.count > 1;
     const gates = gru ? 3 : 4;
@@ -139,7 +149,7 @@ function walkPasses(node, target) {
         "result": `input${at + 1}`,
         "gradient": `input${at + 2}`
     };
-    const derivatives = { ...sizes, "actDer": (y, g) => DERIVATIVES[activation](y, g), "gateDer": (y, g) => DERIVATIVES[recurrentActivation](y, g) };
+    const derivatives = { ...sizes, "actDer": (v, g) => `activationGradientOf(${v}, ${g})`, "gateDer": (v, g) => `gateActivationGradientOf(${v}, ${g})` };
     const width = gru ? 2 * columns : columns;
     const blocks = Array.from({ "length": gates }, (_, q) => `partials[${q * units}u + k]`);
     // Where the gradient of gate q's sum goes, and a GRU's state part of each gate after them.
@@ -147,7 +157,7 @@ function walkPasses(node, target) {
         ? ["ds0", "ds1", "ds2", "ds0", "ds1", "ds3"].map((value, at) => `            output0[row * ${width}u + ${at * units}u + k] = ${value};`)
         : ["ds0", "ds1", "ds2", "ds3"].map((value, q) => `            output0[row * ${width}u + ${q * units}u + k] = ${value};`);
     const shared = (gru ? ["ds0", "ds1", "ds3"] : ["ds0", "ds1", "ds2", "ds3"]).map((value, q) => `            gradients[${q * units}u + k] = ${value};`);
-    const registers = gru ? ["gh", "gz", "gr", "gn", "gi", "hp"] : ["gh", "gc", "gi", "gf", "gg", "go", "ct", "cp"];
+    const registers = gru ? ["gh", "vz", "vr", "vn", "gi", "hp"] : ["gh", "gc", "vi", "vf", "vg", "vo", "ct", "cp"];
     const carried = `${batch * steps * 4 * units}u + b * ${2 * units}u + k`;
     const [hi, lo] = several ? ["hi", "lo"] : [`${steps}u`, "0u"];
     const lines = [
@@ -155,6 +165,7 @@ function walkPasses(node, target) {
         `@group(0) @binding(${inputs.length}) var<storage, ${several ? "read_write" : "read"}> scratch: array<f32>;`,
         `@group(0) @binding(${inputs.length + 1}) var<storage, read_write> output0: array<f32>;`,
         "",
+        ...activationLines(shader, sizes, true),
         `var<workgroup> gradients: array<f32, ${columns}>;`,
         `var<workgroup> partials: array<f32, ${columns}>;`,
         "",

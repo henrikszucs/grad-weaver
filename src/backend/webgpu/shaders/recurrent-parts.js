@@ -1,9 +1,10 @@
 // What the kernels of lstm and gru (recurrent.js) and of their gradients (recurrent-grad.js) share:
-// the activations they calculate and their derivatives, the sizes and expressions of a node, the
+// the sizes and expressions of a node (its activations those of recurrent-activations.js), the
 // columns an invocation takes, the parts a long sequence is walked in, and the lines that open the
 // forward kernel's shader and each of its time steps, with the state's product with the columns.
 
 import { gridFor } from "../wgsl/index.js";
+import { ACTIVATIONS } from "./recurrent-activations.js";
 
 // The most invocations of a workgroup: WebGPU's least limit.
 export const INVOCATIONS = 256;
@@ -23,24 +24,6 @@ export const SUMS = 4;
 // do to cut short sequences into parts.
 const STEPS_PER_DISPATCH = 4096;
 
-// The activations the kernels calculate, by name: WGSL of an f32 value, as the element-wise
-// emitter's (wgsl/elementwise.js).
-export const ACTIVATIONS = {
-    "linear": (shader, x) => x,
-    "relu": (shader, x) => shader.relu(x, "f32"),
-    "sigmoid": (shader, x) => shader.sigmoid(x),
-    "tanh": (shader, x) => shader.tanh(x)
-};
-
-// The gradient g through them, from the value an activation gave, y, as their ops' gradient rules
-// make it (ops/definitions/): relu's a select, so that it is 0 where y is not above 0 whatever g is.
-export const DERIVATIVES = {
-    "linear": (y, g) => `(${g})`,
-    "relu": (y, g) => `select(0.0, ${g}, ${y} > 0.0)`,
-    "sigmoid": (y, g) => `((${g}) * (${y} * (1.0 - ${y})))`,
-    "tanh": (y, g) => `((${g}) * ((1.0 - ${y}) * (1.0 + ${y})))`
-};
-
 /**
  * The columns of the gates an invocation takes, and the invocations of a workgroup, for `columns`:
  * { each, invocations }. Invocation j takes columns j, j + invocations, ...: a warp's columns side
@@ -54,8 +37,10 @@ export function widthOf(columns) {
 /**
  * The sizes of an lstm, gru, lstmGrad or gruGrad node, with `shader`, and the WGSL its kernels
  * use: { gru, batch, steps, columns, units, states, reverse, activation, recurrentActivation, grid,
- * each, invocations, exact, act(x), gateAct(x), stepAt(i), before(t), columnAt(m) }: the columns
- * an invocation takes (widthOf()), whether they divide evenly, the activations of a value, the step
+ * each, invocations, exact, sums, act(x), gateAct(x), stepAt(i), before(t), columnAt(m) }: the
+ * columns an invocation takes (widthOf()), whether they divide evenly, whether the gradient reads
+ * each activation's x, the gate's sum, rather than its value (`sum` of recurrent-activations.js: {
+ * activation, recurrentActivation }), the activations of a value (activationLines()), the step
  * read `i`th, the step read before step t (where t is not the first read), and the invocation's mth
  * column (j, then c1, which columnLines() declares).
  */
@@ -70,8 +55,9 @@ export function recurrentSizes(node, shader) {
         "states": gru ? 1 : 2,
         "exact": each * invocations === columns,
         "grid": gridFor(batch, 1, shader.maxWorkgroups),
-        "act": (x) => ACTIVATIONS[activation](shader, x),
-        "gateAct": (x) => ACTIVATIONS[recurrentActivation](shader, x),
+        "sums": { "activation": ACTIVATIONS[activation].sum, "recurrentActivation": ACTIVATIONS[recurrentActivation].sum },
+        "act": (x) => `activationOf(${x})`,
+        "gateAct": (x) => `gateActivationOf(${x})`,
         "stepAt": (i) => (reverse ? `${steps - 1}u - (${i})` : i),
         "before": (t) => (reverse ? `${t} + 1u` : `${t} - 1u`),
         "columnAt": (m) => (m === 0 ? "j" : `c${m}`)
