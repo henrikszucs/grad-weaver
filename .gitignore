@@ -4,3 +4,5 @@ package-lock.json
 datasets/downloads/
 # The Python environments that npm run dependency makes for the optional tests.
 .venvs/
+# The bytecode Python writes beside the scripts that the zoo's and the reference tests run.
+__pycache__/
