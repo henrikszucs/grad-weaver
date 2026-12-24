@@ -1604,7 +1604,7 @@ The graph networks (ms a training step / a prediction): the GCN 1.38 / 0.31 on `
 
 ### Recurrent layers as one op: the prototype, 2026-12-23
 
-`kernels/recurrent-sequence.mjs`, [recurrent layers as one op](../../docs/plans/2026-12-23-recurrent-layers-as-one-op.md), step 1: an LSTM's forward pass over a whole sequence in one dispatch (an op of the script's own, a workgroup a sample, each invocation a column of the gates with its column of the recurrent kernel in registers) beside the LSTM layer as built today, from the same weights, at the zoo's LSTM's shape (64 units, 200 steps of 5 values, batch 32), at commit `b9abfb4f`; each backend in a process of its own (`--backends cuda`, `--backends vulkan --seconds 8`, past NVIDIA's Vulkan driver's stall, `--backends webgpu`). Milliseconds a prediction, its input on the device, its outputs read:
+`kernels/recurrent-sequence.mjs`, [recurrent layers as one op](../../docs/plans/done/2026-12-23-recurrent-layers-as-one-op.md), step 1: an LSTM's forward pass over a whole sequence in one dispatch (an op of the script's own, a workgroup a sample, each invocation a column of the gates with its column of the recurrent kernel in registers) beside the LSTM layer as built today, from the same weights, at the zoo's LSTM's shape (64 units, 200 steps of 5 values, batch 32), at commit `b9abfb4f`; each backend in a process of its own (`--backends cuda`, `--backends vulkan --seconds 8`, past NVIDIA's Vulkan driver's stall, `--backends webgpu`). Milliseconds a prediction, its input on the device, its outputs read:
 
 | | the layer as built today | one dispatch | with its sums split | PyTorch (cuDNN) |
 | --- | ---: | ---: | ---: | ---: |
@@ -1617,3 +1617,18 @@ The graph networks (ms a training step / a prediction): the GCN 1.38 / 0.31 on `
 - `--ptx`, then `ptxas -arch=sm_86 -v` (Triton's, in WSL): 128 registers, no spills, one sum or four.
 - cuDNN (`torch.profiler`, PyTorch 2.14.1): the LSTM's prediction 7 kernels and 143 µs of the GPU, its sequence one persistent kernel of 122 µs (`RNN_blockPersist_fp_LSTM`); a training step 40 kernels and 471 µs (forward 122, backward 117, an element-wise kernel 60); the GRU's 7 and 122 µs (forward 91), 39 and 478 µs (backward 143, element-wise 89).
 - In one process, `"cuda"` after a long run of `"vulkan"` was slower: the layer as built today 1.88 ms against 1.30 alone, its sequence's op 0.450 against 0.213; `zoo/zoo.mjs lstm --backends vulkan,cuda --frameworks gradweaver` gave the LSTM's prediction 1.75 ms on `"vulkan"` (1.34 in `2026-12-23-release-zoo.json`, where `"cuda"` runs first) and 2.18 on `"cuda"` (1.29).
+
+### Recurrent layers as one op, measured, 2026-12-24
+
+`2026-12-24-recurrent-zoo.json` (`zoo/zoo.mjs lstm` and `gru`, each with `--backends` one GPU backend and `--precisions float32,bfloat16 --frameworks gradweaver` in a process of its own, then `lstm gru --backends cuda --frameworks pytorch`), [recurrent layers as one op](../../docs/plans/done/2026-12-23-recurrent-layers-as-one-op.md), step 7: the zoo's LSTM and GRU with their sequences as one op, its kernels on the GPUs in float32 and bfloat16, beside PyTorch the same hour (NVIDIA's driver 621.01, Node 26.13, PyTorch 2.14.1), at commit `0319e1b5`. Milliseconds a training step / a prediction, and `2026-12-23-release-zoo.json`'s before them:
+
+| | `"cuda"` | `"vulkan"` | `"webgpu"` | PyTorch |
+| --- | ---: | ---: | ---: | ---: |
+| the LSTM, float32 | 0.94 / 0.37 (4.42 / 1.29) | 0.87 / 0.37 (4.17 / 1.34) | 0.68 / 0.36 (8.67 / 3.44) | 1.46 / 0.41 (1.11 / 0.272) |
+| the GRU, float32 | 0.92 / 0.37 (4.02 / 1.08) | 0.90 / 0.37 (3.87 / 1.05) | 0.59 / 0.32 (7.83 / 2.59) | 1.35 / 0.38 (1.08 / 0.235) |
+| the LSTM, bfloat16 | 1.33 / 0.40 (6.06 / 1.89) | 0.92 / 0.42 (5.79 / 1.74) | 0.72 / 0.38 (9.74 / 3.63) | 1.81 / 0.93 (1.57 / 0.575) |
+| the GRU, bfloat16 | 1.27 / 0.38 (6.49 / 1.83) | 0.93 / 0.38 (4.96 / 1.34) | 0.61 / 0.32 (10.2 / 3.82) | 1.86 / 0.92 (1.48 / 0.543) |
+
+- `"cuda"`'s bfloat16 steps vary from one run to the next, as ResNet-18's do ([above](#the-zoo-for-the-release-2026-12-23)): two more runs gave the LSTM 1.02 and 1.03 ms, the GRU 1.08 and 1.08; three runs of the hour before, 0.97 to 1.13 and 1.01 to 1.05.
+- PyTorch's own times part from one run to the next more than ours: its float32 predictions took the LSTM 0.30 to 0.45 ms and the GRU 0.35 to 0.44 in five runs of 2026-12-23 and 24, where the release's run gave 0.272 and 0.235, and its bfloat16 predictions 0.91 to 0.94 where that run gave 0.575 and 0.543.
+- `zoo/zoo-beside.mjs lstm --predict` and `gru --predict`, float32: a prediction 5 and 6 dispatches; on `"vulkan"` 0.117 and 0.103 ms of the GPU (the sequence's kernel 0.094 and 0.082), by the clock 0.176 and 0.158; on `"webgpu"` 0.212 and 0.172 (0.185 and 0.151), by the clock 0.360 and 0.288. cuDNN's prediction is 0.143 and 0.122 ms of the GPU ([the prototype](#recurrent-layers-as-one-op-the-prototype-2026-12-23)). `"webgpu"`'s kernel of float32 takes longer than its kernel of bfloat16 (0.145 ms for the LSTM's), which rounds its registers as it loads them: as though Dawn's compiler loaded the plain ones again at each step, as NVIDIA's of Vulkan did the rounded ones ([the plan, step 6](../../docs/plans/done/2026-12-23-recurrent-layers-as-one-op.md#step-6-16-bit-what-was-found-2026-12-23)).

@@ -1,6 +1,6 @@
 // lstm and gru: a recurrent layer's whole sequence as one op, so that a GPU can run its time steps
 // as a loop inside one dispatch, where the layer unrolled is a few dispatches a step (see
-// docs/plans/2026-12-23-recurrent-layers-as-one-op.md). Each takes `projected`, the input's part of
+// docs/plans/done/2026-12-23-recurrent-layers-as-one-op.md). Each takes `projected`, the input's part of
 // every gate with its bias for all the steps, [batch, steps, gates * units] (one product, made
 // outside), the recurrent kernel [units, gates * units], a GRU's recurrent bias [gates * units],
 // and a mask, [batch, steps] of bools or one bool for every step. Its result is the states after

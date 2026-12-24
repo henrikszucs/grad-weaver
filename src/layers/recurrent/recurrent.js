@@ -3,7 +3,7 @@
 // where it can be (lstm, gru: ops/definitions/composite/recurrent.js), whose decomposition is the
 // layer's cells; any other layer is unrolled when the graph is built: the number of steps is known
 // then, so each step's cell becomes ops of the graph. See "Recurrent layers" in
-// docs/plans/done/2026-12-07-ops-and-layers.md and docs/plans/2026-12-23-recurrent-layers-as-one-op.md.
+// docs/plans/done/2026-12-07-ops-and-layers.md and docs/plans/done/2026-12-23-recurrent-layers-as-one-op.md.
 
 import { resolve as resolveActivation } from "../../activations/index.js";
 import { getDType } from "../../core/dtype/index.js";

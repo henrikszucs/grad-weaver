@@ -14,7 +14,7 @@ export const INVOCATIONS = 256;
 // reads its second from memory at each step. Of more units no column fits in registers: the kernels
 // then read the whole recurrent kernel from memory at each step, once a sample, and trained slower
 // than the decomposition, a product of all samples a step (step 4 of
-// docs/plans/2026-12-23-recurrent-layers-as-one-op.md).
+// docs/plans/done/2026-12-23-recurrent-layers-as-one-op.md).
 export const UNITS = 128;
 // The sums a column's product is split into, added at the end: one sum is a chain of as many
 // dependent additions as units, which the GPU cannot overlap.

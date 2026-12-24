@@ -1,4 +1,4 @@
-// The prototype of a recurrent layer as one op (docs/plans/2026-12-23-recurrent-layers-as-one-op.md,
+// The prototype of a recurrent layer as one op (docs/plans/done/2026-12-23-recurrent-layers-as-one-op.md,
 // step 1): an LSTM's forward pass over a whole sequence in one dispatch, a workgroup a sample, each
 // invocation a column of the gates with its column of the recurrent kernel in registers, beside the
 // layer as it is built today (its time steps unrolled into products and fused element-wise work).

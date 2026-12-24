@@ -1,6 +1,6 @@
 // The kernel of lstm and gru (ops/definitions/composite/recurrent.js) on the GPU, of float32: a
 // layer's whole sequence in one dispatch, as cuDNN runs it ("The kernel" of
-// docs/plans/2026-12-23-recurrent-layers-as-one-op.md). A workgroup takes a sample: samples do not
+// docs/plans/done/2026-12-23-recurrent-layers-as-one-op.md). A workgroup takes a sample: samples do not
 // depend on each other, so no workgroup waits for another (neither WebGPU nor Vulkan promises that
 // workgroups run together). It walks the sample's time steps in a loop: an invocation a column of
 // the gates keeps its column of the recurrent kernel in registers, adds the state's product to its

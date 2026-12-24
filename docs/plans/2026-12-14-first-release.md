@@ -12,7 +12,7 @@ The first public release should train and run more than 90% of the feed-forward 
 |---|---|---|
 | Dense networks | `examples/classification/`, `examples/regression/` | Ready |
 | Convolutional networks | `examples/image/mnist/`, `cifar10/` (with `resnet.mjs`, step 2) | Ready; ResNet-50 measured (step 2) |
-| Recurrent networks | `examples/nlp/shakespeare/lstm.mjs` | Ready; an LSTM and a GRU are one op of a whole sequence since 2026-12-23 (step 2 of `docs/plans/2026-12-23-recurrent-layers-as-one-op.md`), which every backend runs step by step until its kernels land; a SimpleRNN, unrolled at graph build, past about 2,000 steps gets the `many-ops` warning |
+| Recurrent networks | `examples/nlp/shakespeare/lstm.mjs` | Ready; an LSTM and a GRU are one op of a whole sequence since 2026-12-23 (step 2 of `docs/plans/done/2026-12-23-recurrent-layers-as-one-op.md`), which the GPUs (`"webgpu"`, `"vulkan"`, `"cuda"`) run as one kernel, its gradient too, for up to 128 units, in float32 and under a 16-bit precision plan (steps 3 to 6), and the CPUs and WebGL step by step; a SimpleRNN, unrolled at graph build, past about 2,000 steps gets the `many-ops` warning |
 | Small language models | `examples/nlp/shakespeare/`, `examples/nlp/gpt2/` | Ready: GPT-2 small runs with its published weights and writes PyTorch's tokens (step 9). Found there: a `"wasm"` training step at context 1,024 does not fit 4 GiB, and `scatterAdd` takes 27% of a `"webgpu"` step |
 | VAE | `examples/image/vae/` | Ready (step 1) |
 | Diffusion, trained here | `examples/image/diffusion/` | Ready (step 5) |
