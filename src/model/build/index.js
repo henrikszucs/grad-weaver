@@ -219,9 +219,10 @@ function build({ inputs, outputs: modelOutputs, losses, metrics, lossWeights, sa
     };
     // For model.summary(): each layer node, in order, with its type and its outputs' shapes; and
     // for importWeights() with PyTorch's layout (model/import/), the layer whose variables it uses
-    // (`prefix`: they are "<prefix>/<name>") and the layers inside it, each { prefix, type, inner }.
+    // (`prefix`: they are "<prefix>/<name>") and the layers inside it, each { prefix, type, inner,
+    // layer }, `layer` the layer object (a custom layer's class may say its layout).
     const innerOf = (outer) => taken.filter((state) => state.wrapper === outer)
-        .map((state) => ({ "prefix": state.prefix, "type": typeNameOf(state.original), "inner": innerOf(state.original) }));
+        .map((state) => ({ "prefix": state.prefix, "type": typeNameOf(state.original), "inner": innerOf(state.original), "layer": state.original }));
     const described = order.map((layer, index) => {
         const { original } = layerState(layer);
         return { "name": layer.name, "type": typeNameOf(original), "shapes": trainingPass.result.shapes[index], "prefix": original.name, "inner": innerOf(original), layer };

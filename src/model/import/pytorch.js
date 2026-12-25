@@ -2,7 +2,8 @@
 // whose work a torch.nn module does, where that module's state_dict keeps each of the layer's
 // weights, and how (convert.js). A layer's module is at a prefix of the keys: its name, or what
 // the option `names` gives for it ("" for a module saved on its own, whose keys have none). The
-// table is in the docs, on the page of models. A Dense tied to an Embedding (`tiedTo`) has no
+// table is in the docs, on the page of models; a layer's class may add to it (`static
+// pytorchLayout`, a custom layer's). A Dense tied to an Embedding (`tiedTo`) has no
 // kernel of its own: its module's `weight` is the Embedding's table, which is read from there
 // where the file has no key of the Embedding's (GPT-2's `lm_head.weight` for `wte.weight`).
 
@@ -100,6 +101,20 @@ const LAYOUTS = {
     "gru": (module, suffix) => recurrent(module, suffix, "gru")
 };
 
+// The layout a layer's class declares, `static pytorchLayout`: each variable's key under the
+// layer's module ("" for the module's own key, a parameter of no module), read as it is or with
+// axes of 1 dropped (squeezed()). Null where it declares none.
+function declaredLayout(layer, module, type) {
+    const declared = layer?.constructor?.pytorchLayout;
+    if (declared === undefined || declared === null) {
+        return null;
+    }
+    if (typeof declared !== "object" || Array.isArray(declared) || Object.values(declared).some((key) => typeof key !== "string")) {
+        throw new TypeError(`importWeights(): the "pytorchLayout" of layers of type ${type} must map each variable's name to its key under the layer's module, a string ("" for the module's own key).`);
+    }
+    return Object.fromEntries(Object.entries(declared).map(([variable, key]) => [variable, squeezed(key === "" ? module : at(module, key))]));
+}
+
 // Keys of a module's state_dict that hold no weight of the layer: BatchNorm's count of batches.
 const COUNTERS = { "batchNormalization": ["num_batches_tracked"] };
 
@@ -125,14 +140,16 @@ export function pytorchPlan(layers, weights, has, names) {
         } else if (type === "timeDistributed") {
             walk(inner[0], module, suffix);
         }
-        const layout = LAYOUTS[type]?.(module, suffix, has) ?? {};
+        const table = LAYOUTS[type]?.(module, suffix, has);
+        const declared = declaredLayout(layer.layer, module, type);
+        const layout = { ...table, ...declared };
         for (const variable of ownWeights(layer)) {
             const local = variable.name.slice(prefix.length + 1);
             const found = typeof layout[local] === "function" ? layout[local](variable) : layout[local];
             if (typeof found === "object") {
                 conversions.set(variable.name, found);
             } else {
-                reasons.set(variable.name, found ?? (LAYOUTS[type] ? `PyTorch's layout of a ${type} layer has nothing for it` : `no PyTorch layout is known for layers of type ${type}`));
+                reasons.set(variable.name, found ?? (table || declared ? `PyTorch's layout of a ${type} layer has nothing for it` : `no PyTorch layout is known for layers of type ${type}`));
             }
         }
         (COUNTERS[type] ?? []).forEach((name) => consumed.add(at(module, name)));

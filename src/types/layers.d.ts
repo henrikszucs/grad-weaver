@@ -145,6 +145,16 @@ export namespace layers {
         ): ops.SymbolicTensor | ops.SymbolicTensor[];
         /** Custom layers: declares a variable, inside `build`. */
         protected addVariable(name: string, shape: Shape, options?: LayerVariableOptions): ops.Variable;
+        /**
+         * Custom layers: where `importWeights(file, { layout: "pytorch" })` finds each of the
+         * layer's variables, by name: its key under the layer's module, which is the layer's name
+         * or what the option `names` gives for it ("bias" is "<module>.bias"), or "" for the
+         * module's own key, a parameter of no module of its own. A value is read as it is, or with
+         * its axes of size 1 dropped ([1, heads, size] for a variable [heads, size]). Declared on
+         * the class: `static pytorchLayout = { "bias": "bias" }`. A variable it does not name is
+         * missing; on a layer of the library, it adds to the library's layout or replaces it.
+         */
+        static readonly pytorchLayout?: { readonly [variable: string]: string };
     }
 
     export interface InputOptions extends LayerOptions {

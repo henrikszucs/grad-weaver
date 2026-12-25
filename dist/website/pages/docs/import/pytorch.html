@@ -78,6 +78,7 @@ of them together.
 <tr><td><code>nn.GRU</code></td><td><code>GRU</code> (with <code>resetAfter</code>, the default)</td><td>transposed, the gates reordered (PyTorch's reset, update, candidate are Keras's update, reset, candidate); the two biases are the rows of ours</td></tr>
 <tr><td>A recurrent module with <code>bidirectional=True</code></td><td><code>Bidirectional</code></td><td>the forward layer from <code>_l0</code>, the backward one from <code>_l0_reverse</code></td></tr>
 <tr><td>A module applied to every step</td><td><code>TimeDistributed</code></td><td>as its inner layer's, at the same prefix</td></tr>
+<tr><td>A module of your own</td><td>A layer of your own with <code>static pytorchLayout</code> (<a class="link" href="#/docs/custom/layers">custom layers</a>)</td><td>each variable at the key it names under the module, as it is or with its axes of 1 dropped</td></tr>
 </tbody>
 </table>
 </div>

@@ -251,6 +251,115 @@ test("importWeights() with PyTorch's layout: a parameter of no module at its own
     }
 });
 
+test("importWeights() with PyTorch's layout: a layer of one's own says where its variables are (static pytorchLayout)", async () => {
+    // A graph attention layer's parameters, as PyTorch Geometric keeps them: att_src and att_dst
+    // [1, heads, size], each a parameter of the module, and its bias.
+    class Attending extends L.Layer {
+        static typeName = "attending";
+        static pytorchLayout = { "att_src": "att_src", "att_dst": "att_dst", "bias": "bias" };
+
+        build([shape]) {
+            this.source = this.addVariable("att_src", [2, 3]);
+            this.target = this.addVariable("att_dst", [2, 3]);
+            this.bias = this.addVariable("bias", [shape.at(-1)]);
+        }
+
+        call([x], ops) {
+            const scale = ops.reduceSum(ops.mul(ops.read(this.source), ops.read(this.target)));
+            return ops.add(ops.mul(x, scale), ops.read(this.bias));
+        }
+    }
+    // A vector at the module's own key: a parameter of no module.
+    class Token extends L.Layer {
+        static typeName = "token";
+        static pytorchLayout = { "token": "" };
+
+        build([shape]) {
+            this.token = this.addVariable("token", [shape.at(-1)]);
+        }
+
+        call([x], ops) {
+            return ops.add(x, ops.read(this.token));
+        }
+    }
+    const values = (count, from) => Array.from({ "length": count }, (_, index) => from + index / 8);
+    const input = new L.Input({ "shape": [4, 6] });
+    const attended = new Attending({ "name": "conv1" }).connect(input);
+    const steps = new L.TimeDistributed({ "layer": new Token(), "name": "steps" }).connect(attended);
+    const model = await create([input], new Token({ "name": "vit.cls_token" }).connect(steps));
+    const published = {
+        "conv1.att_src": [[1, 2, 3], values(6, 0)],
+        "conv1.att_dst": [[1, 2, 3], values(6, 1)],
+        "conv1.bias": [[6], values(6, 2)],
+        "steps": [[6], values(6, 3)],
+        "vit.cls_token": [[1, 1, 6], values(6, 4)]
+    };
+    await model.importWeights(await fileOf(published), { "layout": "pytorch", "strict": true });
+    const weights = await weightsOf(model);
+    assert.deepEqual(weights["conv1/att_src"], values(6, 0));
+    assert.deepEqual(weights["conv1/att_dst"], values(6, 1));
+    assert.deepEqual(weights["conv1/bias"], values(6, 2));
+    assert.deepEqual(weights[Object.keys(weights).find((name) => name.startsWith("steps/"))], values(6, 3), "TimeDistributed's layer, at its module");
+    assert.deepEqual(weights["vit.cls_token/token"], values(6, 4));
+    // A key the file lacks, and a shape that does not fit, are refused by name.
+    const { "conv1.bias": bias, ...lacking } = published;
+    assert.ok(bias);
+    await assert.rejects(model.importWeights(await fileOf(lacking), { "layout": "pytorch", "strict": true }), /Not in the file: conv1\/bias \(the file has no conv1\.bias\)/);
+    await assert.rejects(model.importWeights(await fileOf({ ...published, "conv1.att_src": [[3, 2], values(6, 0)] }), { "layout": "pytorch" }),
+        /"conv1\.att_src" needs shape \[2, 3\] \(axes of 1 aside\) in PyTorch's layout, but has \[3, 2\]/);
+    model.dispose();
+    // A variable the layout does not name is missing, as are those of a class that declares none;
+    // a layout that is no map of keys is refused.
+    const oneOf = async (Kind) => {
+        const x = new L.Input({ "shape": [2] });
+        return create([x], new Kind({ "name": "own" }).connect(x));
+    };
+    const twoVariables = (layout, typeName) => class extends L.Layer {
+        static typeName = typeName;
+        static pytorchLayout = layout;
+
+        build() {
+            this.a = this.addVariable("a", [2]);
+            this.b = this.addVariable("b", [2]);
+        }
+
+        call([x], ops) {
+            return ops.add(ops.add(x, ops.read(this.a)), ops.read(this.b));
+        }
+    };
+    const file = await fileOf({ "own.a": [[2], [1, 2]], "own.b": [[2], [3, 4]] });
+    const partly = await oneOf(twoVariables({ "a": "a" }, "partly"));
+    await assert.rejects(partly.importWeights(file, { "layout": "pytorch", "strict": true }), /Not in the file: own\/b \(PyTorch's layout of a partly layer has nothing for it\)\. Not in this model: own\.b/);
+    const plain = await oneOf(twoVariables(undefined, "plain"));
+    await assert.rejects(plain.importWeights(file, { "layout": "pytorch", "strict": true }), /own\/a \(no PyTorch layout is known for layers of type plain\)/);
+    const broken = await oneOf(twoVariables({ "a": "a", "b": 1 }, "broken"));
+    await assert.rejects(broken.importWeights(file, { "layout": "pytorch" }), /the "pytorchLayout" of layers of type broken must map each variable's name to its key under the layer's module, a string/);
+    [partly, plain, broken].forEach((each) => each.dispose());
+    // On a layer of the library, it adds to the library's layout: a Dense with a scale of its own.
+    class ScaledDense extends L.Dense {
+        static pytorchLayout = { "scale": "scale" };
+
+        build(shapes) {
+            super.build(shapes);
+            this.scale = this.addVariable("scale", [this.units]);
+        }
+
+        call(inputs, ops, context) {
+            return ops.mul(super.call(inputs, ops, context), ops.read(this.scale));
+        }
+    }
+    const scaled = await oneOf(class extends ScaledDense {
+        constructor(options) {
+            super({ ...options, "units": 3 });
+        }
+    });
+    await scaled.importWeights(await fileOf({ "own.weight": [[3, 2], values(6, 0)], "own.bias": [[3], values(3, 1)], "own.scale": [[3], values(3, 2)] }), { "layout": "pytorch", "strict": true });
+    const own = await weightsOf(scaled);
+    assert.deepEqual(own["own/kernel"], transposed(values(6, 0), 3, 2));
+    assert.deepEqual([own["own/bias"], own["own/scale"]], [values(3, 1), values(3, 2)]);
+    scaled.dispose();
+});
+
 test("importWeights() with PyTorch's layout: a MultiHeadAttention reads transformers' q_proj, k_proj, v_proj and o_proj too, with their biases", async () => {
     const input = new L.Input({ "shape": [3, 4] });
     const model = await create([input], new L.MultiHeadAttention({ "heads": 2, "keyDim": 2, "name": "attention" }).connect(input));

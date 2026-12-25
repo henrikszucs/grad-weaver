@@ -8,7 +8,6 @@
 import gw from "../../src/index.js";
 import { coraGraph, IGNORED } from "./harness/cora.js";
 import { modelTest } from "./harness/model-test.js";
-import { importWithOwn } from "./models/own-layers.js";
 import { gcn } from "./models/graphs.js";
 
 const { batches, graph } = await coraGraph();
@@ -33,6 +32,5 @@ await modelTest("A graph convolutional network (as its paper describes it) class
         const { input, output } = gcn(gw, { graph, "hidden": 16, dtype });
         return gw.model.create({ "inputs": [input], "outputs": [output], "losses": [loss()], ...options });
     },
-    "load": (model, initial) => importWithOwn(gw, model, initial),
     loss
 });

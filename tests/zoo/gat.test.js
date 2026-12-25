@@ -8,7 +8,6 @@
 import gw from "../../src/index.js";
 import { coraGraph, IGNORED } from "./harness/cora.js";
 import { modelTest } from "./harness/model-test.js";
-import { importWithOwn } from "./models/own-layers.js";
 import { gat } from "./models/graphs.js";
 
 const { batches, graph } = await coraGraph();
@@ -33,6 +32,5 @@ await modelTest("A graph attention network (as its paper describes it) classifie
         const { input, output } = gat(gw, { graph, "heads": 8, "hidden": 8, dtype });
         return gw.model.create({ "inputs": [input], "outputs": [output], "losses": [loss()], ...options });
     },
-    "load": (model, initial) => importWithOwn(gw, model, initial),
     loss
 });

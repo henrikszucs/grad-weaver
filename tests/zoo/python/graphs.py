@@ -4,9 +4,9 @@ of the nodes' indices (`sources`, `targets`, the self-loops among them): a graph
 network (Kipf & Welling, 2017), H' = Â H W + b, Â the edges' weights 1 / sqrt(degree of each
 end); and a graph attention network (Veličković et al., 2018), each edge's weight a softmax over
 its target's incoming edges of LeakyReLU(a_src · W h_source + a_dst · W h_target), the heads side by
-side. Their parameters that are no module of their own are named as the ports' layers name
-them (models/own-layers.js): a layer's "bias", "att_src" and "att_dst" ([heads, size]). Dropout
-at 0."""
+side. Their parameters that are no module of their own are at the keys that the ports' layers
+declare (their pytorchLayout, models/own-layers.js): a layer's "bias", "att_src" and "att_dst"
+([heads, size]). Dropout at 0."""
 
 import torch
 import torch.nn.functional as F

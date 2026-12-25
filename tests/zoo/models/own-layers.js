@@ -1,20 +1,12 @@
 // Layers of the ports' own, for what PyTorch's models hold and no layer of the library does,
-// written with the public API's Layer as a user porting them would; and their weights' loading:
-// importWeights() converts the library's layers alone (a layer of another type is missing), so a
-// port sets these by hand, from the keys OWN names. Each class is made for the gw it is given,
-// once. A variable is float32, so each casts it to its input's dtype, as the library's layers do:
-// a model of float64 inputs calculates in float64 (ops refuse to mix dtypes).
+// written with the public API's Layer as a user porting them would, each saying where PyTorch's
+// side keeps its variables (static pytorchLayout: "<layer>.<key>", python/graphs.py's parameters),
+// so that importWeights() of PyTorch's layout takes them with the library's layers. Each class is
+// made for the gw it is given, once. A variable is float32, so each casts it to its input's dtype,
+// as the library's layers do: a model of float64 inputs calculates in float64 (ops refuse to mix
+// dtypes).
 
 const made = new WeakMap();
-
-/**
- * Each own layer's type: its variables, each at "<layer>.<key>" of PyTorch's side (python/: a
- * parameter of no module of its own, named so there, in the shape of ours).
- */
-export const OWN = {
-    "graphConvolution": { "bias": "bias" },
-    "graphAttention": { "att_src": "att_src", "att_dst": "att_dst", "bias": "bias" }
-};
 
 // A graph's edges as constants of `dtype`: { sources, targets } (int32), and `weights` [edges, 1].
 function edgesOf(ops, { sources, targets, weights }, dtype) {
@@ -40,6 +32,7 @@ function classesOf(gw) {
          */
         "GraphConvolution": class GraphConvolution extends L.Layer {
             static typeName = "graphConvolution";
+            static pytorchLayout = { "bias": "bias" };
 
             constructor({ edges, ...options }) {
                 super(options);
@@ -67,6 +60,7 @@ function classesOf(gw) {
          */
         "GraphAttention": class GraphAttention extends L.Layer {
             static typeName = "graphAttention";
+            static pytorchLayout = { "att_src": "att_src", "att_dst": "att_dst", "bias": "bias" };
 
             constructor({ edges, heads, ...options }) {
                 super(options);
@@ -107,16 +101,3 @@ export const graphConvolutionOf = (gw) => classesOf(gw).GraphConvolution;
 
 /** The GraphAttention class of `gw`. */
 export const graphAttentionOf = (gw) => classesOf(gw).GraphAttention;
-
-/**
- * Copies a safetensors file of PyTorch's layout (`file`, its bytes) into `model`: the library's
- * layers by importWeights(), and those of the ports' own from the keys OWN names, as they are.
- */
-export async function importWithOwn(gw, model, file) {
-    await model.importWeights(file, { "layout": "pytorch", "strict": false });
-    const own = model.summary().layers.filter(({ type }) => Object.hasOwn(OWN, type))
-        .flatMap(({ name, type }) => Object.entries(OWN[type]).map(([variable, key]) => [`${name}/${variable}`, `${name}.${key}`]));
-    const { tensors } = await gw.data.readSafetensors(file, { "names": own.map(([, key]) => key) });
-    await model.setWeights(Object.fromEntries(own.map(([weight, key]) => [weight, tensors[key]])));
-    Object.values(tensors).forEach((tensor) => tensor.dispose());
-}

@@ -62,6 +62,18 @@ const sum = new Sum().connect(hidden, scaled);</code></pre>
 Dropout does: the same ones on every backend. <code>context.randomNormal(shape, { seed })</code>
 draws normally distributed ones the same way, as GaussianNoise does.
 </p>
+<p>
+A layer of your own can say where a PyTorch <code>state_dict</code> keeps its variables, so
+that <code>importWeights(file, { "layout": "pytorch" })</code> reads them with the library's
+layers (<a class="link" href="#/docs/import/pytorch">PyTorch's weights</a>): each variable's
+key under the layer's module, or <code>""</code> for a parameter at the module's own key. A
+value is read as it is, or with its axes of size 1 dropped.
+</p>
+<pre><code class="language-js">class GraphAttention extends gw.layers.Layer {
+    // For a layer named "conv1": PyTorch's conv1.att_src, conv1.att_dst and conv1.bias.
+    static pytorchLayout = { "att_src": "att_src", "att_dst": "att_dst", "bias": "bias" };
+    // build() and call() as above
+}</code></pre>
 <h3 class="h6 small" id="decoding">Layers that generate</h3>
 <p>
 A model created with <code>generation: true</code> (<a class="link" href="#/docs/generation">Text generation</a>)
