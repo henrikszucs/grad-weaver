@@ -42,7 +42,7 @@ function checkEntry(key, entry) {
     if (!Number.isSafeInteger(size * width) || offsets[1] - offsets[0] !== size * width) {
         throw damagedSafetensors(`${where} does not take the bytes its dtype and shape need`, RangeError);
     }
-    return { key, "code": dtype, "shape": [...shape], "begin": offsets[0], "end": offsets[1] };
+    return { key, "code": dtype, "dtype": readDType(dtype), "shape": [...shape], "begin": offsets[0], "end": offsets[1] };
 }
 
 // Checks a header that came from a file: { metadata, entries }, the entries in the order of their
@@ -71,8 +71,9 @@ function checkHeader(header) {
  * or a reader of one already started (byteReader() of ../../formats/byte-reader.js). Resolves to
  * { metadata, entries, read, close }:
  * - metadata: the strings of its __metadata__
- * - entries:  [{ key, code, shape, begin, end }] in the order of their bytes; `code` is the
- *             file's dtype ("F32")
+ * - entries:  [{ key, code, dtype, shape, begin, end }] in the order of their bytes; `code` is the
+ *             file's dtype ("F32"), `dtype` GradWeaver's that its values are read in (int32 for
+ *             int64), or null where GradWeaver has none, as the other files' readers give it
  * - read(wanted, take): reads the tensors in the order of their bytes, and for each whose key
  *             wanted(key) is true for awaits take(key, { dtype, shape, values }), values in the
  *             typed array of GradWeaver's dtype; passes over the others without keeping them.

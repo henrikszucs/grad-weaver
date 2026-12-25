@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { test } from "node:test";
 import gw from "../../../src/index.js";
+import { attribute, onnxFile } from "../../helpers/onnx-files.js";
 import { residualFile } from "../../helpers/onnx-models.js";
 
 test("an ONNX file in a Node Buffer at an odd offset of a larger buffer (a small file's) imports", async () => {
@@ -152,4 +153,64 @@ test("an ONNX RNN with layout 1 reads its initial state by sample, and a node th
         "build": (graph) => graph.node("MatMul", [graph.variable("w", [5, 3], "float32", async () => new Float32Array(15)), "x"], {}, { "named": "y" })
     });
     await assert.rejects(gw.model.import(refused["model.onnx"]), /Importing ONNX: node "y" \(MatMul\) cannot be read as our ops: "matmul" multiplies batches of matrices only with the same leading dimensions/);
+});
+
+// Fixed: a safetensors file's entries carried the file's dtype code ("F32") alone, where the
+// layout "source" looks for GradWeaver's dtype to tell weights from counters; every key of such
+// a file passed as a counter, so `strict` never named one that no weight takes (a state dict of
+// a module whose export folded its normalizations loaded wrong values without a word).
+test("importWeights() with the layout \"source\" names a safetensors file's float tensors that no weight takes, and passes over its integers", async () => {
+    const { writeSafetensors } = await import("../../../src/model/safetensors/index.js");
+    const onnx = await residualFile();
+    const model = await gw.model.import(onnx);
+    const { tensors } = await gw.data.readTensors(onnx);
+    const fileOf = async (extra) => {
+        const list = [];
+        for (const [key, tensor] of Object.entries({ ...tensors, ...extra })) {
+            const values = await tensor.data();
+            list.push({ key, "dtype": tensor.dtype, "shape": [...tensor.shape], "values": async () => values });
+        }
+        const chunks = [];
+        for await (const chunk of writeSafetensors(list, {})) {
+            chunks.push(chunk);
+        }
+        return new Uint8Array(await new Blob(chunks).arrayBuffer());
+    };
+    const counter = new gw.data.Tensor(new Int32Array([7]), [], { "dtype": "int32" });
+    const stray = new gw.data.Tensor(new Float32Array([1, 2]), [2]);
+    await model.importWeights(await fileOf({ "bn1.num_batches_tracked": counter }), { "layout": "source" });
+    await assert.rejects(model.importWeights(await fileOf({ "bn1.num_batches_tracked": counter, "bn2.weight": stray }), { "layout": "source" }), /bn2\.weight/);
+    await model.importWeights(await fileOf({ "bn2.weight": stray }), { "layout": "source", "strict": false });
+    [...Object.values(tensors), counter, stray].forEach((tensor) => tensor.dispose());
+    await model.dispose();
+});
+
+// Fixed: a file PyTorch's exporter wrote with optimize=False (to keep its batch normalizations
+// apart) was refused for its CastLike nodes, which feed only what no output reads (the batch's
+// statistics of PyTorch's batch normalization): CastLike is read, and the nodes no output needs
+// are not read whether `outputs` names the outputs or not.
+test("an ONNX file the exporter did not optimize imports: CastLike as Cast to its second input's dtype, and what no output reads not read", async () => {
+    const files = await onnxFile({
+        "inputs": [{ "name": "x", "dtype": "float32", "dims": ["batch", 4] }],
+        "outputs": [{ "name": "y", "dtype": "float32", "dims": ["batch", 4] }, { "name": "truncated", "dtype": "int32", "dims": ["batch", 4] }, { "name": "cast", "dtype": "int32", "dims": ["batch", 4] }],
+        "build": (graph) => {
+            // A constant cast like a value of the graph, and like another constant (folded).
+            const three = graph.node("CastLike", [graph.int64([3], true), "x"]);
+            const two = graph.node("CastLike", [graph.int64([2], true), graph.constant(new Float32Array([0]), [], "float32")]);
+            graph.node("Add", [graph.node("Mul", ["x", three]), two], {}, { "named": "y" });
+            graph.node("CastLike", ["x", graph.constant(new Int32Array([0]), [], "int32")], {}, { "named": "truncated" });
+            graph.node("Cast", ["x"], { "to": attribute.int(6) }, { "named": "cast" });
+            // Read by nothing: PyTorch's statistics of the batch, and an op the import lacks.
+            graph.node("Expand", [graph.node("CastLike", [graph.int64([0], true), "x"]), graph.node("Shape", ["x"])]);
+            graph.node("Unique", ["x"]);
+        }
+    });
+    const model = await gw.model.import(files["model.onnx"]);
+    const x = new gw.data.Tensor(new Float32Array([1.5, -2.5, 3.75, -0.25, 7, 0, -9.5, 2.25]), [2, 4]);
+    const [y, truncated, cast] = await model.predict([x]);
+    assert.deepEqual([...await y.data()], [6.5, -5.5, 13.25, 1.25, 23, 2, -26.5, 8.75]);
+    assert.equal(truncated.dtype, "int32");
+    assert.deepEqual([...await truncated.data()], [...await cast.data()]);
+    [x, y, truncated, cast].forEach((tensor) => tensor.dispose());
+    await model.dispose();
 });

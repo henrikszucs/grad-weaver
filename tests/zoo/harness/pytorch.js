@@ -32,7 +32,8 @@ function float64sOf(file) {
  * language model's scores along a text, `decoded`) read from their file (a Float64Array); the
  * starting weights, a safetensors file's bytes; each run's
  * changes in the training step, a safetensors file's bytes by the run's name; and with
- * `spec.onnx` the model's ONNX file's bytes (else null).
+ * `spec.onnx` the model's ONNX files' bytes, { folded, unfolded }: as the exporter writes it by
+ * default, and with optimize=False (else null).
  */
 export function runPyTorch(spec, arrays) {
     const folder = mkdtempSync(join(tmpdir(), "gradweaver-zoo-"));
@@ -58,7 +59,8 @@ export function runPyTorch(spec, arrays) {
         }
         const bytes = (file) => new Uint8Array(readFileSync(join(folder, file)));
         const steps = Object.fromEntries(results.runs.map(({ name, step }) => [name, bytes(step.file)]));
-        return { results, "initial": bytes("initial.safetensors"), steps, "onnx": spec.onnx ? bytes("model.onnx") : null };
+        const onnx = spec.onnx ? { "folded": bytes("model.onnx"), "unfolded": bytes("model-unfolded.onnx") } : null;
+        return { results, "initial": bytes("initial.safetensors"), steps, onnx };
     } finally {
         rmSync(folder, { "recursive": true, "force": true });
     }

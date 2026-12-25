@@ -13,7 +13,7 @@ import { requireOnStrict } from "../../helpers/strict.js";
 import { requireAgreement, summaryOf, withKnown } from "./agreement.js";
 import { precisionsOf, precisionsOn, zooBackends } from "./backends.js";
 import { compareWithPyTorch, pytorchChanges } from "./compare.js";
-import { onnxRows } from "./onnx.js";
+import { FINE_TUNING, onnxRows } from "./onnx.js";
 import { PYTORCH, runPyTorch } from "./pytorch.js";
 import { runOn } from "./runs.js";
 
@@ -64,7 +64,7 @@ export async function modelTest(title, { needs, spec, data, make, loss, onnx = f
         }
         const backends = await zooBackends();
         const precisions = precisionsOf(backends).filter((each) => float64 || each !== "float64");
-        const pytorch = runPyTorch({ ...spec, ...named, precisions, onnx }, arrays);
+        const pytorch = runPyTorch({ ...spec, ...named, precisions, "onnx": onnx && FINE_TUNING }, arrays);
         const changes = await pytorchChanges(pytorch);
         // A language model's scores along a text are along the reference's (python/zoo.py).
         const ourSpec = spec.generate ? { ...spec, "generate": { ...spec.generate, "text": pytorch.results.text } } : spec;

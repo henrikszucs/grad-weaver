@@ -1,5 +1,6 @@
 // The element-wise ONNX ops as ours: arithmetic (ONNX's integer Div truncates, ours gives a float,
-// so it is truncated and cast back), comparisons and logic, Where, Cast (int64 as int32), Clip,
+// so it is truncated and cast back), comparisons and logic, Where, Cast (int64 as int32) and
+// CastLike (to its second input's dtype, whose values it does not read), Clip,
 // the activations (those we have as ops by them; LeakyRelu, HardSigmoid, HardSwish, PRelu and Gelu
 // by their formulas), Mod by its fmod, Identity, and Dropout: absent from the inference pass and
 // active in the training pass at the file's ratio (decision 4 of the model formats plan).
@@ -48,6 +49,13 @@ function cast(ctx) {
     if (dtype === undefined) {
         throw ctx.fail(`casts to ${dtypeName(code)}, which GradWeaver has no dtype for`);
     }
+    return ctx.ops.cast(ctx.tensor(0), dtype === "int64" ? "int32" : dtype);
+}
+
+// CastLike: a Cast to its second input's dtype (a constant's, or a value of the graph's).
+function castLike(ctx) {
+    const target = ctx.record(1);
+    const dtype = target.kind === "constant" ? target.dtype : target.tensor.dtype;
     return ctx.ops.cast(ctx.tensor(0), dtype === "int64" ? "int32" : dtype);
 }
 
@@ -156,6 +164,7 @@ export const ELEMENTWISE = {
     "IsInf": isInf,
     "Where": same("select"),
     "Cast": cast,
+    "CastLike": castLike,
     "Clip": clip,
     "Identity": (ctx) => [ctx.record(0)],
     "Dropout": dropout

@@ -3,8 +3,10 @@
 // beside torchvision's own on CIFAR-100's images made twice as large (64 x 64, ImageNet's
 // normalization): the predictions of 16 test images, one training step of SGD, and 15 steps of
 // fine-tuning with AdamW, in float64, float32 and bfloat16 (harness/model-test.js); and the same
-// model through PyTorch's ONNX export and gw.model.import(): its predictions, and its fine-tuning
-// from inference mode. Dropout and stochastic depth at 0, since a step that draws cannot be compared.
+// model through PyTorch's ONNX export and gw.model.import(): its predictions, and an export that
+// keeps its batch normalizations apart (optimize=False) fine-tuned from inference mode at PyTorch's
+// rate, step by step beside PyTorch's (harness/onnx.js). Dropout and stochastic depth at 0, since a
+// step that draws cannot be compared.
 
 import { fileURLToPath } from "node:url";
 import { urlOf } from "../../datasets/files.mjs";

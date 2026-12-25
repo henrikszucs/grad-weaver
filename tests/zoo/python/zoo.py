@@ -11,9 +11,14 @@ test writes a folder (spec.json, and each array as raw little-endian values, <na
 which writes into it initial.safetensors (the starting weights, float32), predictions-<run>.bin
 (the predictions, float64 values one after another), step-<run>.safetensors (each tensor's change
 in the training step, in float64), with `onnx` model.onnx (the model in inference mode, as
-PyTorch's exporter writes it) and results.json: { versions, runs: [{ name, predictions (the
-file), step: { loss, inferenceLoss (the step's batch's loss in inference mode), file }, losses,
-written, decoded }], text }.
+PyTorch's exporter writes it by default, its batch normalizations folded into the convolutions)
+and model-unfolded.onnx (exported with optimize=False, which keeps them apart), and results.json:
+{ versions, runs: [{ name, predictions (the file), step: { loss, inferenceLoss (the step's batch's
+loss in inference mode), file }, losses, fineTuning (with `onnx`, of the float64 and float32
+runs: the losses of `rounds` steps of SGD at `learningRate` on the step's batch in inference mode,
+as a model imported from ONNX trains), written, decoded }], text, onnx: { normalizations (the
+model's BatchNorm modules), folded and kept (the BatchNormalization nodes of model.onnx and of
+model-unfolded.onnx) } }.
 
 spec.json: { model ("module.function"), options (the function's), seed, inputs ("images": channels
 last, made channels first here; "images-and-steps": those and timesteps; "tokens" and "series": as
@@ -25,7 +30,7 @@ of each sample's classes, or of each step's of a sequence, or each pixel's; "cro
 that and the Dice loss of the probabilities, added; "meanSquaredError" and "huber" (delta): of
 the values y holds),
 ignoreClass (a class that counts no loss, as PyTorch's ignore_index), labelSmoothing (of the
-cross-entropy), precisions (those the test compares in: the runs of others are left out), changes (the
+cross-entropy), onnx (false, or the ONNX path's fine-tuning: { learningRate, rounds }), precisions (those the test compares in: the runs of others are left out), changes (the
 step's changes written: { keys, a regular expression of the keys, and rows, { key: the first rows
 written of that tensor } }; all by default), generate ({ x, the prompt [1, steps], and length }: a
 language model's `written`, the tokens its write() gives after the prompt; `text`, the prompt and
@@ -214,6 +219,8 @@ def compare(folder, spec, start, name, dtype, cast, device, text):
             scheduler.step()
         losses.append(loss.item())
     result = {"name": name, "predictions": predictions, "step": step, "losses": losses}
+    if spec.get("onnx") and cast is None:
+        result["fineTuning"] = fine_tuning(folder, spec, start, dtype, device)
     if spec.get("generate"):
         result["decoded"] = "decoded-" + name + ".bin"
         decoded.double().cpu().contiguous().numpy().tofile(os.path.join(folder, result["decoded"]))
@@ -221,13 +228,41 @@ def compare(folder, spec, start, name, dtype, cast, device, text):
     return result
 
 
+def fine_tuning(folder, spec, start, dtype, device):
+    """The losses of fine-tuning in inference mode, as a model imported from ONNX trains (its batch
+    normalizations' averages as they are, no dropout): SGD at the ONNX path's rate on the step's
+    batch, `rounds` times, each loss before its step."""
+    model = copy.deepcopy(start).to(device=device, dtype=dtype).eval()
+    optimizer = torch.optim.SGD(model.parameters(), lr=spec["onnx"]["learningRate"])
+    x = inputs_of(folder, spec, spec["step"]["x"], dtype, device)
+    y = classes_of(folder, spec, spec["step"]["y"]).to(device)
+    losses = []
+    for _ in range(spec["onnx"]["rounds"]):
+        optimizer.zero_grad()
+        loss = loss_of(spec, model(*x), y)
+        loss.backward()
+        optimizer.step()
+        losses.append(loss.item())
+    return losses
+
+
 def export_onnx(folder, spec, start):
     """The model in inference mode as PyTorch's current exporter writes it (dynamo, one file, the
-    batch a dimension of its own): model.onnx, for gw.model.import()."""
+    batch a dimension of its own), for gw.model.import(): model.onnx by default, which folds each
+    batch normalization into the convolution before it (the exporter's optimization), and
+    model-unfolded.onnx with optimize=False, which keeps them apart. Gives the model's BatchNorm
+    modules and each file's BatchNormalization nodes: { normalizations, folded, kept }."""
+    import onnx
+
     model = copy.deepcopy(start).eval()
     [example] = inputs_of(folder, spec, spec["predict"]["x"], torch.float32, "cpu", slice(0, 2))
     batch = torch.export.Dim("batch")
-    torch.onnx.export(model, (example,), os.path.join(folder, "model.onnx"), dynamo=True, input_names=["x"], dynamic_shapes={"x": {0: batch}}, external_data=False, verbose=False)
+    counts = {"normalizations": sum(isinstance(module, torch.nn.modules.batchnorm._BatchNorm) for module in model.modules())}
+    for file, optimize, count in (("model.onnx", True, "folded"), ("model-unfolded.onnx", False, "kept")):
+        path = os.path.join(folder, file)
+        torch.onnx.export(model, (example,), path, dynamo=True, optimize=optimize, input_names=["x"], dynamic_shapes={"x": {0: batch}}, external_data=False, verbose=False)
+        counts[count] = sum(node.op_type == "BatchNormalization" for node in onnx.load(path).graph.node)
+    return counts
 
 
 def main(folder):
@@ -247,15 +282,14 @@ def main(folder):
     torch.manual_seed(spec["seed"])
     start = getattr(importlib.import_module(module), function)(spec["options"])
     save_file({key: value.contiguous() for key, value in start.state_dict().items()}, os.path.join(folder, "initial.safetensors"))
-    if spec.get("onnx"):
-        export_onnx(folder, spec, start)
+    exported = export_onnx(folder, spec, start) if spec.get("onnx") else None
     # The reference runs first: the others' scores along a text are along its.
     runs = []
     for run in runs_here(spec["precisions"]):
         runs.append(compare(folder, spec, start, *run, runs[0].get("text") if runs else None))
     versions = {"torch": torch.__version__, "cuda": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None}
     with open(os.path.join(folder, "results.json"), "w", encoding="utf-8") as file:
-        json.dump({"versions": versions, "runs": runs, "text": runs[0].get("text")}, file)
+        json.dump({"versions": versions, "runs": runs, "text": runs[0].get("text"), "onnx": exported}, file)
 
 
 if __name__ == "__main__":

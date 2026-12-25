@@ -3,11 +3,13 @@
 // beside torchvision's own on CIFAR-100's images made twice as large (64 x 64, ImageNet's
 // normalization): the predictions of 16 test images, one training step of SGD, and 30 steps of
 // fine-tuning with SGD and momentum, in float64, float32 and bfloat16 (harness/model-test.js);
-// and the same model through PyTorch's ONNX export and gw.model.import(): its predictions, and its
-// fine-tuning from inference mode. Dropout at 0, since a step that draws cannot be compared. The
-// training images start at CIFAR-100's 1000th: on its first, a pre-activation within rounding of a
-// decision (a ReLU's, the head's) decided it otherwise on "webgpu" in float32, and on every GPU in
-// bfloat16, than in float64 (the zoo's plan, step 7: near-ties).
+// and the same model through PyTorch's ONNX export and gw.model.import(): its predictions, and an
+// export that keeps its batch normalizations apart (optimize=False) fine-tuned from inference mode
+// at PyTorch's rate, step by step beside PyTorch's (harness/onnx.js). Dropout at 0, since a step
+// that draws cannot be compared. The training images start at CIFAR-100's 1000th: on its first, a
+// pre-activation within rounding of a decision (a ReLU's, the head's) decided it otherwise on
+// "webgpu" in float32, and on every GPU in bfloat16, than in float64 (the zoo's plan, step 7:
+// near-ties).
 
 import { fileURLToPath } from "node:url";
 import { urlOf } from "../../datasets/files.mjs";

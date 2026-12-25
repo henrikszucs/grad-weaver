@@ -71,9 +71,18 @@ const scores = await model.predict(new gw.data.Tensor(new Float32Array(3 * 224 *
 });
 await model.fit(dataset, { "epochs": 3 });</code></pre>
 <p>
-    PyTorch's exporter writes a model in evaluation mode: it leaves dropout out, and often folds
-    batch normalization into the convolution before it. A fine-tuned import of such a file has
-    neither. The weights keep the names of the initializers, a "/" before the last part
+    PyTorch's exporter writes a model in evaluation mode: it leaves dropout out, and by default
+    folds each batch normalization into the convolution before it. A fine-tuned import of such a
+    file trains the folded weights, each convolution scaled by its normalization: another
+    parametrization than PyTorch's, on which a learning rate that suits the PyTorch model can
+    diverge (EfficientNet-B0's at 0.01 does, where PyTorch's trains). To fine-tune, export with
+    <code>optimize=False</code>, which keeps the normalizations apart: the import trains their
+    scales and shifts and keeps their running averages, as PyTorch fine-tunes a model in
+    evaluation mode, at the same learning rates.
+</p>
+<pre><code class="language-python">torch.onnx.export(model.eval(), (example,), "model.onnx", dynamo=True, optimize=False)</code></pre>
+<p>
+    The weights keep the names of the initializers, a "/" before the last part
     (<code>layer1.0.conv1.weight</code> is <code>layer1.0.conv1/weight</code>), so that
     <code>getWeights()</code> finds them.
 </p>
@@ -90,9 +99,10 @@ await model.fit(dataset, { "epochs": 3 });</code></pre>
     table of weights per axis), files of a fixed batch. An older one is refused, with its opset named;
     <code>onnx.version_converter</code> brings it to 11. Constants and shape computations
     (<code>Shape</code>, <code>Gather</code>, <code>Concat</code> feeding a <code>Reshape</code>)
-    are worked out when the file is imported. An op the import does not read, or one of another
-    domain (<code>com.microsoft</code>'s, which ONNX Runtime's optimized files hold), is refused,
-    and the error lists every such op of the file with its node.
+    are worked out when the file is imported, and nodes that no output reads are not read (a file
+    exported with <code>optimize=False</code> has some). An op the import does not read, or one of
+    another domain (<code>com.microsoft</code>'s, which ONNX Runtime's optimized files hold), is
+    refused, and the error lists every such op of the file with its node.
 </p>
 
 <h2 class="h6" id="large">External data</h2>
@@ -134,9 +144,11 @@ const model = await gw.model.import(await openAsBlob("model.onnx"), { "files": (
 <pre><code class="language-js">const model = await gw.model.import(await readFile("model.onnx"));
 await model.importWeights(await readFile("finetuned.pt"), { "layout": "source" });</code></pre>
 <p>
-    PyTorch's exporters fold each BatchNorm into the convolution before it. The TorchScript
-    exporter (<code>dynamo=False</code>) names the folded weights after its nodes
+    PyTorch's exporters fold each BatchNorm into the convolution before it by default. The
+    TorchScript exporter (<code>dynamo=False</code>) names the folded weights after its nodes
     (<code>onnx::Conv_63</code>), which a state dict lacks; the current one keeps the
-    convolution's name, but the values are folded ones, which a state dict does not hold. Weights
-    of such a model come in from the same exporter's files.
+    convolution's name, but the values are folded ones, which a state dict does not hold (and
+    whose normalizations' keys no weight takes, which <code>strict</code> names). Weights of such
+    a model come in from the same exporter's files. A file exported with
+    <code>optimize=False</code> keeps the state dict's names and values: a state dict comes in.
 </p>

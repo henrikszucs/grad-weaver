@@ -88,15 +88,15 @@ function modelInputs(model, initializers, shapes, notes) {
 }
 
 // The file's outputs the model gives: all of them, or those `names` list, in that order; and the
-// nodes they need, in the file's order (the others are not read: a head the caller leaves out).
-function chosenOutputs(graph, names) {
-    if (names === undefined) {
-        return { "outputs": graph.outputs, "nodes": graph.nodes };
-    }
+// nodes they need, in the file's order (the others are not read: a head the caller leaves out, or
+// what nothing reads, as a file the exporter did not optimize has: PyTorch's batch normalization's
+// statistics of the batch, with optimize=False).
+function chosenOutputs(graph, chosen) {
     const known = new Map(graph.outputs.map((output) => [output.name, output]));
-    if (!Array.isArray(names) || names.length === 0 || names.some((name) => !known.has(name)) || new Set(names).size !== names.length) {
+    if (chosen !== undefined && (!Array.isArray(chosen) || chosen.length === 0 || chosen.some((name) => !known.has(name)) || new Set(chosen).size !== chosen.length)) {
         throw new TypeError(`model.import(): "outputs" lists outputs of the ONNX file by name, each once, and the file has ${[...known.keys()].map((name) => `"${name}"`).join(", ")}.`);
     }
+    const names = chosen ?? [...known.keys()];
     const needed = new Set(names);
     const nodes = graph.nodes.toReversed().filter((node) => node.outputs.some((name) => needed.has(name)) && node.inputs.every((name) => needed.add(name)));
     return { "outputs": names.map((name) => known.get(name)), "nodes": nodes.reverse() };

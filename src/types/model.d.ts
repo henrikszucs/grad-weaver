@@ -487,8 +487,9 @@ export namespace model {
          * "source": for a model imported from an ONNX file, each weight at the name of the
          * initializer it came from, laid out again as the import laid it out: later weights of
          * the same tool's export, or a `.pt` state dict of the module it was exported from (but
-         * where the exporter folded BatchNorm into a convolution: those weights hold the folded
-         * values, which a state dict does not).
+         * where the exporter folded BatchNorm into a convolution, as PyTorch's does by default:
+         * those weights hold the folded values, which a state dict does not; `optimize=False`
+         * keeps them apart).
          * "keras": of Keras 3's weights (a .keras file's, or a .weights.h5), the only layout they are
          * read in: each layer takes the weights of the Keras layer of its name (a layer whose weights
          * are in its parts, a recurrent layer's cell or attention's projections, of the group Keras

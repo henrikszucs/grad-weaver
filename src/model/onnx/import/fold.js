@@ -156,8 +156,9 @@ export function foldOp(op, inputs, attr) {
         }
         case "Size":
             return x.shape.some(isBatch) ? undefined : constantOf([sizeOf(x.shape)], [], "int64");
-        case "Cast": {
-            const dtype = DTYPES.get(attr("to"));
+        case "Cast":
+        case "CastLike": {
+            const dtype = op === "Cast" ? DTYPES.get(attr("to")) : y.dtype;
             if (dtype === undefined) {
                 return undefined;
             }
