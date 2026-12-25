@@ -7,14 +7,35 @@ import { after, test } from "node:test";
 import { DATASETS, isDownloaded, load } from "../../datasets/index.mjs";
 import gw from "../../src/index.js";
 
-const skipUnless = async (...names) => {
-    for (const name of names) {
-        if (!(await isDownloaded(name))) {
-            return `the dataset "${name}" is not downloaded (npm run dependency -- ${name})`;
-        }
+// What the tests need is found before any of them is registered: the runner ends a file's process
+// once the tests it knows of have run (--test-force-exit, tests/runner/plan.js), so a test
+// registered after an await at the top level that outlasts them is dropped without a word (under
+// npm run test:all on Node 26, 2026-12-25, the 27 after the fifth were, while the check of the
+// sixth dataset's files waited).
+const downloaded = new Set();
+for (const name of Object.keys(DATASETS)) {
+    if (await isDownloaded(name)) {
+        downloaded.add(name);
     }
-    return false;
+}
+
+const skipUnless = (...names) => {
+    const missing = names.find((name) => !downloaded.has(name));
+    return missing === undefined ? false : `the dataset "${missing}" is not downloaded (npm run dependency -- ${missing})`;
 };
+
+// The GPU backends that train here: "webgpu", and "vulkan" and "cuda" (Node 26.9 or later), where
+// this runtime has them; a resource of each, removed after the tests.
+const GPU_BACKENDS = [];
+for (const backend of ["webgpu", "vulkan", "cuda"]) {
+    if (await gw.backend.isAvailable(backend)) {
+        GPU_BACKENDS.push(backend);
+    }
+}
+const gpus = await Promise.all(GPU_BACKENDS.map((backend) => gw.backend.addResource({ "id": `datasets-${backend}`, backend })));
+after(async () => {
+    await Promise.all(gpus.map((gpu) => gw.backend.removeResource(gpu)));
+});
 
 // --- The datasets -----------------------------------------------------------------------------
 
@@ -165,7 +186,7 @@ const EXPECTED = {
 };
 
 for (const name of Object.keys(DATASETS)) {
-    test(`the dataset "${name}" loads as its publishers describe it`, { "skip": await skipUnless(name) }, async () => {
+    test(`the dataset "${name}" loads as its publishers describe it`, { "skip": skipUnless(name) }, async () => {
         const data = await load(name, { "download": false });
         EXPECTED[name](data);
         if (data.train) {
@@ -223,7 +244,7 @@ async function trainClassifier({ train, test: testSamples, features, classes, hi
     }
 }
 
-test("a network learns Iris on the CPU", { "skip": await skipUnless("iris") }, async () => {
+test("a network learns Iris on the CPU", { "skip": skipUnless("iris") }, async () => {
     const { rows } = await load("iris", { "download": false });
     const species = [...new Set(rows.map((row) => row.species))];
     const samples = rows.map((row) => ({ "x": [row.sepal_length, row.sepal_width, row.petal_length, row.petal_width], "label": species.indexOf(row.species) }));
@@ -241,7 +262,7 @@ test("a network learns Iris on the CPU", { "skip": await skipUnless("iris") }, a
     assert.ok(accuracy >= 0.9, `accuracy ${accuracy}`);
 });
 
-test("a network learns the 8 x 8 digits on the CPU", { "skip": await skipUnless("digits") }, async () => {
+test("a network learns the 8 x 8 digits on the CPU", { "skip": skipUnless("digits") }, async () => {
     const digits = await load("digits", { "download": false });
     const samples = (part) => Array.from({ "length": part.count }, (_, index) => ({
         "x": Array.from(part.images.subarray(index * 64, (index + 1) * 64), (value) => value / 16),
@@ -258,21 +279,6 @@ test("a network learns the 8 x 8 digits on the CPU", { "skip": await skipUnless(
         "learningRate": 0.005
     });
     assert.ok(accuracy >= 0.9, `accuracy ${accuracy}`);
-});
-
-// The GPU backends that train here: "webgpu", and "vulkan" and "cuda" (Node 26.9 or later), where
-// this runtime has them.
-const GPU_BACKENDS = [];
-for (const backend of ["webgpu", "vulkan", "cuda"]) {
-    if (await gw.backend.isAvailable(backend)) {
-        GPU_BACKENDS.push(backend);
-    }
-}
-
-// A resource of each, removed after the tests.
-const gpus = await Promise.all(GPU_BACKENDS.map((backend) => gw.backend.addResource({ "id": `datasets-${backend}`, backend })));
-after(async () => {
-    await Promise.all(gpus.map((gpu) => gw.backend.removeResource(gpu)));
 });
 
 // MNIST on part of the data: 6,000 training images for one epoch, 2,000 test images. That
@@ -296,7 +302,7 @@ async function trainMnist(resources) {
     });
 }
 
-test("a network learns MNIST on the CPU and, where there is one, on each GPU backend, with the same accuracy", { "skip": await skipUnless("mnist") }, async () => {
+test("a network learns MNIST on the CPU and, where there is one, on each GPU backend, with the same accuracy", { "skip": skipUnless("mnist") }, async () => {
     const cpu = await trainMnist(undefined);
     assert.ok(cpu >= 0.8, `accuracy on the CPU ${cpu}`);
     for (const [k, gpu] of gpus.entries()) {
@@ -349,7 +355,7 @@ async function trainShakespeare(resources) {
     return losses[0];
 }
 
-test("a Transformer block learns Tiny Shakespeare on the CPU and, where there is one, on each GPU backend, alike", { "skip": await skipUnless("tiny-shakespeare") }, async () => {
+test("a Transformer block learns Tiny Shakespeare on the CPU and, where there is one, on each GPU backend, alike", { "skip": skipUnless("tiny-shakespeare") }, async () => {
     const cpu = await trainShakespeare(undefined);
     assert.ok(cpu < 3.1, `loss on the CPU ${cpu}`);
     // Resources of their own: this test can start after the ones the other tests share are removed.

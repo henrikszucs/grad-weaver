@@ -12,7 +12,10 @@ import { downloadedTokenizers, idsOf, tokenizerFilesMissing } from "../helpers/t
 import { TEXTS } from "../helpers/tokenizer-texts.js";
 import { BERT, CLIP, GPT2 } from "../unit/model/tokenizer-fixtures.js";
 
+// Both found before the tests are registered: one registered after an await at the top level that
+// outlasts the tests before it is dropped (datasets.test.js says why).
 const skip = await tokenizerFilesMissing();
+const noText = skip || (await isDownloaded("tiny-shakespeare") ? false : "the dataset \"tiny-shakespeare\" is not downloaded (npm run dependency -- tiny-shakespeare)");
 const EXPECTED = { "gpt2": GPT2, "clip": CLIP, "bert": BERT };
 
 test("the whole vocabularies give the stored ids, from their files and from their tokenizer.json", { skip }, async () => {
@@ -25,8 +28,6 @@ test("the whole vocabularies give the stored ids, from their files and from thei
         }
     }
 });
-
-const noText = skip || (await isDownloaded("tiny-shakespeare") ? false : "the dataset \"tiny-shakespeare\" is not downloaded (npm run dependency -- tiny-shakespeare)");
 
 test("GPT-2's tokenizer encodes a megabyte of plays and decodes it back", { "skip": noText }, async () => {
     const { text } = await load("tiny-shakespeare", { "download": false });
