@@ -2,13 +2,16 @@
 // outcome in `window.outcome` (a Promise) for tests/browser/browser-webgpu.test.js:
 // { results: [{ name, ok, error, skipped }], f16, adapter }, or { skipped }, or { error }.
 
+import { isSoftware } from "../../../src/backend/webgpu/device/target.js";
 import { cases, openDevices } from "../../cases/webgpu/index.js";
 
 const log = (text) => {
     document.getElementById("log").textContent += `${text}\n`;
 };
 
-// The built library finds WebGPU in a browser and runs a model on it.
+// The built library finds WebGPU in a browser and runs a model on it. "auto" takes it on a GPU, and
+// passes over it on an adapter that runs on the CPU (SwiftShader), where the model runs on
+// "webgpu" asked for by name.
 async function bundleCase() {
     if (!(await fetch("/dist/gradweaver.mjs", { "method": "HEAD" })).ok) {
         return { "skipped": "dist/ is not built (npm run build)" };
@@ -17,10 +20,16 @@ async function bundleCase() {
     if (!(await gw.backend.isAvailable("webgpu"))) {
         throw new Error("The bundle does not find WebGPU.");
     }
-    const resource = await gw.backend.addResource({ "backend": "auto" });
-    const backend = gw.backend.listResources().find((info) => info.id === resource).backend;
-    if (backend !== "webgpu") {
-        throw new Error(`"auto" picked ${backend}.`);
+    const software = isSoftware((await navigator.gpu.requestAdapter())?.info);
+    const picked = await gw.backend.addResource({ "backend": "auto" });
+    const backend = gw.backend.listResources().find((info) => info.id === picked).backend;
+    if ((backend === "webgpu") === software) {
+        throw new Error(`"auto" picked ${backend} on ${software ? "a software adapter" : "a GPU"}.`);
+    }
+    let resource = picked;
+    if (software) {
+        await gw.backend.removeResource(picked);
+        resource = await gw.backend.addResource({ "backend": "webgpu" });
     }
     const input = new gw.layers.Input({ "shape": [3] });
     const model = await gw.model.create({

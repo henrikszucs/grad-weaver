@@ -34,11 +34,15 @@ function activation(name, calculate, attrs = {}) {
 // log(1 + exp(x)), as max(x, 0) + log1p(exp(-|x|)): exp() cannot overflow.
 const softplus = (ops, x) => ops.add(ops.maximum(x, 0), ops.log1p(ops.exp(ops.neg(ops.abs(x)))));
 // x where it is above 0, alpha (exp(x) - 1) elsewhere (NaN stays NaN). The exponential is taken
-// of 0 where x is above 0: its value is not used there, and its gradient, 0 times exp(x), would be
-// NaN where exp(x) overflows.
+// of x - x where x is above 0, 0 for a finite x: its value is not used there, and its gradient,
+// 0 times exp(x), would be NaN where exp(x) overflows (at Infinity it still is: x - x is NaN).
+// A difference, not select(positive, 0, x): WebGL's compilers make that select of a comparison
+// into min(x, 0) or a mask of x's bits, which take NaN for 0 (ANGLE's Direct3D 11, as with relu's
+// select in webgl.md), and "webgl2" promises NaN; x minus either keeps it.
 function elu(ops, x, alpha) {
     const positive = ops.greater(x, 0);
-    return ops.select(positive, x, ops.mul(ops.expm1(ops.select(positive, 0, x)), alpha));
+    const negative = ops.sub(x, ops.select(positive, x, 0));
+    return ops.select(positive, x, ops.mul(ops.expm1(negative), alpha));
 }
 // relu6(x + 3) / 6: 0 up to -3, 1 from 3, a line between (Keras 3's, PyTorch's hardsigmoid).
 const hardSigmoid = (ops, x) => ops.div(ops.minimum(ops.maximum(ops.add(x, 3), 0), 6), 6);

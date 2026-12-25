@@ -21,7 +21,7 @@ await gw.backend.removeResource(id);</code></pre>
 <ol>
 <li><code>"cuda"</code>, in Node.js 26.9 or later, Deno (with <code>--allow-ffi</code>) and Bun on Windows and Linux, on an NVIDIA GPU (Maxwell or newer) with NVIDIA's driver of CUDA 13, where it was measured faster than WebGPU.</li>
 <li><code>"vulkan"</code>, in Node.js 26.9 or later, Deno (with <code>--allow-ffi</code>) and Bun, on an NVIDIA GPU, where it was measured faster than WebGPU.</li>
-<li><code>"webgpu"</code>, where WebGPU is.</li>
+<li><code>"webgpu"</code>, where WebGPU runs on a GPU: it passes over an adapter that runs on the CPU (SwiftShader, lavapipe), where <code>"wasm"</code> is faster. Named, it still runs.</li>
 <li><code>"webgl2"</code> or <code>"webgl"</code>, in a browser with only WebGL on a GPU (<a href="#/docs/backends/webgl">WebGL</a>).</li>
 <li><code>"wasm"</code>, on the CPU, otherwise.</li>
 <li><code>"js"</code>, where there is no WebAssembly SIMD either.</li>

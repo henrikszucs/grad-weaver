@@ -8,6 +8,7 @@ import gw from "../../../src/index.js";
 import { alterProbes } from "../../../src/backend/gpu/probe.js";
 import webgpu from "../../../src/backend/webgpu/index.js";
 import { findGPU } from "../../../src/backend/webgpu/adapters.js";
+import { isSoftware } from "../../../src/backend/webgpu/device/target.js";
 import { caseList, check, rejects, toHalf } from "./checks.js";
 
 export const { cases, add } = caseList();
@@ -48,6 +49,11 @@ add("a device that calculates at half precision is refused, with what it got wro
 });
 
 add("\"auto\" passes over a device that is refused, to the next backend", async () => {
+    // On an adapter that runs on the CPU (SwiftShader, a fallback adapter) "auto" passes over
+    // "webgpu" before any probe, as over WebGL's software renderers: no refusal to see there.
+    if (isSoftware((await (await findGPU()).requestAdapter())?.info)) {
+        return { "skipped": "\"auto\" passes over WebGPU on a software adapter before probing it" };
+    }
     let id = null;
     const probed = await whileHalved(async () => {
         id = await gw.backend.addResource({ "backend": "auto" });

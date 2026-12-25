@@ -11,6 +11,7 @@ import cuda from "../../../src/backend/cuda/index.js";
 import vulkan from "../../../src/backend/vulkan/index.js";
 import wasm from "../../../src/backend/wasm/index.js";
 import { WasmMemory } from "../../../src/backend/wasm/memory.js";
+import webgpu from "../../../src/backend/webgpu/index.js";
 import { BATCH } from "../../../src/core/graph/batch.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";
 import { run } from "../../../src/core/runtime/interpreter.js";
@@ -210,10 +211,11 @@ test("the backend is offered by name, with threads, and picked by \"auto\" where
     for (const threads of [0, 1.5, "2"]) {
         await assert.rejects(gw.backend.addResource({ "backend": "wasm", "options": { threads } }), /"threads" option of the "wasm" backend must be a whole number of at least 1/);
     }
-    // "wasm" where "auto" finds no GPU: neither CUDA or Vulkan on a GPU they take, nor WebGPU.
+    // "wasm" where "auto" finds no GPU: neither CUDA or Vulkan on a GPU they take, nor WebGPU on
+    // a GPU (it passes over an adapter that runs on the CPU, lavapipe or SwiftShader).
     const chosen = await gw.backend.addResource({ "backend": "auto" });
     const native = await cuda.isAvailable({ "auto": true }) ? "cuda" : (await vulkan.isAvailable({ "auto": true }) ? "vulkan" : null);
-    const gpu = native ?? (await gw.backend.isAvailable("webgpu") ? "webgpu" : null);
+    const gpu = native ?? (await webgpu.isAvailable({ "auto": true }) ? "webgpu" : null);
     assert.equal(gw.backend.listResources().find((info) => info.id === chosen).backend, gpu ?? "wasm");
     await gw.backend.removeResource(chosen);
 });
