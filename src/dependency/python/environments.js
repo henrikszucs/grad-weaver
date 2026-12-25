@@ -116,11 +116,10 @@ export function pipSteps(framework, state, gpu, os = process.platform) {
     if (framework === "pytorch") {
         const index = os === "darwin" ? [] : ["--index-url", TORCH_INDEX[gpu ? "gpu" : "cpu"]];
         const replace = has("torch") && gpu !== null && !state.cuda;
-        if (replace) {
-            steps.push(["uninstall", "--yes", "torch", ...(has("torchvision") ? ["torchvision"] : [])]);
-        }
         if (!has("torch") || replace) {
-            steps.push(["install", ...index, "torch", "torchvision"]);
+            // A CPU build is replaced in one step, which removes it only once the CUDA build is
+            // downloaded: a download that fails leaves the environment as it was.
+            steps.push(["install", ...(replace ? ["--force-reinstall"] : []), ...index, "torch", "torchvision"]);
         } else if (!has("torchvision")) {
             // torchvision is built for one torch: the one there is named, or pip would replace it.
             steps.push(["install", ...index, "torchvision", `torch==${state.found.torch.split(" ")[1]}`]);

@@ -11,6 +11,8 @@
 // Nothing that must be repeatable is derived from it; see the seed names in model/build/layers.js.
 
 const counters = new Map();
+// The names given by hand that look like generated ones ("dense_1"), which no generated name takes.
+const given = new Set();
 
 /**
  * The scope of nodes the model emits for its own parts: a loss's ("loss:<name>"), a metric's
@@ -36,9 +38,28 @@ export function typeNameOf(instance) {
     return name.charAt(0).toLowerCase() + name.slice(1);
 }
 
-// The next unused name of a type: "dense_1", "dense_2", ... in creation order.
-export function nextName(type) {
-    const count = (counters.get(type) ?? 0) + 1;
+// The next unused name of a type: "dense_1", "dense_2", ... in creation order, but those that
+// nameOr() was given before.
+function nextName(type) {
+    let count = counters.get(type) ?? 0;
+    do {
+        count++;
+    } while (given.has(`${type}_${count}`));
     counters.set(type, count);
     return `${type}_${count}`;
+}
+
+/**
+ * The name of a new object of a type: the one given, or the type's next. A given name of a
+ * generated one's form is kept from the generated ones that follow: a model ported from Keras names
+ * its second Dense "dense_1", which the first Dense without a name would be too.
+ */
+export function nameOr(name, type) {
+    if (name === undefined) {
+        return nextName(type);
+    }
+    if (typeof name === "string" && /_\d+$/.test(name)) {
+        given.add(name);
+    }
+    return name;
 }

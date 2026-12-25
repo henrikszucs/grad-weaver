@@ -19,7 +19,7 @@ export const VENVS = path.resolve(import.meta.dirname, "..", "..", "..", ".venvs
 export const venvPython = (framework) => path.join(VENVS, framework, process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
 
 /** The Pythons of the system that are tried after a framework's environment. */
-export const SYSTEM_PYTHONS = process.platform === "win32" ? ["python"] : ["python3", "python"];
+const SYSTEM_PYTHONS = process.platform === "win32" ? ["python"] : ["python3", "python"];
 
 /**
  * The first Python that imports every one of `modules`, looking first in the environment of

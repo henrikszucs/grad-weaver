@@ -116,18 +116,15 @@ export class Sides {
      * device does not store its values: placement (placement.js) puts work on the host where the
      * device cannot do it, or where it is small and the host has a kernel of its own, so an op of
      * values the device holds needs no kernel on the host (max pooling's are the GPUs' alone). An
-     * op with a kernel forced by name is kept.
+     * op with a kernel forced by name is kept, where its inputs are of dtypes its kernels take.
      * - description: { op, attrs, inputs: [{ shape, dtype }], output: { shape, dtype } }
      */
     keepsComposite(description) {
         const { op, inputs, output } = description;
-        if (Object.hasOwn(this.#overrides, op)) {
-            return true;
-        }
         const { kernelInputs } = getOp(op);
         const takes = kernelInputs ? kernelInputs(inputs.map((input) => input.dtype), output.dtype, inputs.map((input) => input.shape)) : inputs.every((input) => input.dtype === output.dtype);
-        if (!takes) {
-            return false;
+        if (!takes || Object.hasOwn(this.#overrides, op)) {
+            return takes;
         }
         // The op as a program of one instruction, for an emitter to look at.
         const values = [...inputs, output];

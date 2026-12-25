@@ -476,3 +476,32 @@ test("a decomposition that returns no value, and a -1 for a value of two batch d
     const both = ops.add(ops.input("a", [BATCH, 1, 1]), ops.input("b", [1, BATCH, 4]));
     assert.throws(() => ops.reshape(both, [-1, 4]), /Cannot reshape \[batch, batch, 4\] to \[-1, 4\]: the batch dimension must stay, as one dimension/);
 });
+
+// Fixed gaps: bfloat16 under its layout name was a dtype beside it, which the rules that name
+// bfloat16 (a plain number next to it, a precision plan's products) passed over; a default name
+// could be one given by hand before it; and a typed array given as an op's attribute stayed the
+// caller's, and one of no number type was refused only when the graph was saved.
+test("bfloat16's layout name is bfloat16, a generated name passes over a given one, and an op's typed array is copied and checked when the node is built", () => {
+    const layout = new gw.dtypes.Float({ "exponentBits": 8, "mantissaBits": 7, "infinity": true });
+    assert.equal(layout.name, "bfloat16");
+    assert.equal(getDType("float16_e8m7_ieee"), getDType("bfloat16"));
+    const { ops } = newGraph();
+    assert.equal(ops.mul(ops.input("b", [2], "float16_e8m7_ieee"), 0.25).dtype, "bfloat16");
+
+    class EdgeNamed extends gw.layers.Layer {
+        static typeName = "edgeNamed";
+    }
+    const names = [new EdgeNamed({ "name": "edgeNamed_1" }), new EdgeNamed(), new EdgeNamed({ "name": "edgeNamed_3" }), new EdgeNamed()].map((layer) => layer.name);
+    assert.deepEqual(names, ["edgeNamed_1", "edgeNamed_2", "edgeNamed_3", "edgeNamed_4"]);
+
+    gw.ops.define({ "name": "edgeTabled", "inputs": ["x"], "attrs": { "table": { "type": "values" } }, "args": ["table"], "shape": ([x]) => x, "dtype": ([x]) => x, "reference": ([x], attrs, output) => output.data.fill(attrs.table[0]) });
+    const table = new Float32Array([1, 2]);
+    const built = newGraph();
+    const tabled = built.ops.edgeTabled(built.ops.input("x", [2]), table);
+    table[0] = 9;
+    assert.deepEqual(Array.from(tabled.node.attrs.table), [1, 2]);
+    const bytes = built.ops.edgeTabled(built.ops.input("y", [2]), Buffer.from([3, 4])).node.attrs.table;
+    assert.equal(bytes.constructor, Uint8Array);
+    assert.deepEqual(Array.from(deserializeGraph(JSON.parse(JSON.stringify(serializeGraph(built.graph)))).nodes.at(-1).attrs.table), [3, 4]);
+    assert.throws(() => built.ops.edgeTabled(built.ops.input("z", [2]), new BigInt64Array([1n])), /attribute "table" must be a typed array of numbers, not a BigInt64Array/);
+});

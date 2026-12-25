@@ -32,7 +32,9 @@ export default {
     "interfaceVersion": 1,
     // With an `api` of its own among a resource's `options`, what WebGPU finds by default says
     // nothing: createDevice() looks there, and says what is missing.
-    async isAvailable({ options } = {}) {
+    // "auto" passes over an adapter that runs on the CPU, where "wasm" is faster, as it does over
+    // WebGL's software renderers; asked by name, it runs.
+    async isAvailable({ options, auto = false } = {}) {
         if (options?.api !== undefined) {
             return true;
         }
@@ -41,7 +43,8 @@ export default {
             return false;
         }
         try {
-            return (await gpu.requestAdapter()) !== null;
+            const adapter = await gpu.requestAdapter();
+            return adapter !== null && !(auto && isSoftware(adapter.info));
         } catch {
             return false;
         }

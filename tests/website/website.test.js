@@ -10,7 +10,7 @@ import { request as httpsRequest } from "node:https";
 import { tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { test } from "node:test";
-import { CERTIFICATE_NAME, createWebsiteServer, fileOf, selfSignedCertificate, thumbprint, trustCommand, websiteHandler } from "../../src/website/index.js";
+import { CERTIFICATE_NAME, createWebsiteServer, fileOf, namesEvery, selfSignedCertificate, thumbprint, trustCommand, websiteHandler } from "../../src/website/index.js";
 
 const ROOT = resolve(import.meta.dirname, "..", "..");
 const SITE = join(ROOT, "docs", "website");
@@ -373,4 +373,17 @@ test("the handler answers an address that is none with 400, and serves no hidden
     } finally {
         rmSync(root, { "recursive": true, "force": true });
     }
+});
+
+// Fixed bugs: a host name of letters beyond ASCII was written into the certificate as its bytes in
+// Latin-1, a name the certificate then never answered to, so that the server made a new one at
+// every start; and an IPv6 address that ends as an IPv4 one was read by its hex groups alone.
+test("the certificate names a host of letters beyond ASCII and an IPv6 address that ends as an IPv4 one", () => {
+    const hosts = ["localhost", "büro-pc", "::ffff:127.0.0.1", "::1"];
+    const { cert } = selfSignedCertificate({ hosts });
+    const x509 = new X509Certificate(cert);
+    assert.match(x509.subjectAltName, /DNS:xn--bro-pc-3ya/);
+    assert.match(x509.subjectAltName, /IP Address:0:0:0:0:0:FFFF:7F00:1/);
+    assert.equal(namesEvery(cert, hosts), true);
+    assert.equal(namesEvery(cert, [...hosts, "other-pc"]), false);
 });

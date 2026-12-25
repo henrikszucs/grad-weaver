@@ -26,7 +26,7 @@ export function parseOsRelease(text) {
 }
 
 /** Which WSL a Linux is (1 or 2), or null where it is not one. */
-export function wslVersion({ release = "", env = {}, wslInterop = false }) {
+function wslVersion({ release = "", env = {}, wslInterop = false }) {
     if (!/microsoft/i.test(release) && !env.WSL_DISTRO_NAME && !env.WSL_INTEROP && !wslInterop) {
         return null;
     }
@@ -36,7 +36,7 @@ export function wslVersion({ release = "", env = {}, wslInterop = false }) {
 }
 
 /** The package manager of a Linux distribution, by its os-release fields, else by the commands there. */
-export function linuxManager(fields, commands = []) {
+function linuxManager(fields, commands = []) {
     const ids = [fields.ID, ...(fields.ID_LIKE ?? "").split(/\s+/)].filter(Boolean).map((id) => id.toLowerCase());
     for (const id of ids) {
         const found = Object.keys(MANAGERS).find((manager) => MANAGERS[manager].ids.includes(id) || (manager === "zypper" && id.startsWith("opensuse")));

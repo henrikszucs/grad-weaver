@@ -26,9 +26,10 @@ defineDType({ "name": "bool", "kind": "bool", "bits": 8, "array": Uint8Array });
 // --- Packed dtypes ----------------------------------------------------------------------------
 
 // The industry formats have short names of their own. They are also reachable by layout:
-// fp4_e2m1 is float4_e2m1, fp8_e4m3 is float8_e4m3_nan, fp8_e5m2 is float8_e5m2_ieee and
-// bfloat16 is float16_e8m7_ieee. Both names stay valid and a tensor keeps the one it was
-// given; sameDType() and promote() know that they are one layout.
+// fp4_e2m1 is float4_e2m1, fp8_e4m3 is float8_e4m3_nan and fp8_e5m2 is float8_e5m2_ieee. Both
+// names stay valid and a tensor keeps the one it was given; sameDType() and promote() know that
+// they are one layout. bfloat16's layout name, float16_e8m7_ieee, is bfloat16 itself (registry.js),
+// as the native floats' are: rules that name bfloat16 hold for it.
 
 // 4-bit float of the OCP Microscaling (MX) formats: +-{0, 0.5, 1, 1.5, 2, 3, 4, 6}.
 defineDType({ "name": "fp4_e2m1", "format": { "exponentBits": 2, "mantissaBits": 1 } });

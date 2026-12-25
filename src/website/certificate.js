@@ -4,8 +4,9 @@
 // The DER is written here by hand: node:crypto signs and parses certificates, but does not make
 // them.
 
-import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes, sign, X509Certificate } from "node:crypto";
 import { isIP } from "node:net";
+import { domainToASCII } from "node:url";
 
 // DER: a tag, the length of the contents (short form below 128, else the bytes of the length
 // after 0x80 + their count), and the contents.
@@ -66,11 +67,23 @@ function alternativeName(host) {
     if (version === 6) {
         return der(0x87, ipv6Bytes(host));
     }
-    return der(0x82, Buffer.from(host, "ascii"));
+    return der(0x82, Buffer.from(asciiHost(host), "ascii"));
 }
 
-// The 16 bytes of an IPv6 address, "::" expanded to the zeros it stands for.
-function ipv6Bytes(host) {
+// A host name as a certificate holds it: in ASCII, a name of other letters as its A-label
+// ("büro-pc": "xn--bro-pc-3ya").
+const asciiHost = (host) => domainToASCII(host) || host;
+
+/** Whether a certificate (PEM) names every one of `hosts`, names and IP addresses. */
+export function namesEvery(cert, hosts) {
+    const x509 = new X509Certificate(cert);
+    return hosts.every((host) => (isIP(host) === 0 ? x509.checkHost(asciiHost(host)) : x509.checkIP(host)) !== undefined);
+}
+
+// The 16 bytes of an IPv6 address, "::" expanded to the zeros it stands for, and an IPv4
+// address at its end ("::ffff:127.0.0.1") as the two groups it is.
+function ipv6Bytes(address) {
+    const host = address.replace(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/, (_, a, b, c, d) => `${(a * 256 + Number(b)).toString(16)}:${(c * 256 + Number(d)).toString(16)}`);
     const [head, tail = ""] = host.split("::");
     const groups = (part) => (part === "" ? [] : part.split(":").map((group) => parseInt(group, 16)));
     const left = groups(head);

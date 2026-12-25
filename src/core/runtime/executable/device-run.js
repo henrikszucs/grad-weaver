@@ -162,7 +162,9 @@ export async function runDevicePlan(plan, program, fed, variables, { device, res
                 }
             }
         }
-        const buffers = await keepResults(plan, program, device);
+        // Without a wait where nothing stays on the device: after a turn that ended early, the next
+        // run is at work, and the results are taken before it goes on.
+        const buffers = plan.kept.size === 0 ? fetches.map(() => null) : await keepResults(plan, program, device);
         const results = fetches.map((index, position) => {
             const { data, shape, dtype } = host[index];
             if (buffers[position] !== null) {
@@ -211,9 +213,6 @@ async function readInputsBack(plan, fed, values, device) {
 // host. Frees them again if the copies fail.
 async function keepResults(plan, program, device) {
     const { values, fetches } = program;
-    if (plan.kept.size === 0) {
-        return fetches.map(() => null);
-    }
     const buffers = [];
     try {
         for (const index of fetches) {

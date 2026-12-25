@@ -26,7 +26,7 @@ export function convPhasesTake(node) {
 // and a kernel of `taps`: for each remainder r, the first result of the phase (`first`), how many
 // results it has (`count`), its taps (`taps`: r, r + step, ...) and the convolution's result
 // that its first result reads with its first tap (`base`: (first + before - r) / step).
-function phasesAlong(size, step, before, taps) {
+export function phasesAlong(size, step, before, taps) {
     return Array.from({ "length": step }, (_, r) => {
         const first = (((r - before) % step) + step) % step;
         return {

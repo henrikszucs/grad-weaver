@@ -48,7 +48,7 @@ export function buildStructure(model, problems, custom = {}) {
             const { className, name, config, registeredName } = entry;
             // Own entries only: a class named "toString" is none of the caller's.
             const own = [registeredName, className].filter((key) => typeof key === "string" && Object.hasOwn(custom, key)).map((key) => custom[key])[0];
-            const table = LAYERS[className];
+            const table = Object.hasOwn(LAYERS, className) ? LAYERS[className] : undefined;
             if (own === undefined && table === undefined) {
                 problems.push(`${className} "${name}"${className === "Lambda" ? " (Python code, which is never run)" : ""}`);
                 made.set(path, null);
@@ -193,7 +193,7 @@ export function scoresFor({ outputs, connected }, needs, problems, lenient = fal
 
 // A layer inside another (Bidirectional's, TimeDistributed's), of its { class_name, config }.
 function innerLayer({ class_name: className, config }, problems) {
-    const table = LAYERS[className];
+    const table = Object.hasOwn(LAYERS, className) ? LAYERS[className] : undefined;
     if (table === undefined) {
         problems.push(`${className} "${config?.name}" (inside another layer)`);
         return null;

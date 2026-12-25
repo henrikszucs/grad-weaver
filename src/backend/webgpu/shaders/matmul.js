@@ -6,8 +6,7 @@
 
 import { sizeOf } from "../../../core/graph/shape.js";
 import { productLayout } from "../../../ops/definitions/linalg.js";
-import { transposeAxes } from "../../../ops/definitions/shape.js";
-import { stridesOf } from "../../../ops/reference/util.js";
+import { operandOf } from "../../gpu/geometry.js";
 import { offsetExpression } from "../wgsl/index.js";
 import { productShaders } from "./products.js";
 import { stored } from "./stored.js";
@@ -24,17 +23,6 @@ function rescaled(shader, node, sum, row, column) {
     value = shader.round(`${value} * ${shader.load(`input1[${at(aScale, row)}]`, aScale.dtype)}`, dtype);
     value = shader.round(`${value} * ${shader.load(`input3[${at(bScale, column)}]`, bScale.dtype)}`, dtype);
     return shader.store(value, dtype);
-}
-
-// An operand as the product reads it: its shape, and for a transpose of an input (matmulTransposed)
-// the steps in the input that each of its dimensions moves (see offsetExpression()).
-function operandOf(input, axes) {
-    if (axes === undefined || axes === null) {
-        return { "shape": input.shape, "steps": null };
-    }
-    const order = transposeAxes(axes, input.shape.length);
-    const strides = stridesOf(input.shape);
-    return { "shape": order.map((axis) => input.shape[axis]), "steps": order.map((axis) => strides[axis]) };
 }
 
 // The matrices of a matmul, dense, quantizedMatmul, matmulTransposed, dequantizedMatmul or

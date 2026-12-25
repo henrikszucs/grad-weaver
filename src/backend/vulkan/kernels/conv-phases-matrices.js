@@ -10,18 +10,8 @@
 // no dilations; the channels multiples of 8, as conv-matrices.js's.
 
 import { convolutionGeometry } from "../../gpu/geometry.js";
+import { phasesAlong } from "../../webgpu/shaders/conv-phases.js";
 import { matricesPass, tileOf } from "./matrix-template.js";
-
-// The phases along an axis of `size` results, the convolution's stride `step`, padding `before`
-// and a kernel of `taps`: for each remainder r, the first result of the phase, how many it has,
-// its taps (r, r + step, ...) and the gradient's position its first result reads with its first
-// tap, (first + before - r) / step.
-function phasesAlong(size, step, before, taps) {
-    return Array.from({ "length": step }, (_, r) => {
-        const first = (((r - before) % step) + step) % step;
-        return { r, first, "count": first < size ? Math.ceil((size - first) / step) : 0, "taps": r < taps ? Math.ceil((taps - r) / step) : 0, "base": (first + before - r) / step };
-    });
-}
 
 /** True if the phases take a conv2dTranspose node that conv-matrices.js takes: a stride above 1, no dilations. */
 export const convPhasesMatricesTake = (node) => node.op === "conv2dTranspose" && node.attrs.strides.some((step) => step > 1) && node.attrs.dilations.every((step) => step === 1);

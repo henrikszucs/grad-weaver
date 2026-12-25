@@ -32,7 +32,7 @@ import { pythonStates } from "./python/setup.js";
 import { categoryLines, categoryStates, exitCode, needsFrom, stateLines, summaryLines } from "./report.js";
 
 /** The states of one part (report.js), with `options` (args.js) on `platform`. */
-export async function checkPart(part, options, platform) {
+async function checkPart(part, options, platform) {
     switch (part) {
         case "tools": return checkTools(platform);
         case "packages": return checkPackages();

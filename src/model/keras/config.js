@@ -107,17 +107,21 @@ export function optionsOf(className, name, config, spec, problems) {
 }
 
 /** An activation by its Keras name, or undefined for one we lack. */
-export const activationOf = (value) => (typeof value === "string" ? ACTIVATIONS[value] : ACTIVATIONS[value?.config] ?? undefined);
+export function activationOf(value) {
+    // Own entries only: an activation named "constructor" is none.
+    const name = typeof value === "string" ? value : value?.config;
+    return typeof name === "string" && Object.hasOwn(ACTIVATIONS, name) ? ACTIVATIONS[name] : undefined;
+}
 
 /** An initializer of either dialect as ours; one we lack (its weights are read from the file anyway) as null. */
-export function initializerOf(value) {
+function initializerOf(value) {
     const className = typeof value === "string" ? value : value?.class_name;
     const ours = INITIALIZERS[className];
     return ours === undefined ? null : new initializers[ours]();
 }
 
 /** A regularizer of either dialect (L1, L2, L1L2), null for none, undefined for one we lack. */
-export function regularizerOf(value) {
+function regularizerOf(value) {
     if (value === null || value === undefined) {
         return null;
     }

@@ -8,7 +8,7 @@
 // cuda/device/memory.js).
 
 // Ranges start at multiples of this, for any element type and vector loads.
-export const ALIGNMENT = 256;
+const ALIGNMENT = 256;
 const aligned = (bytes) => Math.ceil(bytes / ALIGNMENT) * ALIGNMENT;
 
 export class BlockRanges {

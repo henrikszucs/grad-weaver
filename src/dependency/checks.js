@@ -15,7 +15,7 @@ import { probeBrowsers, probeCuda, probeVulkan, probeWebGpu } from "./probes.js"
 const state = (key, part, title, fields) => ({ key, part, title, "required": false, "detail": null, "commands": [], ...fields });
 
 /** The oldest Node major version the repository works with (package.json's engines). */
-export const NODE_MAJOR = 24;
+const NODE_MAJOR = 24;
 
 /** Node, npm and git. */
 export function checkTools(platform) {
@@ -31,7 +31,7 @@ export function checkTools(platform) {
 }
 
 /** The version of a package in node_modules/, or null. */
-export function packageVersion(name) {
+function packageVersion(name) {
     const file = path.join(ROOT, "node_modules", name, "package.json");
     return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).version : null;
 }

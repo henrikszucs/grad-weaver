@@ -18,7 +18,7 @@ export function roundFloat(width, value) {
 
 // An integer (number or bigint) wrapped to an integer type: a number up to 32 bits, a bigint of
 // 64 bits.
-export function wrapInteger(type, value) {
+function wrapInteger(type, value) {
     const big = BigInt(value);
     const wrapped = type.signed ? BigInt.asIntN(type.width, big) : BigInt.asUintN(type.width, big);
     return type.width === 64 ? wrapped : Number(wrapped);

@@ -126,3 +126,30 @@ test("an ONNX DequantizeLinear of an int8 weight with a scalar scale and zero po
     [x, y].forEach((tensor) => tensor.dispose());
     await model.dispose();
 });
+
+// Fixed gaps of the ONNX import: a recurrent node with `layout` 1 took its initial state's first
+// axis, the batch there, for the directions, and failed in the op builder's words; and an error of
+// the op builder for a form of a node that no entry knows left without the node's name.
+test("an ONNX RNN with layout 1 reads its initial state by sample, and a node the op builder refuses is named", async () => {
+    const { attribute, onnxFile } = await import("../../helpers/onnx-files.js");
+    const one = (name) => (graph) => graph.variable(name, [1, 1, 1], "float32", async () => Float32Array.of(1));
+    const files = await onnxFile({
+        "inputs": [{ "name": "x", "dtype": "float32", "dims": ["batch", 1, 1] }, { "name": "h", "dtype": "float32", "dims": ["batch", 1, 1] }],
+        "outputs": [{ "name": "y", "dtype": "float32", "dims": ["batch", 1, 1, 1] }],
+        "build": (graph) => graph.node("RNN", ["x", one("w")(graph), one("r")(graph), "", "", "h"], { "hidden_size": attribute.int(1), "layout": attribute.int(1) }, { "named": "y" })
+    });
+    const model = await gw.model.import(files["model.onnx"]);
+    const inputs = [new gw.data.Tensor([0.25, -0.5], [2, 1, 1]), new gw.data.Tensor([1, 2], [2, 1, 1])];
+    const [y] = [await model.predict(inputs)].flat();
+    // tanh(x + h), a sample each.
+    assert.deepEqual(Array.from(await y.data()).map((value) => Number(value.toFixed(5))), [Math.tanh(1.25), Math.tanh(1.5)].map((value) => Number(value.toFixed(5))));
+    [...inputs, y].forEach((tensor) => tensor.dispose());
+    await model.dispose();
+
+    const refused = await onnxFile({
+        "inputs": [{ "name": "x", "dtype": "float32", "dims": ["batch", 3, 4] }],
+        "outputs": [{ "name": "y", "dtype": "float32", "dims": ["batch", 5, 4] }],
+        "build": (graph) => graph.node("MatMul", [graph.variable("w", [5, 3], "float32", async () => new Float32Array(15)), "x"], {}, { "named": "y" })
+    });
+    await assert.rejects(gw.model.import(refused["model.onnx"]), /Importing ONNX: node "y" \(MatMul\) cannot be read as our ops: "matmul" multiplies batches of matrices only with the same leading dimensions/);
+});

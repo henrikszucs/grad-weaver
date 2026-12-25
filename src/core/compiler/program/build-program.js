@@ -13,6 +13,13 @@ import { ProgramBuilder } from "./program-builder.js";
 import { beforeReshape } from "./reshapes.js";
 import { simplify } from "./simplify.js";
 
+// What a device needs to know of a variable to hold it packed: whether it is trained, its master
+// dtype, and whether a node of the graph assigns it (in this step or another).
+function variableFacts(graph, name) {
+    const variable = graph.variables.get(name);
+    return variable === undefined ? {} : { "trainable": variable.trainable, "masterDType": variable.masterDType, "assigned": assignedVariables(graph).has(name) };
+}
+
 /**
  * Builds the program of a step.
  * - lower(description): true if a composite op must be lowered, because the backend has no
@@ -24,13 +31,6 @@ import { simplify } from "./simplify.js";
  *   forward pass's values are kept (the CPU: shakespeare's step took 10% longer on "js" and
  *   "wasm" recomputed, and 4% less on the GPUs). Default false.
  */
-// What a device needs to know of a variable to hold it packed: whether it is trained, its master
-// dtype, and whether a node of the graph assigns it (in this step or another).
-function variableFacts(graph, name) {
-    const variable = graph.variables.get(name);
-    return variable === undefined ? {} : { "trainable": variable.trainable, "masterDType": variable.masterDType, "assigned": assignedVariables(graph).has(name) };
-}
-
 export function buildProgram(graph, { fetches = [], assigns = [] }, { lower = () => false, recompute = false } = {}) {
     const needed = neededNodes(fetches, assigns);
     needed.forEach(requireCurrentVersion);

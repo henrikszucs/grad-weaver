@@ -37,7 +37,7 @@ function stepInto(w, type, index, explicit) {
 }
 
 /** The byte offset of each scalar of a type in a space (its scalars in scalarsOf()'s order). */
-export function offsetsOf(w, type, explicit) {
+function offsetsOf(w, type, explicit) {
     if (type.kind === "vector" || type.kind === "array") {
         const { "type": element, stride } = stepInto(w, type, 0, explicit);
         const inner = offsetsOf(w, element, explicit);

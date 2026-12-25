@@ -41,7 +41,7 @@ export function rotaryOption(layer, value = false, size) {
  * `size` per position: { cos, sin }, the cosine of each feature's angle, and its sine with the
  * sign it has in the rotation (minus in the first half of a row).
  */
-export function rotaryFactors(length, size, base = BASE) {
+function rotaryFactors(length, size, base = BASE) {
     const half = size / 2;
     const cos = new Float64Array(length * size);
     const sin = new Float64Array(length * size);

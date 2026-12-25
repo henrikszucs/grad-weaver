@@ -30,7 +30,7 @@ function firstEntryName(bytes) {
 }
 
 /** The format of a file by its first bytes (FIRST_BYTES of them, or all it has): a name, or null. */
-export function formatOf(bytes) {
+function formatOf(bytes) {
     if (bytes.length >= MAGIC.length && startsWith(bytes, MAGIC)) {
         return "gradweaver";
     }

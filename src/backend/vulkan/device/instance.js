@@ -10,7 +10,7 @@ import { check, resultName } from "../driver/results.js";
 import { describe } from "./properties.js";
 
 // The Vulkan version the backend asks for, and needs of a GPU: 1.3.
-export const API_VERSION = (1 << 22) | (3 << 12);
+const API_VERSION = (1 << 22) | (3 << 12);
 const versionOf = (packed) => `${packed >>> 22}.${(packed >>> 12) & 0x3ff}`;
 
 // Devices of each VkPhysicalDeviceType, in the order they are listed: discrete, integrated,

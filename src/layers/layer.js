@@ -6,7 +6,7 @@
 
 import { getDType } from "../core/dtype/index.js";
 import { validateShape } from "../core/graph/shape.js";
-import { isBuiltInScope, nextName, typeNameOf } from "../core/naming.js";
+import { isBuiltInScope, nameOr, typeNameOf } from "../core/naming.js";
 import { Initializer } from "../initializers/index.js";
 import { requireClassOptions, requireOptions } from "../core/options.js";
 import { Regularizer } from "../regularizers/index.js";
@@ -94,7 +94,7 @@ export class Layer {
         const { name, trainable = true, shape, dtype = "float32" } = requireClassOptions(options, new.target, "Layer options", "layers");
         requireLayerName(name);
         setState(this, {
-            "name": name ?? nextName(typeNameOf(this)),
+            "name": nameOr(name, typeNameOf(this)),
             // True if the name was given. A generated name depends on how many layers were
             // created before, so nothing that must be repeatable may be derived from it.
             "named": name !== undefined,
@@ -176,7 +176,7 @@ export class Layer {
         const twin = Object.create(original);
         // Everything but the name and the wiring is read from the original.
         setState(twin, {
-            "name": name ?? nextName(typeNameOf(original)),
+            "name": nameOr(name, typeNameOf(original)),
             "named": name !== undefined,
             "input": null,
             "sources": [],

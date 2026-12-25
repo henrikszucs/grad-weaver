@@ -7,7 +7,7 @@
 // covers the whole pass, not the last batch.
 
 import { isBatch } from "../core/graph/batch.js";
-import { nextName, requireName, typeNameOf } from "../core/naming.js";
+import { nameOr, requireName, typeNameOf } from "../core/naming.js";
 import { requireClassOptions } from "../core/options.js";
 
 const STATE = Symbol("gradweaver.metric.state");
@@ -33,7 +33,7 @@ export class Metric {
         if (!Number.isInteger(output) || output < 0) {
             throw new TypeError("A metric's \"output\" must be the index of a model output.");
         }
-        this.name = name ?? nextName(typeNameOf(this));
+        this.name = nameOr(name, typeNameOf(this));
         this.output = output;
         Object.defineProperty(this, STATE, { "value": { "building": null } });
     }

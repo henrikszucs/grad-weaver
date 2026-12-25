@@ -13,7 +13,7 @@
 
 // The size of a WebAssembly page, and the most pages a 32-bit memory can have (4 GiB).
 const PAGE = 65536;
-export const MAX_PAGES = 65536;
+const MAX_PAGES = 65536;
 // The most pages of the memories made from now on: MAX_PAGES, but for tests (setMemoryPages()).
 let pageLimit = MAX_PAGES;
 

@@ -2,7 +2,7 @@
 // fills in the defaults of one node's attributes and checks them. See "Op registry" in
 // docs/plans/2026-11-27-core-architecture.md.
 
-import { getDType, hasDType, isTypedArray } from "../core/dtype/index.js";
+import { getDType, hasDType, isTypedArray, numberArrayType } from "../core/dtype/index.js";
 import { isBatch } from "../core/graph/batch.js";
 
 const isInteger = Number.isInteger;
@@ -44,6 +44,14 @@ export function resolveAttributes(op, given = {}) {
         if (spec.type === "dtype" && value !== null) {
             // A dtype may be given as an object; graphs store its name.
             resolved[name] = getDType(value).name;
+        } else if (spec.type === "values" && value !== null && op.name !== "constant") {
+            // A copy, so that the graph cannot change after it was built, in a type a graph can be
+            // saved with (a constant's values are its builder's copy already).
+            const type = numberArrayType(value);
+            if (type === null) {
+                throw new TypeError(`Op "${op.name}": attribute "${name}" must be a typed array of numbers, not a ${value.constructor.name}.`);
+            }
+            resolved[name] = new type(value);
         } else {
             resolved[name] = Array.isArray(value) ? Object.freeze([...value]) : value;
         }

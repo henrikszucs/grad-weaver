@@ -2,7 +2,9 @@
 // kinds of devices), and the pools of free buffers that the results of later units take. A
 // plan's memory is allocated once, when it is prepared; runs allocate nothing.
 
-import { outputsOf } from "./units.js";
+import { getDType } from "../../dtype/index.js";
+import { sizeOf } from "../../graph/shape.js";
+import { hostArrayKey, outputsOf } from "./units.js";
 
 /**
  * When the memory of each value can be used again: `lastUse` maps a value to the position, in
@@ -83,4 +85,15 @@ export class BufferPool {
             this.#holders.delete(index);
         }
     }
+}
+
+/**
+ * The pool of the typed arrays of a device plan's host values: an array serves values of its type
+ * and length, but those in `apart` (a Set) only one another.
+ */
+export function hostArrayPool(records, lastUse, values, shapeOf, apart) {
+    return new BufferPool(records, lastUse, {
+        "keyOf": (index) => `${apart.has(index) ? "apart:" : ""}${hostArrayKey(values[index].dtype, sizeOf(shapeOf(index)))}`,
+        "allocate": (index) => new (getDType(values[index].dtype).array)(sizeOf(shapeOf(index)))
+    });
 }

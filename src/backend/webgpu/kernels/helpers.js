@@ -4,10 +4,9 @@
 // device's submit() sends it. Where a shader's source can serve every batch size, it reads the
 // numbers of its plan's from parameters, a constant of the kernel's (batch-sizes.js).
 
-import { resolveShape } from "../../../core/graph/shape.js";
 import { supports } from "../dtypes.js";
 import { elementwiseShader } from "../wgsl/index.js";
-import { batchOf, batchOfNode, generalPasses, nodeAt } from "./batch-sizes.js";
+import { batchOf, batchOfNode, generalPasses, nodeAt, shapesAtBatch } from "./batch-sizes.js";
 
 /**
  * The bind group of a pipeline for a list of buffers, made again only when a buffer changes (a
@@ -104,13 +103,7 @@ export function emitElementwise(group, values, shapes, device) {
     // The values of the group, and those it reads through views (core/compiler/views.js).
     const viewed = [...(group.views ?? new Map()).values()].flatMap((view) => view.chain.map((instruction) => instruction.output));
     const indices = [...group.inputs, ...group.outputs, ...group.members.map((member) => member.output), ...viewed];
-    const shapesAt = (batch) => {
-        const at = [];
-        indices.forEach((index) => {
-            at[index] = resolveShape(values[index].shape, batch);
-        });
-        return at;
-    };
+    const shapesAt = shapesAtBatch(indices, values);
     const [pass] = generalPasses(device, group.anyBatch ? batchOf(indices.map((index) => [values[index].shape, shapes[index]])) : undefined, (batch) => {
         const { source, workgroups, count } = elementwiseShader(group, values, batch === undefined ? shapes : shapesAt(batch), device.target);
         return { "passes": [{ source, workgroups, count }] };

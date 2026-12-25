@@ -67,8 +67,8 @@ export namespace dtypes {
         bits?: number;
         /**
          * Default: made from the number of bits and a fingerprint of the levels. A name that is
-         * already a codebook's may be given again with the same levels and bits (the same
-         * dtype); with others, or the name of another dtype, it throws.
+         * already a codebook's may be given again with the same levels and bits (an equal
+         * object of the same dtype); with others, or the name of another dtype, it throws.
          */
         name?: string;
     }

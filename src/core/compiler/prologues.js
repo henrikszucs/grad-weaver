@@ -17,6 +17,7 @@
 
 import { getDType } from "../dtype/index.js";
 import { sameShape } from "../graph/shape.js";
+import { usedInstructions } from "./program/index.js";
 
 // The bytes of a value's element.
 const bytesOf = (value) => getDType(value.dtype).bits / 8;
@@ -73,7 +74,12 @@ export function copiesForReductions(program, fused, chooses, finishable = () => 
         keys.set(reduction, reduction);
         instructions.push(...copies, reduction);
     }
-    return keys.size === 0 ? null : { "program": { ...program, "values": [...values, ...added], instructions }, keys };
+    if (keys.size === 0) {
+        return null;
+    }
+    // Without the work that only a reduction read, which its copy now computes.
+    const copied = { ...program, "values": [...values, ...added] };
+    return { "program": { ...copied, "instructions": usedInstructions(copied, instructions) }, keys };
 }
 
 // The members of a fused unit that a value it computes needs, in order, or null where they read

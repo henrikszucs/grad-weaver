@@ -157,7 +157,7 @@ function rowsOf(ops, x) {
  * Its operands as the state's products had them, and as a product's gradient takes them
  * (productGradient()): in a 16-bit dtype, the gradient rounded to it.
  */
-export function recurrentGradient(ops, result, inner, { reverse, productDType, accumulate }, units) {
+function recurrentGradient(ops, result, inner, { reverse, productDType, accumulate }, units) {
     const steps = result.shape[1];
     if (steps < 2) {
         return null;

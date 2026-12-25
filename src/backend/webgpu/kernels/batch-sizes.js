@@ -54,6 +54,15 @@ export function nodeAt(node, batch) {
     return { ...node, "inputs": node.inputs.map(at), "output": at(node.output) };
 }
 
+// The shapes of the values `indices` of a program at a batch size, by value: `shapesAt(batch)`.
+export const shapesAtBatch = (indices, values) => (batch) => {
+    const at = [];
+    indices.forEach((index) => {
+        at[index] = resolveShape(values[index].shape, batch);
+    });
+    return at;
+};
+
 // The batch size of a kernel's node, or undefined.
 export const batchOfNode = (node) => batchOf([...node.inputs, node.output].map((value) => [value.symbolic, value.shape]));
 
@@ -113,8 +122,13 @@ function generalize(source, others, seen) {
     }
     const pieces = [...parts];
     const values = [];
+    // Where each part starts in the source: a number's line is the source's, whole, also where
+    // other numbers stand before it on the line.
+    const starts = [];
+    parts.reduce((start, part, k) => (starts[k] = start) + part.length, 0);
     for (const k of [...positions].sort((a, b) => a - b)) {
-        const line = `${parts[k - 1].slice(parts[k - 1].lastIndexOf("\n") + 1)}${parts[k]}${parts[k + 1].split("\n", 1)[0]}`;
+        const end = source.indexOf("\n", starts[k]);
+        const line = source.slice(source.lastIndexOf("\n", starts[k]) + 1, end < 0 ? source.length : end);
         const parameter = parameterOf(parts[k], source);
         if (parameter === null || CONSTANT_LINE.test(line)) {
             return null;

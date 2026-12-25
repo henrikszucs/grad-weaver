@@ -48,8 +48,10 @@ export function defineDType(definition) {
 
 // The layout names of the native floats are those dtypes, not packed ones beside them (which
 // would saturate where the native type gives infinity). Without a Float16Array there is no
-// native float16, and its layout name is a packed dtype like any other.
-const NATIVE_LAYOUTS = new Map([["float16_e5m10_ieee", "float16"], ["float32_e8m23_ieee", "float32"]]);
+// native float16, and its layout name is a packed dtype like any other. And bfloat16's layout
+// name is bfloat16, which the rules of ops, of plain numbers beside a tensor and of precision plans
+// know by its name.
+const NATIVE_LAYOUTS = new Map([["float16_e5m10_ieee", "float16"], ["float32_e8m23_ieee", "float32"], ["float16_e8m7_ieee", "bfloat16"]]);
 
 function nativeOf(name) {
     return registry.get(NATIVE_LAYOUTS.get(name));

@@ -15,7 +15,7 @@ export namespace layers {
     /**
      * The options every layer takes. A built-in layer refuses an option it does not have with a
      * TypeError (a misspelt one, say), and a true-or-false option that is given anything else
-     * ("false", 0); a class of one's own takes any, and passes them on to `super`.
+     * ("false", 0; where the option has a default, null stands for it); a class of one's own takes any, and passes them on to `super`.
      */
     export interface LayerOptions {
         /**
@@ -1142,7 +1142,9 @@ export namespace layers {
      * defaults to the query, the key to the value): each step of the query takes the values,
      * weighed by softmax over the positions of its scores against the key. The result is
      * [batch, steps, valueFeatures]. The query and the key need one number of features; Dense
-     * layers before it project them where they differ.
+     * layers before it project them where they differ. A step whose mask leaves it no position
+     * weighs all positions alike, as MultiHeadAttention does (Keras's Attention and
+     * AdditiveAttention give zeros there).
      */
     export class Attention extends Layer {
         constructor(options?: AttentionOptions);

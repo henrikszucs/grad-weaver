@@ -3,7 +3,7 @@
 // other one's values. A model reads its weights' running averages through one, in the place of
 // the weights themselves (model/averages.js). For reading: nothing assigns a renamed variable.
 
-// Has the methods of the store it views (see LocalVariables, local.js), except withOwn().
+// Has the methods of the store it views (see LocalVariables, local.js), except withOwn() and tensor().
 export class RenamedVariables {
     #store;
     #names;

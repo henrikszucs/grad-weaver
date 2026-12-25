@@ -6,7 +6,7 @@
 
 import { inDType } from "../activations/shared.js";
 import { getDType } from "../core/dtype/index.js";
-import { nextName, requireName, typeNameOf } from "../core/naming.js";
+import { nameOr, requireName, typeNameOf } from "../core/naming.js";
 import { requireClassOptions } from "../core/options.js";
 import { real } from "../ops/definitions/rules.js";
 import { requireNumber } from "../optimizers/numbers.js";
@@ -28,7 +28,7 @@ export class Loss {
     constructor(options = {}) {
         requireClassOptions(options, new.target, "Loss options", "losses");
         requireName(options.name, "A loss's");
-        this.name = options.name ?? nextName(typeNameOf(this));
+        this.name = nameOr(options.name, typeNameOf(this));
         const { divideBy = "weights" } = options;
         if (divideBy !== "weights" && divideBy !== "samples") {
             throw new TypeError(`Loss "${this.name}": "divideBy" must be "weights" or "samples".`);

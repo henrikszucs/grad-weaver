@@ -30,7 +30,7 @@ import { guarded, headLines, mineOf, occupancyOf, partsOf, partWorkgroups, seque
  * products in them or in a precision plan's 16 bits: up to 128 units (UNITS), and activations they
  * calculate (every one the op takes).
  */
-export function recurrentTakes({ attrs, inputs }) {
+function recurrentTakes({ attrs, inputs }) {
     const { activation, recurrentActivation } = attrs;
     return inputs[1].shape[0] <= UNITS && Object.hasOwn(ACTIVATIONS, activation) && Object.hasOwn(ACTIVATIONS, recurrentActivation);
 }

@@ -15,7 +15,7 @@ import { withScope } from "./scope.js";
 export const DECODE_POSITION = "decode:position";
 
 // The graph input of a decoding step's part of the model input `inputName` ("input:<layer>").
-export const decodeInput = (inputName) => `decode:${inputName}`;
+const decodeInput = (inputName) => `decode:${inputName}`;
 
 /** The name of the model input ("input:<layer>") that a model's `decoding` part steps through. */
 export const modelInputOf = (decoding) => decoding.input.slice("decode:".length);

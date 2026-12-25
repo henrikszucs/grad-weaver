@@ -253,11 +253,11 @@ const model = await gw.model.create({
     the same time, each on another part, and the weights are updated once per batch.
 </p>
 <pre><code class="language-js">await gw.backend.addResource({ "id": "card", "backend": "webgpu", "memory": "6GB" });
-await gw.backend.addResource({ "id": "host", "backend": "wasm", "memory": "16GB" });
+await gw.backend.addResource({ "id": "cpu", "backend": "wasm", "memory": "16GB" });
 
 const large = await gw.model.create({
     // ...inputs, outputs, losses, optimizer
-    "resources": ["card", "host"],
+    "resources": ["card", "cpu"],
     // The largest batch you will train with: the memory is planned for it.
     "distribution": { "mode": "sections", "batch": 16 }
 });</code></pre>

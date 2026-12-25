@@ -23,7 +23,7 @@ const INFERRED = {
 };
 
 /** The error of an ONNX file whose contents are not what they should be. */
-export const damagedOnnx = (what, Type = TypeError) => new Type(`The ONNX file is damaged: ${what}.`);
+const damagedOnnx = (what, Type = TypeError) => new Type(`The ONNX file is damaged: ${what}.`);
 
 // The fields of a message by number: field -> [values].
 function byField(fields) {

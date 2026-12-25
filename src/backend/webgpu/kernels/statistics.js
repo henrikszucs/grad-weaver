@@ -5,9 +5,8 @@
 // scratch memory is a constant of its own (zeros, which the kernel writes), since generated
 // kernels have none; its source serves every batch size where it can (batch-sizes.js).
 
-import { resolveShape } from "../../../core/graph/shape.js";
 import { STATISTICS_DTYPES, statisticsPasses } from "../shaders/statistics.js";
-import { batchOf, generalPasses } from "./batch-sizes.js";
+import { batchOf, generalPasses, shapesAtBatch } from "./batch-sizes.js";
 import { bindingOf } from "./helpers.js";
 
 export { joinsStatistics } from "../shaders/statistics.js";
@@ -30,13 +29,7 @@ export function canJoinStatistics(mean, variance, { values }, device) {
  */
 export function emitStatistics(unit, values, shapes, device) {
     const indices = [unit.statistics.mean.inputs[0], ...unit.outputs];
-    const shapesAt = (batch) => {
-        const at = [];
-        indices.forEach((index) => {
-            at[index] = resolveShape(values[index].shape, batch);
-        });
-        return at;
-    };
+    const shapesAt = shapesAtBatch(indices, values);
     let built = null;
     const passes = generalPasses(device, unit.anyBatch ? batchOf(indices.map((index) => [values[index].shape, shapes[index]])) : undefined, (batch) => {
         const made = statisticsPasses(unit, values, batch === undefined ? shapes : shapesAt(batch), device.target);

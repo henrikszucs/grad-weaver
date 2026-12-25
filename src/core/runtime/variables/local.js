@@ -1,6 +1,6 @@
 // The store that withOwn() makes: some variables of its own, every other one its parent store's.
 
-// See VariableStore.withOwn(). Has the methods of the store it was made from, except withOwn().
+// See VariableStore.withOwn(). Has the methods of the store it was made from, except withOwn() and tensor().
 export class LocalVariables {
     #shared;
     #own;

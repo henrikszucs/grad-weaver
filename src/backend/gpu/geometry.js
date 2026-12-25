@@ -5,6 +5,7 @@
 import { normalizeAxes } from "../../core/graph/shape.js";
 import { MASKED } from "../../ops/definitions/composite/attention.js";
 import { convolutionPadding } from "../../ops/definitions/conv.js";
+import { transposeAxes } from "../../ops/definitions/shape.js";
 import { stridesOf } from "../../ops/reference/util.js";
 
 // The strides of a convolution, the padding before the first row and column of its image
@@ -46,4 +47,16 @@ export function reductionAxes(shape, axes) {
         "reducedShape": reducedAxes.map((axis) => shape[axis]),
         "reducedStrides": reducedAxes.map((axis) => strides[axis])
     };
+}
+
+// An operand as a product reads it: its shape, and for a transpose of an input (matmulTransposed's
+// axesA and axesB) the steps in the input that each of its dimensions moves; `steps` null where it
+// is read as it is.
+export function operandOf(input, axes) {
+    if (axes === undefined || axes === null) {
+        return { "shape": input.shape, "steps": null };
+    }
+    const order = transposeAxes(axes, input.shape.length);
+    const strides = stridesOf(input.shape);
+    return { "shape": order.map((axis) => input.shape[axis]), "steps": order.map((axis) => strides[axis]) };
 }

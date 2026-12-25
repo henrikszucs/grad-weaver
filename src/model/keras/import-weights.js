@@ -44,7 +44,7 @@ export async function importKerasWeights(built, store, source, { strict, format,
         const base = snakeCase(className);
         const count = counts.get(base) ?? 0;
         counts.set(base, count + 1);
-        const table = LAYERS[className];
+        const table = Object.hasOwn(LAYERS, className) ? LAYERS[className] : undefined;
         const own = names.filter((name) => name.startsWith(`${prefix}/`));
         if (own.length === 0) {
             continue;

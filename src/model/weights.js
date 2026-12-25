@@ -58,7 +58,7 @@ export function putBack(store, kept) {
 }
 
 // The `strict` of importWeights() and setWeights() (`what`), checked.
-export function strictOf(options, what, fallback) {
+function strictOf(options, what, fallback) {
     const { strict = fallback } = requireOptions(options, ["strict"], `The options of ${what}`);
     if (typeof strict !== "boolean") {
         throw new TypeError(`${what}: "strict" must be true or false.`);

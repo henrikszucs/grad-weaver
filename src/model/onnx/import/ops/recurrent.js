@@ -50,7 +50,9 @@ function recurrent(kind) {
         const [w, r] = [ctx.laidOut(1, [0, 2, 1]), ctx.laidOut(2, [0, 2, 1])];
         const bias = ctx.has(3) ? ctx.tensor(3) : null;
         const zeros = ops.broadcastTo(ops.constant(0, [], x.dtype), [batch, hidden]);
-        const initial = (index, d) => (ctx.has(index) ? ops.reshape(ops.slice(ctx.tensor(index), 0, d, 1), [batch, hidden]) : zeros);
+        // A direction's initial state: of [directions, batch, hidden], or with `layout` 1 of
+        // [batch, directions, hidden].
+        const initial = (index, d) => (ctx.has(index) ? ops.reshape(ops.slice(ctx.tensor(index), layout ? 1 : 0, d, 1), [batch, hidden]) : zeros);
         const gate = (value, index) => ops.slice(value, 1, index * hidden, hidden);
         const reversed = direction === "reverse" ? [true] : direction === "bidirectional" ? [false, true] : [false];
         const results = reversed.map((backwards, d) => {

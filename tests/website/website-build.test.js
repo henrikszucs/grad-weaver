@@ -91,3 +91,13 @@ test("the built pages keep their code and output as written", { skip }, () => {
         assert.deepEqual(blocks(readBuilt(name)), blocks(readFileSync(join(SITE, ...name.split("/")), "utf8")), name);
     }
 });
+
+// Fixed bugs of the minifiers, on text no page holds yet: a comment that named a kept element began
+// one, and the page up to the next comment's end went with it; a no-break space at a line's end was
+// trimmed as indentation; and "/*" in a url() without quotes began a comment.
+test("the minifiers keep the text beside a comment that names <pre>, a no-break space at a line's end, and a url() that holds /*", () => {
+    assert.equal(minifyHtml("<!-- programs stand in <pre> -->\n<p>one</p>\n<pre>code</pre>\n    <p>kept</p>\n<!-- later -->\n<p>two</p>\n"), "<p>one</p>\n<pre>code</pre>\n<p>kept</p>\n<p>two</p>\n");
+    assert.equal(minifyHtml("<p>10\u00a0\n    km</p>\n"), "<p>10\u00a0\nkm</p>\n");
+    assert.equal(minifyHtml("<script>\n    a <!-- b\n</script>\n"), "<script>\n    a <!-- b\n</script>\n");
+    assert.equal(minifyCss("a { background: url(img/*.png); color: red; } /* c */ b { color: blue; }"), "a{background:url(img/*.png);color:red}b{color:blue}\n");
+});

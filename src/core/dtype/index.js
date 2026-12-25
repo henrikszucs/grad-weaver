@@ -12,4 +12,4 @@ export { codebookBits } from "./build.js";
 export { promote, sameDType } from "./promote.js";
 export { defineDType, getDType, hasDType, inferDType, listDTypes } from "./registry.js";
 export { isScaledWeight, scaledProblem } from "./scaled.js";
-export { castValues, integerRange, isTypedArray, requireNumbers, valuesFrom } from "./values.js";
+export { castValues, integerRange, isTypedArray, numberArrayType, requireNumbers, valuesFrom } from "./values.js";

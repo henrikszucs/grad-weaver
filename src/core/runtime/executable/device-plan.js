@@ -5,14 +5,13 @@
 
 import { getReferenceKernel } from "../../../ops/reference/index.js";
 import { HOST } from "../../compiler/placement.js";
-import { getDType } from "../../dtype/index.js";
 import { resolveShape, sizeOf } from "../../graph/shape.js";
-import { finishPhases, planPhases, planTransfers, turnEndOf } from "./device-phases.js";
+import { computedAfterDevice, finishPhases, planPhases, planTransfers, turnEndOf } from "./device-phases.js";
 import { aliasesOf, inPlaceAssigns } from "./in-place.js";
-import { BufferPool, lastUses } from "./memory.js";
+import { BufferPool, hostArrayPool, lastUses } from "./memory.js";
 import { fallbackStep } from "./fallback.js";
 import { packedReads } from "./packed-reads.js";
-import { castAround, describe, generatedStep, hostArrayKey, hostConstants, hostStep, kernelOfUnit, outputsOf, passthroughStep, unitKernel, unitsAt, valueRecords } from "./units.js";
+import { castAround, describe, generatedStep, hostConstants, hostStep, kernelOfUnit, outputsOf, passthroughStep, unitKernel, unitsAt, valueRecords } from "./units.js";
 
 /**
  * Prepares a step for one batch size (undefined for a step without a batch dimension).
@@ -140,13 +139,9 @@ export function buildDevicePlan(program, batch, sides, overrides, { buffers, fal
         "keyOf": (index) => device.byteLength(values[index].dtype, sizeOf(shapeOf(index))),
         "allocate": dedicated
     });
-    const hostPool = new BufferPool(host, lastUse, {
-        "keyOf": (index) => hostArrayKey(values[index].dtype, sizeOf(shapeOf(index))),
-        "allocate": (index) => {
-            const { array } = getDType(values[index].dtype);
-            return new array(sizeOf(shapeOf(index)));
-        }
-    });
+    // No array for host values on both sides of the device's work: a run that ended its turn early
+    // computes its last ones while the next run computes its first.
+    const hostPool = hostArrayPool(host, lastUse, values, shapeOf, computedAfterDevice(units, phases, phaseOf, sides));
 
     // A kernel's constants on the device: written now, once, each to a buffer of its own, which no
     // other kernel writes.

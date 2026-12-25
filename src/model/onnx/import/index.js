@@ -20,7 +20,7 @@ import { countOf, DTYPES, dtypeName, tensorValues } from "./tensors.js";
 import { identity, ImportedWeights, incomingWeights } from "./weights.js";
 
 /** The opsets of the default domain an import reads. */
-export const IMPORT_OPSETS = { "least": 11, "most": 23 };
+const IMPORT_OPSETS = { "least": 11, "most": 23 };
 
 // Initializers of at most this many elements are read when the file is (they may be shapes,
 // axes or other numbers the translation needs); larger ones once the model's variables exist.
@@ -47,7 +47,7 @@ function opsetOf(model) {
 
 // Every node whose op is not in the table, listed with its name, in one error.
 function requireKnownOps(nodes) {
-    const unknown = nodes.filter((node) => !isDefault(node.domain) || ONNX_OPS[node.op] === undefined);
+    const unknown = nodes.filter((node) => !isDefault(node.domain) || !Object.hasOwn(ONNX_OPS, node.op));
     if (unknown.length > 0) {
         const listed = unknown.map((node) => `${isDefault(node.domain) ? "" : `${node.domain}.`}${node.op} ("${node.name || node.outputs[0]}")`);
         throw fail(`the file has ops that are not read: ${[...new Set(listed)].join(", ")}`);

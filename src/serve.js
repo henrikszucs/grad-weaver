@@ -20,7 +20,7 @@ import { X509Certificate } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { hostname, networkInterfaces } from "node:os";
 import path from "node:path";
-import { CERTIFICATE_NAME, canChangeTrust, changeTrust, createWebsiteServer, selfSignedCertificate, thumbprint } from "./website/index.js";
+import { CERTIFICATE_NAME, canChangeTrust, changeTrust, createWebsiteServer, namesEvery, selfSignedCertificate, thumbprint } from "./website/index.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const CACHE = path.join(ROOT, "node_modules", ".cache", "gradweaver-website");
@@ -91,8 +91,7 @@ async function certificateFor(hosts) {
     try {
         const tls = { "key": await readFile(files.key, "utf8"), "cert": await readFile(files.cert, "utf8") };
         const x509 = new X509Certificate(tls.cert);
-        const names = hosts.every((host) => (host.includes(":") || /^\d+\.\d+\.\d+\.\d+$/.test(host) ? x509.checkIP(host) : x509.checkHost(host)) !== undefined);
-        if (x509.subject === `CN=${CERTIFICATE_NAME}` && names && Date.parse(x509.validTo) > Date.now() + 7 * 24 * 3600 * 1000) {
+        if (x509.subject === `CN=${CERTIFICATE_NAME}` && namesEvery(tls.cert, hosts) && Date.parse(x509.validTo) > Date.now() + 7 * 24 * 3600 * 1000) {
             return { tls, "file": files.cert, "made": false };
         }
     } catch {
@@ -146,7 +145,9 @@ async function untrust() {
         return 0;
     }
     if (recorded.length === 0) {
-        log("No certificate was trusted with --trust: nothing to take back.");
+        // The record is in node_modules/, which npm ci and npm run uninstall remove: a certificate
+        // trusted before that is still in the store, and found by its name.
+        log(`No certificate is recorded as trusted with --trust: nothing to take back. One trusted before node_modules/ was removed is still in the user's root store, under the name "${CERTIFICATE_NAME}"${process.platform === "win32" ? `: certutil -user -delstore Root "${CERTIFICATE_NAME}" removes it` : ""}.`);
         return 0;
     }
     const left = recorded.filter((print) => changeTrust("untrust", { print }, log) !== "done");

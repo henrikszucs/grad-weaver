@@ -18,7 +18,7 @@ import { composed, identity, isIdentity } from "./weights.js";
 const INT32 = [-(2 ** 31), 2 ** 31 - 1];
 
 /** The error of an ONNX node that cannot be imported, named by its node. */
-export const cannotImport = (node, what) => new TypeError(`Importing ONNX: node "${node.name || node.outputs[0]}" (${node.op}) ${what}.`);
+const cannotImport = (node, what, cause) => new TypeError(`Importing ONNX: node "${node.name || node.outputs[0]}" (${node.op}) ${what}.`, cause === undefined ? undefined : { cause });
 
 // The ops evaluated at import whatever their inputs (Shape needs only a shape), and those never.
 const SHAPES = new Set(["Shape", "Size"]);
@@ -153,6 +153,10 @@ export class PassTranslation {
                 }
                 return through.view ? { ...record, "view": through.view } : { ...record, "perm": through.perm };
             });
+        } catch (error) {
+            // An error of the op builder, of a form of the node its entry does not know, with the
+            // node's name.
+            throw error.message?.startsWith("Importing ONNX") ? error : cannotImport(node, `cannot be read as our ops: ${String(error.message).replace(/\.$/, "")}`, error);
         } finally {
             this.graph.scope = null;
         }

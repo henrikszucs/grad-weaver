@@ -14,8 +14,8 @@ export class Pipelines {
     #scopes;
     #resource;
     #limit;
-    // source -> { pipeline, error }: the pipeline once compiled, or why it did not compile; the
-    // source asked for longest ago first.
+    // source -> { pipeline, error }: the pipeline once compiled (one that did not compile is let
+    // go of); the source asked for longest ago first.
     #handles = new Map();
     // The compilations that have not finished.
     #compiling = new Set();
@@ -41,7 +41,12 @@ export class Pipelines {
             const compiling = this.#gpu.createComputePipelineAsync({ "layout": "auto", "compute": { module, "entryPoint": "main" } }).then((pipeline) => {
                 handle.pipeline = pipeline;
             }, (error) => {
+                // Told to what holds the handle, and not kept: asked for again, the source compiles
+                // again, since a pipeline can fail for other reasons than its source.
                 handle.error = error;
+                if (this.#handles.get(source) === handle) {
+                    this.#handles.delete(source);
+                }
             }).finally(() => this.#compiling.delete(compiling));
             this.#compiling.add(compiling);
         }

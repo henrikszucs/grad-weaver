@@ -10,8 +10,9 @@ import { getGenerator, registerKernel, selectKernel } from "../../../src/backend
 import { fuse } from "../../../src/core/compiler/fusion.js";
 import { DEVICE, HOST } from "../../../src/core/compiler/placement.js";
 import { buildProgram } from "../../../src/core/compiler/program/index.js";
+import { copiesForReductions } from "../../../src/core/compiler/prologues.js";
 import { BATCH, batchTimes } from "../../../src/core/graph/batch.js";
-import { planPhases } from "../../../src/core/runtime/executable/device-phases.js";
+import { computedAfterDevice, planPhases, turnEndOf } from "../../../src/core/runtime/executable/device-phases.js";
 import { inPlaceAssigns } from "../../../src/core/runtime/executable/in-place.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";
 import { packedReads } from "../../../src/core/runtime/executable/packed-reads.js";
@@ -19,7 +20,7 @@ import { PreparedPlans } from "../../../src/core/runtime/executable/prepared-pla
 import { Sides } from "../../../src/core/runtime/executable/sides.js";
 import { run } from "../../../src/core/runtime/interpreter.js";
 import { Tensor, VALUES } from "../../../src/core/tensor/index.js";
-import { CPU, GENERATED, newGraph } from "../../helpers/helpers.js";
+import { compareWithInterpreter, CPU, GENERATED, newGraph } from "../../helpers/helpers.js";
 
 const RESOURCE = "runtime-edge-cases";
 const device = await CPU.module.createDevice({ "resource": RESOURCE });
@@ -585,4 +586,49 @@ test("a variable that the graph assigns is not read packed, and no reduction tha
     assert.equal(inPlace({ ...unit, "statistics": {} }), 0);
     // A reduction that does not read the variable writes straight into it.
     assert.equal(inPlace({ ...unit, "inputs": [1], "reduction": {} }), 1);
+});
+
+// Fixed bugs of a step that ends its turn at its one submit, on a device with memory of its own:
+// a variable only the host holds was read after the submit although the step had assigned it at
+// the submit, so that the read saw the new value; and a host value computed after the submit shared
+// its array with one computed before it, which the next run, already at work, overwrote.
+test("a turn does not end early where a variable read after the submit is assigned at it, and host values on the two sides of the device's work share no array", () => {
+    const values = [{ "kind": "input", "dtype": "float32" }, { "kind": "input", "dtype": "float64" }, { "kind": "computed", "dtype": "float32" }, { "kind": "variable", "name": "scale", "dtype": "float64" }, { "kind": "computed", "dtype": "float64" }, { "kind": "computed", "dtype": "float64" }];
+    const first = { "inputs": [1], "output": 5 };
+    const onDevice = { "inputs": [0], "output": 2 };
+    const last = { "inputs": [2, 3], "output": 4 };
+    const units = [first, onDevice, last];
+    const phases = [{ "sends": true, "downloads": [2] }, { "sends": false, "downloads": [] }];
+    const phaseOf = new Map([[first, 0], [onDevice, 0], [last, 1]]);
+    const origin = ["input", "input", DEVICE, "variable", HOST, HOST];
+    const end = (hostAssigns) => turnEndOf(phases, units, phaseOf, origin, { values, hostAssigns, "variablesOnDevice": [], "canStore": (dtype) => dtype !== "float64" });
+    assert.deepEqual([...end([]).deferred], [3]);
+    assert.deepEqual([...end([{ "variable": "scale", "index": 4 }]).deferred], [3], "a value of after the submit is assigned after the read");
+    assert.equal(end([{ "variable": "scale", "index": 1 }]), null, "an input is assigned at the submit");
+    assert.equal(end([{ "variable": "scale", "index": 5 }]), null, "and so is host work of before it");
+
+    const sides = { "locationOf": (unit) => (unit === onDevice ? DEVICE : HOST) };
+    assert.deepEqual([...computedAfterDevice(units, phases, phaseOf, sides)], [4]);
+});
+
+// A fixed bug: the group whose work a reduction took a copy of stayed in the program where nothing
+// else read it, and ran with nothing to write.
+test("the work that only a reduction read is gone once the reduction reads a copy of it", () => {
+    const { graph, ops } = newGraph();
+    const sum = ops.reduceSum(ops.mul(ops.input("a", [4, 3]), ops.input("b", [4, 3])), [1]);
+    const program = buildProgram(graph, { "fetches": [sum] });
+    const copied = copiesForReductions(program, fuse(program, (instruction) => instruction.elementwise), () => true);
+    assert.deepEqual(copied.program.instructions.map((instruction) => instruction.op), ["mul", "reduceSum"]);
+    assert.ok(copied.keys.has(copied.program.instructions[0]), "the product left is the copy");
+});
+
+// A fixed bug: an op with a kernel forced by name was kept as one op whatever its inputs' dtypes,
+// so that "js.dense.rows" ran a float32 product with a float64 bias and rounded the product as
+// float64, not as the decomposition rounds it.
+test("a composite op's forced kernel runs only the nodes whose inputs it takes: the others are their decompositions", () => {
+    const { graph, ops } = newGraph();
+    const numbers = (count) => Array.from({ "length": count }, (_, k) => Math.sin(k * 12.9898) * 3.7);
+    const fetches = [ops.add(ops.matmul(ops.input("x", [5, 7]), ops.input("k", [7, 6])), ops.input("b", [6], "float64"))];
+    const feeds = { "x": [numbers(35), [5, 7], "float32"], "k": [numbers(42), [7, 6], "float32"], "b": [numbers(6), [6], "float64"] };
+    compareWithInterpreter(graph, { fetches }, feeds, { "backend": CPU.name, device, "kernels": { "dense": "js.dense.rows" } });
 });

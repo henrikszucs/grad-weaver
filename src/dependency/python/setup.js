@@ -20,7 +20,7 @@ const TITLES = { "pytorch": "PyTorch", "tensorflow": "TensorFlow" };
  * base (basePython(), looked for only where needed), planned: [{ framework, state, foreign,
  * remake, steps }] }.
  */
-export function planEnvironments({ frameworks, cpu = false, python = null }) {
+function planEnvironments({ frameworks, cpu = false, python = null }) {
     const gpu = cpu ? null : nvidiaGpu();
     let base = null;
     const maker = () => (base ??= basePython(baseCandidates(python)));
@@ -108,9 +108,14 @@ export function setupPython(options) {
             console.log(`Making .venvs/${framework}/ ${state ? "again " : ""}with ${base.python} (Python ${base.version}).`);
             spawnSync(base.python, ["-m", "venv", ...(existsSync(folder) ? ["--clear"] : []), folder], { "stdio": "inherit", "windowsHide": true });
         }
+        // Up to the first step that fails: the ones after it build on it.
         for (const step of inspect(framework) === null ? [] : steps) {
             console.log(`> .venvs/${framework}: pip ${step.join(" ")}`);
-            spawnSync(venvPython(framework), ["-m", "pip", ...step], { "stdio": "inherit", "windowsHide": true, "env": { ...process.env, "PIP_DISABLE_PIP_VERSION_CHECK": "1", "PIP_NO_INPUT": "1" } });
+            const { status } = spawnSync(venvPython(framework), ["-m", "pip", ...step], { "stdio": "inherit", "windowsHide": true, "env": { ...process.env, "PIP_DISABLE_PIP_VERSION_CHECK": "1", "PIP_NO_INPUT": "1" } });
+            if (status !== 0) {
+                failed.push(`${framework}: pip ${step[0]} ended with ${status === null ? "a signal" : `code ${status}`} (pip ${step.join(" ")})`);
+                break;
+            }
         }
         // Whether the framework imports, as the tests and the comparison will import it.
         const python = venvPython(framework);

@@ -121,13 +121,24 @@ export function finishPhases(phases, deviceAssigns) {
 }
 
 /**
+ * The values that host work computes after the first phase with work of the device or a read from
+ * it: where a run ends its turn early (turnEndOf()), its last host work, during which the next run
+ * computes the values before its own submit. The two must not share arrays (device-plan.js).
+ */
+export function computedAfterDevice(units, phases, phaseOf, sides) {
+    const reads = phases.findIndex((phase) => phase.downloads.length > 0);
+    const first = units.reduce((least, unit) => (sides.locationOf(unit) === HOST ? least : Math.min(least, phaseOf.get(unit))), reads < 0 ? Infinity : reads);
+    return new Set(units.filter((unit) => sides.locationOf(unit) === HOST && phaseOf.get(unit) > first).flatMap(outputsOf));
+}
+
+/**
  * Where a run of the plan may end its turn on the device early (see inTurn() in ../turns.js):
  * at the submit of the plan's one phase that sends work, if the host work after it reads only
  * values read back at that submit, values that host work computes, constants, and variables
  * that only the host holds and only that host work reads (a metric's sums: float64, which a GPU
  * may not hold, or accumulators that placement updates on the host), which the run then reads
  * after the submit. A variable that host work after the submit gives a new value
- * must be such a variable. The next step may then run up to its own submit, which changes
+ * must be such a variable, and one read after the submit is given no value at it. The next step may then run up to its own submit, which changes
  * inputs, the other variables and the values computed before it, while this one waits for its
  * results; the host work after the submits of the two runs in their order.
  * - variablesOnDevice: the variables read on the device
@@ -172,6 +183,12 @@ export function turnEndOf(phases, units, phaseOf, origin, { values, hostAssigns,
     }
     const readEarly = (name) => values.some((value, index) => value.kind === "variable" && value.name === name && early.has(index));
     if (hostAssigns.some(({ variable, index }) => later.has(index) && readEarly(variable))) {
+        return null;
+    }
+    // A variable read after the submit must still hold the value of the step's start then: not one
+    // that the step gives a value it has at the submit, which is assigned there.
+    const readLate = new Set([...deferred].map((index) => values[index].name));
+    if (hostAssigns.some(({ variable, index }) => !later.has(index) && readLate.has(variable))) {
         return null;
     }
     return { phase, later, deferred };

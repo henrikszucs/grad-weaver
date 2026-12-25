@@ -117,7 +117,7 @@ export namespace backend {
         id: string;
         /** The backend in use; for "auto", the one that was picked. */
         backend: BackendName;
-        /** The GPU it runs on, as `listDevices()` names it ("webgpu", "webgl2", "webgl", "vulkan", "cuda"). */
+        /** The GPU it runs on, as `listDevices()` names it (the GPU backends: "webgpu", "webgl2", "webgl", "vulkan", "cuda"). */
         device?: string;
         /** Device features that kernels can require, such as "shader-f16". */
         features: string[];

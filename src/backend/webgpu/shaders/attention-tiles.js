@@ -31,7 +31,7 @@ const [STEPS, LANES] = [64, 128];
  * padding), a tile's keys (`tile` rows of as many), values (`tile` of valueDim / 4) and weights
  * (`tile` of 17).
  */
-export const workgroupBytes = (keyDim, valueDim, tile = TILES[0]) => 16 * ((STEPS + tile) * (keyDim / 4 + 1) + tile * (valueDim / 4 + STEPS / 4 + 1));
+const workgroupBytes = (keyDim, valueDim, tile = TILES[0]) => 16 * ((STEPS + tile) * (keyDim / 4 + 1) + tile * (valueDim / 4 + STEPS / 4 + 1));
 
 // The positions of a tile on a device of `target`: the most whose workgroup memory it holds, or 0.
 const tileOf = (keyDim, valueDim, { sharedPerBlock = 0 }) => TILES.find((tile) => sharedPerBlock >= workgroupBytes(keyDim, valueDim, tile)) ?? 0;

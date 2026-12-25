@@ -6,8 +6,8 @@
 // product of transposes (matmulTransposed, likewise) reads its inputs through the transposes.
 
 import { productLayout } from "../../../ops/definitions/linalg.js";
-import { transposeAxes } from "../../../ops/definitions/shape.js";
 import { stridesOf } from "../../../ops/reference/util.js";
+import { operandOf } from "../../gpu/geometry.js";
 import { Glsl, inputsOf, offset, reluOf, round, widen, ZERO } from "../glsl/index.js";
 
 /**
@@ -18,15 +18,7 @@ import { Glsl, inputsOf, offset, reluOf, round, widen, ZERO } from "../glsl/inde
  */
 export function productOperands(node) {
     const [a, b] = node.inputs;
-    const readOf = (input, axes) => {
-        if (axes === undefined || axes === null) {
-            return { "shape": input.shape, "steps": null };
-        }
-        const order = transposeAxes(axes, input.shape.length);
-        const strides = stridesOf(input.shape);
-        return { "shape": order.map((axis) => input.shape[axis]), "steps": order.map((axis) => strides[axis]) };
-    };
-    const [readA, readB] = [readOf(a, node.attrs.axesA), readOf(b, node.attrs.axesB)];
+    const [readA, readB] = [operandOf(a, node.attrs.axesA), operandOf(b, node.attrs.axesB)];
     return { readA, readB, ...productLayout(readA.shape, readB.shape) };
 }
 

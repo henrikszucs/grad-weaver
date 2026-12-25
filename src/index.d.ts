@@ -2,7 +2,8 @@
  * GradWeaver public API.
  *
  * Conventions that hold everywhere:
- * - Every class is created with `new` and takes one options object.
+ * - Every class is created with `new` and takes one options object (after their data: a Tensor
+ *   its values and shape, a Dataset its loader, an error its message).
  * - Anything that touches a device returns a Promise.
  * - Options have defaults wherever a sensible one exists; only what defines the object is required.
  * - Tensors and models hold device memory: free them with `dispose()` or a `using` declaration.

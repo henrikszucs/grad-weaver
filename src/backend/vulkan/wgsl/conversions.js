@@ -65,7 +65,7 @@ function integerToInteger(context, id, from, to) {
 }
 
 /** A runtime value (id, of type `from`) as type `to` (of the same shape), as WGSL converts. */
-export function convertRuntime(context, id, from, to) {
+function convertRuntime(context, id, from, to) {
     const { f } = context;
     const source = scalarOf(from);
     const target = scalarOf(to);

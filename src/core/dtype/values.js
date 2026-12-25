@@ -36,6 +36,21 @@ export function isTypedArray(value) {
     return ArrayBuffer.isView(value) && !(value instanceof DataView);
 }
 
+// The typed arrays of numbers, which a graph stores by their type's name (graph/encoding.js).
+const NUMBER_ARRAYS = [Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array]
+    .concat(typeof Float16Array === "function" ? [Float16Array] : []);
+
+/**
+ * The type of a typed array of numbers: its own, by name (an array of another realm has it too),
+ * or the one it extends (Node's Buffer: Uint8Array); null for anything else (a BigInt64Array).
+ */
+export function numberArrayType(value) {
+    if (!isTypedArray(value)) {
+        return null;
+    }
+    return NUMBER_ARRAYS.find((type) => type.name === value.constructor.name) ?? NUMBER_ARRAYS.find((type) => value instanceof type) ?? null;
+}
+
 // Rejects a plain array that holds anything but numbers (a nested array, a string, a hole):
 // a typed array would silently turn those into NaN or 0.
 export function requireNumbers(data, what) {
