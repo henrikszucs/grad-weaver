@@ -39,8 +39,9 @@ class Depthwise extends Convolution {
 
     // Each channel of x convolved on its own with its part of `kernel`.
     depthwise(x, kernel, ops) {
-        const { strides, padding, dilations, pads } = this.settings();
-        return ops.conv2d(this.lift(x, ops), this.kernelOf(kernel, ops), strides, padding, dilations, x.shape.at(-1), pads);
+        const { image, settings } = this.prepared(x, ops);
+        const { strides, padding, dilations, pads } = settings;
+        return ops.conv2d(image, this.kernelOf(kernel, ops), strides, padding, dilations, x.shape.at(-1), pads);
     }
 }
 

@@ -6,7 +6,7 @@
 
 import { castValues, getDType } from "../../core/dtype/index.js";
 import { normalizeAxis } from "../../core/graph/shape.js";
-import { lowestOf, windowAxes } from "../../ops/definitions/composite/pool-windows.js";
+import { lowestOf, windowAxes, windowCounts } from "../../ops/definitions/composite/pool-windows.js";
 import { spatialAxes } from "../../ops/definitions/conv-shapes.js";
 import { methodOf, tapsOfNode } from "../../ops/definitions/resample-taps.js";
 import { torchDType } from "./dtypes.js";
@@ -42,12 +42,27 @@ function transposedConvolution(helper) {
 }
 
 // The arguments of the pooling helpers after x: the window, the strides and the padding before
-// and after each spatial axis.
+// and after each spatial axis, after it at least what a last window of ceilMode reaches.
 function poolArguments(node) {
-    const { window, strides, padding } = node.attrs;
+    const { window, strides, padding, pads, ceilMode } = node.attrs;
     const steps = strides ?? window;
-    const pads = windowAxes(node.inputs[0].shape, window, steps, padding).flatMap(({ before, after }) => [before, after]);
-    return [window, steps, pads].map(tuple).join(", ");
+    const x = node.inputs[0].shape;
+    const placed = windowAxes(x, window, steps, padding, pads, ceilMode).flatMap(({ out, before, after }, axis) => [before, Math.max(after, (out - 1) * steps[axis] + window[axis] - x[axis + 1] - before)]);
+    return [window, steps, placed].map(tuple).join(", ");
+}
+
+// With countPadding, what avgPool divides each window by (pool-windows.js), [1, ...out, 1]: the
+// helper's last argument; otherwise none (its positions inside x).
+function divisors(node, ctx, dtype) {
+    const { window, strides, padding, pads, ceilMode, countPadding } = node.attrs;
+    if (!countPadding) {
+        return "";
+    }
+    const steps = strides ?? window;
+    const x = node.inputs[0].shape;
+    const axes = windowAxes(x, window, steps, padding, pads, ceilMode);
+    const counts = windowCounts(x, window, steps, axes, true) ?? new Array(axes.reduce((product, { out }) => product * out, 1)).fill(window.reduce((a, b) => a * b, 1));
+    return `, ${ctx.constant(castValues(Float64Array.from(counts), dtype), [1, ...axes.map(({ out }) => out), 1], dtype)}`;
 }
 
 // resample: nearest picks its positions (torch.index_select); the others weigh them (_resample),
@@ -82,7 +97,7 @@ export const SPATIAL_OPS = {
     "avgPool": (node, ctx) => {
         const calculated = result(node) === "float64" ? "float64" : "float32";
         ctx.helper("_pool_windows");
-        const mean = `${ctx.helper("_avg_pool")}(${ctx.tensor(node.inputs[0], calculated)}, ${poolArguments(node)})`;
+        const mean = `${ctx.helper("_avg_pool")}(${ctx.tensor(node.inputs[0], calculated)}, ${poolArguments(node)}${divisors(node, ctx, calculated)})`;
         return calculated === result(node) ? mean : `${mean}.to(${torchDType(result(node))})`;
     }
 };

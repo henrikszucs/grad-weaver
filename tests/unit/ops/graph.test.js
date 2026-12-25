@@ -469,6 +469,34 @@ test("pooling: shapes in one to three dimensions, strides that default to the wi
     assert.throws(() => ops.avgPool(ops.input("loose", [2, BATCH, 3]), [2]), /needs \[batch, steps, channels\]/);
 });
 
+test("pooling with PyTorch's padding: pads in place of the padding, ceilMode's last window, and what they reject", () => {
+    const { ops } = newGraph();
+    const sequence = ops.input("sequence", [BATCH, 9, 3]);
+    const image = ops.input("image", [BATCH, 7, 8, 3]);
+    const volume = ops.input("volume", [BATCH, 4, 5, 6, 2]);
+    // floor((9 + 2 - 3) / 2) + 1 windows; the pads decide, whatever the padding says.
+    assert.deepEqual(ops.maxPool(sequence, [3], [2], "valid", [1, 1]).shape, [BATCH, 5, 3]);
+    assert.deepEqual(ops.maxPool(sequence, [3], [2], "same", [1, 1]).shape, [BATCH, 5, 3]);
+    assert.deepEqual(ops.maxPool(volume, [2, 2, 2], null, "valid", [0, 1, 1, 0, 0, 0]).shape, [BATCH, 2, 3, 3, 2]);
+    // ceilMode keeps a last window that only partly fits: 5 windows of 2 over 9 positions, not 4.
+    assert.deepEqual(ops.maxPool(sequence, [2], [2], "valid", null, true).shape, [BATCH, 5, 3]);
+    // Along the width, ceil((8 + 2 - 3) / 2) + 1 = 5; along the height both ways give 4.
+    assert.deepEqual(ops.avgPool(image, [3, 3], [2, 2], "valid", [1, 1, 1, 1], true, true).shape, [BATCH, 4, 5, 3]);
+    // But not one that would start in the padding after: of 5 positions padded by 1, 3 windows
+    // of 2, as without ceilMode.
+    assert.deepEqual(ops.maxPool(ops.input("five", [BATCH, 5, 1]), [2], [2], "valid", [1, 1], true).shape, [BATCH, 3, 1]);
+    assert.deepEqual(ops.maxPoolGrad(sequence, ops.maxPool(sequence, [2], [2], "valid", [1, 0], true), ops.input("g", [BATCH, 5, 3]), [2], [2], "valid", [1, 0], true).shape, [BATCH, 9, 3]);
+
+    assert.throws(() => ops.maxPool(image, [2, 2], null, "valid", [1, 1]), /"maxPool" with a window along two axes takes pads of at least 0, \[top, bottom, left, right\], but got \[1, 1\]/);
+    assert.throws(() => ops.avgPool(sequence, [2], null, "valid", [-1, 0]), /takes pads of at least 0, \[before, after\], but got \[-1, 0\]/);
+    assert.throws(() => ops.maxPool(sequence, [2], [2], "valid", [2, 0]), /"maxPool": with the pads \[2, 0\], a window along axis 1 of \[batch, 9, 3\] holds no position of it; each side's padding must be smaller than the window/);
+    assert.throws(() => ops.avgPool(sequence, [2], [1], "valid", [0, 2]), /holds no position of it/);
+    assert.throws(() => ops.maxPool(ops.input("short", [BATCH, 2, 1]), [5], [1], "valid", [1, 1]), /"maxPool": a 5 window does not fit \[batch, 2, 1\] with the pads \[1, 1\]/);
+    assert.throws(() => ops.maxPool(sequence, [2], null, "valid", null, 1), /attribute "ceilMode" must be of type bool/);
+    // countPadding is the average's alone.
+    assert.throws(() => ops.maxPool(sequence, [2], null, "valid", null, false, true), /Op "maxPool" takes at most 6 argument\(s\), but got 7/);
+});
+
 test("resample, resize, spaceToDepth and depthToSpace: shapes, dtypes, defaults, and what they refuse", () => {
     const { ops } = newGraph();
     const image = ops.input("image", [BATCH, 6, 8, 3]);

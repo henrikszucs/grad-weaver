@@ -77,7 +77,8 @@ neither. The weights keep the names of the initializers, a "/" before the last p
 <p>
 Files of PyTorch's exporters (both), of tf2onnx and Keras 3's export (whose models take images
 channels last, which then run without a transpose), and of opsets 11 to 23 generally: convolutions of any
-kind, pools, normalizations (batch, layer, instance and group normalization; a
+kind, pools (their pads, <code>ceil_mode</code> and <code>count_include_pad</code> the ops' own, without a pad),
+normalizations (batch, layer, instance and group normalization; a
 <code>GroupNorm</code> as PyTorch writes it, around an <code>InstanceNormalization</code>,
 is one normalization without a transpose), the activations, <code>Resize</code> in every mode PyTorch
 writes (nearest, bilinear, bicubic, with <code>align_corners</code> or not, as a product by a

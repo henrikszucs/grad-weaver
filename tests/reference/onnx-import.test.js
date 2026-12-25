@@ -1,11 +1,12 @@
 // gw.model.import() of ONNX files written by PyTorch's exporters (the TorchScript one, dynamo=False,
 // and the current one, dynamo=True), against ONNX Runtime: convolutional networks as torchvision
-// builds them (a ResNet of basic blocks and BatchNorm folded into the convolutions; a MobileNet of
-// depthwise convolutions, Hardswish, ReLU6, squeeze and excitation, nearest, bilinear and bicubic
-// resizing, average pooling that counts its padding, dropout), with a dynamic batch and a fixed
-// one; the transposes the layout pass leaves; fine-tuning; importWeights() with layout "source" of
-// a later export of the same module and of a `.pt` state dict. Skipped where no Python has torch,
-// onnx and onnxruntime (a plain skip: CI installs onnxruntime only for the benchmarks).
+// builds them (a ResNet of basic blocks, BatchNorm folded into the convolutions and max pooling
+// with ceil_mode; a MobileNet of depthwise convolutions, Hardswish, ReLU6, squeeze and
+// excitation, nearest, bilinear and bicubic resizing, average pooling that counts its padding,
+// dropout), with a dynamic batch and a fixed one; the transposes the layout pass leaves, and no
+// pad op; fine-tuning; importWeights() with layout "source" of a later export of the same module
+// and of a `.pt` state dict. Skipped where no Python has torch, onnx and onnxruntime (a plain
+// skip: CI installs onnxruntime only for the benchmarks).
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -40,7 +41,7 @@ class Block(nn.Module):
 class ResNet(nn.Module):
     def __init__(self):
         super().__init__()
-        self.conv = nn.Conv2d(3, 8, 3, 1, 1, bias=False); self.bn = nn.BatchNorm2d(8); self.pool = nn.MaxPool2d(3, 2, 1)
+        self.conv = nn.Conv2d(3, 8, 3, 1, 1, bias=False); self.bn = nn.BatchNorm2d(8); self.pool = nn.MaxPool2d(3, 2, 1, ceil_mode=True)
         self.layer1 = Block(8, 8, 1); self.layer2 = Block(8, 16, 2); self.fc = nn.Linear(16, 5)
     def forward(self, x):
         x = self.layer2(self.layer1(self.pool(torch.relu(self.bn(self.conv(x))))))
@@ -196,7 +197,8 @@ const close = (actual, expected, what, tolerance = 1e-4) => {
     actual.forEach((value, index) => assert.ok(Math.abs(value - expected[index]) <= tolerance * Math.max(1, Math.abs(expected[index])), `${what}: ${value} for ${expected[index]} at ${index}`));
 };
 
-const transposesOf = (model) => [...neededNodes(model[INTERNALS]().built.predict.fetches, [])].filter((node) => node.op === "transpose").length;
+const nodesOf = (model, op) => [...neededNodes(model[INTERNALS]().built.predict.fetches, [])].filter((node) => node.op === op).length;
+const transposesOf = (model) => nodesOf(model, "transpose");
 
 const predicted = async (model, x) => {
     const tensor = await model.predict(x);
@@ -221,6 +223,8 @@ test("files of PyTorch's exporters import, predict as ONNX Runtime does, fine-tu
             // The layout pass leaves the input's transpose, and the MobileNet's three resizes move
             // their axes last and back (seven, those that meet folded).
             assert.equal(transposesOf(model), name.startsWith("resnet") ? 1 : 8, `${name}: the transposes`);
+            // The pools' pads, ceil_mode and count_include_pad are the ops' own: no pad op.
+            assert.equal(nodesOf(model, "pad"), 0, `${name}: the pads`);
             await model.dispose();
         }
 

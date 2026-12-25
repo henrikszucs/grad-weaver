@@ -409,29 +409,35 @@ export namespace ops {
          * them inside x, leaving out a rest at the end; "same" places them as a convolution's
          * kernel, ceil(size / stride) along each axis, with the extra position of an odd padding
          * after x, and the padding holds the dtype's lowest value, so that it never counts.
+         * `pads` (default null), [before, after] for each spatial axis, flat, place the windows
+         * as PyTorch's padding does, in place of `padding` (which must then be "valid"); each
+         * side smaller than the window. `ceilMode` (default false) keeps a last window that only
+         * partly fits, where it starts inside x or its padding before, as PyTorch's ceil_mode.
          * Keeps the dtype. Composite: x's windows (slices and reshapes), then reduceMax, whose
          * gradient values that tie share.
          */
-        maxPool(x: SymbolicTensor, window: number[], strides?: number[] | null, padding?: "valid" | "same"): SymbolicTensor;
+        maxPool(x: SymbolicTensor, window: number[], strides?: number[] | null, padding?: "valid" | "same", pads?: number[] | null, ceilMode?: boolean): SymbolicTensor;
         /**
          * The mean of each window and channel, with maxPool's windows, over the window's
-         * positions inside x: the padding is not counted, as in TensorFlow and Keras. A float
-         * keeps its dtype, integers and bools give "float32". Composite: where no window reaches
-         * into the padding, reduceMean of the windows; otherwise the windows' sums in float32
-         * (float64 for float64), divided by the number of positions inside x, then rounded to the
+         * positions inside x: the padding is not counted, as in TensorFlow and Keras.
+         * `countPadding` (default false) counts the positions of `pads` too, as PyTorch's
+         * count_include_pad, but not those past them that a last window of ceilMode reaches. A
+         * float keeps its dtype, integers and bools give "float32". Composite: where every
+         * window's count is the window's size, reduceMean of the windows; otherwise the windows'
+         * sums in float32 (float64 for float64), divided by their counts, then rounded to the
          * result's dtype.
          */
-        avgPool(x: SymbolicTensor, window: number[], strides?: number[] | null, padding?: "valid" | "same"): SymbolicTensor;
+        avgPool(x: SymbolicTensor, window: number[], strides?: number[] | null, padding?: "valid" | "same", pads?: number[] | null, ceilMode?: boolean, countPadding?: boolean): SymbolicTensor;
         /**
          * The gradient of maxPool with respect to x, as one op: `y` is maxPool(x, window,
-         * strides, padding) and `g` its gradient, both of the pooled shape; the result has the
+         * strides, padding, pads, ceilMode) and `g` its gradient, both of the pooled shape; the result has the
          * shape of x. The elements of a window that nothing in it is above share the window's
          * gradient (ties and NaN share, and so does the padding where nothing inside is above it);
          * an element in several windows gets the sum of its shares. x must be a float; the dtype
          * is g's if that is a native float, the float it widens to if packed, "float32" for
          * integers and bools. Composite: maxPool's decomposition, differentiated.
          */
-        maxPoolGrad(x: SymbolicTensor, y: SymbolicTensor, g: SymbolicTensor, window: number[], strides?: number[] | null, padding?: "valid" | "same"): SymbolicTensor;
+        maxPoolGrad(x: SymbolicTensor, y: SymbolicTensor, g: SymbolicTensor, window: number[], strides?: number[] | null, padding?: "valid" | "same", pads?: number[] | null, ceilMode?: boolean): SymbolicTensor;
         /**
          * x scaled along one axis to `size` positions, up or down, as TensorFlow 2's resize scales
          * an axis: result position i maps to (i + 0.5) · length / size − 0.5 (half-pixel centres),

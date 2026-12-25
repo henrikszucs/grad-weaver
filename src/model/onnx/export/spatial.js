@@ -2,10 +2,11 @@
 // first ([batch, channels, ...sizes]) where ours are channels last: the image transposed to them
 // and back, the kernel [...sizes, in, out] to [out, in, ...sizes], padding written as explicit
 // pads from the geometry every backend uses (conv-shapes.js). ONNX Runtime folds the kernel's
-// Transpose of an initializer once, and removes transposes that cancel between layers. Average
-// pooling leaves the padding out of each window's count (count_include_pad 0), as ours does; max
-// pooling never picks the padding, in both.
+// Transpose of an initializer once, and removes transposes that cancel between layers. A pool's
+// ceil_mode and an average's count_include_pad are ours (countPadding), with PyTorch's meanings,
+// which ONNX's are; max pooling never picks the padding, in both.
 
+import { windowAxes } from "../../../ops/definitions/composite/pool-windows.js";
 import { spatialAxes } from "../../../ops/definitions/conv-shapes.js";
 import { attribute } from "./graph.js";
 
@@ -44,14 +45,15 @@ function convolution(node, ctx) {
 // The windows of a pooling along each spatial axis, as pool.js places them.
 function pooling(op) {
     return (node, ctx) => {
-        const { window, padding } = node.attrs;
+        const { window, padding, pads, ceilMode, countPadding = false } = node.attrs;
         const strides = node.attrs.strides ?? window;
-        const axes = spatialAxes(node.inputs[0].shape.slice(1, -1), window, { strides, padding });
+        const axes = windowAxes(node.inputs[0].shape, window, strides, padding, pads, ceilMode);
         return channelsFirst(node, ctx, op, [], {
             "kernel_shape": attribute.ints(window),
             "strides": attribute.ints(strides),
             "pads": attribute.ints(padsOf(axes)),
-            ...(op === "AveragePool" ? { "count_include_pad": attribute.int(0) } : {})
+            ...(ceilMode ? { "ceil_mode": attribute.int(1) } : {}),
+            ...(op === "AveragePool" ? { "count_include_pad": attribute.int(countPadding ? 1 : 0) } : {})
         });
     };
 }

@@ -78,10 +78,13 @@ export const HELPERS = {
     dims = tuple(range(-len(window), 0))
     return windows.any(dim=dims) if x.dtype == torch.bool else windows.amax(dim=dims)`,
 
-    "_avg_pool": `def _avg_pool(x, window, strides, pads):
-    """The mean of each window over its positions inside x: the padding is not counted."""
+    "_avg_pool": `def _avg_pool(x, window, strides, pads, counts=None):
+    """The mean of each window over its positions inside x (the padding is not counted), or the
+    sum divided by \`counts\`, where given (count_include_pad's)."""
     dims = tuple(range(-len(window), 0))
     sums = _pool_windows(x, window, strides, pads, 0).sum(dim=dims)
+    if counts is not None:
+        return sums / counts
     return sums / _pool_windows(torch.ones_like(x[..., :1]), window, strides, pads, 0).sum(dim=dims)`,
 
     "_normalize": `def _normalize(x, scale, offset, axes, epsilon):

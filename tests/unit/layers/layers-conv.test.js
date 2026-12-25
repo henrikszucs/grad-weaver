@@ -1,14 +1,16 @@
 // The convolution layers beyond Conv2D: Conv1D (with "causal" padding) as Conv2D at height 1;
-// Conv3D, as Conv2D on each frame where its kernel is one frame deep; the transposes, with the sizes Keras gives and values worked out by hand;
-// the depthwise and separable ones, their kernels' channel order, and a separable one as a
-// depthwise one then a 1 x 1 convolution; their weights, names and options, what they refuse,
-// and a model of them that trains, saves and loads. Keras's own layers compute the same
-// (keras-conv.test.js, where Keras is installed).
+// Conv3D, as Conv2D on each frame where its kernel is one frame deep; the transposes, with the
+// sizes Keras gives and values worked out by hand; padding as PyTorch's (zeros by number on each
+// side, as ZeroPadding then "valid", and paddingMode, as the pad op); the depthwise and separable
+// ones, their kernels' channel order, and a separable one as a depthwise one then a 1 x 1
+// convolution; their weights, names and options, what they refuse, and a model of them that
+// trains, saves and loads. Keras's own layers compute the same (keras-conv.test.js, where Keras
+// is installed).
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../../../src/index.js";
-import { assertSameValues } from "../../helpers/helpers.js";
+import { assertSameValues, evaluate, newGraph } from "../../helpers/helpers.js";
 import { chain, predict } from "../../helpers/layer-models.js";
 import { exportBytes } from "../../helpers/models.js";
 import { Given, numbers } from "../../helpers/recurrent-reference.js";
@@ -60,6 +62,61 @@ test("Conv1DTranspose and Conv2DTranspose: the sizes Keras gives, and values wor
     assert.deepEqual((await through(spread("valid"), [3, 1], [1, 2, 3])).values, [1, 10, 102, 20, 203, 30, 300]);
     // "same": the input's size times the stride, which leaves out the last.
     assert.deepEqual((await through(spread("same"), [3, 1], [1, 2, 3])).values, [1, 10, 102, 20, 203, 30]);
+    // A padding of numbers is PyTorch's: that many positions taken off each end of "valid"'s,
+    // and outputPadding's after the end; (4 - 1) · 2 + 3 - 2 + 1 = 8 rows, (3 - 1) · 2 + 3 - 2 = 5 columns.
+    assert.deepEqual((await through(spread(1), [3, 1], [1, 2, 3])).values, [10, 102, 20, 203, 30]);
+    const cropped = new Conv1DTranspose({ "filters": 1, "kernelSize": 3, "strides": 2, "padding": 1, "outputPadding": 1, "useBias": false, "kernelInitializer": new Given([1, 10, 100]) });
+    assert.deepEqual((await through(cropped, [3, 1], [1, 2, 3])).values, [10, 102, 20, 203, 30, 300]);
+    const image = new Conv2DTranspose({ "filters": 5, "kernelSize": 3, "strides": 2, "padding": 1, "outputPadding": [1, 0] });
+    assert.deepEqual((await through(image, [4, 3, 2], numbers(24, 4))).shape, [1, 8, 5, 5]);
+});
+
+test("the convolutions pad as PyTorch's do: zeros by number before and after each axis, and paddingMode", async () => {
+    const { ZeroPadding1D, ZeroPadding2D } = gw.layers;
+    // A padding of numbers is ZeroPadding's then "valid", bit for bit.
+    const kernel = numbers(3 * 3 * 2 * 4, 1), bias = numbers(4, 2), x = numbers(2 * 7 * 6 * 2, 3);
+    const settings = () => ({ "filters": 4, "kernelSize": 3, "strides": 2, "kernelInitializer": new Given(kernel), "biasInitializer": new Given(bias) });
+    for (const padding of [1, [1, 2], [[2, 0], [1, 1]]]) {
+        const padded = await through(new Conv2D({ ...settings(), padding }), [7, 6, 2], x);
+        const model = await chain([7, 6, 2], new ZeroPadding2D({ padding }), new Conv2D(settings()));
+        const apart = await predict(model, [x, [2, 7, 6, 2]]);
+        await model.dispose();
+        assert.deepEqual(padded.shape, apart.shape);
+        assertSameValues(padded.values, apart.values, JSON.stringify(padding));
+    }
+    const depthwise = await through(new DepthwiseConv2D({ "kernelSize": 3, "padding": [[0, 2], 1], "depthMultiplier": 2, "depthwiseInitializer": new Given(numbers(36, 5)) }), [7, 6, 2], x);
+    const model = await chain([7, 6, 2], new ZeroPadding2D({ "padding": [[0, 2], [1, 1]] }), new DepthwiseConv2D({ "kernelSize": 3, "depthMultiplier": 2, "depthwiseInitializer": new Given(numbers(36, 5)) }));
+    assertSameValues(depthwise.values, (await predict(model, [x, [2, 7, 6, 2]])).values, "depthwise");
+    await model.dispose();
+    // [before, after] of a sequence: all of it before is "causal".
+    const taps = () => ({ "filters": 1, "kernelSize": 3, "dilationRate": 2, "useBias": false, "kernelInitializer": new Given([1, 10, 100]) });
+    assert.deepEqual(await through(new Conv1D({ ...taps(), "padding": [4, 0] }), [6, 1], [1, 2, 3, 4, 5, 6]), await through(new Conv1D({ ...taps(), "padding": "causal" }), [6, 1], [1, 2, 3, 4, 5, 6]));
+    const sequence = await chain([6, 1], new ZeroPadding1D({ "padding": [1, 3] }), new Conv1D(taps()));
+    assert.deepEqual((await through(new Conv1D({ ...taps(), "padding": [1, 3] }), [6, 1], [1, 2, 3, 4, 5, 6])).values, (await predict(sequence, [[1, 2, 3, 4, 5, 6], [1, 6, 1]])).values);
+    await sequence.dispose();
+
+    // What paddingMode puts around [1, 2, 3, 4], seen through the kernel [1, 10, 100]: 2 | 1 2 3 4 | 3,
+    // 1 | 1 2 3 4 | 4 and 4 | 1 2 3 4 | 1; with "same" as with 1.
+    const kernelOf = (paddingMode, padding = 1) => new Conv1D({ "filters": 1, "kernelSize": 3, padding, paddingMode, "useBias": false, "kernelInitializer": new Given([1, 10, 100]) });
+    for (const [mode, values] of [["zeros", [210, 321, 432, 43]], ["reflect", [212, 321, 432, 343]], ["replicate", [211, 321, 432, 443]], ["circular", [214, 321, 432, 143]]]) {
+        assert.deepEqual((await through(kernelOf(mode), [4, 1], [1, 2, 3, 4])).values, values, mode);
+        assert.deepEqual((await through(kernelOf(mode, "same"), [4, 1], [1, 2, 3, 4])).values, values, `${mode}, "same"`);
+    }
+    // An image reflected on each side, strided: the pad op, then "valid".
+    const reflected = await through(new Conv2D({ ...settings(), "padding": [[1, 2], [2, 1]], "paddingMode": "reflect" }), [7, 6, 2], x);
+    const { graph, ops } = newGraph();
+    const input = ops.input("x", [2, 7, 6, 2]);
+    const filtered = ops.conv2d(ops.pad(input, [0, 0, 1, 2, 2, 1, 0, 0], "reflect"), ops.constant(kernel, [3, 3, 2, 4]), [2, 2], "valid");
+    const [expected] = await evaluate(graph, [ops.add(filtered, ops.constant(bias, [4]))], { "feeds": { "x": [x, [2, 7, 6, 2]] } });
+    assert.deepEqual(reflected.shape, expected.shape);
+    assertSameValues(reflected.values, expected.values, "reflect");
+
+    assert.throws(() => new Conv2D({ "filters": 2, "kernelSize": 3, "paddingMode": "mirror" }), /"paddingMode" must be "zeros", "reflect", "replicate" or "circular"/);
+    assert.throws(() => new Conv2DTranspose({ "filters": 2, "kernelSize": 3, "padding": 1, "paddingMode": "reflect" }), /a transposed convolution pads with zeros alone \("paddingMode" "zeros"\), as PyTorch's does/);
+    assert.throws(() => new Conv2D({ "filters": 2, "kernelSize": 3, "padding": [1, 2, 3] }), /"padding" must be "valid" or "same", a whole number of at least 0, or \[height, width\] or \[\[top, bottom\], \[left, right\]\]/);
+    assert.throws(() => new Conv1D({ "filters": 2, "kernelSize": 3, "padding": -1 }), /"padding" must be "valid", "same" or "causal", a whole number of at least 0, or \[before, after\]/);
+    assert.throws(() => new Conv3D({ "filters": 2, "kernelSize": 3, "padding": [[1, 1], [1, 1]] }), /or \[depth, height, width\] or a pair \[before, after\] for each/);
+    await assert.rejects(chain([3, 1], new Conv1DTranspose({ "filters": 1, "kernelSize": 2, "padding": 2 })), /with kernelSize \[2\], strides \[1\], padding \[\[2, 2\]\], an input of \[3\] positions gives a result of \[0\]/);
 });
 
 test("Conv3D and Conv3DTranspose: conv3d over volumes, Conv2D on each frame for a kernel one frame deep, and Keras's sizes", async () => {

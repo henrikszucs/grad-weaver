@@ -19,6 +19,12 @@ export const ONNX_CASES = {
     "conv3d": [[4, 6, 6, 2], (x) => new L.Conv3D({ "filters": 3, "kernelSize": 3 }).connect(x)],
     "pools": [[8, 8, 3], (x) => new L.AveragePooling2D({ "poolSize": 3, "strides": 2, "padding": "same" }).connect(new L.MaxPooling2D({ "poolSize": 2, "padding": "same" }).connect(x))],
     "pool1d": [[9, 3], (x) => new L.MaxPooling1D({ "poolSize": 2 }).connect(x)],
+    // PyTorch's padding: by number, ceil_mode, count_include_pad, padding_mode, output_padding.
+    "conv-pads": [[7, 6, 3], (x) => new L.Conv2D({ "filters": 4, "kernelSize": 3, "strides": 2, "padding": [[1, 2], [0, 1]] }).connect(x)],
+    "conv-reflect": [[6, 6, 2], (x) => new L.Conv2D({ "filters": 3, "kernelSize": 3, "padding": 1, "paddingMode": "reflect" }).connect(x)],
+    "pools-ceil": [[7, 6, 3], (x) => new L.AveragePooling2D({ "poolSize": 3, "strides": 2, "padding": 1, "ceilMode": true, "countPadding": true }).connect(new L.MaxPooling2D({ "poolSize": 3, "strides": 2, "padding": [[1, 0], [0, 1]], "ceilMode": true }).connect(x))],
+    "pool1d-pads": [[9, 3], (x) => new L.AveragePooling1D({ "poolSize": 3, "strides": 2, "padding": 1 }).connect(x)],
+    "transpose-pads": [[5, 5, 2], (x) => new L.Conv2DTranspose({ "filters": 3, "kernelSize": 3, "strides": 2, "padding": 1, "outputPadding": 1 }).connect(x)],
     "global": [[6, 6, 3], (x) => new L.GlobalAveragePooling2D().connect(x)],
     "batchnorm": [[6, 6, 3], (x) => new L.BatchNormalization().connect(x)],
     "layernorm": [[5, 4], (x) => new L.LayerNormalization().connect(x)],

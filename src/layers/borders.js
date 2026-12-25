@@ -2,33 +2,11 @@
 // Keras's: Cropping1D, 2D and 3D (slices) and ZeroPadding1D, 2D and 3D (pad with zeros).
 
 import { formatShape } from "../core/graph/shape.js";
-import { requireSpatial } from "./spatial.js";
+import { requireBorders, requireSpatial } from "./spatial.js";
 import { Layer } from "./layer.js";
 
-const AXES = { 1: "[before, after]", 2: "[height, width] or [[top, bottom], [left, right]]", 3: "[depth, height, width] or a pair [before, after] for each" };
-
-/**
- * The rows before and after each of `rank` spatial axes: [[before, after], ...]. Given as one
- * number for every side; as one per axis, for both its sides (but for one axis, where two numbers
- * are [before, after], as in Keras); or as a pair [before, after] per axis.
- */
-function bordersOf(value, name, layer, rank) {
-    const count = (n) => Number.isInteger(n) && n >= 0;
-    let pairs = null;
-    if (count(value)) {
-        pairs = new Array(rank).fill([value, value]);
-    } else if (Array.isArray(value) && rank === 1 && value.length === 2 && value.every(count)) {
-        pairs = [value];
-    } else if (Array.isArray(value) && value.length === rank) {
-        pairs = value.map((item) => (count(item) ? [item, item] : item));
-    }
-    if (pairs === null || !pairs.every((pair) => Array.isArray(pair) && pair.length === 2 && pair.every(count))) {
-        throw new TypeError(`Layer "${layer}": "${name}" must be a whole number of at least 0, or ${AXES[rank]}.`);
-    }
-    return pairs.map(([before, after]) => [before, after]);
-}
-
-// What the layers of a kind share: their option (`static option`), its default, and the rank.
+// What the layers of a kind share: their option (`static option`), its default, and the rank. The
+// option's rows before and after each axis are given in the forms of requireBorders() (spatial.js).
 class Borders extends Layer {
     static inputCount = 1;
     static rank = 2;
@@ -36,7 +14,7 @@ class Borders extends Layer {
     constructor(options = {}) {
         super(options);
         const { rank, option, fallback } = this.constructor;
-        this[option] = bordersOf(options[option] ?? fallback, option, this.name, rank);
+        this[option] = requireBorders(options[option] ?? fallback, option, this.name, rank);
     }
 }
 

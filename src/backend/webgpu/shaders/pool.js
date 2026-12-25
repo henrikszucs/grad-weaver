@@ -23,9 +23,9 @@ const AXES = 3;
 // Where the windows of a pooling of x [batch, ...sizes, channels] go, as three spatial axes.
 function geometryOf(node) {
     const x = node.inputs[0].shape;
-    const { window, strides, padding } = node.attrs;
+    const { window, strides, padding, pads = null, ceilMode = false } = node.attrs;
     const steps = strides ?? window;
-    const axes = windowAxes(x, window, steps, padding);
+    const axes = windowAxes(x, window, steps, padding, pads, ceilMode);
     const ahead = (values, fill) => [...new Array(AXES - values.length).fill(fill), ...values];
     return {
         "batch": x[0],

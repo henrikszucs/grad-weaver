@@ -18,10 +18,26 @@ export function lowestOf(dtype) {
     return kind === "int" ? integerRange(dtype).smallest : -Infinity;
 }
 
-// Where the windows go along each spatial axis of x [batch, ...sizes, channels]: { out, before,
-// after } for each, as a convolution's ("same" puts an odd padding's extra position after).
-export function windowAxes(x, window, strides, padding) {
-    return window.map((size, axis) => convolved(x[axis + 1], size, strides[axis], padding));
+/**
+ * Where the windows go along each spatial axis of x [batch, ...sizes, channels]: { out, before,
+ * after } for each, as a convolution's ("same" puts an odd padding's extra position after), or as
+ * `pads` say ([before, after] per axis, in place of `padding`). With `ceilMode`, as PyTorch's
+ * ceil_mode: a last window that only partly fits is kept where it starts inside x or its padding
+ * before; `after` stays the padding given, which such a window may reach past.
+ */
+export function windowAxes(x, window, strides, padding, pads = null, ceilMode = false) {
+    return window.map((size, axis) => {
+        const placed = convolved(x[axis + 1], size, strides[axis], padding, 1, pads === null ? null : pads.slice(2 * axis, 2 * axis + 2));
+        if (!ceilMode) {
+            return placed;
+        }
+        const { before, after } = placed;
+        let out = Math.ceil((x[axis + 1] + before + after - size) / strides[axis]) + 1;
+        if ((out - 1) * strides[axis] >= x[axis + 1] + before) {
+            out--;
+        }
+        return { out, before, after };
+    });
 }
 
 /**
@@ -60,13 +76,16 @@ export function windowsOf(ops, x, window, strides, axes, fill) {
 }
 
 /**
- * The number of positions inside x of each result position's window, flat in the order of
- * [...out], or null where every window is inside x.
+ * What average pooling divides each result position's window by, flat in the order of [...out]:
+ * the number of its positions inside x, or with `countPadding` inside x and its padding (as
+ * PyTorch's count_include_pad: not the positions past the padding that a last window of ceilMode
+ * reaches); null where that is every window's size.
  */
-export function insideCounts(x, window, strides, axes) {
-    const along = axes.map(({ out, before }, index) => Array.from({ "length": out }, (_, o) => {
+export function windowCounts(x, window, strides, axes, countPadding = false) {
+    const along = axes.map(({ out, before, after }, index) => Array.from({ "length": out }, (_, o) => {
         const start = o * strides[index] - before;
-        return Math.min(x[index + 1], start + window[index]) - Math.max(0, start);
+        const [first, end] = countPadding ? [-before, x[index + 1] + after] : [0, x[index + 1]];
+        return Math.min(end, start + window[index]) - Math.max(first, start);
     }));
     if (along.every((counts, index) => counts.every((count) => count === window[index]))) {
         return null;

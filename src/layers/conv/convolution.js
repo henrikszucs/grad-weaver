@@ -4,21 +4,23 @@
 // of a row, [1, size, ...]: exact, and it runs on every backend's kernels for images. The bias is
 // added and the activation applied before the result goes back to [batch, steps, channels], so that
 // a backend that runs conv2d, its bias and relu as one op (conv2dBias, ops/rewrites.js) runs a 1-D
-// layer so too.
+// layer so too. A padding of numbers is the op's own (its `pads`), as PyTorch's padding is; a
+// paddingMode other than zeros is a pad op before the convolution, as PyTorch's padding_mode.
 
 import { resolve as resolveActivation } from "../../activations/index.js";
 import { Zeros } from "../../initializers/index.js";
-import { requireSpatial, sizesOf } from "../spatial.js";
+import { spatialAxes } from "../../ops/definitions/conv-shapes.js";
+import { choices, paddingOf, requireSpatial, sizesOf } from "../spatial.js";
 import { Layer, requireInitializer, requireRegularizer } from "../layer.js";
 import { requireBoolean } from "../options.js";
 
-// "a", "b" or "c".
-const choices = (names) => names.map((name) => `"${name}"`).join(", ").replace(/, ([^,]*)$/, " or $1");
+// The modes of `paddingMode`, PyTorch's padding_mode, as the pad op names them.
+const MODES = { "zeros": "constant", "reflect": "reflect", "replicate": "replicate", "circular": "circular" };
 
 export class Convolution extends Layer {
     static inputCount = 1;
-    static options = ["kernelSize", "strides", "padding", "dilationRate", "activation", "biasInitializer", "useBias", "biasRegularizer"];
-    // Each layer's spatial axes (1, 2 or 3), and the paddings it takes.
+    static options = ["kernelSize", "strides", "padding", "paddingMode", "dilationRate", "activation", "biasInitializer", "useBias", "biasRegularizer"];
+    // Each layer's spatial axes (1, 2 or 3), and the paddings it takes by name.
     static rank = 2;
     static paddings = ["valid", "same"];
 
@@ -29,7 +31,10 @@ export class Convolution extends Layer {
      * - padding:         "valid" (the default: the kernel stays inside the input, which shrinks)
      *                    or "same" (zeros around it keep its size, with strides of 1); 1-D
      *                    convolutions also "causal" (all the zeros before the first step, so
-     *                    that no step sees a later one)
+     *                    that no step sees a later one); or the zeros before and after each axis,
+     *                    as ZeroPadding's padding (a number for every side, as PyTorch's)
+     * - paddingMode:     "zeros" (the default), "reflect", "replicate" or "circular": what the
+     *                    padding holds, as PyTorch's padding_mode
      * - dilationRate:    default 1; a number, or one per spatial axis: the step between two taps
      *                    of the kernel
      * - activation:      a registered name or a function. Default: none (linear).
@@ -40,13 +45,14 @@ export class Convolution extends Layer {
     constructor(options = {}) {
         super(options);
         const { rank, paddings } = this.constructor;
-        const { kernelSize, strides = 1, padding = "valid", dilationRate = 1, activation, biasInitializer = new Zeros(), useBias = true } = options;
+        const { kernelSize, strides = 1, padding = "valid", paddingMode = "zeros", dilationRate = 1, activation, biasInitializer = new Zeros(), useBias = true } = options;
         this.kernelSize = sizesOf(kernelSize, "kernelSize", this.name, rank);
         this.strides = sizesOf(strides, "strides", this.name, rank);
-        if (!paddings.includes(padding)) {
-            throw new TypeError(`Layer "${this.name}": "padding" must be ${choices(paddings)}.`);
+        this.padding = paddingOf(padding, this.name, rank, paddings);
+        if (!Object.hasOwn(MODES, paddingMode)) {
+            throw new TypeError(`Layer "${this.name}": "paddingMode" must be ${choices(Object.keys(MODES))}.`);
         }
-        this.padding = padding;
+        this.paddingMode = paddingMode;
         this.dilationRate = sizesOf(dilationRate, "dilationRate", this.name, rank);
         this.activation = resolveActivation(activation);
         this.biasInitializer = requireInitializer(this, "biasInitializer", biasInitializer);
@@ -66,16 +72,39 @@ export class Convolution extends Layer {
     }
 
     // The op's strides, padding, dilations and pads for this layer: of an image of height 1 for a
-    // 1-D layer, whose "causal" padding puts (size - 1) · dilation zeros before the first step.
+    // 1-D layer, whose "causal" padding puts (size - 1) · dilation zeros before the first step. A
+    // padding of numbers is the op's pads.
     settings() {
-        const lifted = (values) => (this.constructor.rank === 1 ? [1, values[0]] : values);
-        const causal = this.padding === "causal";
+        const { rank } = this.constructor;
+        const lifted = (values) => (rank === 1 ? [1, values[0]] : values);
+        const pairs = this.padding === "causal" ? [[(this.kernelSize[0] - 1) * this.dilationRate[0], 0]] : Array.isArray(this.padding) ? this.padding : null;
         return {
             "strides": lifted(this.strides),
-            "padding": causal ? "valid" : this.padding,
+            "padding": pairs === null ? this.padding : "valid",
             "dilations": lifted(this.dilationRate),
-            "pads": causal ? [0, 0, (this.kernelSize[0] - 1) * this.dilationRate[0], 0] : null
+            "pads": pairs === null ? null : [...(rank === 1 ? [0, 0] : []), ...pairs.flat()]
         };
+    }
+
+    /**
+     * The input as the op takes it (lift()) and the op's settings (settings()). With a paddingMode
+     * other than "zeros", the input padded in that mode by the pad op, as the settings would pad
+     * it, and the op left with nothing to pad.
+     */
+    prepared(x, ops) {
+        const image = this.lift(x, ops);
+        const settings = this.settings();
+        if (this.paddingMode === "zeros") {
+            return { image, settings };
+        }
+        const kernel = this.constructor.rank === 1 ? [1, this.kernelSize[0]] : this.kernelSize;
+        const pads = spatialAxes(image.shape.slice(1, -1), kernel, settings).flatMap(({ before, after }) => [before, after]);
+        return { "image": ops.pad(image, [0, 0, ...pads, 0, 0], MODES[this.paddingMode]), "settings": { ...settings, "padding": "valid", "pads": null } };
+    }
+
+    // The padding as a message names it.
+    paddingName() {
+        return typeof this.padding === "string" ? `"${this.padding}"` : `[${this.padding.map((pair) => `[${pair.join(", ")}]`).join(", ")}]`;
     }
 
     // The input as an image: a 1-D layer's [batch, steps, channels] as [batch, 1, steps, channels].

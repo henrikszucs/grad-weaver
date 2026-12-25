@@ -45,9 +45,10 @@ class Conv extends Convolution {
     }
 
     call([x], ops) {
-        const { strides, padding, dilations, pads } = this.settings();
-        const [input, kernel] = [this.lift(x, ops), this.kernelOf(this.kernel, ops)];
-        const convolved = this.constructor.rank === 3 ? ops.conv3d(input, kernel, strides, padding, dilations, this.groups, pads) : ops.conv2d(input, kernel, strides, padding, dilations, this.groups, pads);
+        const { image, settings } = this.prepared(x, ops);
+        const { strides, padding, dilations, pads } = settings;
+        const kernel = this.kernelOf(this.kernel, ops);
+        const convolved = this.constructor.rank === 3 ? ops.conv3d(image, kernel, strides, padding, dilations, this.groups, pads) : ops.conv2d(image, kernel, strides, padding, dilations, this.groups, pads);
         return this.finish(convolved, ops);
     }
 }

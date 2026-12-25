@@ -1,8 +1,8 @@
 // ResNet of basic blocks (ResNet-18 and 34) as torchvision builds it (torchvision.models.resnet; He
 // et al., 2016), ported to GradWeaver's layers as a user porting it would, with PyTorch's blocks
-// (torch-blocks.js): each layer named as torchvision's module, PyTorch's padding where
-// TensorFlow's "same" would differ (a strided convolution, the max pool), batch normalization with
-// PyTorch's epsilon and momentum. Images are channels last.
+// (torch-blocks.js): each layer named as torchvision's module, the convolutions and the max pool
+// padded by number as PyTorch's are, batch normalization with PyTorch's epsilon and momentum.
+// Images are channels last.
 
 import { conv, norm } from "./torch-blocks.js";
 
@@ -28,8 +28,7 @@ export function resnet(gw, { blocks = [2, 2, 2, 2], classes = 1000, size = [224,
     const L = gw.layers;
     const input = new L.Input({ "shape": [...size, 3], dtype });
     let x = new L.ReLU().connect(norm(gw, conv(gw, input, { "channels": 3, "filters": 64, "kernel": 7, "stride": 2, "padding": 3, "name": "conv1" }), "bn1"));
-    // PyTorch pads a max pool with -inf; after a ReLU, zeros are the same.
-    x = new L.MaxPooling2D({ "poolSize": 3, "strides": 2 }).connect(new L.ZeroPadding2D({ "padding": 1 }).connect(x));
+    x = new L.MaxPooling2D({ "poolSize": 3, "strides": 2, "padding": 1 }).connect(x);
     let channels = 64;
     blocks.forEach((count, stage) => {
         const filters = 64 * 2 ** stage;

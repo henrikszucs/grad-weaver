@@ -18,7 +18,7 @@ const WHOLE = [2, 4, 4, 16];
 // attention's output, made from its inputs as the layer makes it, for its gradient.
 const attended = (causal) => (ops, [query, key, value, mask, gradient]) => [query, key, value, mask, ops.attention(query, key, value, mask, causal), gradient];
 // maxPool's output, for its gradient.
-const pooled = (window, strides = null, padding = "valid") => (ops, [input, gradient]) => [input, ops.maxPool(input, window, strides, padding), gradient];
+const pooled = (window, strides = null, padding = "valid", pads = null, ceilMode = false) => (ops, [input, gradient]) => [input, ops.maxPool(input, window, strides, padding, pads, ceilMode), gradient];
 // The same of attentionDropout, whose dropout is DROPOUT.
 const DROPOUT = { "rate": 0.4, "seed": 3, "stream": "conformance" };
 const dropped = (causal) => (ops, [query, key, value, mask, step, gradient]) => [
@@ -102,19 +102,29 @@ export const PRODUCT_CASES = [
     ["maxPool", [
         { "name": "2-D", "inputs": [x(IMAGE)], "attrs": { "window": [2, 2] } },
         { "name": "same, edges", "inputs": [edges([1, 3, 9, 3])], "attrs": { "window": [2, 3], "strides": [1, 2], "padding": "same" } },
-        { "name": "1-D", "inputs": [x([2, 7, 3])], "attrs": { "window": [3], "strides": [2] } }
+        { "name": "1-D", "inputs": [x([2, 7, 3])], "attrs": { "window": [3], "strides": [2] } },
+        // PyTorch's padding: pads, and a last window of ceilMode past them.
+        { "name": "pads, ceil, edges", "inputs": [edges([1, 6, 7, 3])], "attrs": { "window": [3, 3], "strides": [2, 2], "pads": [1, 1, 1, 1], "ceilMode": true } },
+        { "name": "1-D, pads after", "inputs": [x([2, 8, 3])], "attrs": { "window": [3], "strides": [2], "pads": [0, 1], "ceilMode": true } }
     ]],
     ["maxPoolGrad", [
         { "name": "2-D, ties", "inputs": [x(IMAGE, { "values": [1, 2, 2, 0, -1, 2] }), x([2, 2, 3, 3])], "prepare": pooled([2, 2]), "attrs": { "window": [2, 2] } },
         { "name": "same, overlapping, edges", "inputs": [edges(IMAGE), x([2, 3, 3, 3])], "prepare": pooled([3, 3], [2, 2], "same"), "attrs": { "window": [3, 3], "strides": [2, 2], "padding": "same" } },
         // Windows apart (a stride as long as the window), which the GPUs take in one pass.
         { "name": "same, apart, edges", "inputs": [edges([1, 5, 7, 3]), x([1, 3, 3, 3])], "prepare": pooled([2, 3], [2, 3], "same"), "attrs": { "window": [2, 3], "strides": [2, 3], "padding": "same" } },
-        { "name": "1-D", "inputs": [x([2, 7, 3]), x([2, 3, 3])], "prepare": pooled([3], [2]), "attrs": { "window": [3], "strides": [2] } }
+        { "name": "1-D", "inputs": [x([2, 7, 3]), x([2, 3, 3])], "prepare": pooled([3], [2]), "attrs": { "window": [3], "strides": [2] } },
+        { "name": "pads, ceil, overlapping, edges", "inputs": [edges([1, 6, 7, 3]), x([1, 4, 4, 3])], "prepare": pooled([3, 3], [2, 2], "valid", [1, 1, 1, 1], true), "attrs": { "window": [3, 3], "strides": [2, 2], "pads": [1, 1, 1, 1], "ceilMode": true } },
+        { "name": "pads, ceil, apart", "inputs": [x([1, 5, 7, 3]), x([1, 3, 4, 3])], "prepare": pooled([2, 2], [2, 2], "valid", [1, 0, 0, 0], true), "attrs": { "window": [2, 2], "strides": [2, 2], "pads": [1, 0, 0, 0], "ceilMode": true } }
     ]],
     ["avgPool", [
         { "name": "2-D", "inputs": [x(IMAGE)], "attrs": { "window": [2, 2] } },
         { "name": "same", "inputs": [x(IMAGE)], "attrs": { "window": [3, 2], "strides": [2, 1], "padding": "same" } },
-        { "name": "3-D", "inputs": [x([1, 4, 4, 4, 2])], "attrs": { "window": [2, 2, 2] } }
+        { "name": "3-D", "inputs": [x([1, 4, 4, 4, 2])], "attrs": { "window": [2, 2, 2] } },
+        // PyTorch's padding: the padding not counted, counted, and a last window of ceilMode
+        // counted only up to the padding.
+        { "name": "pads", "inputs": [x(IMAGE)], "attrs": { "window": [3, 3], "strides": [2, 2], "pads": [1, 1, 1, 1] } },
+        { "name": "pads, counted", "inputs": [x(IMAGE)], "attrs": { "window": [3, 3], "strides": [2, 2], "pads": [1, 1, 1, 1], "countPadding": true } },
+        { "name": "pads, ceil, counted", "inputs": [x([2, 6, 7, 3])], "attrs": { "window": [3, 3], "strides": [2, 2], "pads": [1, 0, 1, 1], "ceilMode": true, "countPadding": true } }
     ]],
     ["resample", ["nearest", "linear", "cubic", "lanczos3", "lanczos5", "area"].flatMap((method) => [
         { "name": `${method}, up`, "inputs": [x(IMAGE)], "attrs": { "axis": 1, "size": 8, method } },

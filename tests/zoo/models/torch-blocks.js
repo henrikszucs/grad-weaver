@@ -1,8 +1,7 @@
 // PyTorch's building blocks as the zoo's ports write them (the plan's decision 2), each layer named
 // as PyTorch's module, so that importWeights() with { layout: "pytorch" } finds its weights:
-// torch.nn.Conv2d with PyTorch's padding (the same number of zeros on both sides: "same" where
-// TensorFlow's is the same, else a ZeroPadding2D first, since TensorFlow's "same" pads more after
-// than before); BatchNorm2d with its epsilon and momentum (ours is 1 minus PyTorch's); and
+// torch.nn.Conv2d with PyTorch's padding (a number of zeros on each side, the layer's own);
+// BatchNorm2d with its epsilon and momentum (ours is 1 minus PyTorch's); and
 // torchvision's Conv2dNormActivation and SqueezeExcitation (torchvision.ops.misc). Channels last.
 
 /**
@@ -12,13 +11,11 @@
  */
 export function conv(gw, x, { channels, filters, kernel, stride = 1, padding = 0, groups = 1, bias = false, name }) {
     const L = gw.layers;
-    const same = stride === 1 && padding === (kernel - 1) / 2;
-    const padded = !same && padding > 0 ? new L.ZeroPadding2D({ padding }).connect(x) : x;
-    const common = { "kernelSize": kernel, "strides": stride, "padding": same ? "same" : "valid", "useBias": bias, name };
+    const common = { "kernelSize": kernel, "strides": stride, padding, "useBias": bias, name };
     if (groups > 1 && groups === channels && filters === channels) {
-        return new L.DepthwiseConv2D(common).connect(padded);
+        return new L.DepthwiseConv2D(common).connect(x);
     }
-    return new L.Conv2D({ filters, groups, ...common }).connect(padded);
+    return new L.Conv2D({ filters, groups, ...common }).connect(x);
 }
 
 /** torch.nn.BatchNorm2d with PyTorch's `eps` and `momentum` (default 1e-5 and 0.1). */

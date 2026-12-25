@@ -85,6 +85,52 @@ const CASES = [
         "layers": ([x]) => new L.Bidirectional({ "layer": new L.LSTM({ "units": 3, "returnSequences": true }), "name": "both" }).connect(x)
     },
     { "name": "timeDistributed", "module": "nn.Linear(4, 2)", "inputs": [[5, 4]], "layers": ([x]) => new L.TimeDistributed({ "layer": new L.Dense({ "units": 2 }), "name": "steps" }).connect(x) },
+    // Padding as PyTorch's: by number, padding_mode, output_padding, ceil_mode, count_include_pad.
+    { "name": "convPadded", "module": "nn.Conv2d(3, 4, 3, stride=2, padding=1)", "channelsFirst": true, "inputs": [[7, 6, 3]], "layers": ([x]) => new L.Conv2D({ "filters": 4, "kernelSize": 3, "strides": 2, "padding": 1, "name": "conv" }).connect(x) },
+    { "name": "convReflect", "module": "nn.Conv2d(3, 4, 3, padding=(1, 2), padding_mode=\"reflect\")", "channelsFirst": true, "inputs": [[5, 6, 3]], "layers": ([x]) => new L.Conv2D({ "filters": 4, "kernelSize": 3, "padding": [1, 2], "paddingMode": "reflect", "name": "conv" }).connect(x) },
+    { "name": "convReplicate", "module": "nn.Conv1d(3, 4, 3, padding=2, padding_mode=\"replicate\")", "channelsFirst": true, "inputs": [[6, 3]], "layers": ([x]) => new L.Conv1D({ "filters": 4, "kernelSize": 3, "padding": 2, "paddingMode": "replicate", "name": "conv" }).connect(x) },
+    { "name": "convCircular", "module": "nn.Conv2d(3, 2, 3, stride=2, padding=1, padding_mode=\"circular\")", "channelsFirst": true, "inputs": [[5, 6, 3]], "layers": ([x]) => new L.Conv2D({ "filters": 2, "kernelSize": 3, "strides": 2, "padding": 1, "paddingMode": "circular", "name": "conv" }).connect(x) },
+    { "name": "transposePadded", "module": "nn.ConvTranspose2d(3, 4, 3, stride=2, padding=1, output_padding=1)", "channelsFirst": true, "inputs": [[4, 3, 3]], "layers": ([x]) => new L.Conv2DTranspose({ "filters": 4, "kernelSize": 3, "strides": 2, "padding": 1, "outputPadding": 1, "name": "up" }).connect(x) },
+    {
+        "name": "maxPoolCeil",
+        "module": "nn.Sequential(nn.Conv2d(3, 4, 1), nn.MaxPool2d(3, 2, padding=1, ceil_mode=True))",
+        "channelsFirst": true,
+        "inputs": [[6, 7, 3]],
+        "names": { "conv": "0" },
+        "layers": ([x]) => new L.MaxPooling2D({ "poolSize": 3, "strides": 2, "padding": 1, "ceilMode": true }).connect(new L.Conv2D({ "filters": 4, "kernelSize": 1, "name": "conv" }).connect(x))
+    },
+    {
+        "name": "avgPoolCounted",
+        "module": "nn.Sequential(nn.Conv2d(3, 4, 1), nn.AvgPool2d(3, 2, padding=1, ceil_mode=True))",
+        "channelsFirst": true,
+        "inputs": [[6, 7, 3]],
+        "names": { "conv": "0" },
+        "layers": ([x]) => new L.AveragePooling2D({ "poolSize": 3, "strides": 2, "padding": 1, "ceilMode": true, "countPadding": true }).connect(new L.Conv2D({ "filters": 4, "kernelSize": 1, "name": "conv" }).connect(x))
+    },
+    {
+        "name": "avgPoolInside",
+        "module": "nn.Sequential(nn.Conv2d(3, 4, 1), nn.AvgPool2d((3, 2), 2, padding=(1, 0), count_include_pad=False))",
+        "channelsFirst": true,
+        "inputs": [[7, 6, 3]],
+        "names": { "conv": "0" },
+        "layers": ([x]) => new L.AveragePooling2D({ "poolSize": [3, 2], "strides": 2, "padding": [1, 0] }).connect(new L.Conv2D({ "filters": 4, "kernelSize": 1, "name": "conv" }).connect(x))
+    },
+    {
+        "name": "pools1d3d",
+        "module": "nn.Sequential(nn.Conv3d(2, 3, 1), nn.AvgPool3d((2, 3, 2), (2, 2, 1), padding=(1, 1, 0), ceil_mode=True))",
+        "channelsFirst": true,
+        "inputs": [[5, 6, 4, 2]],
+        "names": { "conv": "0" },
+        "layers": ([x]) => new L.AveragePooling3D({ "poolSize": [2, 3, 2], "strides": [2, 2, 1], "padding": [1, 1, 0], "ceilMode": true, "countPadding": true }).connect(new L.Conv3D({ "filters": 3, "kernelSize": 1, "name": "conv" }).connect(x))
+    },
+    {
+        "name": "maxPool1d",
+        "module": "nn.Sequential(nn.Conv1d(3, 4, 1), nn.MaxPool1d(2, padding=1, ceil_mode=True))",
+        "channelsFirst": true,
+        "inputs": [[8, 3]],
+        "names": { "conv": "0" },
+        "layers": ([x]) => new L.MaxPooling1D({ "poolSize": 2, "padding": 1, "ceilMode": true }).connect(new L.Conv1D({ "filters": 4, "kernelSize": 1, "name": "conv" }).connect(x))
+    },
     {
         "name": "sequential",
         "module": "nn.Sequential(nn.Conv2d(3, 4, 3, padding=1), nn.BatchNorm2d(4), nn.ReLU(), nn.AdaptiveAvgPool2d(1), nn.Flatten(), nn.Linear(4, 2))",

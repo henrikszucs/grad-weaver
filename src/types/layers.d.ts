@@ -257,6 +257,14 @@ export namespace layers {
         useBias?: boolean;
     }
 
+    /**
+     * What a convolution's padding holds, PyTorch's padding_mode: "zeros" (the default),
+     * "reflect" (the input mirrored about its edges, which are not repeated: PyTorch asks for
+     * less padding than the input has positions), "replicate" (its edges repeated) or "circular"
+     * (it wraps around). Other than "zeros", the input is padded so by the op pad first.
+     */
+    export type PaddingMode = "zeros" | "reflect" | "replicate" | "circular";
+
     /** The options of Conv1D, Conv2D and Conv3D. */
     export interface ConvOptions<Size> extends ConvolutionOptions<Size> {
         /** The number of kernels, which is the number of channels of the result. */
@@ -271,6 +279,8 @@ export namespace layers {
         kernelInitializer?: initializers.Initializer;
         /** A term of the kernel that training minimises. Default: none. */
         kernelRegularizer?: regularizers.Regularizer | null;
+        /** Default "zeros": what the padding holds. */
+        paddingMode?: PaddingMode;
     }
 
     export interface Conv1DOptions extends ConvOptions<[number]> {
@@ -278,9 +288,10 @@ export namespace layers {
          * "valid" (the default: the kernel stays inside the sequence, which shrinks), "same"
          * (zeros around it keep its length, with strides of 1) or "causal" (all the zeros before
          * the first step, (kernelSize - 1) · dilationRate of them, so that no step sees a later
-         * one, as in WaveNet).
+         * one, as in WaveNet); or the positions before and after the sequence, as PyTorch's
+         * padding: a number for both sides, or [before, after].
          */
-        padding?: "valid" | "same" | "causal";
+        padding?: "valid" | "same" | "causal" | Borders1D;
     }
 
     /**
@@ -295,9 +306,12 @@ export namespace layers {
     export interface Conv2DOptions extends ConvOptions<[number, number]> {
         /**
          * "valid" (the default: the kernel stays inside the image, which shrinks) or "same"
-         * (zeros around the image keep its size, with strides of 1).
+         * (zeros around the image keep its size, with strides of 1); or the rows and columns
+         * around the image, as PyTorch's padding (padding: 1 is PyTorch's padding=1): a number
+         * for every side, [height, width] for both sides of each, or [[top, bottom], [left,
+         * right]].
          */
-        padding?: "valid" | "same";
+        padding?: "valid" | "same" | Borders2D;
     }
 
     /**
@@ -312,9 +326,10 @@ export namespace layers {
     export interface Conv3DOptions extends ConvOptions<[number, number, number]> {
         /**
          * "valid" (the default: the kernel stays inside the volume, which shrinks) or "same"
-         * (zeros around the volume keep its size, with strides of 1).
+         * (zeros around the volume keep its size, with strides of 1); or the positions before
+         * and after each axis, as PyTorch's padding (Borders3D).
          */
-        padding?: "valid" | "same";
+        padding?: "valid" | "same" | Borders3D;
     }
 
     /**
@@ -334,15 +349,19 @@ export namespace layers {
         /**
          * "valid" (the default) or "same": the padding of the convolution whose transpose this
          * is. With "valid", the result has (size - 1) · strides + max(kernel span, strides)
-         * positions; with "same", size · strides.
+         * positions; with "same", size · strides. Or that convolution's padding by number, as
+         * PyTorch's ConvTranspose padding (Borders1D, 2D, 3D): the result has (size - 1) ·
+         * strides + kernel span - before - after + outputPadding positions, as in PyTorch.
+         * A transposed convolution pads with zeros alone (it takes no paddingMode).
          */
-        padding?: "valid" | "same";
+        padding?: "valid" | "same" | BordersOf<Size>;
         /**
          * Default: null. A number, or one per axis, each less than its stride: the positions the
          * result has after the end, beyond the convolution's padding, which tells apart sizes
          * that convolve to the same size of input. Given, the result has
          * (size - 1) · strides + kernel span + outputPadding positions with "valid", and
-         * (size - 1) · strides + (kernel span modulo 2) + outputPadding with "same", as in Keras.
+         * (size - 1) · strides + (kernel span modulo 2) + outputPadding with "same", as in Keras;
+         * after a padding of numbers, PyTorch's output_padding (null: 0).
          */
         outputPadding?: number | Size | null;
         /** Default: HeNormal. */
@@ -380,8 +399,10 @@ export namespace layers {
 
     /** The options of DepthwiseConv1D and DepthwiseConv2D. */
     export interface DepthwiseConvOptions<Size> extends ConvolutionOptions<Size> {
-        /** "valid" (the default) or "same". */
-        padding?: "valid" | "same";
+        /** "valid" (the default) or "same", or the padding by number, as PyTorch's (Borders1D, 2D). */
+        padding?: "valid" | "same" | BordersOf<Size>;
+        /** Default "zeros": what the padding holds. */
+        paddingMode?: PaddingMode;
         /** Default 1: the channels of the result for each input channel. */
         depthMultiplier?: number;
         /** Default: HeNormal. */
@@ -453,13 +474,30 @@ export namespace layers {
          * "valid" (the default): windows inside the input, a rest at the end left out. "same":
          * windows also over the input's edges, ceil(size / stride) of them along each axis, as a
          * convolution's kernel goes (an odd padding puts its extra position after the input); a
-         * position outside the input never counts.
+         * position outside the input never counts. Or the padding before and after each axis by
+         * number, as PyTorch's (Borders1D, 2D, 3D), each side smaller than the window.
          */
-        padding?: "valid" | "same";
+        padding?: "valid" | "same" | BordersOf<Size>;
+        /**
+         * Default false. True keeps a last window that only partly fits, where it starts inside
+         * the input or its padding before, as PyTorch's ceil_mode: ceil((size + padding - window)
+         * / stride) + 1 windows along each axis in place of floor's.
+         */
+        ceilMode?: boolean;
     }
 
-    /** The options of MaxPooling2D and AveragePooling2D. */
+    /** The options of MaxPooling2D. */
     export type Pooling2DOptions = PoolingOptions<[number, number]>;
+
+    /** The options of AveragePooling1D, 2D and 3D. */
+    export interface AveragePoolingOptions<Size> extends PoolingOptions<Size> {
+        /**
+         * Default false: each window's mean is over its positions inside the input, as Keras's.
+         * True: over its padding too, as PyTorch's count_include_pad (PyTorch's default), but
+         * not over what a last window of ceilMode reaches past the padding.
+         */
+        countPadding?: boolean;
+    }
 
     /**
      * The largest value of each window and channel of sequences [batch, steps, channels]: the op
@@ -481,20 +519,20 @@ export namespace layers {
 
     /**
      * The mean of each window and channel of sequences, over the window's positions inside the
-     * input: the op avgPool.
+     * input (and its padding, with countPadding): the op avgPool.
      */
     export class AveragePooling1D extends Layer {
-        constructor(options?: PoolingOptions<[number]>);
+        constructor(options?: AveragePoolingOptions<[number]>);
     }
 
     /** The mean of each window and channel of images. */
     export class AveragePooling2D extends Layer {
-        constructor(options?: Pooling2DOptions);
+        constructor(options?: AveragePoolingOptions<[number, number]>);
     }
 
     /** The mean of each window and channel of volumes. */
     export class AveragePooling3D extends Layer {
-        constructor(options?: PoolingOptions<[number, number, number]>);
+        constructor(options?: AveragePoolingOptions<[number, number, number]>);
     }
 
     /** The options of the global pooling layers. */
@@ -580,13 +618,15 @@ export namespace layers {
     }
 
     /**
-     * Rows at the edges of each spatial axis, as Keras gives them: one number for every side;
-     * for a sequence, [before, after]; otherwise one number per axis (for both its sides) or a
-     * pair [before, after] per axis.
+     * Rows at the edges of each spatial axis, as Keras's ZeroPadding and PyTorch's padding give
+     * them: one number for every side; for a sequence, [before, after]; otherwise one number per
+     * axis (for both its sides) or a pair [before, after] per axis.
      */
     export type Borders1D = number | [number, number];
     export type Borders2D = number | [number, number] | [[number, number], [number, number]];
     export type Borders3D = number | [number, number, number] | [[number, number], [number, number], [number, number]];
+    /** The rows at the edges of the axes a size lists: Borders1D, 2D or 3D. */
+    export type BordersOf<Size> = Size extends [number] ? Borders1D : Size extends [number, number] ? Borders2D : Borders3D;
 
     /** The options of Cropping1D, 2D and 3D: the rows `cropping` cuts. */
     export interface CroppingOptions<B> extends LayerOptions {

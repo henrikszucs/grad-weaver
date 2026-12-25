@@ -471,6 +471,18 @@ test("maxPool and avgPool: windows that overlap, leave gaps or a rest, with padd
     await checkGradients([volume], (ops, x) => weighed(ops, ops.avgPool(x, [2, 3, 2], null, "same")));
 });
 
+test("maxPool and avgPool with PyTorch's padding: pads, a last window of ceilMode, averages that count the padding", async () => {
+    const sequence = [spread(28, 25), [2, 7, 2], [BATCH, 7, 2]];
+    await checkGradients([sequence], (ops, x) => weighed(ops, ops.maxPool(x, [3], [2], "valid", [1, 1], true)));
+    await checkGradients([sequence], (ops, x) => weighed(ops, ops.avgPool(x, [3], [2], "valid", [1, 0], true, true)));
+    const image = [spread(84, 26), [2, 6, 7, 1], [BATCH, 6, 7, 1]];
+    await checkGradients([image], (ops, x) => weighed(ops, ops.maxPool(x, [3, 3], [2, 2], "valid", [1, 1, 1, 1], true)));
+    await checkGradients([image], (ops, x) => weighed(ops, ops.avgPool(x, [3, 3], [2, 2], "valid", [1, 1, 1, 1], true, true)));
+    await checkGradients([image], (ops, x) => weighed(ops, ops.avgPool(x, [3, 2], [2, 2], "valid", [1, 2, 0, 1], false, false)));
+    const volume = [spread(80, 27), [2, 4, 5, 2, 1], [BATCH, 4, 5, 2, 1]];
+    await checkGradients([volume], (ops, x) => weighed(ops, ops.avgPool(x, [2, 3, 2], [2, 2, 1], "valid", [1, 0, 1, 1, 0, 1], true, true)));
+});
+
 test("resample with each filter, larger and smaller, and its transpose; resize, spaceToDepth and depthToSpace", async () => {
     const rows = [spread(42, 24), [2, 7, 3], [BATCH, 7, 3]];
     for (const method of ["linear", "cubic", "lanczos3", "lanczos5", "area", "nearest"]) {

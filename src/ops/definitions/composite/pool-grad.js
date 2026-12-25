@@ -18,7 +18,7 @@ defineOp({
     "name": "maxPoolGrad",
     "inputs": ["x", "y", "g"],
     "attrs": getOp("maxPool").attrs,
-    "args": ["window", "strides", "padding"],
+    "args": ["window", "strides", "padding", "pads", "ceilMode"],
     "shape": ([x, y, g], attrs, graph) => {
         const pooled = getOp("maxPool").shape([x], attrs, graph);
         for (const [name, shape] of [["y", y], ["g", g]]) {

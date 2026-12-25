@@ -17,10 +17,12 @@ const ACTIVATIONS = {
     "leakyRelu": "leaky_relu", "elu": "elu", "selu": "selu", "softplus": "softplus", "softsign": "softsign", "hardSigmoid": "hard_sigmoid",
     "hardSilu": "hard_silu", "mish": "mish", "exp": "exponential"
 };
-// The layers that take their inputs as one list.
 // Keras layers whose padding or cropping is of one axis.
 const ONE_AXIS = new Set(["ZeroPadding1D", "Cropping1D"]);
+// The layers that take their inputs as one list.
 const LISTS = new Set(["Add", "Subtract", "Multiply", "Average", "Maximum", "Minimum", "Concatenate", "Dot", "Attention", "AdditiveAttention"]);
+// Options of ours that are PyTorch's, which Keras's layers lack, and the values that are Keras's.
+const PYTORCH_ONLY = [["paddingMode", "zeros"], ["ceilMode", false], ["countPadding", false]];
 
 const fail = (what) => new TypeError(`Exporting to Keras: ${what}.`);
 
@@ -55,6 +57,17 @@ export function layerConfig(layer, className) {
     }
     if (layer.rotary) {
         throw fail(`layer "${layer.name}" has rotary positions ("rotary"), which Keras's ${className} has not`);
+    }
+    for (const [option, plain] of PYTORCH_ONLY) {
+        if (layer[option] !== undefined && layer[option] !== plain) {
+            throw fail(`layer "${layer.name}" has "${option}" ${JSON.stringify(layer[option])}, which Keras's ${className} has no option for`);
+        }
+    }
+    // A convolution's or a pooling's padding of numbers (ZeroPadding's padding is its own). Zeros
+    // padded before a convolution are its own; before a pool, they would be among its values.
+    if (Array.isArray(layer.padding) && ("kernelSize" in layer || "poolSize" in layer)) {
+        const instead = "kernelSize" in layer ? ": a ZeroPadding layer before it, with padding \"valid\", does what it does" : "";
+        throw fail(`layer "${layer.name}" pads by numbers ("padding"), which Keras's ${className} cannot${instead}`);
     }
     const config = { "name": layer.name, "trainable": layer.trainable ?? true, "dtype": "float32" };
     const written = new Set();

@@ -1,8 +1,9 @@
 // The pooling layers: MaxPooling1D to 3D and AveragePooling1D to 3D as the ops maxPool and avgPool
-// with the layer's window, strides and padding, with values worked out by hand; the global ones,
-// with keepDims; their names and options, what they refuse, and models of them that train, save
-// and load. The ops themselves are checked in pool.test.js; Keras's own layers compute the same
-// (keras-pooling.test.js, where Keras is installed).
+// with the layer's window, strides and padding, with values worked out by hand, and as PyTorch's
+// (a padding of numbers, ceilMode, countPadding); the global ones, with keepDims; their names and
+// options, what they refuse, and models of them that train, save and load. The ops themselves are
+// checked in pool.test.js; Keras's own layers compute the same (keras-pooling.test.js, where
+// Keras is installed).
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -52,6 +53,40 @@ test("MaxPooling1D to 3D and AveragePooling1D to 3D: windows with strides and pa
     const [op] = await evaluate(graph, [ops.avgPool(input, [2, 3, 2], [1, 2, 1], "same")], { "feeds": { "x": [x, [2, 4, 5, 3, 2]] } });
     assert.deepEqual(layer.shape, op.shape);
     assertSameValues(layer.values, op.values);
+});
+
+test("the pooling layers pool as PyTorch's do: padding by number, ceilMode's last window, averages that count the padding", async () => {
+    // Windows of 3, 2 apart, from one step before the sequence: the padding is never the largest,
+    // and an average counts it only with countPadding.
+    const sequence = [1, 2, 3, 4, 5];
+    assert.deepEqual((await through(new MaxPooling1D({ "poolSize": 3, "strides": 2, "padding": 1 }), [5, 1], [-1, -2, -3, -4, -5])).values, [-1, -2, -4]);
+    assert.deepEqual((await through(new AveragePooling1D({ "poolSize": 3, "strides": 2, "padding": 1 }), [5, 1], sequence)).values, [1.5, 3, 4.5]);
+    assert.deepEqual((await through(new AveragePooling1D({ "poolSize": 3, "strides": 2, "padding": 1, "countPadding": true }), [5, 1], sequence)).values, [1, 3, 3]);
+    // ceilMode keeps the window that only partly fits; counting the padding, its mean is still
+    // over what is inside, since no padding follows (PyTorch's count_include_pad so too).
+    assert.deepEqual((await through(new MaxPooling1D({ "poolSize": 2, "ceilMode": true }), [5, 1], [1, 5, 2, 4, 3])).values, [5, 4, 3]);
+    assert.deepEqual((await through(new AveragePooling1D({ "poolSize": 2, "ceilMode": true, "countPadding": true }), [7, 1], [1, 2, 3, 4, 5, 6, 7])).values, [1.5, 3.5, 5.5, 7]);
+    // [before, after] per axis; and windows of 3 x 3, 2 apart, over 6 x 6 with one row around:
+    // 3 x 3 of them, and 4 x 4 with ceilMode.
+    assert.deepEqual((await through(new MaxPooling2D({ "poolSize": 2, "padding": [[1, 0], [0, 1]] }), [3, 3, 1], count(9))).values, [2, 3, 8, 9]);
+    assert.deepEqual((await through(new MaxPooling2D({ "poolSize": 3, "strides": 2, "padding": 1 }), [6, 6, 2], count(72))).shape, [1, 3, 3, 2]);
+    assert.deepEqual((await through(new AveragePooling2D({ "poolSize": 3, "strides": 2, "padding": 1, "ceilMode": true }), [6, 6, 2], count(72))).shape, [1, 4, 4, 2]);
+
+    // A layer is its op, bit for bit.
+    const x = numbers(2 * 6 * 7 * 4 * 2, 5);
+    const layer = await through(new AveragePooling3D({ "poolSize": [2, 3, 2], "strides": [2, 2, 1], "padding": [[1, 0], 1, [0, 1]], "ceilMode": true, "countPadding": true }), [6, 7, 4, 2], x);
+    const { graph, ops } = newGraph();
+    const input = ops.input("x", [2, 6, 7, 4, 2]);
+    const [op] = await evaluate(graph, [ops.avgPool(input, [2, 3, 2], [2, 2, 1], "valid", [1, 0, 1, 1, 0, 1], true, true)], { "feeds": { "x": [x, [2, 6, 7, 4, 2]] } });
+    assert.deepEqual(layer.shape, [2, 4, 4, 4, 2]);
+    assert.deepEqual(layer.shape, op.shape);
+    assertSameValues(layer.values, op.values);
+
+    assert.throws(() => new MaxPooling2D({ "padding": [1, 2, 3] }), /"padding" must be "valid" or "same", a whole number of at least 0, or \[height, width\] or \[\[top, bottom\], \[left, right\]\]/);
+    assert.throws(() => new MaxPooling1D({ "poolSize": 2, "padding": [1, 2] }), /its padding \[\[1, 2\]\] must be smaller than "poolSize" \[2\] on each side/);
+    assert.throws(() => new AveragePooling2D({ "ceilMode": 1 }), /"ceilMode" must be true or false/);
+    assert.throws(() => new MaxPooling2D({ "countPadding": true }), /MaxPooling2D has no option "countPadding"/);
+    await assert.rejects(chain([2, 2, 1], new MaxPooling2D({ "poolSize": 3, "padding": [[0, 0], [1, 1]] })), /has a window of 3 x 3, larger than its input 2 x 2 with its padding/);
 });
 
 test("GlobalMaxPooling1D to 3D and GlobalAveragePooling1D to 3D: each channel over the whole input, with keepDims", async () => {
@@ -135,4 +170,36 @@ test("models of the pooling layers train, save and load, and predict the same", 
     assert.deepEqual(made.shape, [2, 2]);
     assert.deepEqual(await predict(again, clips), made);
     await Promise.all([volumes.dispose(), again.dispose()]);
+
+    // Images as PyTorch pads and pools them: a padding of numbers, its mode, ceilMode, countPadding,
+    // each of which, lost on the way, would change what the copy predicts.
+    const picture = new gw.layers.Input({ "shape": [7, 6, 2] });
+    let z = new gw.layers.Conv2D({ "filters": 3, "kernelSize": 3, "padding": [1, [2, 0]], "paddingMode": "reflect", "activation": "relu" }).connect(picture);
+    z = new MaxPooling2D({ "poolSize": 3, "strides": 2, "padding": 1, "ceilMode": true }).connect(z);
+    z = new AveragePooling2D({ "poolSize": 2, "strides": 1, "padding": [[0, 1], [1, 0]], "countPadding": true }).connect(z);
+    const pictures = await gw.model.create({
+        "inputs": [picture],
+        "outputs": [new gw.layers.Flatten().connect(z)],
+        "losses": [new gw.losses.MeanSquaredError()],
+        "optimizer": new gw.optimizers.Adam()
+    });
+    const reloaded = await gw.model.import(await exportBytes(pictures));
+    const images = [count(168).map((value) => Math.sin(value / 5)), [2, 7, 6, 2]];
+    const seen = await predict(pictures, images);
+    assert.deepEqual(seen.shape, [2, 4 * 4 * 3]);
+    assert.deepEqual(await predict(reloaded, images), seen);
+    // Keras's layers have none of these: its format refuses each by name.
+    await assert.rejects(exportBytes(pictures, { "format": "keras" }), /Exporting to Keras: layer "conv2d_\d+" has "paddingMode" "reflect", which Keras's Conv2D has no option for/);
+    await Promise.all([pictures.dispose(), reloaded.dispose()]);
+    for (const [layer, message] of [
+        [new gw.layers.Conv2D({ "filters": 2, "kernelSize": 3, "padding": 1 }), /layer "conv2d_\d+" pads by numbers \("padding"\), which Keras's Conv2D cannot: a ZeroPadding layer before it, with padding "valid", does what it does/],
+        [new MaxPooling2D({ "padding": 1 }), /layer "maxPooling2d_\d+" pads by numbers \("padding"\), which Keras's MaxPooling2D cannot\.$/],
+        [new MaxPooling2D({ "ceilMode": true }), /layer "maxPooling2d_\d+" has "ceilMode" true, which Keras's MaxPooling2D has no option for/],
+        [new AveragePooling1D({ "padding": "same", "countPadding": true }), /layer "averagePooling1d_\d+" has "countPadding" true, which Keras's AveragePooling1D has no option for/]
+    ]) {
+        const shape = layer instanceof AveragePooling1D ? [6, 2] : [6, 6, 2];
+        const model = await chain(shape, layer);
+        await assert.rejects(exportBytes(model, { "format": "keras" }), message);
+        await model.dispose();
+    }
 });

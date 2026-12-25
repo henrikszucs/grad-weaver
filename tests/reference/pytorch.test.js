@@ -384,6 +384,32 @@ test("in PyTorch: convolution, pooling, batch normalization and dropout, channel
     await model.dispose();
 });
 
+test("in PyTorch: padding as PyTorch's: by number, paddingMode, a transpose's, ceilMode and countPadding", { skip }, async () => {
+    const L = gw.layers;
+    // [9, 8] -> [5, 4] (strides 2, pads 1 and 2 down, 0 and 1 across), reflected, pooled to [3, 3]
+    // with ceilMode, and spread to [6, 6] ((3 - 1) * 2 + 3 - 2 + 1).
+    const image = new Input({ "shape": [9, 8, 3] });
+    let x = new L.Conv2D({ "filters": 4, "kernelSize": 3, "strides": 2, "padding": [[1, 2], [0, 1]], "activation": "relu" }).connect(image);
+    x = new L.Conv2D({ "filters": 4, "kernelSize": 3, "padding": 1, "paddingMode": "reflect" }).connect(x);
+    x = new L.MaxPooling2D({ "poolSize": 3, "strides": 2, "padding": 1, "ceilMode": true }).connect(x);
+    const spread = new L.Conv2DTranspose({ "filters": 2, "kernelSize": 3, "strides": 2, "padding": 1, "outputPadding": 1 }).connect(x);
+    // [9, 8] -> [9, 10] (circular), averaged to [5, 6] with ceilMode, the padding counted.
+    const wrapped = new L.Conv2D({ "filters": 2, "kernelSize": 3, "padding": [1, 2], "paddingMode": "circular" }).connect(image);
+    const averaged = new L.AveragePooling2D({ "poolSize": 3, "strides": 2, "padding": 1, "ceilMode": true, "countPadding": true }).connect(wrapped);
+    // [9] -> [10] (edges repeated), averaged to [5], the padding not counted.
+    const sequence = new Input({ "shape": [9, 4] });
+    const repeated = new L.Conv1D({ "filters": 3, "kernelSize": 3, "padding": [2, 1], "paddingMode": "replicate" }).connect(sequence);
+    const steps = new L.AveragePooling1D({ "poolSize": 3, "strides": 2, "padding": [1, 0] }).connect(repeated);
+    // [5, 6, 4] -> [3, 4, 4].
+    const volume = new Input({ "shape": [5, 6, 4, 2] });
+    const filtered = new L.Conv3D({ "filters": 2, "kernelSize": [1, 3, 3], "padding": [0, 1, 1] }).connect(volume);
+    const pooled = new L.AveragePooling3D({ "poolSize": [2, 3, 2], "strides": [2, 2, 1], "padding": [[1, 0], 1, [0, 1]], "ceilMode": true, "countPadding": true }).connect(filtered);
+    const model = await create([image, sequence, volume], [spread, averaged, steps, pooled]);
+    await trainBriefly(model, [[9, 8, 3], [9, 4], [5, 6, 4, 2]], [[6, 6, 2], [5, 6, 2], [5, 3], [3, 4, 4, 2]]);
+    await agrees(model, [[numbers(2 * 9 * 8 * 3, 14), [2, 9, 8, 3]], [numbers(2 * 9 * 4, 15), [2, 9, 4]], [numbers(2 * 5 * 6 * 4 * 2, 16), [2, 5, 6, 4, 2]]], { "tolerance": 1e-4 });
+    await model.dispose();
+});
+
 test("in PyTorch: a Transformer block with token inputs, causal and padding masks", { skip }, async () => {
     const tokens = new Input({ "shape": [6], "dtype": "int32" });
     const embedded = new gw.layers.PositionEmbedding().connect(new gw.layers.Embedding({ "inputDim": 7, "outputDim": 8 }).connect(tokens));

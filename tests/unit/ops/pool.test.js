@@ -2,7 +2,8 @@
 // slices and reshapes and a reduction: its values against direct loops over the windows in one
 // to three dimensions, with NaN and infinities where the padding, a dropped rest and the
 // positions between windows must not take them, and so max pooling's gradient (maxPoolGrad,
-// pool-grad.js); windows that tile against the reshape the pooling layers used before; the
+// pool-grad.js), with TensorFlow's padding and with PyTorch's (pads, ceil_mode,
+// count_include_pad); windows that tile against the reshape the pooling layers used before; the
 // dtypes. Its rules are in graph.test.js, its gradients in autodiff.test.js, and its compiled
 // steps in compiler-kernels.test.js.
 
@@ -33,51 +34,92 @@ const positionsOf = (shape) => Array.from({ "length": size(shape) }, (_, offset)
 const offsetOf = (shape, position) => position.reduce((offset, at, axis) => offset * shape[axis] + at, 0);
 
 /**
- * Pooling as a direct loop in float64: for each result position, the values of x inside its
- * window. "same" pads as a convolution does, an odd total putting the extra position after.
- * `combine` makes the result of a window's values.
+ * Where the windows go along each spatial axis of `sizes`, worked out here on their own: { out,
+ * before, after }. "valid" pads nothing; "same" pads as a convolution does, an odd total putting
+ * the extra position after; `pads` give [before, after] per axis in their place. ceilMode keeps
+ * a last window that only partly fits where it starts inside x or its padding before, as
+ * PyTorch's ceil_mode.
  */
-function pooled(shape, x, window, strides, padding, combine) {
-    const sizes = shape.slice(1, -1);
-    const axes = sizes.map((n, axis) => {
-        if (padding === "valid") {
-            return { "out": Math.floor((n - window[axis]) / strides[axis]) + 1, "before": 0 };
+function axesOf(sizes, { window, strides, padding = "valid", pads = null, ceilMode = false }) {
+    return sizes.map((n, axis) => {
+        let [before, after] = [0, 0];
+        if (pads !== null) {
+            [before, after] = pads.slice(2 * axis, 2 * axis + 2);
+        } else if (padding === "same") {
+            const total = Math.max((Math.ceil(n / strides[axis]) - 1) * strides[axis] + window[axis] - n, 0);
+            [before, after] = [Math.floor(total / 2), total - Math.floor(total / 2)];
         }
-        const out = Math.ceil(n / strides[axis]);
-        return { out, "before": Math.floor(Math.max((out - 1) * strides[axis] + window[axis] - n, 0) / 2) };
+        const span = n + before + after - window[axis];
+        let out = (ceilMode ? Math.ceil(span / strides[axis]) : Math.floor(span / strides[axis])) + 1;
+        if (ceilMode && (out - 1) * strides[axis] >= n + before) {
+            out--;
+        }
+        return { out, before, after };
     });
+}
+
+/**
+ * Pooling as a direct loop in float64: for each result position, the values of x inside its
+ * window, and how many of its positions are inside x or (with countPadding) its padding.
+ * `combine(values, counted)` makes the result of a window's values.
+ */
+function pooled(shape, x, settings, combine) {
+    const { window, strides, countPadding = false } = settings;
+    const sizes = shape.slice(1, -1);
+    const axes = axesOf(sizes, settings);
     const resultShape = [shape[0], ...axes.map(({ out }) => out), shape.at(-1)];
     const values = positionsOf(resultShape).map(([b, ...rest]) => {
         const channel = rest.pop();
         const inside = [];
+        let counted = 0;
         for (const taps of positionsOf(window)) {
             const at = rest.map((o, axis) => o * strides[axis] + taps[axis] - axes[axis].before);
             if (at.every((position, axis) => position >= 0 && position < sizes[axis])) {
                 inside.push(x[offsetOf(shape, [b, ...at, channel])]);
+                counted++;
+            } else if (countPadding && at.every((position, axis) => position >= -axes[axis].before && position < sizes[axis] + axes[axis].after)) {
+                counted++;
             }
         }
-        return combine(inside);
+        return combine(inside, counted);
     });
     return { "shape": resultShape, values };
 }
 
 const largest = (values) => values.reduce((a, b) => Math.max(a, b), -Infinity);
-const mean = (values) => values.reduce((a, b) => a + b, 0) / values.length;
+const mean = (values, counted) => values.reduce((a, b) => a + b, 0) / counted;
 
-// [shape, window, strides, padding]: overlapping windows, a rest dropped, windows that tile,
-// windows with positions between them, windows larger than the input, in one to three dimensions.
+// [shape, settings]: overlapping windows, a rest dropped, windows that tile, windows with
+// positions between them, windows larger than the input, in one to three dimensions; then
+// PyTorch's padding: pads on both sides or one, a last window of ceilMode, and averages that
+// count the padding (but not past it).
 const CASES = [
-    [[2, 7, 3], [3], [2], "valid"],
-    [[2, 7, 3], [3], [1], "same"],
-    [[1, 3, 2], [4], [1], "same"],
-    [[2, 5, 6, 2], [2, 2], null, "valid"],
-    [[2, 5, 6, 2], [3, 2], [2, 3], "same"],
-    [[1, 7, 8, 2], [2, 2], [3, 3], "valid"],
-    [[1, 6, 5, 1], [2, 3], [2, 2], "same"],
-    [[1, 4, 5, 5, 2], [2, 3, 2], [2, 1, 2], "same"],
-    [[2, 3, 4, 5, 1], [2, 2, 2], null, "valid"],
-    [[1, 5, 3, 4, 2], [3, 1, 2], [1, 2, 3], "valid"]
+    [[2, 7, 3], { "window": [3], "strides": [2] }],
+    [[2, 7, 3], { "window": [3], "strides": [1], "padding": "same" }],
+    [[1, 3, 2], { "window": [4], "strides": [1], "padding": "same" }],
+    [[2, 5, 6, 2], { "window": [2, 2], "strides": null }],
+    [[2, 5, 6, 2], { "window": [3, 2], "strides": [2, 3], "padding": "same" }],
+    [[1, 7, 8, 2], { "window": [2, 2], "strides": [3, 3] }],
+    [[1, 6, 5, 1], { "window": [2, 3], "strides": [2, 2], "padding": "same" }],
+    [[1, 4, 5, 5, 2], { "window": [2, 3, 2], "strides": [2, 1, 2], "padding": "same" }],
+    [[2, 3, 4, 5, 1], { "window": [2, 2, 2], "strides": null }],
+    [[1, 5, 3, 4, 2], { "window": [3, 1, 2], "strides": [1, 2, 3] }],
+    [[2, 7, 3], { "window": [3], "strides": [2], "pads": [1, 1] }],
+    [[2, 7, 3], { "window": [3], "strides": [2], "pads": [1, 1], "countPadding": true }],
+    [[2, 8, 3], { "window": [3], "strides": [2], "pads": [1, 0], "ceilMode": true, "countPadding": true }],
+    [[2, 5, 5, 1], { "window": [2, 2], "strides": [2, 2], "ceilMode": true }],
+    [[1, 6, 7, 2], { "window": [3, 3], "strides": [2, 2], "pads": [1, 1, 1, 1], "ceilMode": true }],
+    [[1, 6, 7, 2], { "window": [3, 3], "strides": [2, 2], "pads": [1, 1, 1, 1], "ceilMode": true, "countPadding": true }],
+    [[1, 6, 7, 2], { "window": [3, 2], "strides": [2, 2], "pads": [1, 2, 0, 1], "countPadding": true }],
+    [[1, 5, 4, 5, 2], { "window": [2, 3, 2], "strides": [2, 1, 2], "pads": [1, 0, 1, 1, 0, 1], "ceilMode": true, "countPadding": true }]
 ];
+
+// The op's arguments after x of a case's settings: maxPool's, and avgPool's with countPadding.
+const argumentsOf = ({ window, strides = null, padding = "valid", pads = null, ceilMode = false }) => [window, strides, padding, pads, ceilMode];
+// The settings with their strides given (the window's where null), as the loops take them.
+const stepped = (settings) => ({ ...settings, "strides": settings.strides ?? settings.window });
+// A case's name.
+const nameOf = (shape, settings, dtype) => `${shape}, ${JSON.stringify(settings)}, ${dtype}`;
 
 test("maxPool and avgPool: the windows' largest values and means, NaN and infinities only where a window reads them", async () => {
     const random = new Random(29, "pooling values");
@@ -86,18 +128,17 @@ test("maxPool and avgPool: the windows' largest values and means, NaN and infini
         const pick = random.below(30);
         return pick === 0 ? NaN : pick === 1 ? Infinity : pick === 2 ? -Infinity : random.below(9) - 4;
     });
-    for (const [shape, window, strides, padding] of CASES) {
+    for (const [shape, settings] of CASES) {
         const x = numbers(size(shape));
-        const steps = strides ?? window;
         for (const dtype of ["float32", "float64"]) {
-            const name = `${shape}, window ${window}, strides ${strides}, "${padding}", ${dtype}`;
-            const max = await compute(x, shape, dtype, (ops, v) => ops.maxPool(v, window, strides, padding));
-            const expectedMax = pooled(shape, x, window, steps, padding, largest);
+            const name = nameOf(shape, settings, dtype);
+            const max = await compute(x, shape, dtype, (ops, v) => ops.maxPool(v, ...argumentsOf(settings)));
+            const expectedMax = pooled(shape, x, stepped(settings), largest);
             assert.deepEqual(max.shape, expectedMax.shape, name);
             assert.equal(max.dtype, dtype);
             assertSameValues(max.values, expectedMax.values, `maxPool, ${name}`);
-            const average = await compute(x, shape, dtype, (ops, v) => ops.avgPool(v, window, strides, padding));
-            const expectedAverage = pooled(shape, x, window, steps, padding, mean).values;
+            const average = await compute(x, shape, dtype, (ops, v) => ops.avgPool(v, ...argumentsOf(settings), settings.countPadding ?? false));
+            const expectedAverage = pooled(shape, x, stepped(settings), mean).values;
             assertSameValues(average.values, dtype === "float32" ? expectedAverage.map(Math.fround) : expectedAverage, `avgPool, ${name}`);
         }
     }
@@ -108,10 +149,11 @@ test("maxPool and avgPool: the windows' largest values and means, NaN and infini
  * its largest value is not above (ties and NaN share, a padded position, -Infinity, too), and
  * each element of x given the sum of its shares.
  */
-function poolGradient(shape, x, g, window, strides, padding) {
+function poolGradient(shape, x, g, settings) {
+    const { window, strides } = settings;
     const sizes = shape.slice(1, -1);
-    const { "shape": pooledShape, "values": largestOf } = pooled(shape, x, window, strides, padding, largest);
-    const before = sizes.map((n, axis) => (padding === "valid" ? 0 : Math.floor(Math.max((pooledShape[axis + 1] - 1) * strides[axis] + window[axis] - n, 0) / 2)));
+    const { "shape": pooledShape, "values": largestOf } = pooled(shape, x, settings, largest);
+    const before = axesOf(sizes, settings).map((axis) => axis.before);
     const gradient = new Array(size(shape)).fill(0);
     positionsOf(pooledShape).forEach(([b, ...rest], o) => {
         const channel = rest.pop();
@@ -143,17 +185,16 @@ test("maxPoolGrad: a window's gradient shared by what nothing in it is above, th
         const pick = random.below(30);
         return pick === 0 ? NaN : pick === 1 ? Infinity : pick === 2 ? -Infinity : random.below(5) - 2;
     });
-    for (const [shape, window, strides, padding] of CASES) {
+    for (const [shape, settings] of CASES) {
         const x = numbers(size(shape));
-        const steps = strides ?? window;
-        const pooledShape = pooled(shape, x, window, steps, padding, largest).shape;
+        const pooledShape = pooled(shape, x, stepped(settings), largest).shape;
         const g = Array.from({ "length": size(pooledShape) }, () => random.below(9) - 4);
-        const expected = poolGradient(shape, x, g, window, steps, padding);
+        const expected = poolGradient(shape, x, g, stepped(settings));
         for (const dtype of ["float32", "float64"]) {
-            const name = `${shape}, window ${window}, strides ${strides}, "${padding}", ${dtype}`;
+            const name = nameOf(shape, settings, dtype);
             const { graph, ops } = newGraph();
             const [input, given] = [ops.input("x", shape, dtype), ops.input("g", pooledShape, dtype)];
-            const result = ops.maxPoolGrad(input, ops.maxPool(input, window, strides, padding), given, window, strides, padding);
+            const result = ops.maxPoolGrad(input, ops.maxPool(input, ...argumentsOf(settings)), given, ...argumentsOf(settings));
             const [shares] = await evaluate(graph, [result], { "feeds": { "x": [x, shape, dtype], "g": [g, pooledShape, dtype] } });
             assert.deepEqual(shares.shape, shape, name);
             assert.equal(shares.dtype, dtype, name);
@@ -204,4 +245,10 @@ test("max pooling keeps the dtype and pads with its lowest value; average poolin
     const halfMeans = await compute([1, 2, 3, 4, 5, 6], [1, 6, 1], "float16", (ops, v) => ops.avgPool(v, [4], [3], "same"));
     assert.equal(halfMeans.dtype, "float16");
     assertSameValues(halfMeans.values, [2.5, 5]);
+    // Counting the padding, as PyTorch's count_include_pad: each window of 3 divided by 3.
+    const counted = await compute([big, big, big, 3], [1, 4, 1], "int32", (ops, v) => ops.avgPool(v, [3], [1], "valid", [1, 1], false, true));
+    assert.deepEqual(counted, { "shape": [1, 4, 1], "dtype": "float32", "values": [Math.fround(2 * big / 3), big, Math.fround(Math.fround(2 * big + 3) / 3), Math.fround(Math.fround(big + 3) / 3)] });
+    // A max pool's pads hold the dtype's lowest value, as "same" padding does.
+    const paddedInts = await compute([smallest, 5, smallest], [1, 3, 1], "int32", (ops, v) => ops.maxPool(v, [2], [1], "valid", [1, 1]));
+    assert.deepEqual(paddedInts, { "shape": [1, 4, 1], "dtype": "int32", "values": [smallest, 5, 5, smallest] });
 });
