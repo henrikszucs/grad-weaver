@@ -1149,11 +1149,25 @@ add("without a callback after every batch, steps follow each other on the GPU, w
     const submit = device.submit.bind(device);
     let inFlight = 0;
     let most = 0;
+    // A submit's end is held back until the next submit, or for 50 ms: whether steps overlap is
+    // then the pass's doing alone. (On a loaded machine the device had finished a step before the
+    // thread sent the next one, and the count was 1.)
+    let submits = 0;
+    const held = [];
     device.submit = async () => {
+        const number = ++submits;
+        held.splice(0).forEach((release) => release());
         inFlight++;
         most = Math.max(most, inFlight);
         try {
-            return await submit();
+            const result = await submit();
+            if (submits === number) {
+                await new Promise((resolve) => {
+                    held.push(resolve);
+                    setTimeout(resolve, 50);
+                });
+            }
+            return result;
         } finally {
             inFlight--;
         }
