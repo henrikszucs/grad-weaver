@@ -7,6 +7,7 @@ import { transposeAxes } from "../../../ops/definitions/shape.js";
 import { getOp } from "../../../ops/registry.js";
 import { getDType, promote } from "../../dtype/index.js";
 import { normalizeAxis, sameShape } from "../../graph/shape.js";
+import { shapeOrNull } from "./reshapes.js";
 
 /**
  * The simplest form of the work { op, attrs, inputs } whose result is `output` ({ shape,
@@ -25,16 +26,6 @@ export function simplify(program, work, output) {
             return simpler;
         }
         current = simpler;
-    }
-}
-
-// The shape an op gives for inputs of `shapes`, or null where its rule does not take them (the
-// scale of quantize must broadcast to x, which a smaller x may not let it).
-function shapeOrNull(op, shapes, attrs) {
-    try {
-        return getOp(op).shape(shapes, attrs);
-    } catch {
-        return null;
     }
 }
 

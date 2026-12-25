@@ -12,7 +12,9 @@ import { DEVICE, HOST } from "../../../src/core/compiler/placement.js";
 import { buildProgram } from "../../../src/core/compiler/program/index.js";
 import { BATCH, batchTimes } from "../../../src/core/graph/batch.js";
 import { planPhases } from "../../../src/core/runtime/executable/device-phases.js";
+import { inPlaceAssigns } from "../../../src/core/runtime/executable/in-place.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";
+import { packedReads } from "../../../src/core/runtime/executable/packed-reads.js";
 import { PreparedPlans } from "../../../src/core/runtime/executable/prepared-plans.js";
 import { Sides } from "../../../src/core/runtime/executable/sides.js";
 import { run } from "../../../src/core/runtime/interpreter.js";
@@ -541,4 +543,46 @@ test("a value that only dim reads stays inside its fused group, and dim still co
     assert.deepEqual(Array.from(results[0][VALUES]), Array.from(run(graph, { feeds, fetches })[0][VALUES]));
     results.forEach((tensor) => tensor.dispose());
     executable.dispose();
+});
+
+// A fixed bug: the groups were placed by a function that called itself along a chain of groups,
+// which a chain of about 6,000 units that an earlier group came to need overflowed.
+test("fusion places a group that an early group needs after a chain of any length", () => {
+    const { graph, ops } = newGraph();
+    const early = ops.mul(ops.input("x", [BATCH, 1]), 2);
+    let chain = ops.input("y", [BATCH, 1]);
+    for (let step = 0; step < 12000; step++) {
+        chain = ops.reduceSum(chain, [1], true);
+    }
+    const fused = fuse(buildProgram(graph, { "fetches": [ops.add(early, chain)] }), () => true);
+    assertUnitsInOrder(fused);
+    assert.equal(fused.instructions.length, 12001);
+});
+
+// Fixed bugs of a device with memory of its own, seen on a stand-in of one: a packed variable
+// (int8, not trained) that a step assigned was held plain from then on, while other plans still
+// read it packed; and a reduction of a group's work, which reads many elements for each it
+// writes, was given the variable it reads as its result.
+test("a variable that the graph assigns is not read packed, and no reduction that reads a variable assigns it in place", () => {
+    const { graph, ops } = newGraph();
+    const mask = graph.addVariable("mask", [4], { "dtype": "int8", "trainable": false });
+    const kept = graph.addVariable("kept", [4], { "dtype": "int8", "trainable": false });
+    const read = ops.add(ops.cast(ops.read(mask), "float32"), ops.cast(ops.read(kept), "float32"));
+    ops.assign(mask, ops.cast(ops.input("x", [4]), "int8"));
+    // The step that reads does not assign: the graph's other step does.
+    const program = buildProgram(graph, { "fetches": [read] });
+    const device = { "packed": { "bitsOf": () => 8 } };
+    const packed = packedReads(program, fuse(program, () => true).instructions, device, () => true);
+    assert.deepEqual([...packed.keys()].map((index) => program.values[index].name), ["kept"]);
+
+    const values = [{ "kind": "variable", "name": "v" }, { "kind": "input" }, { "kind": "computed" }];
+    const sides = { "locationOf": () => DEVICE };
+    const assigns = [{ "variable": "v", "index": 2, "staging": null }];
+    const inPlace = (unit) => inPlaceAssigns({ values }, [unit], sides, assigns, (index) => index, new Set()).length;
+    const unit = { "fused": true, "inputs": [0, 1], "outputs": [2], "members": [] };
+    assert.equal(inPlace(unit), 1);
+    assert.equal(inPlace({ ...unit, "reduction": {} }), 0);
+    assert.equal(inPlace({ ...unit, "statistics": {} }), 0);
+    // A reduction that does not read the variable writes straight into it.
+    assert.equal(inPlace({ ...unit, "inputs": [1], "reduction": {} }), 1);
 });

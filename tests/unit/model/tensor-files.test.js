@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../../../src/index.js";
-import { partReader } from "../../../src/model/file/part-reader.js";
+import { partReader } from "../../../src/formats/part-reader.js";
 import { writeSafetensors } from "../../../src/model/safetensors/index.js";
 import { concatBytes, exportBytes } from "../../helpers/models.js";
 

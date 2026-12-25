@@ -72,6 +72,9 @@ class ConvTranspose extends Convolution {
     call([x], ops) {
         const image = this.lift(x, ops);
         const axes = this.kernelSize.map((kernel, axis) => transposedAxis(x.shape[axis + 1], kernel, this.strides[axis], this.dilationRate[axis], this.padding, this.outputPadding?.[axis] ?? null));
+        if (axes.some(({ out }) => out < 1)) {
+            throw new RangeError(`Layer "${this.name}": with kernelSize [${this.kernelSize.join(", ")}], strides [${this.strides.join(", ")}], padding "${this.padding}"${this.outputPadding === null ? "" : ` and outputPadding [${this.outputPadding.join(", ")}]`}, an input of [${x.shape.slice(1, -1).join(", ")}] positions gives a result of [${axes.map(({ out }) => out).join(", ")}].`);
+        }
         // A 1-D layer's image is one row high: a result of one row, without padding.
         const rows = this.constructor.rank === 1 ? [{ "out": 1, "before": 0, "after": 0 }, ...axes] : axes;
         const { strides, dilations } = this.settings();

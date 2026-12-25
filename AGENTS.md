@@ -99,7 +99,7 @@ npm run website     # serves docs/website/ at https://localhost:8443/ (self-sign
 - A module that grew into several is a folder of the same name whose `index.js` is its surface: code outside imports that `index.js`, files inside import their siblings. Where an `index.js` registers things as it loads, or is a namespace's public surface, it cannot hand out the folder's helpers, and code outside imports the shared helper file itself: the op definitions' shape and rule helpers (`ops/definitions/rules.js`, `conv.js`, `conv-shapes.js`, `shape.js`, `linalg.js`, `reduce.js`, `random.js`, `composite/attention.js`, `composite/pool-windows.js`, `composite/recurrent-cells.js`), `ops/reference/util.js`, what the CPU backends share (`backend/cpu/`: `threads/`, `device.js`, the attention helpers, `conv-work.js`), the `"js"` backend's `kernels/reference.js` and `kernels/dtypes.js` (which `"wasm"` uses too), what the GPU backends share (`backend/gpu/`), the shader text helpers (`backend/webgl/glsl/`, `backend/webgpu/wgsl/`, a device's `textures.js`, the device's own shaders: a `shaders/pixels.js`, WebGL's `shaders/copies.js` and `shaders/sampling.js`), `core/tensor/device.js`, the channel and messages of `backend/remote/`, the model's internals that `precision/` builds on (`model/compile.js`, `checks.js`, `model.js`, `build/saved.js`, `file/format.js`), `layers/layer.js` and `layers/mask.js`, `losses/classes.js` and `losses/loss.js`, `activations/shared.js` and `optimizers/numbers.js`. A new import of this kind names a helper file, never a file that registers.
 - Some `index.js` files register things as they load (ops, reference kernels, backend kernels, dtypes): their import order is deliberate, not alphabetical. Keep it.
 - **Every module loads on its own** (`tests/unit/api/package.test.js`): a module that registers against ops (kernels, rewrite rules) imports the op definitions itself.
-- The codecs of `src/formats/` (zip, pickle: containers that know nothing of models) are reached from outside the folder only through `src/formats/load.js`, a dynamic `import()`, so that they can become a bundle of their own, loaded on demand, by a change of the build (`inlineDynamicImports` in `src/build/library.js`) and not of the code.
+- The codecs of `src/formats/` (zip, pickle, HDF5, protobuf, NumPy's: containers that know nothing of models, and import nothing of `src/model/`) are reached from outside the folder only through `src/formats/load.js`, a dynamic `import()`, so that they can become a bundle of their own, loaded on demand, by a change of the build (`inlineDynamicImports` in `src/build/library.js`) and not of the code. The folder's helpers that hold no codec (`limits.js`, `byte-reader.js`, `part-reader.js`, `half.js`) are imported by their files.
 - `src/dependency/`, `src/uninstall.js` and `src/serve.js` (with `src/website/`) import nothing from `node_modules/` (the second removes it; the first checks what needs a package in processes of its own, `src/dependency/probes.js`).
 
 ### Public API
@@ -189,11 +189,16 @@ src/
     model/                  Model (model.js), its runner and replicas, passes over datasets, several resources
                             (parallel.js), build/ (the model's graph), file/ (model.gw), pytorch/ (export),
                             safetensors/ (the format), import/ (importWeights() of safetensors, PyTorch's layouts),
-                            generation/ (generate(), decoder(): the decoding pass token by token),
-                            remote/ (replicas on another instance), quantize.js, save.js, import-model.js, load.js
+                            torch-file/ (PyTorch's files), keras/, onnx/, tfjs/, npy/ (other tools' models and
+                            weights, read and written), generation/ (generate(), decoder(): the decoding pass
+                            token by token), distribution/ (a model on several resources: the batch divided,
+                            rounds, sections), remote/ (replicas on another instance), quantize.js, save.js,
+                            import-model.js, load.js
     precision/              gw.precision: plans, applying them, suggesting them
     formats/                the containers of other tools' files, as codecs that know nothing of models: zip/,
-                            pickle/; reached through load.js (a dynamic import, the seam of a second bundle)
+                            pickle/, hdf5/, protobuf/, npy.js; reached through load.js (a dynamic import, the
+                            seam of a second bundle), but what every reader shares: limits.js, byte-reader.js,
+                            part-reader.js, half.js
     layers/, losses/, metrics/, optimizers/, initializers/, regularizers/, activations/, dtypes/,
     data/, compiler/
                             the namespaces of the same names (compiler/: gw.compiler, the rewrite registry's API)

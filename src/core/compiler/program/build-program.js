@@ -5,6 +5,7 @@
 // simplification left without a use.
 
 import { getOp, requireCurrentVersion } from "../../../ops/registry.js";
+import { assignedVariables } from "../../graph/assigned.js";
 import { neededNodes } from "../../runtime/step.js";
 import { fold, foldable } from "./fold.js";
 import { lowerComposite } from "./lower.js";
@@ -23,10 +24,11 @@ import { simplify } from "./simplify.js";
  *   forward pass's values are kept (the CPU: shakespeare's step took 10% longer on "js" and
  *   "wasm" recomputed, and 4% less on the GPUs). Default false.
  */
-// What a device needs to know of a variable to hold it packed: whether it is trained, its master dtype.
+// What a device needs to know of a variable to hold it packed: whether it is trained, its master
+// dtype, and whether a node of the graph assigns it (in this step or another).
 function variableFacts(graph, name) {
     const variable = graph.variables.get(name);
-    return variable === undefined ? {} : { "trainable": variable.trainable, "masterDType": variable.masterDType };
+    return variable === undefined ? {} : { "trainable": variable.trainable, "masterDType": variable.masterDType, "assigned": assignedVariables(graph).has(name) };
 }
 
 export function buildProgram(graph, { fetches = [], assigns = [] }, { lower = () => false, recompute = false } = {}) {

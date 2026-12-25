@@ -412,7 +412,7 @@ export namespace optimizers {
             alpha?: number;
             /** With a warmup: the rate it rises to in a line, from initialLearningRate. Default: none. */
             warmupTarget?: number;
-            /** The steps of the warmup. Default: 0. */
+            /** The steps of the warmup; with any, `warmupTarget` must be given. Default: 0. */
             warmupSteps?: number;
         }
 

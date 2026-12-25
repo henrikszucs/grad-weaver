@@ -314,8 +314,7 @@ src/
                            checking it), upgrade.js (nodes of older op versions upgraded), updates.js (a shared
                            layer's state updates, one assignment per variable), options.js,
                            scope.js
-        file/              the model.gw format: format.js, writer.js, reader.js; byte-reader.js (any source,
-                           front to back), part-reader.js (a Uint8Array or a Blob, at any offset)
+        file/              the model.gw format: format.js, writer.js, reader.js
         pytorch/           export to PyTorch: index.js, module.js (model.py), forward.js, ops.js,
                            spatial.js (convolutions, pooling and resampling), helpers.js (Python), names.js,
                            dtypes.js
@@ -400,11 +399,13 @@ src/
                            positiveWeight)
     compiler/              index.js: gw.compiler (registerRewrite; the compiler itself is core/compiler/)
     precision/             gw.precision: index.js (planOf, apply), tensors.js (a saved model's weights and layer
-                           outputs), plan.js (checking plans), edit.js (applying one to the saved graph),
+                           outputs), plan.js (checking plans), edit.js (applying one to the saved graph), earlier.js (an earlier
+                           plan's casts, which a new plan replaces),
                            model.js (a model's parts and values; models made of edited forms), suggest.js with
                            goal.js, candidates.js and search.js; uniform.js (the compile option precision)
     formats/               the codecs of other tools' files (formats.md): load.js (formats(): the seam), index.js,
-                           limits.js; zip/ (records.js, reader.js: by the directory, stream.js: front to back,
+                           limits.js, byte-reader.js (any source, front to back), part-reader.js (a Uint8Array
+                           or a Blob, at any offset), half.js (float16's bits as a number); zip/ (records.js, reader.js: by the directory, stream.js: front to back,
                            inflate.js, crc32.js, writer.js), pickle/ (reader.js: the machine, text.js: protocol
                            0's text forms, values.js, writer.js: protocol 2), protobuf/ (writer.js, reader.js), hdf5/
                            (index.js: openHdf5, file.js: the superblock, headers.js: object headers,

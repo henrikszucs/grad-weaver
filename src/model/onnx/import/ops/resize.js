@@ -88,7 +88,8 @@ function resize(ctx) {
         const size = shape[axis];
         // The batch stays as it is: a scale of 1, or the size it has (the batch symbol, a shape's).
         if (isBatch(size) || isBatch(sizes?.[index])) {
-            if (sizes ? sizes[index] !== size : given[index] !== 1) {
+            // In a file of a fixed batch, the sizes name the batch by its number.
+            if (sizes ? sizes[index] !== size && sizes[index] !== ctx.fixedBatch : given[index] !== 1) {
                 throw ctx.fail("resizes the batch");
             }
             return;

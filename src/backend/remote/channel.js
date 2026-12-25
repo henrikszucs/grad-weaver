@@ -7,6 +7,7 @@
 // (connection.js on the side that trains, peer.js on the side that offers resources), through
 // symbols that are not public.
 
+import { requireOptions } from "../../core/options.js";
 import { cutMessage, isPart, PartJoiner, SMALLEST_PART } from "./parts.js";
 
 // What the library uses a channel with: its messages out, who listens to those that come in,
@@ -78,7 +79,7 @@ export class Channel {
         if (options === null || typeof options !== "object" || typeof options.send !== "function") {
             throw new TypeError("A Channel needs { send(bytes) }: how to send a message to the other instance.");
         }
-        const { partSize = Infinity } = options;
+        const { partSize = Infinity } = requireOptions(options, ["send", "close", "onClose", "onError", "partSize"], "The options of a Channel");
         if (partSize !== Infinity && (!Number.isSafeInteger(partSize) || partSize < SMALLEST_PART)) {
             throw new TypeError(`A Channel's "partSize" must be a whole number of bytes, at least ${SMALLEST_PART}.`);
         }

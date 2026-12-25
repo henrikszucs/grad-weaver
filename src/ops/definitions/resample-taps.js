@@ -116,7 +116,8 @@ export function resampleTaps(size, out, method, antialias, dtype, transposed = f
         rows.forEach((taps, i) => taps.forEach(([j, w]) => columns[j].push([i, w])));
         rows = columns;
     }
-    const taps = Math.max(1, ...rows.map((row) => row.length));
+    // Not Math.max(...): a long axis (audio) has more rows than a call takes arguments.
+    const taps = rows.reduce((most, row) => Math.max(most, row.length), 1);
     const indices = new Int32Array(rows.length * taps).fill(-1);
     const weights = new Float64Array(rows.length * taps);
     rows.forEach((row, r) => row.forEach(([j, w], t) => {

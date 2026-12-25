@@ -5,6 +5,7 @@
 
 import { castValues, getDType } from "../dtype/index.js";
 import { sizeOf, validateShape } from "../graph/shape.js";
+import { requireOptions } from "../options.js";
 import { trackTensor, untrackTensor } from "../memory.js";
 import { copyOnDevice, deviceOf, readBack, requireStorable, upload } from "./device.js";
 import { fromBuffer, fromPixels, toBuffer, toPixels } from "./exchange.js";
@@ -63,6 +64,7 @@ export class Tensor {
      * @param options { dtype }: default is taken from the typed array, "float32" for a plain array
      */
     constructor(data, shape, options = {}) {
+        requireOptions(options, ["dtype"], "The options of a Tensor");
         this.#shape = validateShape(shape);
         const size = sizeOf(this.#shape);
         if (options[ON_RESOURCE]) {
@@ -178,13 +180,13 @@ export class Tensor {
 
     // Draws the tensor, [height, width, channels] or [1, height, width, channels], into a target
     // of that size: on its GPU, where the target is there; else from its values (exchange.js).
-    toPixels(target) {
+    async toPixels(target) {
         return toPixels(this.#exchanged(), target);
     }
 
     // Copies the tensor, on a "webgpu" resource, into the application's GPUBuffer of its device,
     // from `offset` on (exchange.js).
-    toBuffer(buffer, options) {
+    async toBuffer(buffer, options) {
         return toBuffer(this.#exchanged(), buffer, options);
     }
 

@@ -66,7 +66,7 @@ export class HeldRows {
      * What a run of a share sends: `numbers` (its samples, in order), `feeds` (input name -> a
      * tensor of their rows), `budget` (the dataset's bytes on another instance), and `definitions`
      * and `loader` where the dataset names one. { feeds: the rows that travel (new tensors, the
-     * caller's), rows: the message's part }.
+     * caller's), rows: the message's part, forget(): takes back what the plan noted as kept there }.
      */
     plan(numbers, feeds, { budget, definitions, loader }) {
         const inputs = Object.keys(feeds);
@@ -83,8 +83,15 @@ export class HeldRows {
             this.#held.add(number);
             return true;
         });
+        // Where the run fails, the other instance kept none of them: they are sent again.
+        const forget = () => numbers.forEach((number, index) => {
+            if (keep[index] && this.#held.delete(number)) {
+                this.#used -= bytes;
+            }
+        });
         const positions = sent.flatMap((each, index) => (each ? [index] : []));
         return {
+            forget,
             "feeds": Object.fromEntries(inputs.map((input) => [input, gather(feeds[input], positions)])),
             "rows": { numbers, inputs, sent, keep, ...(load.some((each) => each !== null) ? { load, loader } : {}) }
         };
@@ -144,6 +151,10 @@ export class KeptRows {
                 throw new TypeError(`A run's rows name input "${String(input)}", which it does not feed.`);
             }
         }
+        // A batch names each sample once: a kept row named many times would be copied as often.
+        if (new Set(numbers).size !== numbers.length) {
+            throw new RangeError("A run's rows name a sample more than once.");
+        }
         const bytes = rowBytes(inputs.map((input) => feeds[input]));
         const loaded = new Map();
         for (const [index, definition] of (load ?? []).entries()) {
@@ -156,18 +167,21 @@ export class KeptRows {
             const given = feeds[input];
             const values = given[VALUES];
             const width = widthOf(given);
-            const result = new values.constructor(numbers.length * width);
+            // Every row is found before the result is made: its size is the other instance's word,
+            // and only rows that were sent, loaded or kept here stand behind it.
             let next = 0;
-            numbers.forEach((number, index) => {
-                const row = sent[index] ? values.subarray(next * width, (++next) * width) : loaded.get(index)?.get(input) ?? this.#rows.get(number)?.get(input);
+            const rows = numbers.map((number, index) => {
+                const row = sent[index] ? (next < given.shape[0] ? values.subarray(next * width, (++next) * width) : undefined) : loaded.get(index)?.get(input) ?? this.#rows.get(number)?.get(input);
                 if (row === undefined) {
                     throw new RangeError(`The other instance named sample ${String(number)}, which is not kept here.`);
                 }
                 if (row.length !== width) {
                     throw new RangeError(`Sample ${String(number)} has ${row.length} values for input "${input}", where the model takes ${width}.`);
                 }
-                result.set(row, index * width);
+                return row;
             });
+            const result = new values.constructor(numbers.length * width);
+            rows.forEach((row, index) => result.set(row, index * width));
             assembled[input] = new Tensor(result, [numbers.length, ...given.shape.slice(1)], { "dtype": given.dtype });
         }
         numbers.forEach((number, index) => {

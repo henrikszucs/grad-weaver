@@ -205,7 +205,7 @@ export class Stepper {
 
 /**
  * Of tensors [batch, steps, ...rest]: the values at step `at`, read to the host, each
- * { data, shape: [batch, ...rest] }. The tensors are freed.
+ * { data, shape: [batch, ...rest], dtype }. The tensors are freed.
  */
 async function readOutputs(tensors, at) {
     try {
@@ -217,7 +217,7 @@ async function readOutputs(tensors, at) {
             for (let sequence = 0; sequence < batch; sequence++) {
                 data.set(all.subarray((sequence * steps + at) * size, (sequence * steps + at + 1) * size), sequence * size);
             }
-            return { data, "shape": [batch, ...rest] };
+            return { data, "shape": [batch, ...rest], "dtype": tensor.dtype };
         }));
     } finally {
         tensors.forEach((tensor) => tensor.dispose());

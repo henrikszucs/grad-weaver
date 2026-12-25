@@ -1,6 +1,6 @@
 // Reads a source of bytes chunk by chunk, front to back: a Uint8Array, a Blob (read a slice at a
 // time, and skipped over without reading), a ReadableStream or an async iterable of Uint8Arrays.
-// The readers of model files (reader.js) and of safetensors files (../safetensors/reader.js) take
+// The readers of model files (../model/file/reader.js) and of safetensors files take
 // exactly the bytes of each part of a file from it. part-reader.js reads at any offset instead.
 
 import { isBlob } from "./part-reader.js";
@@ -19,7 +19,7 @@ const BLOB_SLICE = 4 * 1024 * 1024;
  * - rest(limit, why):  everything left, at most `limit` bytes, in one buffer
  * - atEnd(), cancel()
  */
-export function byteReader(source, kind = "model file") {
+export function byteReader(source, kind = "file") {
     let next;
     let cancel = () => {};
     // Of a Blob: the bytes not yet read, and passing over some of them without reading them.

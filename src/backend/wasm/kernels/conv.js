@@ -13,6 +13,7 @@
 
 import { convolutionPadding } from "../../../ops/definitions/conv.js";
 import "../../../ops/definitions/index.js";
+import { sumsInFloat32 } from "../../../ops/definitions/linalg.js";
 import { sizeOf } from "../../../core/graph/shape.js";
 import { convolutionWork, tapWindow } from "../../cpu/conv-work.js";
 import { FLOAT_ARRAYS } from "../../js/kernels/dtypes.js";
@@ -22,7 +23,7 @@ import { exportsOf } from "../threads.js";
 import { COLUMNS, ROWS, rangesOf } from "./block-text.js";
 import { convModuleText } from "./conv-text.js";
 import { kernelGradientModuleText } from "./kernel-gradient-text.js";
-import { moduleKey, registerWasmKernel, sameDType, SIZES } from "./register.js";
+import { moduleKey, registerWasmKernel, sameDType, SIZES, sumsAsHeld } from "./register.js";
 
 // The multiply-adds of a node, for the choice between one thread and several.
 const workOf = ({ op, inputs, output, attrs }) => convolutionWork(op, inputs.map((input) => input.shape), output.shape, attrs);
@@ -51,7 +52,7 @@ function convolution(node, device, epilogue, transpose) {
     const { dtype } = node.output;
     const size = SIZES[dtype];
     // conv2d and conv2dBias with float32 sums (their accumulate "float32"): four channels to an f32x4.
-    const single = !transpose && dtype === "float32" && node.attrs.accumulate === "float32";
+    const single = !transpose && sumsInFloat32(node.attrs, dtype);
     const key = moduleKey(device, convModuleText, { dtype, epilogue, transpose, single });
     const [x, kernel] = node.inputs.map((input) => input.shape);
     const [batch, height, width, terms] = x;
@@ -171,5 +172,5 @@ const CREATE = {
 };
 for (const [op, create] of Object.entries(CREATE)) {
     // Every node of float32 or float64 throughout, of one group.
-    registerWasmKernel(op, "simd", { "supports": (node) => sameDType(node) && node.attrs.groups === 1, create });
+    registerWasmKernel(op, "simd", { "supports": (node) => sameDType(node) && sumsAsHeld(node) && node.attrs.groups === 1, create });
 }

@@ -95,7 +95,7 @@ class RemoteDevice {
      */
     answer(request) {
         const reason = `it gave no answer within ${this.timeout} s`;
-        return within(request, this.timeout, () => new Error(`The other instance ${reason}.`), () => {
+        return within(request, this.timeout, () => new Error(`The other instance gave no answer within ${this.timeout} s.`), () => {
             this.#lost ??= reason;
         });
     }
@@ -120,8 +120,9 @@ export default {
      */
     async createDevice({ options }) {
         const { channel, resource, timeout } = options ?? {};
-        if (timeout !== undefined && !(typeof timeout === "number" && timeout > 0 && Number.isFinite(timeout))) {
-            throw new TypeError("The \"timeout\" of a \"remote\" resource is a number of seconds above 0.");
+        // A timer takes at most 2^31 - 1 ms; a longer one would fire after 1 ms.
+        if (timeout !== undefined && !(typeof timeout === "number" && timeout > 0 && timeout <= 2147483)) {
+            throw new TypeError("The \"timeout\" of a \"remote\" resource is a number of seconds above 0, and at most 2,147,483.");
         }
         if (!(channel instanceof Channel)) {
             throw new TypeError("A \"remote\" resource needs { options: { channel, resource } }: a gw.backend.Channel to the other instance.");

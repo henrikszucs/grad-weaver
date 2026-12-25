@@ -5,7 +5,7 @@
 import { hasDType } from "../../core/dtype/index.js";
 import { defineGraphDTypes } from "../../core/graph/codebooks.js";
 import { sizeOf, validateShape } from "../../core/graph/shape.js";
-import { byteReader } from "./byte-reader.js";
+import { byteReader } from "../../formats/byte-reader.js";
 import { byteLengthOf, damaged, decodeValues, formatFor, MAGIC, MODEL_FORMAT, requireLittleEndian, ROLES } from "./format.js";
 
 // A header beyond this is not a header: the file is damaged, or not a model file.

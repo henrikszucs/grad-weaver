@@ -82,3 +82,35 @@ test("in groups, the shares still follow the speed: a machine that would only sl
         await Promise.all(machines.map((each) => each.remove()));
     }
 });
+
+// Fixed bugs of rounds (syncEvery above 1): onBatchEnd was never called, and a fit() stopped in
+// the middle of a round left the round open, each replica with weights of its own, so that
+// evaluations answered from whichever was free.
+test("in rounds, onBatchEnd is called for every batch, and a fit() that is stopped leaves the replicas with the same weights", async () => {
+    const ids = [await gw.backend.addResource({ "backend": "js" }), await gw.backend.addResource({ "backend": "js" })];
+    const run = async (stopAfter) => {
+        const input = new gw.layers.Input({ "shape": [8] });
+        const model = await gw.model.create({
+            "inputs": [input], "outputs": [new gw.layers.Dense({ "units": 2 }).connect(new gw.layers.Dense({ "units": 16, "activation": "tanh" }).connect(input))],
+            "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam({ "learningRate": 0.05 }), "resources": ids, "distribution": { "mode": "replicas", "syncEvery": 8 }
+        });
+        const controller = new AbortController();
+        let batches = 0;
+        await model.fit(arrayDataset(waveSamples(128), { "batch": 8 }), { "epochs": 1, "signal": controller.signal, "callbacks": { "onBatchEnd": () => {
+            if (++batches === stopAfter) {
+                controller.abort();
+            }
+        } } });
+        const losses = [];
+        for (let round = 0; round < 4; round++) {
+            losses.push(...(await Promise.all([0, 1, 2].map(() => model.evaluate(arrayDataset(waveSamples(128), { "batch": 8 }))))).map((each) => each.losses[0]));
+        }
+        await model.dispose();
+        return { batches, "distinct": new Set(losses).size };
+    };
+    assert.deepEqual(await run(Infinity), { "batches": 16, "distinct": 1 });
+    const stopped = await run(5);
+    assert.ok(stopped.batches >= 5 && stopped.batches < 16, `${stopped.batches} batches`);
+    assert.equal(stopped.distinct, 1);
+    await Promise.all(ids.map((id) => gw.backend.removeResource(id)));
+});

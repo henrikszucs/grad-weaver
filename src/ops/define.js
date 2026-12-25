@@ -58,6 +58,12 @@ export function define(definition) {
     }
     requireNames(name, "inputs", inputs);
     requireNames(name, "outputs", outputs);
+    if (outputs.length === 0 || new Set(outputs).size !== outputs.length) {
+        throw new TypeError(`Op "${name}": "outputs" must name one output or more, each once.`);
+    }
+    if (typeof definition.shape !== "function" || typeof definition.dtype !== "function") {
+        throw new TypeError(`Op "${name}": "shape" and "dtype" rules are required.`);
+    }
     if ((decompose === null) === (reference === null)) {
         throw new TypeError(`Op "${name}" needs "decompose" (a composite op, made of other ops) or "reference" (a primitive op, computed by a kernel in JavaScript), and not both.`);
     }

@@ -6,21 +6,12 @@
 // the manifest lists them, quantized ones (uint8, uint16: value = code * scale + min; float16)
 // made float32.
 
+import { half } from "../../formats/half.js";
+
 const KIND = "TensorFlow.js model";
 
 /** Whether the first bytes of a file are TensorFlow.js's model.json: JSON with a modelTopology. */
 export const looksLikeTfjs = (text) => /^\s*\{/.test(text) && text.includes("\"modelTopology\"");
-
-// float16's bits as a number.
-function half(bits) {
-    const exponent = (bits >> 10) & 0x1f;
-    const fraction = bits & 0x3ff;
-    const sign = bits & 0x8000 ? -1 : 1;
-    if (exponent === 0x1f) {
-        return fraction ? NaN : sign * Infinity;
-    }
-    return sign * (exponent === 0 ? fraction * 2 ** -24 : (1 + fraction / 1024) * 2 ** (exponent - 15));
-}
 
 // The bytes one element of a stored dtype takes.
 const WIDTHS = { "float32": 4, "int32": 4, "bool": 1, "uint8": 1, "uint16": 2, "float16": 2 };

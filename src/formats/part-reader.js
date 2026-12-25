@@ -18,7 +18,8 @@ export function isBlob(source) {
 export function partReader(source, kind = "file") {
     let readPart;
     if (source instanceof Uint8Array) {
-        readPart = async (offset, count) => source.slice(offset, offset + count);
+        // Uint8Array's own slice: a Node Buffer's gives a view of the same memory, not a copy.
+        readPart = async (offset, count) => Uint8Array.prototype.slice.call(source, offset, offset + count);
     } else if (isBlob(source)) {
         readPart = async (offset, count) => new Uint8Array(await source.slice(offset, offset + count).arrayBuffer());
     } else {

@@ -69,7 +69,7 @@ export async function passOver(model, dataset, { training = false, evaluation = 
         const keeper = sharing.batchesOn;
         // The epoch number continues over calls of fit(), so that a shuffled dataset comes in a
         // new order every epoch, not in the same orders for every call.
-        const result = await (jobs === undefined ? runPass : runJobs)(dataset[BATCHES](training ? counters.epoch : 0, cacheTarget(keeper)), {
+        const pass = (jobs === undefined ? runPass : runJobs)(dataset[BATCHES](training ? counters.epoch : 0, cacheTarget(keeper)), {
             "sumCount": training ? (built.trainingSums ?? built.split?.losses ?? built.train?.fetches.length ?? built.evaluate.fetches.length) : built.evaluate.fetches.length,
             "width": jobs,
             "ahead": replicas.some((replica) => replica.onDevice),
@@ -82,7 +82,13 @@ export async function passOver(model, dataset, { training = false, evaluation = 
             onBatchEnd,
             callback
         });
-        if (training && result !== null) {
+        // After training, also where it was stopped or failed: a round left open would leave the
+        // replicas with weights of their own (rounds.js), and the next call would answer from any.
+        const result = await pass.catch(async (error) => {
+            await (training ? sharing.afterPass?.(training) : null)?.catch(() => {});
+            throw error;
+        });
+        if (training) {
             await sharing.afterPass?.(training);
         }
         return result;

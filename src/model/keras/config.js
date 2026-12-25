@@ -12,6 +12,8 @@ import * as initializers from "../../initializers/index.js";
 
 // Keras's activations by name -> ours (Keras's gelu is the exact one, its default).
 const ACTIVATIONS = {
+    // Without a prototype: a name of a file ("constructor") is no entry.
+    "__proto__": null,
     "linear": "linear", "relu": "relu", "sigmoid": "sigmoid", "softmax": "softmax", "tanh": "tanh", "gelu": "geluExact",
     "silu": "silu", "swish": "silu", "leaky_relu": "leakyRelu", "elu": "elu", "selu": "selu", "softplus": "softplus",
     "softsign": "softsign", "hard_sigmoid": "hardSigmoid", "hard_silu": "hardSilu", "hard_swish": "hardSilu", "mish": "mish",

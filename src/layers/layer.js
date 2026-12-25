@@ -225,7 +225,7 @@ export class Layer {
         const dtype = getDType(options.dtype ?? "float32");
         // A frozen layer freezes all of its variables. Only float variables are trained:
         // a gradient does not exist for integers and booleans.
-        const trainable = original.trainable && Boolean(options.trainable ?? true) && dtype.kind === "float";
+        const trainable = original.trainable && requireBoolean(original, `trainable" of "${name}`, options.trainable ?? true) && dtype.kind === "float";
         // Master weights: a trained variable in a float narrower than float32 is kept and
         // updated in float32 (float64 for a packed float wider than float32), and every read
         // rounds it to its own dtype. An update smaller than the gap between two values of the
@@ -238,7 +238,7 @@ export class Layer {
         const variable = building.graph.addVariable(`${building.prefix ?? original.name}/${name}`, shape, {
             "dtype": dtype.name,
             masterDType,
-            "initializer": options.initializer ?? null,
+            "initializer": (options.initializer ?? null) === null ? null : requireInitializer(original, `initializer" of "${name}`, options.initializer),
             trainable,
             "seedName": `${building.seedName}/${name}`
         });

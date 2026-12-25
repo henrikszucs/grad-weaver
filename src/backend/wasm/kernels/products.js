@@ -15,14 +15,14 @@
 // in the same order, so the results are the same for any number of threads.
 
 import "../../../ops/definitions/index.js";
-import { productLayout, swapsMatrix } from "../../../ops/definitions/linalg.js";
+import { productLayout, sumsInFloat32, swapsMatrix } from "../../../ops/definitions/linalg.js";
 import { columnChunks } from "../../cpu/products.js";
 import { defineJob } from "../../cpu/threads/jobs.js";
 import { runJob } from "../../cpu/threads/run.js";
 import { exportsOf } from "../threads.js";
 import { COLUMNS, rangesOf } from "./block-text.js";
 import { productModuleText, SINGLE_COLUMNS } from "./product-text.js";
-import { moduleKey, registerWasmKernel, sameDType, SIZES } from "./register.js";
+import { moduleKey, registerWasmKernel, sameDType, SIZES, sumsAsHeld } from "./register.js";
 import { leadOffset, transposedReading } from "./transposed-products.js";
 
 // True if a matmulTransposed's operands are each as they are or a matrix whose two axes swap, with
@@ -61,7 +61,7 @@ function readingOf(node) {
 
 // True if the kernels take a node: float32 or float64 throughout, in any form. Asked also while
 // a step is compiled, when the batch dimension is not known yet.
-const supports = (node) => sameDType(node);
+const supports = (node) => sameDType(node) && sumsAsHeld(node);
 
 // Rows [first, last) of `count` products from product p, the first of them at a, b and c: blocks
 // of 4 rows, then the rows left over, each in blocks of 8, 2 and 1 columns. A block never spans
@@ -147,7 +147,7 @@ export function create(node, device) {
     const reading = readingOf(node);
     const { count, rows, inner, columns } = reading;
     const epilogue = node.op !== "dense" ? null : (node.attrs.activation === "relu" ? "relu" : "bias");
-    const single = dtype === "float32" && node.attrs.accumulate === "float32";
+    const single = sumsInFloat32(node.attrs, dtype);
     const key = moduleKey(device, productModuleText, { dtype, "contiguous": reading.bjs === 1, epilogue, single });
     const [ais, aks, bks, bjs] = [reading.ais, reading.aks, reading.bks, reading.bjs].map((stride) => stride * size);
     const [aStep, bStep, cs, cStep] = [reading.aStep, reading.bStep, columns, rows * columns].map((stride) => stride * size);

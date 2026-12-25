@@ -150,7 +150,8 @@ function backward(graph, ops, nodes, relevant, arrived) {
         if (end < value.shape[axis]) {
             parts.push(zeros(value.shape[axis] - end));
         }
-        addGradient(ops, arrived, value, parts.length === 1 ? parts[0] : ops.concat(parts, axis));
+        // Slices of an axis without elements leave nothing to join.
+        addGradient(ops, arrived, value, parts.length === 0 ? zeros(0) : parts.length === 1 ? parts[0] : ops.concat(parts, axis));
     };
     // Adds the gradients of one node's inputs.
     const visit = (node) => {

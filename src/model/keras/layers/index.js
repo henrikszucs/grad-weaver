@@ -6,4 +6,5 @@ import { CORE } from "./core.js";
 import { SEQUENCE } from "./sequence.js";
 import { SHAPE } from "./shape.js";
 
-export const LAYERS = { ...CORE, ...CONV, ...SEQUENCE, ...SHAPE };
+// Without a prototype: a class name of a file ("toString", "constructor") is no entry.
+export const LAYERS = { "__proto__": null, ...CORE, ...CONV, ...SEQUENCE, ...SHAPE };

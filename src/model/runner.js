@@ -129,7 +129,7 @@ export class Runner {
         if (this.#sharing.plan) {
             return this.#sharing.plan(index, this.#counters.lastBatch);
         }
-        const name = ["train", "train:0", "gradients", "predict", "evaluate"].find((step) => replica.has(step));
+        const name = ["train", "train:0", "gradients", "gradients:0", "predict", "evaluate"].find((step) => replica.has(step));
         return replica.plan(name, Math.max(1, this.#sharing.shareOf?.(index, this.#counters.lastBatch) ?? this.#counters.lastBatch));
     }
 

@@ -5,7 +5,7 @@
 // is read front to back, from any source, never buffered whole: each pickle as far as it goes, then
 // the storages, those no tensor wanted passed over.
 
-import { byteReader } from "../file/byte-reader.js";
+import { byteReader } from "../../formats/byte-reader.js";
 import { readDType, widthOf } from "../safetensors/dtypes.js";
 import { recordsOf } from "./records.js";
 import { byStorage, damaged, refuseUnread, takeFromStorage } from "./storages.js";
@@ -73,6 +73,10 @@ export async function openLegacy(source, codecs, key) {
                     const chosen = [...tensors].filter(([name]) => wanted(name));
                     refuseUnread(chosen);
                     const groups = byStorage(chosen);
+                    const absent = [...groups.keys()].find((storageKey) => !keys.includes(storageKey));
+                    if (absent !== undefined) {
+                        throw damaged(`it has no bytes for storage "${absent}"`);
+                    }
                     for (const storageKey of keys) {
                         const count = new DataView((await reader.read(8, `the size of storage "${storageKey}"`)).buffer).getBigInt64(0, true);
                         const width = widths.get(storageKey);

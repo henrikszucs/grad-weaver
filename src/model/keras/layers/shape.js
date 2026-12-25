@@ -12,14 +12,15 @@ const none = () => [];
 const plain = (name) => ({ "make": (options) => new layers[name](options), "spec": {}, "weights": none });
 const value = (ours) => [ours, (given) => given];
 const noise = (name, extra) => ({ "make": (options) => new layers[name](options), "spec": { "seed": "ignore", "noise_shape": { "default": null }, ...extra }, "weights": none });
-const METHODS = { "nearest": "nearest", "bilinear": "bilinear", "bicubic": "bicubic", "lanczos3": "lanczos3", "lanczos5": "lanczos5", "area": "area" };
+const METHODS = { "__proto__": null, "nearest": "nearest", "bilinear": "bilinear", "bicubic": "bicubic", "lanczos3": "lanczos3", "lanczos5": "lanczos5", "area": "area" };
 
 const entries = {};
 for (const rank of ["1D", "2D", "3D"]) {
     entries[`ZeroPadding${rank}`] = { "make": (options) => new layers[`ZeroPadding${rank}`](options), "spec": { "padding": value("padding") }, "weights": none };
     entries[`Cropping${rank}`] = { "make": (options) => new layers[`Cropping${rank}`](options), "spec": { "cropping": value("cropping") }, "weights": none };
     entries[`UpSampling${rank}`] = {
-        "make": (options) => new layers.Resize(options),
+        // Only UpSampling2D has an `interpolation`; the others repeat, as its default does.
+        "make": (options) => new layers.Resize({ "method": "nearest", ...options }),
         "spec": { "size": ["scale", (given) => given], "interpolation": ["method", (given) => METHODS[given]] },
         "weights": none
     };

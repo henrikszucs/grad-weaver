@@ -6,6 +6,7 @@
 // over the input channels of its group only, the group's own channel cl being kernel channel cl.
 
 import { convolutionPadding } from "../definitions/conv.js";
+import { sumsInFloat32 } from "../definitions/linalg.js";
 import { allocate, defineReferenceKernel } from "./registry.js";
 import { wrapsAt32Bits } from "./util.js";
 
@@ -20,7 +21,7 @@ defineReferenceKernel("conv2d", ([x, kernel], attrs, output) => {
     const groupOutputs = outChannels / attrs.groups;
     const wrapped = wrapsAt32Bits(output.dtype);
     // accumulate "float32": each product and each addition rounded to float32 (linalg.js ACCUMULATE).
-    const single = !wrapped && attrs.accumulate === "float32" && output.dtype !== "float64";
+    const single = sumsInFloat32(attrs, output.dtype);
     const round = Math.fround;
     const result = allocate(output);
     let index = 0;

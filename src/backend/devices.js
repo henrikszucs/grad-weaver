@@ -25,6 +25,11 @@ export function chooseDevice(listed, device, backend) {
         throw new TypeError(`The "device" option of a resource is the index or the name of a GPU (gw.backend.listDevices()), not ${JSON.stringify(device)}.`);
     }
     const matches = listed.filter(({ name, vendor }) => normalized(name).includes(wanted) || normalized(vendor).includes(wanted));
+    // A GPU's whole name chooses it, also where another's name contains it.
+    const exact = listed.filter(({ name }) => normalized(name) === wanted);
+    if (exact.length === 1) {
+        return exact[0];
+    }
     if (matches.length > 1) {
         throw new RangeError(`Several GPUs of backend "${backend}" are named "${device}": ${listOf(matches)}. Choose one by its index or a longer name.`);
     }

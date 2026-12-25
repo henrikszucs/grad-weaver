@@ -2,8 +2,8 @@
 // and int4 weights that are not trained of "webgpu", "vulkan" and "cuda", backend/gpu/packed.js): where every unit that
 // reads one on the device is a fused group of element-wise instructions, whose generator unpacks
 // such an input as it loads it (wgsl/elementwise.js), or an op whose kernel reads that input
-// packed (a kernel's `packed`: the products of a quantized weight), and the step neither fetches
-// nor assigns it. A quantized file's codes are read so: each by a dequantize, or by the product
+// packed (a kernel's `packed`: the products of a quantized weight), the step does not fetch it,
+// and no step of the graph assigns it. A quantized file's codes are read so: each by a dequantize, or by the product
 // that took its place (ops/rewrites.js). Others are given unpacked, in a buffer of the run's
 // (variables/device-store.js).
 
@@ -18,7 +18,8 @@ export function packedReads({ values, fetches, assigns }, units, device, onDevic
         return found;
     }
     values.forEach((value, index) => {
-        const bits = value.kind === "variable" ? device.packed.bitsOf(value) : null;
+        // One that a step assigns is held plain (the store's rule too, variables/device-store.js).
+        const bits = value.kind === "variable" && !value.assigned ? device.packed.bitsOf(value) : null;
         if (bits) {
             found.set(index, bits);
         }

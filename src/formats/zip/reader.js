@@ -4,8 +4,8 @@
 // no two overlapping, no name twice. An entry is stored or deflated (inflated only up to its
 // declared size), and its CRC-32 checked. stream.js reads a stream front to back instead.
 
-import { byteReader } from "../../model/file/byte-reader.js";
-import { isBlob, partReader } from "../../model/file/part-reader.js";
+import { byteReader } from "../byte-reader.js";
+import { isBlob, partReader } from "../part-reader.js";
 import { BUFFER_LIMIT, damagedFile, STRUCTURE_LIMIT } from "../limits.js";
 import { crc32 } from "./crc32.js";
 import { inflate } from "./inflate.js";

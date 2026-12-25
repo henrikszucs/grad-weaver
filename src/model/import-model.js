@@ -7,8 +7,8 @@
 import { BUFFER_LIMIT } from "../formats/limits.js";
 import { formats } from "../formats/load.js";
 import { checkImportOptions, rebuildModel } from "./build/index.js";
-import { byteReader } from "./file/byte-reader.js";
-import { isBlob } from "./file/part-reader.js";
+import { byteReader } from "../formats/byte-reader.js";
+import { isBlob } from "../formats/part-reader.js";
 import { openModelFile } from "./file/index.js";
 import { chooseFormat, FIRST_BYTES } from "./formats.js";
 import { importSafetensorsWeights, importWeightsOptions } from "./import/index.js";

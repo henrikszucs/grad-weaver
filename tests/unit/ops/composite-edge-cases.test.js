@@ -103,3 +103,60 @@ test("attention and attentionGrad of an empty batch give empty results, compiled
         assert.equal(runBoth(graph, { "fetches": [output, all] }, one)[1].length, 26);
     }
 });
+
+// A fixed bug: elu's and selu's gradient was NaN wherever exp(x) overflows (the branch not taken
+// gave 0 times Infinity), and gelu's in float16 from |x| = 256, where x cubed overflows.
+test("the gradients of elu, selu and gelu are finite where exp(x) or x cubed overflows", async () => {
+    const { gradients } = await import("../../../src/core/compiler/autodiff.js");
+    for (const [dtype, values] of [["float32", [-2, 0, 5, 100, 1000]], ["float16", [-300, -2, 12, 300, 60000]], ["float64", [-2, 710, 1000]]]) {
+        for (const [name, slope] of [["elu", 1], ["selu", 1.0507009873554805], ["gelu", 1]]) {
+            const { graph, ops } = newGraph();
+            const x = ops.input("x", [values.length], dtype);
+            const y = ops[name](x);
+            const [gradient] = gradients(graph, ops, ops.reduceSum(y), [x]);
+            const [value, slopes] = runBoth(graph, { "fetches": [y, gradient] }, { "x": [values, [values.length], dtype] });
+            values.forEach((given, index) => {
+                assert.ok(Number.isFinite(slopes[index]), `${dtype} ${name}: the gradient at ${given} is ${slopes[index]}`);
+                if (given >= 12) {
+                    assert.equal(value[index] > 0, true);
+                    assertClose([slopes[index]], [slope], 1e-3, `${dtype} ${name} at ${given}`);
+                }
+            });
+        }
+    }
+});
+
+// A fixed bug: the count a mean's gradient divides by was made in the gradient's dtype where the
+// batch is among the reduced axes: Infinity in float16 from 65,520 elements, and the gradient 0.
+test("the gradient of a float16 mean over the batch and 35,000 positions is 1 / count, not 0", async () => {
+    const { gradients } = await import("../../../src/core/compiler/autodiff.js");
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [BATCH, 35000], "float16");
+    const [mean, spread] = [ops.reduceMean(x), ops.variance(x)];
+    const fetches = [gradients(graph, ops, mean, [x])[0], gradients(graph, ops, spread, [x])[0]];
+    const values = Float64Array.from({ "length": 70000 }, (_, index) => (index % 7) - 3);
+    const [ofMean, ofVariance] = runBoth(graph, { fetches }, { "x": [values, [2, 35000], "float16"] });
+    assertClose([ofMean[0], ofMean[69999]], [1 / 70000, 1 / 70000], 1e-7);
+    assertClose([ofVariance[0]], [2 * -3 / 70000], 1e-7);
+});
+
+// A fixed bug: conv3d counted its samples as 49 * (1 / 49), which is not 1, and threw for clips of
+// 49 depths (and 98, 103, ...).
+test("conv3d takes a clip of 49 depths, with a batch dimension and without", () => {
+    for (const batch of [BATCH, 1]) {
+        const { graph, ops } = newGraph();
+        const x = ops.input("x", [batch, 49, 2, 2, 1]);
+        const result = ops.conv3d(x, ops.input("kernel", [1, 1, 1, 1, 1]));
+        const values = Array.from({ "length": 49 * 4 }, (_, index) => index);
+        const [output] = runBoth(graph, { "fetches": [result] }, { "x": [values, [1, 49, 2, 2, 1]], "kernel": [[2], [1, 1, 1, 1, 1]] });
+        assert.deepEqual(output, values.map((value) => value * 2));
+    }
+});
+
+// A fixed bug: the table of taps spread a row per argument into Math.max(), which overflows the
+// stack above about 125,000 rows (audio).
+test("resample's taps are made for an axis of 160,000 positions", async () => {
+    const { resampleTaps } = await import("../../../src/ops/definitions/resample-taps.js");
+    assert.doesNotThrow(() => resampleTaps(16000, 160000, "linear", false, "float32"));
+    assert.doesNotThrow(() => resampleTaps(160000, 16000, "linear", false, "float32", true));
+});

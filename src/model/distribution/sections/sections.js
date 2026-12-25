@@ -119,7 +119,8 @@ export class Sections {
             }
             return valuesOf(await this.#run(name, rate === null ? feeds : { ...feeds, [LEARNING_RATE]: rate }, stores, batch.size, step));
         } catch (error) {
-            if (error instanceof OutOfMemoryError && batch.size > this.#options.batch) {
+            // By name too: an error of another instance is made again as a plain Error of its name.
+            if ((error instanceof OutOfMemoryError || error?.name === "OutOfMemoryError") && batch.size > this.#options.batch) {
                 error.message += ` The model was divided for batches of ${this.#options.batch}, and this one has ${batch.size} samples: create it with "distribution": { "mode": "sections", "batch": ${batch.size} }.`;
             }
             throw error;

@@ -55,7 +55,7 @@ export function giveTo(store, names, values) {
  */
 export function meanOfValues(values, weights) {
     const [first] = values;
-    if (!(first instanceof Float32Array || first instanceof Float64Array)) {
+    if (!(first instanceof Float32Array || first instanceof Float64Array || first instanceof Float16Array)) {
         return first.slice();
     }
     const total = weights.reduce((sum, weight) => sum + weight, 0);

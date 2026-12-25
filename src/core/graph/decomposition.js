@@ -4,7 +4,7 @@
 
 import { sameDType } from "../dtype/index.js";
 import { createBuilder } from "./builder.js";
-import { Graph } from "./graph.js";
+import { Graph, SymbolicTensor } from "./graph.js";
 import { formatShape, sameShape } from "./shape.js";
 
 /**
@@ -21,6 +21,9 @@ export function buildDecomposition(definition, inputs, attrs, expected, scope = 
     const placeholders = inputs.map((input, index) => ops.input(`input${index}`, [...input.shape], input.dtype));
     const produced = definition.decompose(ops, placeholders, attrs);
     const result = Array.isArray(produced) ? produced[0] : produced;
+    if (!(result instanceof SymbolicTensor) || result.graph !== graph) {
+        throw new TypeError(`The decomposition of op "${definition.name}" must return the value it made with the op builder it was given.`);
+    }
     if (!sameShape(result.shape, expected.shape) || !sameDType(result.dtype, expected.dtype)) {
         throw new Error(`The decomposition of op "${definition.name}" gives ${formatShape(result.shape)} of ${result.dtype}, but the op ${formatShape(expected.shape)} of ${expected.dtype}.`);
     }

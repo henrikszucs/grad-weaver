@@ -560,3 +560,42 @@ test("data cannot smuggle anything into a graph", () => {
     }, /has no op version/);
     assert.equal(Object.prototype.polluted, undefined);
 });
+
+test("classValue gives 0 for a NaN target, as for any target that names no class", async () => {
+    const { graph, ops } = newGraph();
+    const value = ops.classValue(ops.constant([1, 2, 4, 8, 16, 32], [2, 3]), ops.constant([NaN, 2], [2]));
+    assert.deepEqual((await evaluate(graph, [value]))[0].values, [0, 32]);
+});
+
+test("maxPoolGrad gives g's dtype where x's gradient is of another, and fakeQuantize refuses codes float16 cannot hold", async () => {
+    const { graph, ops } = newGraph();
+    const x = ops.constant([1, 3, 2, 5], [1, 4, 1, 1]);
+    const y = ops.maxPool(x, [2, 1], [2, 1]);
+    const gradient = ops.maxPoolGrad(x, y, ops.constant(Float64Array.of(10, 20), [1, 2, 1, 1], "float64"), [2, 1], [2, 1]);
+    assert.deepEqual((await evaluate(graph, [gradient]))[0], { "shape": [1, 4, 1, 1], "dtype": "float64", "values": [0, 10, 0, 20] });
+    const halves = ops.input("h", [2, 2], "float16");
+    assert.throws(() => ops.fakeQuantize(halves, "int32"), /fakeQuantize: float16 values have codes of 16 bits at most/);
+    assert.equal(ops.fakeQuantize(halves, "int16").dtype, "float16");
+});
+
+test("ops.define() refuses outputs named twice or not at all, and several outputs without rules, before anything is defined", () => {
+    const rules = { "inputs": ["x"], "shape": ([x]) => [x, x], "dtype": ([x]) => [x, x], "decompose": (ops, [x]) => [x, x] };
+    assert.throws(() => gw.ops.define({ "name": "edgeCasesHalves", "outputs": ["low", "low"], ...rules }), /Op "edgeCasesHalves": "outputs" must name one output or more, each once/);
+    assert.throws(() => gw.ops.define({ "name": "edgeCasesHalves", "outputs": [], ...rules }), /"outputs" must name one output or more/);
+    assert.throws(() => gw.ops.define({ "name": "edgeCasesHalves", "outputs": ["low", "high"], "inputs": ["x"], "decompose": rules.decompose }), /"shape" and "dtype" rules are required/);
+    // Nothing was left behind: the corrected definition is taken.
+    gw.ops.define({ "name": "edgeCasesHalves", "outputs": ["low", "high"], ...rules });
+});
+
+test("an attribute that must be a finite number says so", () => {
+    const { ops } = newGraph();
+    assert.throws(() => ops.pad(ops.input("x", [2]), [1, 1], "constant", -Infinity), /attribute "value" must be of type number \(a finite one\)/);
+});
+
+test("the gradient through several slices of an axis without elements is empty, not an error", async () => {
+    const { graph, ops } = newGraph();
+    const x = ops.read(graph.addVariable("v", [0, 3]));
+    const [a, b] = ops.split(x, 2, 0);
+    const [gradient] = gradients(graph, ops, ops.add(ops.reduceSum(a), ops.reduceSum(b)), [x]);
+    assert.deepEqual((await evaluate(graph, [gradient]))[0], { "shape": [0, 3], "dtype": "float32", "values": [] });
+});

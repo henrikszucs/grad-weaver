@@ -28,11 +28,9 @@ defineOp({
         const classes = values.shape.at(-1);
         const numbers = ops.constant(Int32Array.from({ "length": classes }, (_, index) => index), [classes], "int32");
         const named = ops.reshape(targets, [...targets.shape, 1]);
-        // True at every class but the named one: either is greater, compared exactly, as
-        // differsFrom() of layers/mask.js compares.
-        const others = ops.maximum(ops.greater(numbers, named), ops.greater(named, numbers));
-        // Next to a packed float the 0 is float32, and so is the sum: one value of the dtype and
-        // zeros, exact in it again.
-        return inDType(ops, ops.reduceSum(ops.select(others, 0, values), [-1]), arithmeticOf([values.dtype]));
+        // True at the named class alone: a target that names none (a NaN too, which equals
+        // nothing) gives 0. Next to a packed float the 0 is float32, and so is the sum: one
+        // value of the dtype and zeros, exact in it again.
+        return inDType(ops, ops.reduceSum(ops.select(ops.equal(numbers, named), values, 0), [-1]), arithmeticOf([values.dtype]));
     }
 });

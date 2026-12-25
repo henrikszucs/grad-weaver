@@ -22,4 +22,11 @@ export const isNaN64 = (bits) => `((${bits} & 0x7fffffffffffffff) > 0x7ff0000000
 
 // True where a float of a compute type (f32 or f64) is NaN, or is neither NaN nor infinite.
 export const isNaNOf = (x, type) => (type === "f64" ? isNaN64(`bitcast<u64>(${x})`) : `((bitcast<u32>(${x}) & 0x7fffffffu) > 0x7f800000u)`);
+// 1u where a value of a compute type is not zero (a NaN too), else 0u: `zero` is the type's.
+export const truthOf = (x, type, zero) => {
+    if (type === "f64") {
+        return `select(0u, 1u, (bitcast<u64>(${x}) & 0x7fffffffffffffff) != 0)`;
+    }
+    return type === "f32" ? `select(0u, 1u, (bitcast<u32>(${x}) & 0x7fffffffu) != 0u)` : `select(0u, 1u, ${x} != ${zero})`;
+};
 export const isFiniteOf = (x, type) => (type === "f64" ? `((bitcast<u64>(${x}) & 0x7fffffffffffffff) < 0x7ff0000000000000)` : `((bitcast<u32>(${x}) & 0x7fffffffu) < 0x7f800000u)`);

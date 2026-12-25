@@ -401,8 +401,9 @@ add("lstm and gru and their gradients on the GPU: every activation the ops take,
     // turns, the other cell the other way round; masked; at a sample's first step (where an LSTM's sums
     // are its inputs) the first units of its first gate and of its candidate at hardSigmoid's corners,
     // -3 and 3, where its gradient halves, and at 0 and -0. An elu's or a selu's candidate there at 90,
-    // where the gradient of its decomposition is NaN (expm1's at 90 is infinite, times the select's 0),
-    // as the kernel's must be. Where an activation is exp, whose cell grows as the exponential of
+    // where exp(x) overflows float32: its gradient is the one that passes straight through, since the
+    // decomposition takes its exponential of 0 there (of x, it was 0 times Infinity, NaN), and the
+    // kernel's must be too. Where an activation is exp, whose cell grows as the exponential of
     // itself, no corners, and smaller weights.
     for (const [turn, cell] of ["lstm", "gru"].entries()) {
         const gates = cell === "lstm" ? 4 : 3;
@@ -422,19 +423,19 @@ add("lstm and gru and their gradients on the GPU: every activation the ops take,
             const gradient = ops.input("gradient", [BATCH, steps, states * units]);
             const gradients = ops[`${cell}Grad`](projected, recurrent, ...bias, allowed, result, gradient, false, activation, recurrentActivation);
             const growing = activation === "exp" || recurrentActivation === "exp";
-            const nan = ["elu", "selu"].includes(activation);
+            const overflowing = ["elu", "selu"].includes(activation);
             const inputs = numbers(batch * steps * width, 0.5);
             for (const start of growing ? [] : [0, 2 * units]) {
                 [-3, 3, 0, -0].forEach((value, k) => {
                     inputs[start + k] = value;
                 });
             }
-            if (nan) {
+            if (overflowing) {
                 inputs[2 * units + 4] = 90;
             }
             const feeds = {
                 "projected": [inputs, [batch, steps, width]],
-                "recurrent": [numbers(units * width, (growing || nan ? 0.1 : 0.5) / Math.sqrt(units)), [units, width]],
+                "recurrent": [numbers(units * width, (growing || overflowing ? 0.1 : 0.5) / Math.sqrt(units)), [units, width]],
                 "gradient": [numbers(batch * steps * states * units, 1), [batch, steps, states * units]],
                 ...(cell === "gru" ? { "bias": [numbers(width, 0.25), [width]] } : {}),
                 "mask": [Array.from({ "length": batch * steps }, (_, at) => (at % 3 === 1 ? 0 : 1)), [batch, steps], "bool"]
@@ -446,7 +447,7 @@ add("lstm and gru and their gradients on the GPU: every activation the ops take,
                 throw new Error(`${label}: ${error.message}`);
             });
             check(values.every((value) => Math.abs(value) < 1e4), `${label}: its values stay small, so that float32's roundings do not decide`);
-            check(derivatives.some(Number.isNaN) === nan, `${label}: NaN in its gradient where its decomposition's has it, and only there`);
+            check(!derivatives.some(Number.isNaN), `${label}: no NaN in its gradient, where exp() overflows neither`);
         }
     }
 });

@@ -100,7 +100,9 @@ class Summary {
  */
 export function summaryOf(built) {
     const nodes = passNodes(built.parts);
-    const weights = weightVariables(built);
+    // Of a model with phases, a weight is trained where a phase names it.
+    const inPhases = built.parts.phases ? new Set(built.parts.phases.flatMap((phase) => phase.variables)) : null;
+    const weights = new Map([...weightVariables(built)].map(([name, weight]) => [name, { ...weight, "trainable": weight.trainable && (inPhases?.has(name) ?? true) }]));
     const byLayer = new Map();
     const listed = new Set();
     for (const node of nodes) {

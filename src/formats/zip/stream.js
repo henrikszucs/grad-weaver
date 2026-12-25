@@ -5,8 +5,8 @@
 // BUFFER_LIMIT, by its directory (reader.js); a later entry that does so is refused, since the
 // entries before it were already handed on. A Uint8Array or a Blob is read by its directory.
 
-import { byteReader } from "../../model/file/byte-reader.js";
-import { isBlob } from "../../model/file/part-reader.js";
+import { byteReader } from "../byte-reader.js";
+import { isBlob } from "../part-reader.js";
 import { BUFFER_LIMIT, damagedFile } from "../limits.js";
 import { entryBytes, openZip, requireReadable } from "./reader.js";
 import { FLAG_DESCRIPTOR, LOCAL_SIZE, parseLocal, SIGNATURES } from "./records.js";

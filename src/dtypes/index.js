@@ -12,6 +12,7 @@
 // what graphs and saved models store, and it can be used in place of the object.
 
 import { codebookBits, defineDType, getDType, hasDType } from "../core/dtype/index.js";
+import { requireOptions } from "../core/options.js";
 
 // Base class of the dtype descriptions. Not constructed directly.
 export class DType {
@@ -46,7 +47,8 @@ function requireInteger(value, what, min, max) {
  * stored packed and saturates at its limits.
  */
 export class Integer extends DType {
-    constructor({ bits, signed = true } = {}) {
+    constructor(options = {}) {
+        const { bits, signed = true } = requireOptions(options, ["bits", "signed"], "The options of an Integer dtype");
         requireInteger(bits, "Integer: bits", 1, 32);
         super(getDType(`${signed ? "" : "u"}int${bits}`));
         Object.freeze(this);
@@ -66,7 +68,8 @@ export class Integer extends DType {
  * beyond their range becomes infinity.
  */
 export class Float extends DType {
-    constructor({ exponentBits, mantissaBits, infinity = false, nan = infinity } = {}) {
+    constructor(options = {}) {
+        const { exponentBits, mantissaBits, infinity = false, nan = infinity } = requireOptions(options, ["exponentBits", "mantissaBits", "infinity", "nan"], "The options of a Float dtype");
         requireInteger(exponentBits, "Float: exponentBits", 1, 11);
         requireInteger(mantissaBits, "Float: mantissaBits", 0, 30);
         if (infinity && !nan) {
@@ -101,7 +104,8 @@ function fingerprint(levels) {
  * - name:   default: made from the number of bits and a fingerprint of the levels
  */
 export class Codebook extends DType {
-    constructor({ levels, bits, name } = {}) {
+    constructor(options = {}) {
+        const { levels, bits, name } = requireOptions(options, ["levels", "bits", "name"], "The options of a Codebook dtype");
         // Checked before anything is made of them: a fingerprint, or a comparison with a
         // codebook that exists, would take "1" for 1.
         if (!Array.isArray(levels) || levels.length < 1 || !levels.every((level) => typeof level === "number")) {

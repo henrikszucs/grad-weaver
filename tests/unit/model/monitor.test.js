@@ -120,6 +120,8 @@ test("NaN and infinity are never better", async () => {
     assert.deepEqual(await stoppedAt([NaN, 5, NaN, NaN, 1], stopOn({ "patience": 2 }), slow()), [4, 1]);
     // No epoch was good: the weights of the last stay.
     assert.deepEqual(await stoppedAt([NaN, Infinity, NaN, 1], stopOn({ "patience": 3 }), slow()), [3, 2]);
+    // A fixed bug: an infinity in the better direction was the best, and nothing after it could be.
+    assert.deepEqual(await stoppedAt([5, -Infinity, 4, 4, 4, 1], stopOn({ "patience": 2 }), slow()), [5, 2]);
 });
 
 test("restoreBestWeights: false keeps the weights of the last step", async () => {

@@ -59,6 +59,10 @@ export function registerKernel(definition) {
     }
     // An unknown op is reported by name.
     getOp(op);
+    const { requires } = definition;
+    if (requires !== undefined && !(Array.isArray(requires) && requires.every((feature) => typeof feature === "string" && feature !== ""))) {
+        throw new TypeError(`${label}: "requires" must be an array of the names of device features.`);
+    }
     if (dtypes !== undefined && typeof dtypes !== "function") {
         if (!Array.isArray(dtypes)) {
             throw new TypeError(`${label}: "dtypes" must be an array of dtypes and entries ({ storage, compute, accumulate }), or a function of a dtype's name that returns one of those or null.`);

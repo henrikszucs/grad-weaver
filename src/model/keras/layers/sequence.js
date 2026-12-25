@@ -19,7 +19,9 @@ const RECURRENT = {
     "recurrent_regularizer": regularizer("recurrentRegularizer"), "bias_regularizer": regularizer("biasRegularizer"),
     "recurrent_constraint": { "default": null }, "dropout": zero, "recurrent_dropout": zero, "seed": "ignore",
     "return_sequences": ["returnSequences"], "return_state": ["returnState"], "go_backwards": ["goBackwards"],
-    "stateful": { "default": false }, "unroll": "ignore", "zero_output_for_mask": "ignore", "use_cudnn": "ignore", "time_major": { "default": false }
+    "stateful": { "default": false }, "unroll": "ignore", "zero_output_for_mask": "ignore", "use_cudnn": "ignore", "time_major": { "default": false },
+    // Keras 2's choice between two ways to calculate the same.
+    "implementation": "ignore"
 };
 const cellWeights = (config, prefix = "") => ["kernel", "recurrentKernel", ...(config.use_bias === false ? [] : ["bias"])].map((name) => `${prefix}${name}`);
 

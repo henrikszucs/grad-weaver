@@ -7,6 +7,7 @@
 
 import { getDType } from "../dtype/index.js";
 import { sizeOf, validateShape } from "../graph/shape.js";
+import { requireOptions } from "../options.js";
 import { inTurn } from "../runtime/turns.js";
 import { deviceOf, drawOnDevice, requireStorable, withBuffer } from "./device.js";
 import { drawOnHost, imagesOf, pixelShape, requireChannels, targetOf, valuesOfImages } from "./pixels.js";
@@ -17,7 +18,8 @@ const RAW = new Set(["float32", "int32", "uint32", "bool"]);
 
 // A tensor of the pixels of images (Tensor.fromPixels()), resized to `size` as `fit` and
 // `interpolation` ask (resize.js); an integer dtype takes the nearest integer of a value.
-export async function fromPixels(source, { resource = "host", channels = 3, dtype = "float32", size, fit, interpolation } = {}, make) {
+export async function fromPixels(source, options = {}, make) {
+    const { resource = "host", channels = 3, dtype = "float32", size, fit, interpolation } = requireOptions(options, ["resource", "channels", "dtype", "size", "fit", "interpolation"], "The options of Tensor.fromPixels()");
     requireChannels(channels);
     const name = getDType(dtype).name;
     const round = getDType(name).kind === "int";
@@ -68,7 +70,8 @@ function requireRaw(dtype) {
 // A tensor of the values in the application's buffer (Tensor.fromBuffer()): a GPUBuffer of a
 // "webgpu" resource's device, or a WebGLBuffer of a "webgl2" resource's context, copied there
 // (the device's `bufferCopies`).
-export async function fromBuffer(buffer, shape, { resource, dtype = "float32", offset = 0 } = {}, make) {
+export async function fromBuffer(buffer, shape, options = {}, make) {
+    const { resource, dtype = "float32", offset = 0 } = requireOptions(options, ["resource", "dtype", "offset"], "The options of Tensor.fromBuffer()");
     const name = getDType(dtype).name;
     const dimensions = validateShape(shape);
     const device = typeof resource === "string" ? deviceOf(resource) : null;
@@ -85,7 +88,8 @@ export async function fromBuffer(buffer, shape, { resource, dtype = "float32", o
 
 // Copies a tensor ({ place, shape, dtype }) on a "webgpu" or "webgl2" resource into the
 // application's buffer of its device or context (tensor.toBuffer()).
-export async function toBuffer({ place, shape, dtype }, buffer, { offset = 0 } = {}) {
+export async function toBuffer({ place, shape, dtype }, buffer, options = {}) {
+    const { offset = 0 } = requireOptions(options, ["offset"], "The options of toBuffer()");
     const device = place?.device;
     const copies = device?.bufferCopies ?? null;
     if (copies === null) {

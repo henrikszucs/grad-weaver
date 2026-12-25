@@ -7,6 +7,7 @@
 
 import { convolutionPadding } from "../../../ops/definitions/conv.js";
 import "../../../ops/definitions/index.js";
+import { sumsInFloat32 } from "../../../ops/definitions/linalg.js";
 import { wrapsAt32Bits } from "../../../ops/reference/util.js";
 import { registerKernel } from "../../kernels.js";
 import { FLOAT_DTYPES, generalDTypes } from "./dtypes.js";
@@ -180,7 +181,7 @@ function convolutionKernel(op, name, run, dtypes = generalDTypes) {
         "cost": () => 0.25,
         "create": (node, device) => {
             const wrapped = wrapsAt32Bits(node.output.dtype);
-            if (!wrapped && node.attrs.accumulate === "float32" && node.output.dtype !== "float64") {
+            if (sumsInFloat32(node.attrs, node.output.dtype)) {
                 return { "run": ([x, kernel, bias], output) => runJob(device, "convolveSingle", {
                     "x": plain(x), "kernel": plain(kernel), "output": plain(output), "attrs": node.attrs, "epilogue": bias ? epilogueFor(bias, output, node.attrs.activation) : null
                 }, output.data) };

@@ -105,7 +105,7 @@ export namespace ops {
      * bit for bit on "js", within float32 precision on a GPU. They are softmax, logSoftmax,
      * sigmoid, variance, normalize, normalizeWith, normalizeGrad, reduceMaxGrad, attention, attentionGrad,
      * attentionDropout, attentionDropoutGrad, lstm, gru, lstmGrad, gruGrad, dense, conv2dBias, matmulTransposed, dequantize,
-     * quantizedMatmul, dequantizedMatmul and dequantizedDense; the comparisons less, lessEqual,
+     * quantizedMatmul, dequantizedMatmul, dequantizedDense and fakeQuantize; the comparisons less, lessEqual,
      * greaterEqual and notEqual, logicalXor, trunc, square, reciprocal, rsqrt and clip; the
      * activations softplus, softsign, elu, selu, hardSigmoid, hardSilu, mish, logSigmoid, gelu,
      * geluExact and silu; flip,
@@ -148,21 +148,21 @@ export namespace ops {
          * The batch dimension may be any dimension of a, and a leading dimension or the rows of
          * b, but not b's columns.
          */
-        matmul(a: SymbolicTensor, b: SymbolicTensor): SymbolicTensor;
+        matmul(a: SymbolicTensor, b: SymbolicTensor, accumulate?: "float64" | "float32"): SymbolicTensor;
         /**
          * The matrix product of transposes of its inputs: matmul(transpose(a, axesA),
          * transpose(b, axesB)), where axes left out (or null) mean "as it is", not "reversed".
          * A kernel reads the inputs in place, without the copies that transpose makes. Composite;
          * the compiler puts it where a backend has a kernel for it, so a model need not use it.
          */
-        matmulTransposed(a: SymbolicTensor, b: SymbolicTensor, axesA?: number[] | null, axesB?: number[] | null): SymbolicTensor;
+        matmulTransposed(a: SymbolicTensor, b: SymbolicTensor, axesA?: number[] | null, axesB?: number[] | null, accumulate?: "float64" | "float32"): SymbolicTensor;
         /**
          * What a Dense layer computes, as one op: activation(matmul(x, kernel) + bias), with a
          * kernel [inputs, units] applied to the last axis of x and a bias [units]. `activation`
          * is "linear" (the default) or "relu". Composite; the compiler puts it where a backend
          * has a kernel for it, so a layer need not use it.
          */
-        dense(x: SymbolicTensor, kernel: SymbolicTensor, bias: SymbolicTensor, activation?: "linear" | "relu"): SymbolicTensor;
+        dense(x: SymbolicTensor, kernel: SymbolicTensor, bias: SymbolicTensor, activation?: "linear" | "relu", accumulate?: "float64" | "float32"): SymbolicTensor;
         add(a: Operand, b: Operand): SymbolicTensor;
         sub(a: Operand, b: Operand): SymbolicTensor;
         mul(a: Operand, b: Operand): SymbolicTensor;
@@ -358,14 +358,14 @@ export namespace ops {
          * - `pads`: [top, bottom, left, right], the zeros around the image, in place of what
          *   `padding` gives; null (the default) leaves it to `padding`.
          */
-        conv2d(x: SymbolicTensor, kernel: SymbolicTensor, strides?: [number, number], padding?: "valid" | "same", dilations?: [number, number], groups?: number, pads?: [number, number, number, number] | null): SymbolicTensor;
+        conv2d(x: SymbolicTensor, kernel: SymbolicTensor, strides?: [number, number], padding?: "valid" | "same", dilations?: [number, number], groups?: number, pads?: [number, number, number, number] | null, accumulate?: "float64" | "float32"): SymbolicTensor;
         /**
          * What a Conv2D layer computes, as one op: activation(conv2d(x, kernel, ...) + bias),
          * with a bias of one value per output channel and conv2d's settings. `activation` is
          * "linear" (the default) or "relu". Composite; the compiler puts it where a backend has
          * a kernel for it, so a layer need not use it.
          */
-        conv2dBias(x: SymbolicTensor, kernel: SymbolicTensor, bias: SymbolicTensor, strides?: [number, number], padding?: "valid" | "same", activation?: "linear" | "relu", dilations?: [number, number], groups?: number, pads?: [number, number, number, number] | null): SymbolicTensor;
+        conv2dBias(x: SymbolicTensor, kernel: SymbolicTensor, bias: SymbolicTensor, strides?: [number, number], padding?: "valid" | "same", activation?: "linear" | "relu", dilations?: [number, number], groups?: number, pads?: [number, number, number, number] | null, accumulate?: "float64" | "float32"): SymbolicTensor;
         /**
          * The transpose of conv2d, which spreads each element back over the positions the kernel
          * covered: conv2d's gradient with respect to its input, and the op that makes images
@@ -521,7 +521,7 @@ export namespace ops {
          * A border around x. `pads` holds [before, after] for each axis in order, [0, 0] for the
          * batch dimension: [batch, height, width, channels] with one pixel around each image is
          * [0, 0, 1, 1, 1, 1, 0, 0]. `mode` says what the border holds: "constant" (the default)
-         * `value` (default 0, as x's dtype holds it); "reflect" x mirrored at its edges without
+         * `value` (a finite number, default 0, as x's dtype holds it); "reflect" x mirrored at its edges without
          * repeating them (abc as cb abc ba); "replicate" the edge repeated; "circular" x from
          * its other end. A border wider than the axis goes on the same way. Composite.
          */
@@ -554,7 +554,7 @@ export namespace ops {
          * reduction of cast(x, dtype). The compiler makes it of such a reduction where the cast
          * widens bfloat16 to float32, so that a GPU's kernel reads x in its 16 bits. Composite.
          */
-        reduceWidened(x: SymbolicTensor, reduction: "sum" | "mean" | "variance", axes?: number[] | null, keepDims?: boolean, dtype?: DTypeLike): SymbolicTensor;
+        reduceWidened(x: SymbolicTensor, reduction: "sum" | "mean" | "variance", axes: number[] | null | undefined, keepDims: boolean | undefined, dtype: DTypeLike): SymbolicTensor;
         /**
          * Numbers uniform in [0, 1) as float32, of `shape` (which may hold BATCH): multiples of
          * 2^-24 from the counter-based generator Philox4x32-10. They are a pure function of the
@@ -629,7 +629,8 @@ export namespace ops {
          * (127 for "int8", 7 for "int4"), or 1 where that is not a positive finite number. That
          * is how `export(callback, { quantize })` makes codes, so on a CPU the values agree with
          * a quantized file's bit for bit. x is float16, float32 or float64, of two dimensions
-         * or more, and `dtype` a signed integer dtype. The gradient passes straight through, as
+         * or more, and `dtype` a signed integer dtype (of 16 bits at most for float16, which
+         * holds no larger code). The gradient passes straight through, as
          * through a cast, so a model trains through the rounding: what a read of a scaled
          * weight gives. Composite.
          */
@@ -647,13 +648,13 @@ export namespace ops {
          * it loads it, so that the weight is never written out in floats. Composite; the compiler
          * puts it where a backend has a kernel for it, so a model need not use it.
          */
-        dequantizedMatmul(a: SymbolicTensor, codes: SymbolicTensor, scale: SymbolicTensor): SymbolicTensor;
+        dequantizedMatmul(a: SymbolicTensor, codes: SymbolicTensor, scale: SymbolicTensor, accumulate?: "float64" | "float32"): SymbolicTensor;
         /**
          * dense(x, dequantize(codes, scale), bias, activation): a Dense layer of a quantized
          * kernel, as one op (see dequantizedMatmul). Composite; the compiler puts it where a
          * backend has a kernel for it, so a model need not use it.
          */
-        dequantizedDense(x: SymbolicTensor, codes: SymbolicTensor, scale: SymbolicTensor, bias: SymbolicTensor, activation?: "linear" | "relu"): SymbolicTensor;
+        dequantizedDense(x: SymbolicTensor, codes: SymbolicTensor, scale: SymbolicTensor, bias: SymbolicTensor, activation?: "linear" | "relu", accumulate?: "float64" | "float32"): SymbolicTensor;
         /**
          * Attention, as in the Transformer: for every step of the query and every head, the
          * values of all positions weighed by softmax over the positions of query . key. query
@@ -710,7 +711,7 @@ export namespace ops {
          * them before, so that a backend without a kernel computes what the layer did unrolled.
          * The LSTM layer emits it where its activations are such names.
          */
-        lstm(projected: SymbolicTensor, recurrent: SymbolicTensor, mask?: SymbolicTensor | null, reverse?: boolean, activation?: SequenceActivation, recurrentActivation?: SequenceActivation, productDType?: DTypeLike | null): SymbolicTensor;
+        lstm(projected: SymbolicTensor, recurrent: SymbolicTensor, mask?: SymbolicTensor | null, reverse?: boolean, activation?: SequenceActivation, recurrentActivation?: SequenceActivation, productDType?: DTypeLike | null, accumulate?: "float64" | "float32"): SymbolicTensor;
         /**
          * A GRU layer's whole sequence, as one op: as lstm, of Keras's GRU with resetAfter (its
          * default: the reset gate scales the state's product, which has a bias of its own).
@@ -719,7 +720,7 @@ export namespace ops {
          * every step, [batch, steps, units]. The GRU layer emits it with resetAfter and a bias.
          * Composite.
          */
-        gru(projected: SymbolicTensor, recurrent: SymbolicTensor, recurrentBias: SymbolicTensor, mask?: SymbolicTensor | null, reverse?: boolean, activation?: SequenceActivation, recurrentActivation?: SequenceActivation, productDType?: DTypeLike | null): SymbolicTensor;
+        gru(projected: SymbolicTensor, recurrent: SymbolicTensor, recurrentBias: SymbolicTensor, mask?: SymbolicTensor | null, reverse?: boolean, activation?: SequenceActivation, recurrentActivation?: SequenceActivation, productDType?: DTypeLike | null, accumulate?: "float64" | "float32"): SymbolicTensor;
         /**
          * The gradient of what is sequential in lstm, as one op, which computes the states again
          * and walks the steps back from the last: from lstm's inputs (`mask` not optional here),
@@ -728,13 +729,13 @@ export namespace ops {
          * kernel's of it, one product over all the steps. Of bfloat16 values in float32, as
          * autodiff keeps a packed dtype's gradient. Composite.
          */
-        lstmGrad(projected: SymbolicTensor, recurrent: SymbolicTensor, mask: SymbolicTensor, result: SymbolicTensor, gradient: SymbolicTensor, reverse?: boolean, activation?: SequenceActivation, recurrentActivation?: SequenceActivation, productDType?: DTypeLike | null): SymbolicTensor;
+        lstmGrad(projected: SymbolicTensor, recurrent: SymbolicTensor, mask: SymbolicTensor, result: SymbolicTensor, gradient: SymbolicTensor, reverse?: boolean, activation?: SequenceActivation, recurrentActivation?: SequenceActivation, productDType?: DTypeLike | null, accumulate?: "float64" | "float32"): SymbolicTensor;
         /**
          * The same of gru: the gradient of `projected`, then that of the state's part of every
          * gate (the state's product with the recurrent kernel, plus the recurrent bias), which
          * the reset gate scales, side by side, [batch, steps, 6 * units]. Composite.
          */
-        gruGrad(projected: SymbolicTensor, recurrent: SymbolicTensor, recurrentBias: SymbolicTensor, mask: SymbolicTensor, result: SymbolicTensor, gradient: SymbolicTensor, reverse?: boolean, activation?: SequenceActivation, recurrentActivation?: SequenceActivation, productDType?: DTypeLike | null): SymbolicTensor;
+        gruGrad(projected: SymbolicTensor, recurrent: SymbolicTensor, recurrentBias: SymbolicTensor, mask: SymbolicTensor, result: SymbolicTensor, gradient: SymbolicTensor, reverse?: boolean, activation?: SequenceActivation, recurrentActivation?: SequenceActivation, productDType?: DTypeLike | null, accumulate?: "float64" | "float32"): SymbolicTensor;
     }
 
     /**
@@ -742,7 +743,7 @@ export namespace ops {
      */
     export type SequenceActivation = "linear" | "relu" | "sigmoid" | "tanh" | "gelu" | "geluExact" | "silu" | "elu" | "selu" | "softplus" | "softsign" | "hardSigmoid" | "hardSilu" | "mish" | "exp";
 
-    /** The types an op's attribute can have. "values" is a typed array; "shape" may hold BATCH. */
+    /** The types an op's attribute can have. "number" is a finite one; "values" is a typed array; "shape" may hold BATCH. */
     export type AttributeType = "int" | "number" | "bool" | "string" | "dtype" | "ints" | "shape" | "values";
 
     export interface AttributeSpec {

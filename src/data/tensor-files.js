@@ -8,7 +8,7 @@
 
 import { requireOptions } from "../core/options.js";
 import { Tensor } from "../core/tensor/index.js";
-import { byteReader } from "../model/file/byte-reader.js";
+import { byteReader } from "../formats/byte-reader.js";
 import { openModelFile } from "../model/file/index.js";
 import { chooseFormat, FIRST_BYTES } from "../model/formats.js";
 import { openTensorFile, randomSource } from "../model/import-model.js";
@@ -87,7 +87,8 @@ async function tensorsOf(source, reader, format, { key, files, caller }) {
  * - options.key:    of a PyTorch checkpoint, the state dict to read (../model/torch-file/).
  * - options.files:  of a sharded checkpoint's index, (name) => the source of a shard (../model/shards.js).
  */
-export async function readTensors(source, options = {}, caller = "readTensors()") {
+export async function readTensors(source, options = {}) {
+    const caller = "readTensors()";
     const { names, format, key, files } = requireOptions(options, ["names", "format", "key", "files"], `The options of ${caller}`);
     const reader = byteReader(source, format === "safetensors" ? "safetensors file" : (format === "gradweaver" ? "model file" : "file of tensors"));
     let file;

@@ -4,6 +4,7 @@
 // descr (integers and floats of each width, either byte order, booleans), a Fortran-ordered array
 // transposed to C order. And writing one, version 1.0, its header padded to 64 bytes, as NumPy does.
 
+import { half } from "./half.js";
 import { damagedFile, STRUCTURE_LIMIT } from "./limits.js";
 
 const KIND = "NumPy .npy file";
@@ -102,14 +103,20 @@ export function readNpy(bytes) {
     }
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const major = bytes[6];
-    const length = major === 1 ? view.getUint16(8, true) : view.getUint32(8, true);
     const start = major === 1 ? 10 : 12;
+    if (bytes.length < start) {
+        throw damagedFile(KIND, "it ends in the length of its header", RangeError);
+    }
+    const length = major === 1 ? view.getUint16(8, true) : view.getUint32(8, true);
     if (length > STRUCTURE_LIMIT || start + length > bytes.length) {
         throw damagedFile(KIND, "its header goes past its end", RangeError);
     }
     const { descr, fortran_order: fortran, shape } = parseHeader(new TextDecoder(major === 3 ? "utf-8" : "latin1").decode(bytes.subarray(start, start + length)));
     const order = descr[0];
-    const dtype = DESCRS[descr.slice(1)];
+    const dtype = Object.hasOwn(DESCRS, descr.slice(1)) ? DESCRS[descr.slice(1)] : undefined;
+    if (shape.some((size) => !Number.isSafeInteger(size) || size < 0)) {
+        throw damagedFile(KIND, `its shape is [${shape.join(", ")}]`, RangeError);
+    }
     if (dtype === undefined || !["<", ">", "|", "="].includes(order)) {
         throw new TypeError(`The ${KIND} holds values of NumPy's dtype "${descr}", which is not read.`);
     }
@@ -138,17 +145,6 @@ export function readNpy(bytes) {
         }
     }
     return { dtype, shape, values };
-}
-
-// float16's bits as a number.
-function half(bits) {
-    const exponent = (bits >> 10) & 0x1f;
-    const fraction = bits & 0x3ff;
-    const sign = bits & 0x8000 ? -1 : 1;
-    if (exponent === 0x1f) {
-        return fraction ? NaN : sign * Infinity;
-    }
-    return sign * (exponent === 0 ? fraction * 2 ** -24 : (1 + fraction / 1024) * 2 ** (exponent - 15));
 }
 
 /** NumPy's descr of a dtype of ours, or undefined where NumPy has none (bfloat16, fp8, int4). */

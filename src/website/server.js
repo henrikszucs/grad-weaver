@@ -7,10 +7,10 @@
 // is served, and neither is a file or folder whose name starts with a dot.
 
 import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
-import { extname, join, resolve, sep } from "node:path";
+import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -57,6 +57,14 @@ export function fileOf(root, urlPath) {
     return file === root || file.startsWith(root + sep) ? file : null;
 }
 
+// True where the file the system opens for `file` is in `root` under names that start with no dot:
+// a Windows short name ("GIT~1" for ".git") or a link opens a file of another name.
+async function isShown(root, file) {
+    const [base, real] = await Promise.all([realpath(root), realpath(file)]);
+    const within = relative(base, real);
+    return !isAbsolute(within) && !within.split(sep).some((part) => part === ".." || part.startsWith("."));
+}
+
 async function serveFile(request, response, file, info) {
     const modified = new Date(Math.floor(info.mtimeMs / 1000) * 1000);
     const since = Date.parse(request.headers["if-modified-since"] ?? "");
@@ -84,7 +92,14 @@ async function serveFile(request, response, file, info) {
 export function websiteHandler(root, { log = null } = {}) {
     const base = resolve(root);
     return async (request, response) => {
-        const url = new URL(request.url ?? "/", "http://localhost");
+        let url;
+        try {
+            url = new URL(request.url ?? "/", "http://localhost");
+        } catch {
+            // "//" and the like, which name no address.
+            send(response, 400, "Bad request");
+            return;
+        }
         response.on("finish", () => log?.(`${response.statusCode} ${request.method} ${url.pathname}`));
         if (request.method !== "GET" && request.method !== "HEAD") {
             send(response, 405, "Method not allowed", { "Allow": "GET, HEAD" });
@@ -97,6 +112,10 @@ export function websiteHandler(root, { log = null } = {}) {
         }
         try {
             const info = await stat(file);
+            if (!(await isShown(base, file))) {
+                send(response, 404, "Not found");
+                return;
+            }
             if (info.isDirectory()) {
                 // A folder is its index.html, at an address that ends with "/": the page's
                 // relative links would point one folder too high otherwise.

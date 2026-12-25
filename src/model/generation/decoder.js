@@ -3,6 +3,7 @@
 // last; its calls run in the model's call queue, in order with the model's others.
 
 import { Tensor } from "../../core/tensor/index.js";
+import { isTokens } from "./sampling.js";
 import { Stepper } from "./stepper.js";
 
 export class Decoder {
@@ -29,8 +30,8 @@ export class Decoder {
      */
     feed(steps) {
         return this.#enqueue(async () => {
-            const { values, count } = await valuesOf(steps, this.#stepper.step.shape.length);
-            const outputs = (await this.#stepper.feed(values, count)).map(({ data, shape }) => new Tensor(data, shape));
+            const { values, count } = await valuesOf(steps, this.#stepper.step.shape);
+            const outputs = (await this.#stepper.feed(values, count)).map(({ data, shape, dtype }) => new Tensor(data, shape, { dtype }));
             return outputs.length === 1 ? outputs[0] : outputs;
         });
     }
@@ -59,15 +60,17 @@ export class Decoder {
 }
 
 // What feed() takes, as values in order and the number of steps: { values, count }. A model input
-// of `stepRank` dimensions a step besides the batch takes arrays only where that is 0 (tokens).
-async function valuesOf(steps, stepRank) {
+// whose step has the shape `step` (besides the batch and the steps) takes arrays only where that
+// is [] (tokens), and a tensor only of that step's shape: one of other dimensions with as many
+// values would be read as other sequences.
+async function valuesOf(steps, step) {
+    const stepRank = step.length;
     if (steps instanceof Tensor) {
-        if (steps.shape.length !== 2 + stepRank || steps.shape[1] < 1) {
-            throw new RangeError(`feed() takes a tensor [batch, steps, ...] of ${2 + stepRank} dimensions, but got [${steps.shape.join(", ")}].`);
+        if (steps.shape.length !== 2 + stepRank || steps.shape[1] < 1 || step.some((size, axis) => steps.shape[2 + axis] !== size)) {
+            throw new RangeError(`feed() takes a tensor [batch, steps${step.map((size) => `, ${size}`).join("")}], but got [${steps.shape.join(", ")}].`);
         }
         return { "values": await steps.data(), "count": steps.shape[1] };
     }
-    const isTokens = (tokens) => (Array.isArray(tokens) || ArrayBuffer.isView(tokens)) && tokens.length > 0 && Array.prototype.every.call(tokens, Number.isFinite);
     if (stepRank === 0 && isTokens(steps)) {
         return { "values": Array.from(steps), "count": steps.length };
     }

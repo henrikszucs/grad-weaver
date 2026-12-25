@@ -1,6 +1,6 @@
 // Reference kernel of the matrix product (ops/definitions/linalg.js).
 
-import { productLayout } from "../definitions/linalg.js";
+import { productLayout, sumsInFloat32 } from "../definitions/linalg.js";
 import { allocate, defineReferenceKernel } from "./registry.js";
 import { wrapsAt32Bits } from "./util.js";
 
@@ -10,7 +10,7 @@ defineReferenceKernel("matmul", ([a, b], attrs, output) => {
     const wrapped = wrapsAt32Bits(output.dtype);
     // accumulate "float32": every product and every addition rounded to float32, from +0, k
     // ascending (ops/definitions/linalg.js ACCUMULATE); not for float64 or integers.
-    const single = !wrapped && attrs.accumulate === "float32" && output.dtype !== "float64";
+    const single = sumsInFloat32(attrs, output.dtype);
     const round = Math.fround;
     for (let p = 0; p < count; p++) {
         const left = p * rows * inner;

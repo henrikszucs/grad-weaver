@@ -1,6 +1,7 @@
 // What the "wasm" kernels share: the dtypes they calculate in, WebAssembly's f32x4 and f64x2
 // lanes; the checks of their supports(); their registration; and their modules' instances.
 
+import { sumsInFloat32 } from "../../../ops/definitions/linalg.js";
 import { compileModule } from "../assembler/index.js";
 import { FLOAT_DTYPES } from "../../js/kernels/dtypes.js";
 import { kernelNode, registerKernel, selectKernel } from "../../kernels.js";
@@ -18,6 +19,13 @@ export function sameDType(node, others = {}) {
     const { dtype } = node.output;
     return DTYPES.includes(dtype) && node.inputs.every((input, index) => input.dtype === (others[index] ?? dtype));
 }
+
+/**
+ * True if a product or convolution sums as these kernels do: not a node taken as float64 (a wide
+ * packed float, whose values the host holds in doubles) that sums in float32, which only the "js"
+ * kernels do in doubles' arrays.
+ */
+export const sumsAsHeld = (node) => node.stored === undefined || node.output.dtype !== "float64" || !sumsInFloat32(node.attrs, node.stored);
 
 // True if every shape of a node is known: supports() is asked also while a step compiles, when
 // the batch dimension is not a number yet.

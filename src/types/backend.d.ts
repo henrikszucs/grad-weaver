@@ -16,7 +16,7 @@ export namespace backend {
     export type BackendName = "js" | "wasm" | "webgpu" | "webgl2" | "webgl" | "cuda" | "vulkan" | "remote" | (string & {});
 
     export interface ResourceOptions {
-        /** Generated if not provided. */
+        /** Generated if not provided. Any name but "host", which is the application's own memory. */
         id?: string;
         /**
          * Which backend runs the resource. "auto" picks the fastest local backend that is
@@ -63,8 +63,8 @@ export namespace backend {
          * Backend-specific settings. For "remote": `{ channel, resource, timeout }`, a `Channel` to
          * the other instance and the id of a resource it offers there (`offerResources`);
          * addResource() rejects if it does not offer it, or speaks another protocol. `timeout` is
-         * the seconds a request may wait for its answer (a step's, a read of weights, the
-         * handshake), from when it starts to leave: past it, the resource is lost, as if its
+         * the seconds (2,147,483 at most) a request may wait for its answer (a step's, a read of
+         * weights, the handshake), from when it is made: past it, the resource is lost, as if its
          * connection had ended (`errors.ResourceLostError`), and addResource() rejects. A request
          * waits behind those sent before it, so give a step's time and some. Default: no limit. For "webgpu":
          * `{ features }`, the optional WebGPU features to use (default: each one the adapter
@@ -117,7 +117,7 @@ export namespace backend {
         id: string;
         /** The backend in use; for "auto", the one that was picked. */
         backend: BackendName;
-        /** The GPU it runs on, as `listDevices()` names it ("webgpu", "webgl2", "webgl", "vulkan"). */
+        /** The GPU it runs on, as `listDevices()` names it ("webgpu", "webgl2", "webgl", "vulkan", "cuda"). */
         device?: string;
         /** Device features that kernels can require, such as "shader-f16". */
         features: string[];
@@ -365,7 +365,7 @@ export namespace backend {
     export interface KernelDefinition {
         /** The op, built-in or defined with `ops.define`. */
         op: string;
-        backend: "js" | "wasm" | "webgpu" | "webgl2" | "webgl";
+        backend: "js" | "wasm" | "webgpu" | "webgl2" | "webgl" | "vulkan" | "cuda";
         /** Unique, such as "vendor.matmul.tiled"; `compile.kernels` forces a kernel by it. */
         name: string;
         /** Default 1. Raise it when the kernel changes. */

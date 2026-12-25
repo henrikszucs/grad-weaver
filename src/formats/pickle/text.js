@@ -36,7 +36,7 @@ export function integerOf(text, what) {
 /** The float of FLOAT, as Python's repr wrote it ("0.5", "1e+300", "inf", "nan"). */
 export function floatOf(text) {
     const special = { "inf": Infinity, "-inf": -Infinity, "nan": NaN, "-nan": NaN };
-    if (text in special) {
+    if (Object.hasOwn(special, text)) {
         return special[text];
     }
     const value = Number(text);

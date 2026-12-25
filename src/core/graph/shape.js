@@ -161,7 +161,7 @@ export function inferShape(from, to) {
     if (to.indexOf(-1, unknown + 1) >= 0) {
         throw fail("only one dimension can be -1");
     }
-    if (batchCount(to) > 1) {
+    if (batchCount(to) > 1 || batchCount(from) > 1) {
         throw fail("the batch dimension must stay, as one dimension");
     }
     const known = to.filter((_, index) => index !== unknown);

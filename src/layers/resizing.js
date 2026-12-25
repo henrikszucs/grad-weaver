@@ -80,7 +80,7 @@ export class Resize extends Layer {
         const axes = x.shape.slice(1, rank + 1);
         const sizes = this.size !== null
             ? sizesOf(this.size, "size", this.name, rank)
-            : scalesOf(this.scale, this.name, rank).map((scale, k) => Math.max(1, Math.floor(axes[k] * scale)));
+            : scalesOf(this.scale, this.name, rank).map((scale, k) => Math.max(1, Math.floor(axes[k] * scale + 1e-9)));
         return ops.resize(x, sizes, this.method, this.antialias);
     }
 }

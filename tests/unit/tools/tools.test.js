@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -63,6 +63,15 @@ function fill({ root, git }) {
 }
 
 const there = (root, relative) => existsSync(path.join(root, relative));
+// True where this user can list a folder.
+const readable = (folder) => {
+    try {
+        readdirSync(folder);
+        return true;
+    } catch {
+        return false;
+    }
+};
 
 test("npm run uninstall: --dry-run and a run without a terminal or --yes remove nothing", { skip }, () => {
     const repository = scratchRepository();
@@ -151,6 +160,36 @@ test("npm run uninstall refuses where its folder is not the top of a git checkou
         assert.match(result.stderr, /Nothing was removed/);
         assert.ok(there(repository.root, "copy/untracked.txt"));
     } finally {
+        rmSync(repository.base, { "recursive": true, "force": true });
+    }
+});
+
+// Fixed: a folder of which a part could not be looked at was removed as one entry, the
+// repositories inside it too.
+test("npm run uninstall leaves what it cannot look at, and still keeps the repository beside it", { skip }, (context) => {
+    const repository = scratchRepository();
+    const locked = path.join(repository.root, "work", "locked");
+    // Nobody may list the folder: by its access list on Windows, by its mode elsewhere.
+    const lock = (on) => (process.platform === "win32"
+        ? spawnSync("icacls", [locked, on ? "/deny" : "/remove:d", on ? "*S-1-1-0:(RD)" : "*S-1-1-0"], { "windowsHide": true }).status === 0
+        : (chmodSync(locked, on ? 0o000 : 0o755), true));
+    try {
+        write(repository.root, "work/beside.txt");
+        write(repository.root, "work/locked/file.txt");
+        write(repository.root, "work/nested/work.txt");
+        repository.git(path.join(repository.root, "work/nested"), "init", "--quiet");
+        if (!lock(true) || readable(locked)) {
+            context.skip("this user can list a folder whatever its permissions say");
+            return;
+        }
+        const { status, output } = repository.run("--yes");
+        assert.equal(status, 1, output);
+        assert.match(output, /Left where it is, since it cannot be looked at:\n {2}work\/locked/);
+        assert.match(output, /Kept: work\/nested\/ is a git repository of its own/);
+        assert.ok(there(repository.root, "work/nested/work.txt") && there(repository.root, "work/nested/.git"));
+        assert.ok(!there(repository.root, "work/beside.txt"));
+    } finally {
+        lock(false);
         rmSync(repository.base, { "recursive": true, "force": true });
     }
 });

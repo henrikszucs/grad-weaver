@@ -39,7 +39,7 @@ export function resolveAttributes(op, given = {}) {
         // null means "not set", and only an attribute whose default is null can be left unset.
         const unset = value === null && Object.hasOwn(spec, "default") && spec.default === null;
         if (!unset && (value === null || !ATTRIBUTE_TYPES[spec.type](value))) {
-            throw new TypeError(`Op "${op.name}": attribute "${name}" must be of type ${spec.type}.`);
+            throw new TypeError(`Op "${op.name}": attribute "${name}" must be of type ${spec.type}${spec.type === "number" ? " (a finite one)" : ""}.`);
         }
         if (spec.type === "dtype" && value !== null) {
             // A dtype may be given as an object; graphs store its name.

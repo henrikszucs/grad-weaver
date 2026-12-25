@@ -4,6 +4,7 @@
 // (big-endian bytes swapped first), each tensor's view gathered by its offset and strides, all of
 // it checked against what the records say.
 
+import { BUFFER_LIMIT } from "../../formats/limits.js";
 import { readDType, valuesOf, widthOf } from "../safetensors/dtypes.js";
 
 /** The error of a PyTorch file whose contents are not what they should be. */
@@ -72,6 +73,12 @@ export async function takeFromStorage(bytes, list, { storageKey, byteOrder, take
         const last = offset + shape.reduce((sum, size, axis) => sum + (size - 1) * stride[axis], 0);
         if (shape.every((size) => size > 0) && last >= elements) {
             throw damaged(`tensor "${name}" reaches past its storage`, RangeError);
+        }
+        // A view may repeat its storage's elements (a stride of 0), but a file's tensors are no
+        // larger than what a reader may hold of it at once.
+        const count = shape.reduce((product, size) => product * size, 1);
+        if (count * width > Math.max(bytes.length, BUFFER_LIMIT)) {
+            throw damaged(`tensor "${name}" of ${count} elements is a view of a storage of ${elements}`, RangeError);
         }
         if (!decoded.has(code)) {
             decoded.set(code, valuesOf(byteOrder === "big" && width > 1 ? swapped(bytes, width) : bytes, code, elements));

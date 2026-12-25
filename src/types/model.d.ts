@@ -671,7 +671,8 @@ export namespace model {
         optimizer?: boolean;
         /**
          * Save the matrices and kernels (trained weights of two dimensions or more, in float16,
-         * float32 or float64) as integer codes with one scale per channel of the last axis
+         * float32 or float64, that a matrix product, a convolution or an embedding reads: not a
+         * bias, a normalization's parameters or positions, of however many dimensions) as integer codes with one scale per channel of the last axis
          * (symmetric, see `ops.quantize`): a file about 4 ("int8") or 8 ("int4") times
          * smaller, whose model calculates with the values the codes stand for, and trains only
          * its other weights. Biases, normalization parameters and narrow weights are saved as
@@ -715,7 +716,8 @@ export namespace model {
         computeDType: DType;
         /**
          * The dtype the kernel sums in, where it sums (a product, a reduction): on a CPU,
-         * float64 for floats. As the kernel declares it (`backend.KernelDefinition.dtypes`).
+         * float64 for floats, or float32 for a product that sums in it (`accumulate`). As the
+         * kernel declares it (`backend.KernelDefinition.dtypes`) otherwise.
          */
         accumulateDType: DType;
         layout: string;

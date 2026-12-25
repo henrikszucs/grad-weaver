@@ -9,12 +9,15 @@ import { batchesOf } from "../batches.js";
  * stopped before all its steps had started. `width` is how many batches may be on their way; the
  * other options are runPass()'s.
  */
-export async function runJobs(iterator, { width, sumCount, means, place, start, metrics, stopped }) {
+export async function runJobs(iterator, { width, sumCount, means, place, start, metrics, stopped, onBatchEnd, callback }) {
     const batches = batchesOf(iterator, true, place);
     const sums = new Array(sumCount).fill(0);
     let samples = 0;
     const running = new Set();
     let failure = null;
+    // The callbacks after batches, one after another in the order the batches end in.
+    let told = Promise.resolve();
+    let ended = 0;
     try {
         for (let batch = await batches.next(); batch !== null; batch = await batches.next()) {
             if (stopped()) {
@@ -27,6 +30,11 @@ export async function runJobs(iterator, { width, sumCount, means, place, start, 
                     sums[position] += sum;
                 });
                 samples += step.size;
+                if (onBatchEnd) {
+                    told = told.then(async () => callback(onBatchEnd, ended++, { "losses": means(losses, step.size), "metrics": await metrics() }));
+                    return told;
+                }
+                return undefined;
             }).catch((error) => {
                 failure ??= { error };
             }).finally(() => running.delete(job));

@@ -2,6 +2,7 @@
 // when a graph is written, and defined when it is read, or before (a saved model's variables).
 
 import { defineDType, getDType, hasDType } from "../dtype/index.js";
+import { getOp } from "../../ops/registry.js";
 import { arrayBytes, bytesToText, textToBytes } from "./encoding.js";
 
 // The codebook dtypes a graph uses, with their levels. Every other dtype is described by its
@@ -11,8 +12,11 @@ export function codebooksOf(graph) {
     graph.variables.forEach((variable) => names.add(variable.dtype).add(variable.masterDType));
     for (const node of graph.nodes) {
         node.outputs.forEach((output) => names.add(output.dtype));
-        if (typeof node.attrs.dtype === "string") {
-            names.add(node.attrs.dtype);
+        // Its attributes of the type "dtype", whatever their names (an lstm's productDType).
+        for (const [name, spec] of Object.entries(getOp(node.op, node.version).attrs)) {
+            if (spec.type === "dtype" && typeof node.attrs[name] === "string") {
+                names.add(node.attrs[name]);
+            }
         }
     }
     // Levels are float32 values. As bytes, -0 stays -0, which a JSON number would not.

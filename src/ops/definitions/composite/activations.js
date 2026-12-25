@@ -33,8 +33,13 @@ function activation(name, calculate, attrs = {}) {
 
 // log(1 + exp(x)), as max(x, 0) + log1p(exp(-|x|)): exp() cannot overflow.
 const softplus = (ops, x) => ops.add(ops.maximum(x, 0), ops.log1p(ops.exp(ops.neg(ops.abs(x)))));
-// x where it is above 0, alpha (exp(x) - 1) elsewhere (NaN stays NaN).
-const elu = (ops, x, alpha) => ops.select(ops.greater(x, 0), x, ops.mul(ops.expm1(x), alpha));
+// x where it is above 0, alpha (exp(x) - 1) elsewhere (NaN stays NaN). The exponential is taken
+// of 0 where x is above 0: its value is not used there, and its gradient, 0 times exp(x), would be
+// NaN where exp(x) overflows.
+function elu(ops, x, alpha) {
+    const positive = ops.greater(x, 0);
+    return ops.select(positive, x, ops.mul(ops.expm1(ops.select(positive, 0, x)), alpha));
+}
 // relu6(x + 3) / 6: 0 up to -3, 1 from 3, a line between (Keras 3's, PyTorch's hardsigmoid).
 const hardSigmoid = (ops, x) => ops.div(ops.minimum(ops.maximum(ops.add(x, 3), 0), 6), 6);
 
@@ -50,7 +55,10 @@ activation("hardSilu", (ops, x) => ops.mul(x, hardSigmoid(ops, x)));
 // GELU as GPT-2 and BERT's original code calculate it, the tanh approximation
 // 0.5 x (1 + tanh(sqrt(2 / pi) (x + 0.044715 x^3))) (PyTorch's gelu with approximate="tanh").
 activation("gelu", (ops, x) => {
-    const inner = ops.mul(ops.add(x, ops.mul(ops.mul(ops.mul(x, x), x), 0.044715)), Math.sqrt(2 / Math.PI));
+    // The cube is of x within [-32, 32], beyond which the tanh is exactly 1 or -1 in every dtype:
+    // x cubed overflows a narrow float (float16 from 256), and its gradient would be 0 times Infinity.
+    const bounded = ops.clip(x, -32, 32);
+    const inner = ops.mul(ops.add(x, ops.mul(ops.mul(ops.mul(bounded, bounded), bounded), 0.044715)), Math.sqrt(2 / Math.PI));
     return ops.mul(ops.mul(x, 0.5), ops.add(ops.tanh(inner), 1));
 });
 // The exact GELU, x Phi(x) with the normal distribution's Phi: 0.5 x (1 + erf(x / sqrt(2))).

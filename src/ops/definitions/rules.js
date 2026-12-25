@@ -135,7 +135,9 @@ export function expandReduced(ops, gradient, x, attrs) {
 /**
  * The number of elements that a reduction over `axes` combines into one, as something a
  * gradient can be divided by: a plain number, or a tensor if the batch dimension is reduced
- * (its size is only known when the graph runs).
+ * (its size is only known when the graph runs). The tensor is of `dtype`, or of float32 where
+ * that is a narrower float, which could not hold the count (float16 ends at 65,504): as a plain
+ * number becomes a constant of the dtype that holds it.
  */
 export function reducedCount(ops, x, axes, dtype) {
     let count = 1;
@@ -147,5 +149,6 @@ export function reducedCount(ops, x, axes, dtype) {
             count *= x.shape[axis];
         }
     }
-    return batchAxis < 0 ? count : ops.mul(ops.cast(ops.dim(x, batchAxis), dtype), count);
+    const { kind, bits } = getDType(dtype);
+    return batchAxis < 0 ? count : ops.mul(ops.cast(ops.dim(x, batchAxis), kind === "float" && bits < 32 ? "float32" : dtype), count);
 }

@@ -38,10 +38,10 @@ export const planar = ({ strides, padding, dilations, groups, pads }) => [stride
 // Tap t of a kernel [depth, height, width, in / groups, out]: [height, width, in / groups, out].
 export const tapOf = (ops, kernel, t) => ops.reshape(kernel.shape[0] === 1 ? kernel : ops.slice(kernel, 0, t, 1), kernel.shape.slice(1));
 
-// A number of samples (a number, or the batch dimension or a multiple of it) times `factor`, which
-// may be a fraction that divides it. A reshape gets it written out: next to an axis of size 0 (an
+// A number of samples (a number, or the batch dimension or a multiple of it) times `factor`, or
+// divided by a `divisor` that divides it (a division, since 49 * (1 / 49) is not 1). A reshape gets it written out: next to an axis of size 0 (an
 // empty image that the padding makes a result of), a -1 would stay open.
-const samplesTimes = (samples, factor) => (isBatch(samples) ? batchTimes(batchFactor(samples) * factor) : samples * factor);
+const samplesTimes = (samples, factor, divisor = 1) => (isBatch(samples) ? batchTimes(batchFactor(samples) * factor / divisor) : samples * factor / divisor);
 
 /**
  * `count` depths of a volume [batch, depth, ...] from depth `start`, `stride` apart, as images:
@@ -62,7 +62,7 @@ export function imagesOf(ops, x, start, count, stride) {
  * and on of a volume [batch, size, ...], zeros at the others.
  */
 export function placed(ops, images, count, start, stride, size) {
-    const depths = ops.reshape(images, [samplesTimes(images.shape[0], 1 / count), count, ...images.shape.slice(1)]);
+    const depths = ops.reshape(images, [samplesTimes(images.shape[0], 1, count), count, ...images.shape.slice(1)]);
     if (stride > 1 && count > 1) {
         const indices = Array.from({ "length": size }, (_, depth) => {
             const k = (depth - start) / stride;

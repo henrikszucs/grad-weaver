@@ -88,3 +88,30 @@ for (const [name, module] of [["js", js], ["wasm", wasm]]) {
         });
     }
 }
+
+for (const [name, module] of [["js", js], ["wasm", wasm]]) {
+    test(`${name}: a wide packed float, held in doubles, and narrow integers sum under accumulate float32 as the interpreter does`, async () => {
+        // "wasm" took a float32_e9m22 node as float64 and summed in doubles; int16 sums were rounded.
+        const device = await module.createDevice({ "resource": `float32-sums-wide-${name}`, "options": { "threads": 1 } });
+        try {
+            for (const dtype of ["float32_e9m22", "float24_e9m14", "int16", "uint8"]) {
+                const { graph, ops } = newGraph();
+                const a = ops.input("a", [3, 5], dtype);
+                const b = ops.input("b", [5, 4], dtype);
+                const image = ops.input("image", [2, 5, 5, 3], dtype);
+                const kernel = ops.input("kernel", [3, 3, 3, 4], dtype);
+                const fetches = [ops.matmul(a, b, "float32"), ops.conv2d(image, kernel, [1, 1], "same", [1, 1], 1, null, "float32")];
+                const feeds = Object.fromEntries([["a", [3, 5]], ["b", [5, 4]], ["image", [2, 5, 5, 3]], ["kernel", [3, 3, 3, 4]]]
+                    .map(([input, shape]) => [input, new Tensor(numbers(sizeOf(shape)).map((value) => (dtype.startsWith("float") ? value : Math.round(value) % 120)), shape, { dtype })]));
+                const expected = run(graph, { feeds, fetches });
+                const executable = new Executable(graph, { fetches }, { "backend": name, device });
+                const actual = executable.run({ feeds });
+                actual.forEach((tensor, index) => assertSameValues(tensor[VALUES], expected[index][VALUES], `${name} ${dtype}: fetch ${index}`));
+                [...actual, ...expected, ...Object.values(feeds)].forEach((tensor) => tensor.dispose());
+                executable.dispose();
+            }
+        } finally {
+            device.destroy();
+        }
+    });
+}

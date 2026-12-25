@@ -27,7 +27,7 @@ async function objectAt(file, address, path) {
         if (info && new Cursor(info.bytes, file.sizes, 2 + ((info.bytes[1] & 0x01) ? 2 : 0)).address() !== null) {
             throw damagedHdf5(`object "${path}" keeps its attributes in a fractal heap (many or large attributes, libver "latest"), which is not read`);
         }
-        const result = {};
+        const result = Object.create(null);
         for (const { type, bytes } of messages) {
             if (type === MESSAGES.attribute) {
                 const { name, datatype, shape, data } = attributeOf(bytes, file.sizes);
@@ -38,6 +38,9 @@ async function objectAt(file, address, path) {
     };
     const layout = find(MESSAGES.layout);
     if (layout) {
+        if (!find(MESSAGES.dataspace) || !find(MESSAGES.datatype)) {
+            throw damagedHdf5(`dataset "${path}" has no shape or no datatype`);
+        }
         const shape = dataspaceOf(find(MESSAGES.dataspace).bytes, file.sizes) ?? [];
         const datatype = datatypeAt(new Cursor(find(MESSAGES.datatype).bytes, file.sizes));
         const filters = find(MESSAGES.filters) ? filtersOf(find(MESSAGES.filters).bytes, file.sizes) : [];

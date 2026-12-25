@@ -5,11 +5,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { X509Certificate, createPublicKey } from "node:crypto";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { request as httpsRequest } from "node:https";
+import { tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { test } from "node:test";
-import { CERTIFICATE_NAME, createWebsiteServer, fileOf, selfSignedCertificate, thumbprint, trustCommand } from "../../src/website/index.js";
+import { CERTIFICATE_NAME, createWebsiteServer, fileOf, selfSignedCertificate, thumbprint, trustCommand, websiteHandler } from "../../src/website/index.js";
 
 const ROOT = resolve(import.meta.dirname, "..", "..");
 const SITE = join(ROOT, "docs", "website");
@@ -343,5 +344,33 @@ test("a planned demo has a title, an icon and a description, and nothing to load
         assert.ok(demo.title && demo.icon && demo.description, `${demo.slug} says what it is`);
         assert.equal(typeof demo.load, demo.draft ? "undefined" : "function", demo.slug);
         assert.equal(Boolean(demo.ask), !demo.draft, `${demo.slug} asks only if it loads something`);
+    }
+});
+
+// What the handler answers a request for `url` with, by its status, without a server.
+async function statusOf(handler, url) {
+    let status = null;
+    const response = { "writeHead": (code) => { status = code; }, "end": () => {}, "on": () => {} };
+    await handler({ url, "method": "GET", "headers": {} }, response);
+    return status;
+}
+
+// Fixed bugs: "//" is no address, and threw out of the handler, which ended the server; and on
+// Windows a hidden folder was served under its short name (".hidden" as "HIDDEN~1").
+test("the handler answers an address that is none with 400, and serves no hidden file under another name", async () => {
+    const root = mkdtempSync(join(tmpdir(), "gradweaver-site-"));
+    try {
+        mkdirSync(join(root, ".hidden"));
+        writeFileSync(join(root, ".hidden", "secret.txt"), "secret");
+        const handler = websiteHandler(root);
+        assert.equal(await statusOf(handler, "//"), 400);
+        assert.equal(await statusOf(handler, "/.hidden/secret.txt"), 404);
+        assert.equal(await statusOf(handler, "/missing.txt"), 404);
+        // Where the volume gives short names, the hidden folder has one.
+        if (existsSync(join(root, "HIDDEN~1", "secret.txt"))) {
+            assert.equal(await statusOf(handler, "/HIDDEN~1/secret.txt"), 404);
+        }
+    } finally {
+        rmSync(root, { "recursive": true, "force": true });
     }
 });

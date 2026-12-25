@@ -87,7 +87,7 @@ export class BytePair {
         this.#tokens.forEach((token, id) => this.#ids.set(token, id));
         this.#merges = new Merges(readMerges(merges), this.#kind.suffix);
         this.#symbolIds = Int32Array.from(this.#merges.symbols, (symbol) => this.#ids.get(symbol) ?? -1);
-        this.#split = specialSplitter(this.#special);
+        this.#split = specialSplitter(added);
         this.#start = start === null ? null : requiredId(this.#ids, start, "the start token", NAME);
         this.#end = end === null ? null : requiredId(this.#ids, end, "the end token", NAME);
         const filler = pad ?? (kind === "clip" ? end : null);

@@ -119,7 +119,8 @@ export class PassTranslation {
         if (result !== undefined) {
             return [result];
         }
-        if (present.some((input) => input.values.some(isBatch)) || this.table[node.op] === undefined) {
+        // DequantizeLinear's entry makes its codes a variable, which a run on constants has no store for.
+        if (present.some((input) => input.values.some(isBatch)) || this.table[node.op] === undefined || node.op === "DequantizeLinear") {
             return null;
         }
         // Evaluated with the reference kernels: its nodes in the graph on constants, run, and left

@@ -22,6 +22,18 @@ export function requireBoolean(layer, option, value) {
     return value;
 }
 
+/**
+ * Checks that the input a layer is called on has the sizes its variable `name` was built for
+ * (`built`, with 1 where the variable is shared along an axis): a layer shared with an input of
+ * another shape would otherwise broadcast.
+ */
+export function requireBuiltShape(layer, name, built, shape) {
+    const given = shape.slice(1);
+    if (given.length !== built.length || built.some((size, axis) => size !== 1 && size !== given[axis])) {
+        throw new RangeError(`Layer "${layer.name}": its "${name}" were made for an input of [${built.join(", ")}] besides the batch dimension, but it is used on one of [${given.join(", ")}].`);
+    }
+}
+
 /** A count (units, filters, heads, groups, repeats): a whole number from 1 up. */
 export function requireCount(layer, option, value) {
     if (!Number.isInteger(value) || value < 1) {

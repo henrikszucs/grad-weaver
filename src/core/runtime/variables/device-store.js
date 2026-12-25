@@ -4,6 +4,7 @@
 // device packs a variable (`device.packed`: WebGPU's int8 and int4 that are not trained), its
 // buffer holds it packed, and a step is given a buffer of its values that lives as long as the step.
 
+import { assignedVariables } from "../../graph/assigned.js";
 import { sizeOf } from "../../graph/shape.js";
 import { LocalVariables } from "./local.js";
 import { initialValues, requireFit } from "./values.js";
@@ -64,7 +65,8 @@ export class DeviceVariableStore {
 
     // The bits of a packed variable, or null.
     #bits(entry) {
-        entry.bits ??= this.#device.packed?.bitsOf(entry.variable) ?? null;
+        // A variable that a step of the graph assigns is held plain, as the plans read it.
+        entry.bits ??= (assignedVariables(this.#graph).has(entry.variable.name) ? null : this.#device.packed?.bitsOf(entry.variable)) ?? null;
         return entry.bits;
     }
 

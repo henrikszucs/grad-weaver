@@ -19,7 +19,7 @@ export class Input extends Layer {
     static inputCount = 1;
 
     constructor(options = {}) {
-        if (options.shape === undefined) {
+        if (options?.shape === undefined) {
             throw new TypeError("An Input layer needs a \"shape\" (without the batch dimension).");
         }
         super(options);

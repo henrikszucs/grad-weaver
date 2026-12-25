@@ -3,7 +3,7 @@
 // (MeanSquaredLogarithmicError, MeanAbsolutePercentageError), of the angle between them
 // (CosineSimilarity), and of counts (Poisson). Each gives the mean over a sample's positions.
 
-import { EPSILON, inFloats, Loss, perSample, requirePositive } from "./loss.js";
+import { EPSILON, inFloats, inWideFloats, Loss, perSample, requirePositive } from "./loss.js";
 
 // The difference of the output and its targets, in floats.
 const differenceOf = (yTrue, yPred, ops) => ops.sub(inFloats(yPred, ops), inFloats(yTrue, ops));
@@ -140,8 +140,9 @@ export class CosineSimilarity extends Loss {
         if (axis < 1 || axis >= rank) {
             throw new RangeError(`Loss "${this.name}": "axis" is ${this.axis}, which an output of shape [${yPred.shape.join(", ")}] does not have beside the batch dimension.`);
         }
+        // In float32 at least: the smallest norm's square, 1e-14, is 0 in float16.
         const unit = (value) => {
-            const floats = inFloats(value, ops);
+            const floats = inWideFloats(value, ops);
             const squares = ops.reduceSum(ops.mul(floats, floats), [axis], true);
             return ops.mul(floats, ops.rsqrt(ops.maximum(squares, EPSILON * EPSILON)));
         };

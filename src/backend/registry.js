@@ -6,6 +6,7 @@
 
 import { listDTypes } from "../core/dtype/index.js";
 import { limitMemory, limitOf } from "../core/memory-limit.js";
+import { requireOptions } from "../core/options.js";
 import { setRemoteBytes } from "../core/memory.js";
 import { bytesOf } from "../data/memory-size.js";
 import cuda from "./cuda/index.js";
@@ -24,6 +25,8 @@ export { getResource };
 // The backend modules that exist in this version, by name: the local ones fastest first, then
 // "remote", which "auto" never picks. Each implements the backend interface of this version
 // (interface.js).
+// The backends of the CPU, which "auto" comes to last.
+const CPU_BACKENDS = [wasm.name, js.name];
 const BACKENDS = new Map([cuda, vulkan, webgpu, webgl2, webgl, wasm, js, remote].map((backend) => [backend.name, backend]));
 for (const backend of BACKENDS.values()) {
     requireInterfaceVersion(`Backend "${backend.name}"`, backend.interfaceVersion);
@@ -100,7 +103,7 @@ async function createResource(backend, id, { device, memory, options }) {
  *            { features })
  */
 export async function addResource(options = {}) {
-    const { id, backend, device } = options;
+    const { id, backend, device } = requireOptions(options, ["id", "backend", "device", "memory", "options"], "The options of addResource()");
     if (typeof backend !== "string") {
         throw new TypeError("addResource() needs a \"backend\", e.g. \"js\" or \"auto\".");
     }
@@ -116,6 +119,10 @@ export async function addResource(options = {}) {
     if (id !== undefined && (typeof id !== "string" || id === "")) {
         throw new TypeError("A resource id must be a non-empty string.");
     }
+    // "host" names JavaScript memory wherever a resource is named (Tensor.resource, to(), gw.memory()).
+    if (id === "host") {
+        throw new TypeError("A resource cannot have the id \"host\", which names the memory of JavaScript.");
+    }
     // Before any backend is asked, which may load a runtime (and again where the id is taken).
     if (id !== undefined && resources.has(id)) {
         throw new Error(`Resource "${id}" already exists.`);
@@ -130,10 +137,16 @@ export async function addResource(options = {}) {
     // "auto": the fastest whose device is made ("js"'s always is): a device refused by its probe,
     // or one that cannot be made now (a GPU's context the browser no longer gives), is passed
     // over; a TypeError, the call's own mistake, is not.
+    let unnamed = null;
     for await (const chosen of autoBackends()) {
+        // A GPU that was named and that no GPU backend has: not a CPU in its place.
+        if (unnamed !== null && CPU_BACKENDS.includes(chosen)) {
+            throw unnamed;
+        }
         try {
             return await createResource(chosen, id, { device, memory, "options": options.options });
         } catch (error) {
+            unnamed = device !== undefined && error instanceof RangeError ? error : unnamed;
             if (error instanceof TypeError || chosen === "js") {
                 throw error;
             }

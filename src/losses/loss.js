@@ -5,6 +5,7 @@
 // an integer dtype.
 
 import { inDType } from "../activations/shared.js";
+import { getDType } from "../core/dtype/index.js";
 import { nextName, requireName, typeNameOf } from "../core/naming.js";
 import { requireClassOptions } from "../core/options.js";
 import { real } from "../ops/definitions/rules.js";
@@ -58,6 +59,16 @@ export class Loss {
 
 // A value in the dtype a loss calculates in: its own if it is a float, float32 otherwise.
 export const inFloats = (value, ops) => inDType(ops, value, real(value.dtype));
+
+/**
+ * A value as floats of 32 bits at least: float32 for a narrower float (float16, bfloat16, the
+ * packed ones) and for what is no float. For what squares small numbers or sums a batch, which a
+ * 16-bit float cannot hold: 1e-14 is 0 in float16, and a sum ends at 65,504.
+ */
+export function inWideFloats(value, ops) {
+    const { kind, bits } = getDType(value.dtype);
+    return inDType(ops, value, kind === "float" && bits >= 32 ? value.dtype : "float32");
+}
 
 // The mean over every axis but the batch: one value per sample.
 export function perSample(values, ops) {

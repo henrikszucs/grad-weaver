@@ -19,9 +19,13 @@ const CHUNK = 16 * 1024 * 1024;
  */
 export async function* writeSafetensors(tensors, metadata) {
     requireLittleEndian();
-    const header = { "__metadata__": metadata };
+    // Without a prototype, so that a tensor named "__proto__" is a key like any other.
+    const header = Object.assign(Object.create(null), { "__metadata__": metadata });
     let offset = 0;
     for (const { key, dtype, shape } of tensors) {
+        if (key === "__metadata__") {
+            throw new TypeError("A safetensors file keeps its metadata under \"__metadata__\", so no tensor of it can have that name.");
+        }
         const code = fileDType(dtype);
         const length = widthOf(code) * sizeOf(shape);
         header[key] = { "dtype": code, "shape": [...shape], "data_offsets": [offset, offset + length] };

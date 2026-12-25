@@ -17,6 +17,7 @@ import { batchFeeds, valuesOf } from "../feeds.js";
 import { ownRuns } from "../phase-cycle.js";
 import { trainPhases } from "../phase-steps.js";
 import { copiesOf, giveTo, groupsOf, meanOfValues } from "../values.js";
+import { requireCounted } from "./balanced.js";
 import { RoundJobs } from "./round-jobs.js";
 import { Router } from "./router.js";
 
@@ -225,8 +226,8 @@ export class Rounds {
 
     /** The current value of every metric: the replicas' accumulators added up, computed on the primary. */
     async metrics(stores) {
-        const [primary] = this.#replicas;
-        const names = this.#built.metricVariables;
+        const [[primary], names] = [this.#replicas, this.#built.metricVariables];
+        requireCounted(this.#counted.get(stores));
         const merged = primary.variables.withOwn(names);
         try {
             const counted = stores.filter((_, index) => this.#replicas[index].device.alive !== false);

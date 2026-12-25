@@ -10,7 +10,7 @@ import { MAX_F32, MIN_F32, QUANTIZE_F32, RELU_F32, SIGMOID_F32, TANH_F32, WRAP_T
 import { MATH } from "../../webgpu/wgsl/math.js";
 import { floatRounding, tableRounding } from "../../webgpu/wgsl/rounding.js";
 import { layoutOf } from "../dtypes.js";
-import { isNaNOf } from "./f64.js";
+import { isNaNOf, truthOf } from "./f64.js";
 import { MATH64 } from "./math64.js";
 
 // The zero of each type that values are calculated in.
@@ -222,15 +222,7 @@ export class Shader {
     convert(expression, from, to) {
         const source = this.computeOf(from);
         if (to === "bool") {
-            if (from === "bool") {
-                return expression;
-            }
-            if (source === "f64") {
-                return `select(0u, 1u, (bitcast<u64>(${expression}) & 0x7fffffffffffffff) != 0)`;
-            }
-            return source === "f32"
-                ? `select(0u, 1u, (bitcast<u32>(${expression}) & 0x7fffffffu) != 0u)`
-                : `select(0u, 1u, ${expression} != ${ZERO[source]})`;
+            return from === "bool" ? expression : truthOf(expression, source, ZERO[source]);
         }
         const target = this.layout(to);
         if (target.rounding?.kind === "clamp") {

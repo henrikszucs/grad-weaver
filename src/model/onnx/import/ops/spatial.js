@@ -11,19 +11,24 @@
 import { getDType } from "../../../../core/dtype/index.js";
 import { spatialAxes } from "../../../../ops/definitions/conv-shapes.js";
 
-import { toFirst } from "../layout.js";
+import { paddedBy, toFirst } from "../layout.js";
 
 const range = (from, to) => Array.from({ "length": to - from }, (_, index) => from + index);
 
-// Interleaved pads ([before, after] per axis, ours) of an ONNX node over `sizes`.
-function padsOf(ctx, sizes, kernel, strides, dilations) {
+// Interleaved pads ([before, after] per axis, ours) of an ONNX node over `sizes`. With auto_pad
+// "SAME_*" a convolution's result has ceil(size / stride) positions, and a `transposed` one's
+// size * stride, for which ONNX gives another sum of the pads.
+function padsOf(ctx, sizes, kernel, strides, dilations, transposed) {
     const autoPad = ctx.attr("auto_pad", "NOTSET");
     if (autoPad === "VALID") {
         return sizes.flatMap(() => [0, 0]);
     }
     if (autoPad === "SAME_UPPER" || autoPad === "SAME_LOWER") {
         return sizes.flatMap((size, axis) => {
-            const total = Math.max((Math.ceil(size / strides[axis]) - 1) * strides[axis] + (kernel[axis] - 1) * dilations[axis] + 1 - size, 0);
+            const span = (kernel[axis] - 1) * dilations[axis] + 1;
+            const total = Math.max(transposed
+                ? strides[axis] * (size - 1) + ctx.attr("output_padding", sizes.map(() => 0))[axis] + span - size * strides[axis]
+                : (Math.ceil(size / strides[axis]) - 1) * strides[axis] + span - size, 0);
             const small = Math.floor(total / 2);
             return autoPad === "SAME_UPPER" ? [small, total - small] : [total - small, small];
         });
@@ -33,12 +38,12 @@ function padsOf(ctx, sizes, kernel, strides, dilations) {
 }
 
 // The settings of a convolution or pool: { sizes, kernel, strides, dilations, pads }.
-function settingsOf(ctx, x, kernel) {
+function settingsOf(ctx, x, kernel, transposed = false) {
     const sizes = x.shape.slice(2);
     const ones = sizes.map(() => 1);
     const strides = ctx.attr("strides", ones);
     const dilations = ctx.attr("dilations", ones);
-    return { sizes, kernel, strides, dilations, "pads": padsOf(ctx, sizes, kernel, strides, dilations) };
+    return { sizes, kernel, strides, dilations, "pads": padsOf(ctx, sizes, kernel, strides, dilations, transposed) };
 }
 
 // A 1-D image and its settings as 2-D ones of height 1; others as they are.
@@ -55,7 +60,7 @@ function convolution(transposed) {
         const rank = x.shape.length;
         const record = ctx.record(1);
         const kernelDims = record.kind === "tensor" ? record.tensor.shape : (record.permutation ?? range(0, rank)).map((axis) => (record.dims ?? record.shape)[axis]);
-        const settings = settingsOf(ctx, x, ctx.attr("kernel_shape", null) ?? kernelDims.slice(2));
+        const settings = settingsOf(ctx, x, ctx.attr("kernel_shape", null) ?? kernelDims.slice(2), transposed);
         const groups = ctx.attr("group", 1);
         let kernel = ctx.laidOut(1, [...range(2, rank), 1, 0]);
         const image = asImage(ops, ctx.channelsLast(0), settings);
@@ -84,19 +89,6 @@ function convolution(transposed) {
         }
         return ctx.permuted(y, toFirst(rank));
     };
-}
-
-// A channels-last image with `pads` (interleaved, per spatial axis) of `fill` around it, which may
-// be -Infinity (the pad op takes finite values): blocks of it joined to each side.
-function paddedBy(ops, image, pads, fill) {
-    return pads.reduce((x, size, index) => {
-        if (size === 0) {
-            return x;
-        }
-        const axis = Math.floor(index / 2) + 1;
-        const block = ops.broadcastTo(ops.constant(fill, [], x.dtype), x.shape.map((each, at) => (at === axis ? size : each)));
-        return ops.concat(index % 2 === 0 ? [block, x] : [x, block], axis);
-    }, image);
 }
 
 // The pads "same" and "valid" give a pool of `settings`, interleaved.

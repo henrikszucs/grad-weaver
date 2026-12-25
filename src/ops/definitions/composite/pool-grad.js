@@ -41,6 +41,8 @@ defineOp({
     "decompose": (ops, [x, y, g], attrs) => {
         const node = { "op": "maxPool", "version": undefined, "inputs": [x], attrs };
         const [gradient] = decompositionGradients(x.graph, ops, node, [g], new Set([x]));
-        return gradient;
+        // In g's dtype, as the rule says, where x's gradient is kept in another.
+        const wanted = getDType(real(g.dtype)).packed ? getDType(real(g.dtype)).widen : getDType(real(g.dtype)).name;
+        return gradient.dtype === wanted ? gradient : ops.cast(gradient, wanted);
     }
 });

@@ -34,6 +34,9 @@ function boundsOf(json, wanted) {
         return { "start": post.cls[0], "end": post.sep[0] };
     }
     if (post.type === "TemplateProcessing") {
+        if (!Array.isArray(post.single)) {
+            return refuse(json, wanted, "its post-processor has no template of one text");
+        }
         const at = post.single.findIndex((item) => item.Sequence);
         const before = post.single.slice(0, at).map((item) => item.SpecialToken?.id);
         const after = post.single.slice(at + 1).map((item) => item.SpecialToken?.id);
@@ -44,8 +47,19 @@ function boundsOf(json, wanted) {
     return refuse(json, wanted, "its post-processor adds more than a token before the text and one after it");
 }
 
-// The added tokens: [{ content, id, special }].
-const addedOf = (json) => (json.added_tokens ?? []).map(({ content, id, special }) => ({ content, id, "special": Boolean(special) }));
+/**
+ * The added tokens: [{ content, id, special, lstrip, rstrip, singleWord, folds }], the flags as
+ * specialSplitter() (special.js) takes them. `lowercases`: whether the file's normalizer does, in
+ * which case a token with `normalized` is found in either case.
+ */
+function addedOf(json, wanted, lowercases) {
+    return (json.added_tokens ?? []).map(({ content, id, special, lstrip, rstrip, "single_word": singleWord, normalized }) => {
+        if (typeof content !== "string" || content === "") {
+            refuse(json, wanted, `its added token ${id} has no text`);
+        }
+        return { content, id, "special": Boolean(special), "lstrip": Boolean(lstrip), "rstrip": Boolean(rstrip), "singleWord": Boolean(singleWord), "folds": Boolean(normalized) && lowercases };
+    });
+}
 
 /** What a BytePair is built from, of a tokenizer.json of GPT-2's kind or CLIP's. */
 export function bytePairOf(json) {
@@ -58,7 +72,9 @@ export function bytePairOf(json) {
     if (model.dropout || model.continuing_subword_prefix || model.byte_fallback) {
         refuse(json, wanted, "its model has a dropout, a prefix of continued words or a fallback to bytes");
     }
-    const shared = { "vocabulary": model.vocab, "merges": model.merges, "added": addedOf(json), "unknown": model.unk_token ?? null, ...boundsOf(json, wanted) };
+    // CLIP's normalizer lowercases; GPT-2's kind has none.
+    const lowercases = normalizer?.type === "Sequence" && normalizer.normalizers.some((step) => step.type === "Lowercase");
+    const shared = { "vocabulary": model.vocab, "merges": model.merges, "added": addedOf(json, wanted, lowercases), "unknown": model.unk_token ?? null, ...boundsOf(json, wanted) };
     const suffix = model.end_of_word_suffix ?? "";
     if (pre?.type === "ByteLevel" && suffix === "" && (normalizer === null || normalizer === undefined)) {
         if (pre.use_regex === false) {
@@ -85,7 +101,7 @@ export function wordPieceOf(json) {
     }
     return {
         "vocabulary": model.vocab,
-        "added": addedOf(json),
+        "added": addedOf(json, wanted, normalizer.lowercase !== false),
         "unknown": model.unk_token ?? "[UNK]",
         "prefix": model.continuing_subword_prefix ?? "##",
         "maxWordLength": model.max_input_chars_per_word ?? 100,

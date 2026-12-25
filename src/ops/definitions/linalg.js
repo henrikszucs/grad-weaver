@@ -1,5 +1,6 @@
 // Linear algebra ops.
 
+import { getDType } from "../../core/dtype/index.js";
 import { batchCount, batchFactor, batchTimes, isBatch } from "../../core/graph/batch.js";
 import { formatDimension, formatShape, sameShape, sizeOf } from "../../core/graph/shape.js";
 import { defineOp } from "../registry.js";
@@ -117,6 +118,10 @@ export const swapsMatrix = (axes, shape) => axes !== null && shape.length === 2 
 // kernels make about twice as fast (the compile option `accumulate`, decision 1 of the
 // inference-speed plan). Sums of float64 values, and of integers, are not affected.
 export const ACCUMULATE = { "accumulate": { "type": "string", "default": "float64" } };
+
+// True if a product or convolution whose result is of `dtype` sums in float32: its `accumulate`
+// says so, and the dtype is a float other than float64. Integers of every width sum exactly.
+export const sumsInFloat32 = (attrs, dtype) => attrs.accumulate === "float32" && dtype !== "float64" && getDType(dtype).kind === "float";
 
 // Checks a product's `accumulate`.
 export function requireAccumulate(name, { accumulate }) {

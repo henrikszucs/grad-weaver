@@ -4,8 +4,8 @@
 // parts at addresses (relative to its base address), each checked against its end, the structure
 // read in all held to STRUCTURE_LIMIT.
 
-import { byteReader } from "../../model/file/byte-reader.js";
-import { isBlob, partReader } from "../../model/file/part-reader.js";
+import { byteReader } from "../byte-reader.js";
+import { isBlob, partReader } from "../part-reader.js";
 import { BUFFER_LIMIT, STRUCTURE_LIMIT } from "../limits.js";
 import { Cursor, damagedHdf5 } from "./bytes.js";
 
@@ -25,7 +25,7 @@ async function superblockAt(parts) {
 /**
  * Opens an HDF5 file (a Uint8Array or a Blob, read where its parts are; a stream is read whole
  * first): { size, base, sizes, root (the root group's object header address), read(address,
- * length, what) }.
+ * length, what), values(address, length, what): the same for a dataset's values }.
  */
 export async function openFile(source, kind = "HDF5 file") {
     const parts = source instanceof Uint8Array || isBlob(source) ? partReader(source, kind) : partReader(await byteReader(source, kind).rest(BUFFER_LIMIT, "where its structures point"), kind);
@@ -44,7 +44,10 @@ export async function openFile(source, kind = "HDF5 file") {
                 throw damagedHdf5(`its structures take more than ${STRUCTURE_LIMIT * 20} bytes to read`, RangeError);
             }
             return parts.read(file.base + address, length, what);
-        }
+        },
+        // A dataset's values, which the limit on structures does not count: the file's size
+        // bounds them.
+        "values": (address, length, what) => parts.read(file.base + address, length, what)
     };
     if (version === 0 || version === 1) {
         const sizes = { "offset": head[13], "length": head[14] };

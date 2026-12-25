@@ -115,7 +115,12 @@ export async function makeSections(built, resources, compile, { layers: given, b
                 return { held, "all": memoryIn(replicas[section], section, cut, held, batch) };
             });
             const over = found.filter(({ resource }, section) => needs[section].all > limits[resource]);
-            if (over.length === 0 || placed) {
+            if (over.length > 0 && placed) {
+                // Every layer was placed by hand: no other division to try.
+                const short = over.map((part) => `the section on "${resources[part.resource]}" needs ${inMegabytes(needs[found.indexOf(part)].all)} of its ${inMegabytes(limits[part.resource])}`);
+                throw new GradWeaverError(`The model does not fit on its resources in the sections that "distribution.layers" gives: ${short.join(", ")}. Place the layers otherwise, raise a resource's "memory", or train with a smaller batch ("distribution.batch").`);
+            }
+            if (over.length === 0) {
                 // With "auto", the parts a batch is cut into: each section's work over its speed, what
                 // comes to it over its link, and a round trip per part (parts.js).
                 const stages = () => found.map(({ resource, "layers": own }, section) => {

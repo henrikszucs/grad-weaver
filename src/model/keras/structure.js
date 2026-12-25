@@ -46,7 +46,8 @@ export function buildStructure(model, problems, custom = {}) {
     const layerOf = (entry, path, key) => {
         if (!made.has(path)) {
             const { className, name, config, registeredName } = entry;
-            const own = custom[registeredName] ?? custom[className];
+            // Own entries only: a class named "toString" is none of the caller's.
+            const own = [registeredName, className].filter((key) => typeof key === "string" && Object.hasOwn(custom, key)).map((key) => custom[key])[0];
             const table = LAYERS[className];
             if (own === undefined && table === undefined) {
                 problems.push(`${className} "${name}"${className === "Lambda" ? " (Python code, which is never run)" : ""}`);
@@ -56,6 +57,11 @@ export function buildStructure(model, problems, custom = {}) {
                 taken.add(unique);
                 // A call's own arguments (attention's use_causal_mask), which the entry may take as options.
                 const called = table?.kwargs?.(entry.inbound[0]?.kwargs ?? {}, problems, `${className} "${name}"`) ?? {};
+                if (own === undefined && table.kwargs === undefined) {
+                    // No other layer's call takes arguments here: one that is set (training=True) is not read.
+                    const set = entry.inbound.flatMap((node) => Object.entries(node.kwargs ?? {}).filter(([, value]) => value !== null && value !== false).map(([key]) => key));
+                    [...new Set(set)].forEach((key) => problems.push(`${className} "${name}": its call's argument ${key}`));
+                }
                 const inner = (layerConfig) => innerLayer(layerConfig, problems);
                 const layer = own ? own(config) : table.make({ ...optionsOf(className, unique, config, table.spec, problems), ...called }, config, inner);
                 made.set(path, { layer, entry, key, "weights": own ? null : table.weights(config) });
@@ -151,6 +157,13 @@ export function scoresFor({ outputs, connected }, needs, problems, lenient = fal
         }
         const { entry } = found;
         if (entry.config.activation === activation && entry.className !== "Activation") {
+            // The activation cannot move after a layer that others read too: they would get scores.
+            if ([...connected.values()].some(({ sources }) => sources.includes(output))) {
+                if (!lenient) {
+                    problems.push(`the loss of output ${index} takes probabilities, and the output's layer, which gives them, is read by another layer too`);
+                }
+                return null;
+            }
             return "own";
         }
         if ((entry.className === "Activation" && entry.config.activation === activation) || (entry.className === "Softmax" && activation === "softmax" && [-1, undefined].includes(entry.config.axis))) {

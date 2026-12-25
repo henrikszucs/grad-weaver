@@ -6,21 +6,14 @@
 // where its layout says: compact, contiguous (never written: zeros), or chunked through a version
 // 1 B-tree, each chunk through its filters (deflate, shuffle, fletcher32's checksum dropped).
 
+import { half } from "../half.js";
 import { inflate } from "../zip/inflate.js";
 import { Cursor, damagedHdf5 } from "./bytes.js";
 
-const ARRAYS = { "1": [Int8Array, Uint8Array], "2": [Int16Array, Uint16Array], "4": [Int32Array, Uint32Array], "8": [BigInt64Array, BigUint64Array] };
+// The most a deflated byte unpacks to (1,032), which bounds what a file can hold in chunks.
+const MOST_PACKED = 1032;
 
-// float16's bits as a number.
-function half(bits) {
-    const exponent = (bits >> 10) & 0x1f;
-    const fraction = bits & 0x3ff;
-    const sign = bits & 0x8000 ? -1 : 1;
-    if (exponent === 0x1f) {
-        return fraction ? NaN : sign * Infinity;
-    }
-    return sign * (exponent === 0 ? fraction * 2 ** -24 : (1 + fraction / 1024) * 2 ** (exponent - 15));
-}
+const ARRAYS = { "1": [Int8Array, Uint8Array], "2": [Int16Array, Uint16Array], "4": [Int32Array, Uint32Array], "8": [BigInt64Array, BigUint64Array] };
 
 // The string of fixed-length bytes: to the first zero (or without trailing spaces, padding 2).
 function fixedString(bytes, padding) {
@@ -62,8 +55,9 @@ async function heapObject(file, address, index, collections) {
 export async function valuesOf(file, datatype, bytes, count) {
     const { "class": kind, size, bigEndian } = datatype;
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    if (bytes.length < count * size) {
-        throw damagedHdf5(`values of ${count * size} bytes have ${bytes.length}`, RangeError);
+    // A size of 0 would make any number of values from no bytes.
+    if (!(size > 0) || bytes.length < count * size) {
+        throw damagedHdf5(`${count} values of ${size} bytes each have ${bytes.length} bytes`, RangeError);
     }
     if (kind === "fixed-point" && ARRAYS[size]) {
         const Type = ARRAYS[size][datatype.signed ? 0 : 1];
@@ -135,6 +129,29 @@ async function unfiltered(bytes, filters, mask, length, elementSize) {
     return data;
 }
 
+// Copies a chunk's `data` into the dataset's `result`: each of its rows along the last axis that
+// lies in the dataset, clipped to it (a chunk may reach past the dataset's edge, and be larger
+// than the dataset).
+function copyChunk(data, { chunk, origin, shape, strides, size }, result) {
+    const inside = chunk.map((length, axis) => Math.min(length, shape[axis] - origin[axis]));
+    if (inside.some((length) => !(length > 0))) {
+        return;
+    }
+    const chunkStrides = chunk.map((_, axis) => chunk.slice(axis + 1).reduce((product, length) => product * length, 1));
+    const index = new Array(Math.max(chunk.length - 1, 0)).fill(0);
+    const width = (inside.at(-1) ?? 1) * size;
+    for (let more = true; more;) {
+        const from = index.reduce((sum, each, axis) => sum + each * chunkStrides[axis], 0) * size;
+        const target = (index.reduce((sum, each, axis) => sum + (origin[axis] + each) * strides[axis], 0) + (origin.at(-1) ?? 0)) * size;
+        result.set(data.subarray(from, from + width), target);
+        more = false;
+        for (let axis = index.length - 1; axis >= 0 && !more; axis--) {
+            index[axis] = (index[axis] + 1) % inside[axis];
+            more = index[axis] !== 0;
+        }
+    }
+}
+
 /**
  * The bytes of a dataset of `shape` and element `size`, by its `layout` and `filters`
  * (messages.js): row-major, `count` elements.
@@ -144,15 +161,29 @@ export async function datasetBytes(file, layout, filters, shape, size) {
     if (layout.kind === "compact") {
         return layout.data;
     }
-    if (layout.kind === "contiguous") {
-        return layout.address === null ? new Uint8Array(count * size) : file.read(layout.address, count * size, "a dataset's values");
+    if (layout.kind === "contiguous" && layout.address !== null) {
+        return file.values(layout.address, count * size, "a dataset's values");
+    }
+    // Values the file does not hold as they are (never written, or in chunks): no more of them
+    // than deflate could have packed into the file.
+    if (count * size > file.size * MOST_PACKED) {
+        throw damagedHdf5(`a dataset of ${count * size} bytes is more than a file of ${file.size} bytes holds`, RangeError);
     }
     const result = new Uint8Array(count * size);
+    if (layout.kind === "contiguous") {
+        return result;
+    }
     const chunk = layout.chunk.slice(0, shape.length);
     const chunkLength = chunk.reduce((product, length) => product * length, 1) * size;
     const strides = shape.map((_, axis) => shape.slice(axis + 1).reduce((product, length) => product * length, 1));
+    const seen = new Set();
+    let storedInAll = 0;
     const visit = async (address, depth) => {
         const { sizes } = file;
+        if (seen.has(address)) {
+            throw damagedHdf5("a chunk's B-tree holds a node twice");
+        }
+        seen.add(address);
         const keySize = 8 + 8 * (shape.length + 1);
         const head = new Cursor(await file.read(address, 8 + 2 * sizes.offset, "a chunk's B-tree node"), sizes);
         head.signature("TREE", "a chunk's B-tree node");
@@ -166,19 +197,17 @@ export async function datasetBytes(file, layout, filters, shape, size) {
                 await visit(child, depth + 1);
                 continue;
             }
-            const data = await unfiltered(await file.read(child, stored, "a dataset's chunk"), filters, mask, chunkLength, size);
-            // Each row of the chunk along its last axis, clipped to the dataset.
-            const rows = chunkLength / size / chunk.at(-1);
-            for (let row = 0; row < rows; row++) {
-                const index = chunk.slice(0, -1).map((_, axis) => Math.floor(row / chunk.slice(axis + 1, -1).reduce((product, length) => product * length, 1)) % chunk[axis]);
-                const at = [...index.map((each, axis) => origin[axis] + each), origin.at(-1)];
-                if (at.some((each, axis) => each >= shape[axis])) {
-                    continue;
-                }
-                const width = Math.min(chunk.at(-1), shape.at(-1) - origin.at(-1)) * size;
-                const target = at.reduce((sum, each, axis) => sum + each * strides[axis], 0) * size;
-                result.set(data.subarray(row * chunk.at(-1) * size, row * chunk.at(-1) * size + width), target);
+            // The chunks together are no more than the file, and none unpacks to more than
+            // deflate packs.
+            storedInAll += stored;
+            if (storedInAll > file.size || chunkLength > stored * MOST_PACKED) {
+                throw damagedHdf5(`a dataset's chunks of ${chunkLength} bytes are more than the file holds`, RangeError);
             }
+            const data = await unfiltered(await file.values(child, stored, "a dataset's chunk"), filters, mask, chunkLength, size);
+            if (data.length < chunkLength) {
+                throw damagedHdf5(`a dataset's chunk of ${chunkLength} bytes holds ${data.length}`, RangeError);
+            }
+            copyChunk(data, { chunk, origin, shape, strides, size }, result);
         }
     };
     if (layout.address !== null) {

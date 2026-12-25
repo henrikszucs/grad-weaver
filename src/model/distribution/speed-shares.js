@@ -78,6 +78,8 @@ export class SpeedShares {
         this.#current = pick(this.#current);
         this.#parts = pick(this.#parts);
         this.#costs = this.#costs === null ? null : pick(this.#costs);
+        // The replica to move samples from, by its new place, or none where it is lost.
+        this.#move = this.#move === null || !live.includes(this.#move) ? null : live.indexOf(this.#move);
         if (this.#trials.length === 0) {
             this.#parts = balance(this.#costs, this.#size, this.#all());
         } else if (this.#parts.every((parts) => parts === 0)) {

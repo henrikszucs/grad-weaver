@@ -70,7 +70,8 @@ export function encodeAttribute(value, attrs, op) {
         // The batch dimension and its multiples as text, as formatDimension() writes them.
         return value.map(formatDimension);
     }
-    return value;
+    // A JSON number has no -0.
+    return Object.is(value, -0) ? { "number": "-0" } : value;
 }
 
 export function decodeAttribute(value, spec, attrs) {
@@ -109,5 +110,5 @@ export function decodeAttribute(value, spec, attrs) {
     if (Array.isArray(value)) {
         return value.map(decodeDimension);
     }
-    return value;
+    return spec.type === "number" && value?.number === "-0" ? -0 : value;
 }

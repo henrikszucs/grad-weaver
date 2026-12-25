@@ -10,6 +10,20 @@ import { kerasPlan, variableOf } from "./weights.js";
 // A layer's weights in our names, as one list in Keras's order (its groups one after another).
 const flat = (weights) => (weights.length === 0 || typeof weights[0] === "string" ? weights : weights.flatMap(({ names }) => names));
 
+// The weight names of a legacy .h5's group that are a layer's: all of them for a layer of the
+// model itself; for one inside a nested model (`inner`, its path below that model), whose group
+// lists the weights of all its layers, those in a folder of that path ("inner/dense/kernel:0",
+// or "dense/kernel:0" as older files have them).
+function namesOf(listed, inner) {
+    if (inner === "") {
+        return listed;
+    }
+    return listed.filter((name) => {
+        const folder = name.slice(0, Math.max(name.lastIndexOf("/"), 0));
+        return folder === inner || folder.endsWith(`/${inner}`);
+    });
+}
+
 // The plan of a legacy .h5: each layer's group of model_weights, its weight_names in order.
 async function legacyPlan(layers, root, names) {
     const weights = await root.get("model_weights");
@@ -20,8 +34,10 @@ async function legacyPlan(layers, root, names) {
         if (list.length === 0) {
             continue;
         }
-        const group = path.includes("/") ? null : await weights.get(path);
-        const listed = group === null ? [] : (await group.attributes()).weight_names?.values ?? [];
+        // A nested model's layers are in the group of the model, the first name of their path.
+        const [top, ...inner] = path.split("/");
+        const group = await weights.get(top);
+        const listed = group === null ? [] : namesOf((await group.attributes()).weight_names?.values ?? [], inner.join("/"));
         if (listed.length !== list.length) {
             missing.push(`layer "${path}" (${group === null ? "none in the file" : `${listed.length} in the file, ${list.length} here`})`);
             continue;

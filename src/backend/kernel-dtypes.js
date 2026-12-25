@@ -85,7 +85,8 @@ export function kernelTakes(kernel, dtype, device) {
 
 /**
  * A node as a kernel that takes it `as` another dtype sees it (kernelTakes()): its result, and its
- * inputs of the result's dtype, in that dtype. The node itself where `as` is its dtype.
+ * inputs of the result's dtype, in that dtype, with the node's own dtype as `stored` (for a kernel
+ * whose arithmetic depends on it). The node itself where `as` is its dtype.
  */
 export function nodeAs(node, as) {
     const { dtype } = node.output;
@@ -95,6 +96,7 @@ export function nodeAs(node, as) {
     return {
         ...node,
         "inputs": node.inputs.map((input) => (input.dtype === dtype ? { ...input, "dtype": as } : input)),
-        "output": { ...node.output, "dtype": as }
+        "output": { ...node.output, "dtype": as },
+        "stored": dtype
     };
 }

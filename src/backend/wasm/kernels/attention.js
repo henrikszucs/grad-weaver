@@ -58,7 +58,8 @@ function create(node, device, gradient, dropout) {
             [job.q, job.k, job.v, job.mask, job.o, job.g] = sequences.map((input) => input.data.byteOffset);
             job.dropout = dropout ? { rate, seed, stream, "counter": inputs[4].data[0] } : null;
             job.out = output.data.byteOffset;
-            job.scratch = scratch.byteOffset;
+            // No scratch memory where the kernel asked for none (an empty batch).
+            job.scratch = scratch?.byteOffset ?? 0;
             // What the operands' memory holds now, which every thread's view of it must cover.
             job.memoryBytes = device.bytesAround(output.data);
             return runJob(device, gradient ? "wasm.attentionGrad" : "wasm.attention", job, output.data);

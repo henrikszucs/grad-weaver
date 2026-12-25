@@ -8,6 +8,7 @@ import { kernelNode, kernelTakes, selectKernel } from "../../../backend/kernels.
 import { getDType } from "../../dtype/index.js";
 import { sizeOf } from "../../graph/shape.js";
 import { requireVariables } from "../step.js";
+import { sumsInFloat32 } from "../../../ops/definitions/linalg.js";
 
 // One record per value of a program: { data, shape, dtype, constant, owned }. A constant's
 // `data` is its values; other values get theirs from the plan or while the step runs; `owned`
@@ -82,7 +83,9 @@ export function unitKernel(unit, values, shapeOf, { backend, device, overrides, 
     // Made for the node as the kernel sees it: cast around, the step rounds its result.
     const { run, scratch = 0, scratchLayout, constants = [] } = kernel.create(kernelNode(kernel, node, device), device);
     const { compute, accumulate, as } = kernelTakes(kernel, node.output.dtype, device);
-    return { run, scratch, scratchLayout, constants, as, "line": describe(unit, layer, kernel.name, node.output.dtype, compute, accumulate) };
+    // A product that sums in float32 (its `accumulate`) says so, whatever its kernel's entry.
+    const sums = node.attrs?.accumulate !== undefined && sumsInFloat32(node.attrs, node.stored ?? node.output.dtype) ? "float32" : accumulate;
+    return { run, scratch, scratchLayout, constants, as, "line": describe(unit, layer, kernel.name, node.output.dtype, compute, sums) };
 }
 
 /**
@@ -126,7 +129,8 @@ export function describe(unit, layer, kernel, dtype, computeDType = dtype, accum
 export function hostStep(run, inputs, output, scratch = null, constants = []) {
     const { packed } = getDType(output.dtype);
     const finish = (result) => {
-        if (result !== output.data) {
+        // A kernel that returns nothing wrote output.data (KernelInstance.run: TypedArray | void).
+        if (result !== undefined && result !== output.data) {
             output.data.set(result);
         }
         if (packed) {

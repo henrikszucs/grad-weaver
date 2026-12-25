@@ -6,7 +6,7 @@
 // axis's size added, so that the values are ONNX's wherever ONNX defines them.
 
 import { BATCH, batchFactor, batchTimes, isBatch } from "../../../../core/graph/batch.js";
-import { reshaped } from "../layout.js";
+import { paddedBy, reshaped } from "../layout.js";
 import { composed } from "../weights.js";
 
 const positive = (axis, rank) => (axis < 0 ? axis + rank : axis);
@@ -217,7 +217,8 @@ function pad(ctx) {
     }
     const value = ctx.opset >= 11 ? (ctx.has(2) ? ctx.known(2, "value")[0] : 0) : ctx.attr("value", 0);
     const mode = { "constant": "constant", "reflect": "reflect", "edge": "replicate", "wrap": "circular" }[ctx.attr("mode", "constant")];
-    return ctx.ops.pad(x, pads, mode, value);
+    // A border of an infinity or NaN (a maximum's, a mask's), which the pad op does not take.
+    return mode === "constant" && !Number.isFinite(Number(value)) ? paddedBy(ctx.ops, x, pads, Number(value), 0) : ctx.ops.pad(x, pads, mode, value);
 }
 
 export const SHAPE = {

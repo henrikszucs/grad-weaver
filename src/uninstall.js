@@ -59,28 +59,33 @@ const inAnother = (entry) => all.some((other) => other !== entry && other.endsWi
 const ignored = ignoredFound.filter((entry) => !inAnother(entry));
 const others = othersFound.filter((entry) => !inAnother(entry));
 
-// What to remove of an untracked path, and its size: { size, remove: [{ entry, size }], kept }.
+// What to remove of an untracked path, and its size: { size, remove: [{ entry, size }], kept,
+// unread }. What cannot be looked at (`unread`) is left where it is, and so is the folder around
+// it as one entry: it could hold a repository.
 // A folder with a .git of its own is another repository, which git here does not look into: it
 // is kept, wherever it is inside an untracked folder, and then the folder around it is not
 // removed as one entry but by what else it holds. Links are counted, not followed (the path is
 // looked at without the "/" that git ends a folder with, which would follow a link to a folder).
+const unreadOf = (entry, error) => `${entry}: ${error instanceof Error ? error.message : String(error)}`;
+
 async function survey(relative) {
     const target = path.join(ROOT, relative);
     const info = await lstat(target);
     if (!info.isDirectory()) {
-        return { "size": info.size, "remove": [{ "entry": relative, "size": info.size }], "kept": [] };
+        return { "size": info.size, "remove": [{ "entry": relative, "size": info.size }], "kept": [], "unread": [] };
     }
     if (await lstat(path.join(target, ".git")).then(() => true, () => false)) {
-        return { "size": 0, "remove": [], "kept": [`${relative}/`] };
+        return { "size": 0, "remove": [], "kept": [`${relative}/`], "unread": [] };
     }
-    const inside = { "size": 0, "remove": [], "kept": [] };
+    const inside = { "size": 0, "remove": [], "kept": [], "unread": [] };
     for (const name of await readdir(target)) {
-        const part = await survey(`${relative}/${name}`);
+        const part = await survey(`${relative}/${name}`).catch((error) => ({ "size": 0, "remove": [], "kept": [], "unread": [unreadOf(`${relative}/${name}`, error)] }));
         inside.size += part.size;
         inside.remove.push(...part.remove);
         inside.kept.push(...part.kept);
+        inside.unread.push(...part.unread);
     }
-    return inside.kept.length > 0 ? inside : { ...inside, "remove": [{ "entry": `${relative}/`, "size": inside.size }] };
+    return inside.kept.length + inside.unread.length > 0 ? inside : { ...inside, "remove": [{ "entry": `${relative}/`, "size": inside.size }] };
 }
 
 const sizeText = (bytes) => {
@@ -91,15 +96,17 @@ const sizeText = (bytes) => {
 };
 
 const kept = [];
+const unread = [];
 const groups = [["Ignored by git:", ignored], ["Not ignored by git, so perhaps files of your own:", others]];
 const remove = [];
 let total = 0;
 for (const [title, entries] of groups) {
     const listed = [];
     for (const entry of entries) {
-        // A path that cannot be looked at is left to the removal, which says what is wrong with it.
-        const found = await survey(entry.endsWith("/") ? entry.slice(0, -1) : entry).catch(() => ({ "remove": [{ entry, "size": 0 }], "kept": [] }));
+        // A path that cannot be looked at is not removed: what it holds is not known.
+        const found = await survey(entry.endsWith("/") ? entry.slice(0, -1) : entry).catch((error) => ({ "remove": [], "kept": [], "unread": [unreadOf(entry, error)] }));
         kept.push(...found.kept);
+        unread.push(...found.unread);
         for (const part of found.remove) {
             listed.push(`  ${part.entry.padEnd(40)} ${sizeText(part.size)}`);
             remove.push(part.entry);
@@ -113,15 +120,19 @@ for (const [title, entries] of groups) {
 for (const entry of kept) {
     console.log(`Kept: ${entry} is a git repository of its own.`);
 }
+if (unread.length > 0) {
+    console.error(`Left where it is, since it cannot be looked at:\n${unread.map((entry) => `  ${entry}`).join("\n")}`);
+    process.exitCode = 1;
+}
 if (remove.length === 0) {
-    console.log("Nothing to remove: every file here is committed.");
-    process.exit(0);
+    console.log(unread.length > 0 ? "Nothing else to remove." : "Nothing to remove: every file here is committed.");
+    process.exit(process.exitCode ?? 0);
 }
 // "this" or "these 6".
 const what = remove.length === 1 ? "this" : `these ${remove.length}`;
 if (dryRun) {
     console.log(`${what[0].toUpperCase()}${what.slice(1)} would be removed (${sizeText(total)}).`);
-    process.exit(0);
+    process.exit(process.exitCode ?? 0);
 }
 
 if (!yes) {

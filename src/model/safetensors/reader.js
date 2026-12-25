@@ -4,7 +4,7 @@
 // passes over the others.
 
 import { requireLittleEndian } from "../file/format.js";
-import { byteReader } from "../file/byte-reader.js";
+import { byteReader } from "../../formats/byte-reader.js";
 import { readDType, valuesOf, widthOf } from "./dtypes.js";
 
 // A header beyond this is not a header, as the safetensors package has it: the file is damaged,
@@ -68,7 +68,7 @@ function checkHeader(header) {
 
 /**
  * Opens a safetensors file: a Uint8Array, a ReadableStream or an async iterable of Uint8Arrays,
- * or a reader of one already started (byteReader() of ../file/byte-reader.js). Resolves to
+ * or a reader of one already started (byteReader() of ../../formats/byte-reader.js). Resolves to
  * { metadata, entries, read, close }:
  * - metadata: the strings of its __metadata__
  * - entries:  [{ key, code, shape, begin, end }] in the order of their bytes; `code` is the

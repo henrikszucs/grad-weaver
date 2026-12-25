@@ -18,15 +18,18 @@ const SELU_SCALE = 1.0507009873554804934193349852946;
 
 // The values of the composites' parts, of x (an identifier).
 const softplus = (shader, x) => `${shader.max(x, "0.0", "f32")} + ${shader.math("log1pF32", shader.math("expF32", `-abs(${x})`))}`;
-const elu = (shader, x, alpha) => `select(${shader.math("expm1F32", x)} * ${literal(alpha)}, ${x}, ${x} > 0.0)`;
+// elu takes its exponential of 0 where x is above 0, and gelu its cube of x within [-32, 32], as
+// their decompositions do, whose gradients stay finite where exp(x) or the cube overflows.
+const elu = (shader, x, alpha) => `select(${shader.math("expm1F32", `select(${x}, 0.0, ${x} > 0.0)`)} * ${literal(alpha)}, ${x}, ${x} > 0.0)`;
+const bounded = (shader, x) => shader.min(shader.max(x, "-32.0", "f32"), "32.0", "f32");
 const hardSigmoid = (shader, x) => shader.math("divF32", shader.min(shader.max(`${x} + 3.0`, "0.0", "f32"), "6.0", "f32"), "6.0");
 
-// The gradient `g` through a part to x, by the rules of its ops: elu's select and expm1, softplus's
+// The gradient `g` through a part to x, by the rules of its ops: elu's selects and expm1, softplus's
 // maximum, log1p, exp, neg and abs, hardSigmoid's add, maximum, minimum and div (a tie of maximum's
 // or minimum's two halves g, as their rule halves it).
 const eluGradient = (shader, alpha, g) => [
     "let c = v > 0.0;",
-    `select(0.0, ${g}, c) + (select(${g}, 0.0, c) * ${literal(alpha)}) * (${shader.math("expm1F32", "v")} + 1.0)`
+    `select(0.0, ${g}, c) + select((select(${g}, 0.0, c) * ${literal(alpha)}) * (${shader.math("expm1F32", "select(v, 0.0, c)")} + 1.0), 0.0, c)`
 ];
 const softplusGradient = (shader, g) => [
     `let small = ${shader.math("expF32", "-abs(v)")};`,
@@ -76,14 +79,21 @@ export const ACTIVATIONS = {
     // GELU's tanh approximation: 0.5 x (1 + tanh(sqrt(2 / pi) (x + 0.044715 x^3))).
     "gelu": {
         "sum": true,
-        "value": (shader, x) => `(${x} * 0.5) * (${shader.tanh(`(${x} + ((${x} * ${x}) * ${x}) * ${literal(0.044715)}) * ${literal(Math.sqrt(2 / Math.PI))}`)} + 1.0)`,
+        "value": (shader, x) => {
+            const b = bounded(shader, x);
+            return `(${x} * 0.5) * (${shader.tanh(`(${x} + ((${b} * ${b}) * ${b}) * ${literal(0.044715)}) * ${literal(Math.sqrt(2 / Math.PI))}`)} + 1.0)`;
+        },
         "gradient": (shader, g) => [
-            "let square = v * v;",
-            `let t = ${shader.tanh(`(v + (square * v) * ${literal(0.044715)}) * ${literal(Math.sqrt(2 / Math.PI))}`)};`,
+            `let low = ${shader.max("v", "-32.0", "f32")};`,
+            `let b = ${shader.min("low", "32.0", "f32")};`,
+            "let square = b * b;",
+            `let t = ${shader.tanh(`(v + (square * b) * ${literal(0.044715)}) * ${literal(Math.sqrt(2 / Math.PI))}`)};`,
             `let inner = ((${g} * (v * 0.5)) * ((1.0 - t) * (1.0 + t))) * ${literal(Math.sqrt(2 / Math.PI))};`,
             `let cube = inner * ${literal(0.044715)};`,
-            "let twice = cube * v;",
-            `(${g} * (t + 1.0)) * 0.5 + inner + cube * square + twice * v + twice * v`
+            "let twice = cube * b;",
+            "let within = cube * square + twice * b + twice * b;",
+            "let high = select(select(within * 0.5, 0.0, low > 32.0), within, 32.0 > low);",
+            `(${g} * (t + 1.0)) * 0.5 + inner + select(select(high * 0.5, 0.0, -32.0 > v), high, v > -32.0)`
         ]
     },
     // The exact GELU: 0.5 x (1 + erf(x / sqrt(2))).

@@ -3,12 +3,11 @@
 
 import { requireOptions } from "../../core/options.js";
 import { Random } from "../../core/random.js";
-import { sampleToken, samplingOptions } from "./sampling.js";
+import { isTokens, sampleToken, samplingOptions } from "./sampling.js";
 
 // The prompts of generate(): an array of tokens, or an array of such arrays of one length.
 // Returns { sequences, single }.
 function promptsOf(prompt) {
-    const isTokens = (tokens) => (Array.isArray(tokens) || ArrayBuffer.isView(tokens)) && tokens.length > 0 && Array.prototype.every.call(tokens, Number.isInteger);
     if (isTokens(prompt)) {
         return { "sequences": [Array.from(prompt)], "single": true };
     }

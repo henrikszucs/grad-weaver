@@ -172,9 +172,9 @@ test("kernel dtype declarations: what the \"js\" kernels store, calculate and su
     assert.equal(kernelTakes(f32, "int5", storing), null);
     assert.equal(kernelTakes(f32, "float16", host), null);
     assert.equal(kernelTakes(f32, "int5", host), null);
-    // It sees the node as float32: its result and the inputs of the same dtype.
+    // It sees the node as float32: its result and the inputs of the same dtype; `stored` is its own.
     const node = { "op": "exp", "attrs": {}, "inputs": [{ "shape": [3], "dtype": "bfloat16" }, { "shape": [3], "dtype": "int32" }], "output": { "shape": [3], "dtype": "bfloat16" } };
-    assert.deepEqual(kernelNode(f32, node, host), { ...node, "inputs": [{ "shape": [3], "dtype": "float32" }, { "shape": [3], "dtype": "int32" }], "output": { "shape": [3], "dtype": "float32" } });
+    assert.deepEqual(kernelNode(f32, node, host), { ...node, "inputs": [{ "shape": [3], "dtype": "float32" }, { "shape": [3], "dtype": "int32" }], "output": { "shape": [3], "dtype": "float32" }, "stored": "bfloat16" });
     assert.equal(selectKernel(node, "test-cast", host), f32);
     assert.throws(() => selectKernel(node, "test-cast", gpu), /no kernel for op "exp" with dtype bfloat16/);
     // A composite op's kernel is not: its reference rounds every value its decomposition stores.

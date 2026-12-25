@@ -11,7 +11,7 @@ import { Decoder, generateOn } from "./generation/index.js";
 import { importWeights } from "./import-model.js";
 import { diagnosticsOf } from "./notes.js";
 import { setObjectiveWeights } from "./objective-weights.js";
-import { predictInputs } from "./predict-inputs.js";
+import { predictInputs, predictOutputs } from "./predict-inputs.js";
 import { CallQueue } from "./queue.js";
 import { Runner } from "./runner.js";
 import { exportTo } from "./save.js";
@@ -96,7 +96,7 @@ export class Model {
             const step = this.#runner.stepFor("predict", weights);
             const inputs = predictInputs(this.#built, step, input);
             const outputs = await this.#runner.predict(step, inputs, await this.#runner.averagedFor(weights, "predict()"));
-            return Array.isArray(input) ? outputs : outputs[0];
+            return predictOutputs(input, outputs);
         }, { "beside": this.#runner.beside });
     }
 

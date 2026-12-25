@@ -11,6 +11,7 @@ import { Tensor, VALUES } from "../../../src/core/tensor/index.js";
 import { buildModel } from "../../../src/model/build/index.js";
 import { optimizerFromSettings } from "../../../src/optimizers/index.js";
 import { assertClose } from "../../helpers/helpers.js";
+import { chain, joined } from "../../helpers/layer-models.js";
 
 // The training and the inference pass of one step of a model of `layers` in a row, and its
 // variables after the step's assignments.
@@ -259,4 +260,59 @@ test("Ones and Constant give every element its value, also beyond one part of th
     }
     assert.deepEqual([...new gw.initializers.Constant({ "value": 2 }).initialize([2, 3])], [2, 2, 2, 2, 2, 2]);
     assert.equal(new gw.initializers.Ones().initialize([0]).length, 0);
+});
+
+test("a layer's addVariable() refuses an initializer that is none, and a trainable that is not true or false", async () => {
+    class Own extends gw.layers.Layer {
+        constructor({ variable, ...options }) {
+            super(options);
+            this.variable = variable;
+        }
+
+        build([shape]) {
+            this.weight = this.addVariable("w", shape, this.variable);
+        }
+
+        call([x], ops) {
+            return ops.add(x, ops.read(this.weight));
+        }
+    }
+    const made = (variable) => chain([3], new Own({ "name": "own", variable }));
+    await assert.rejects(made({ "initializer": "zeros" }), /Layer "own": "initializer" of "w" must be an initializer/);
+    await assert.rejects(made({ "trainable": "false" }), /Layer "own": "trainable" of "w" must be true or false/);
+    const model = await made({ "initializer": new gw.initializers.Ones(), "trainable": false });
+    assert.deepEqual(model.summary().layers.at(-1).weights.map((weight) => weight.trainable), [false]);
+    await model.dispose();
+});
+
+test("PositionEmbedding and PReLU shared with an input of another shape are refused, not broadcast", async () => {
+    const onBoth = (layer, steps) => joined([[4, 3], [steps, 3]], (a, b) => new gw.layers.Concatenate({ "axis": 1 }).connect(layer.connect(a), layer.share().connect(b)));
+    for (const layer of [new gw.layers.PositionEmbedding({ "name": "shared" }), new gw.layers.PReLU({ "name": "shared" })]) {
+        await assert.rejects(onBoth(layer, 1), /Layer "\w+": its "(positions|alpha)" were made for an input of \[4, 3\] besides the batch dimension, but it is used on one of \[1, 3\]/);
+    }
+    // PReLU's shared axes hold one slope for any size.
+    await (await onBoth(new gw.layers.PReLU({ "sharedAxes": [1] }), 7)).dispose();
+});
+
+test("an LSTM's bias initializer may give any array-like, a transposed convolution of no positions says so, and Input(null) is refused by name", async () => {
+    class Halves extends gw.initializers.Initializer {
+        initialize(shape) {
+            const length = shape.reduce((product, size) => product * size, 1);
+            return Object.assign({ length }, new Array(length).fill(0.5));
+        }
+    }
+    const model = await chain([2, 3], new gw.layers.LSTM({ "name": "lstm", "units": 2, "biasInitializer": new Halves() }));
+    const weights = await model.getWeights();
+    assert.deepEqual(Array.from(await weights["lstm/bias"].data()), [0.5, 0.5, 1, 1, 0.5, 0.5, 0.5, 0.5]);
+    Object.values(weights).forEach((tensor) => tensor.dispose());
+    await model.dispose();
+    await assert.rejects(chain([1, 1], new gw.layers.Conv1DTranspose({ "name": "up", "filters": 1, "kernelSize": 2, "padding": "same", "outputPadding": 0 })), /Layer "up": with kernelSize \[2\], strides \[1\], padding "same" and outputPadding \[0\], an input of \[1\] positions gives a result of \[0\]/);
+    assert.throws(() => new gw.layers.Input(null), /An Input layer needs a "shape"/);
+});
+
+test("Resize by a scale whose product is a whole number but for rounding gives that number", async () => {
+    // 10 × 0.7 is 7 but for the last bit (6.999999999999999).
+    const model = await chain([10, 1], new gw.layers.Resize({ "scale": 0.7 }));
+    assert.deepEqual(model.summary().layers.at(-1).outputShapes, [["batch", 7, 1]]);
+    await model.dispose();
 });

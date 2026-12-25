@@ -4,6 +4,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../../../src/index.js";
 import { castValues, getDType, hasDType, inferDType, listDTypes, promote } from "../../../src/core/dtype/index.js";
+import { BATCH } from "../../../src/core/graph/batch.js";
+import { createBuilder } from "../../../src/core/graph/builder.js";
+import { Graph } from "../../../src/core/graph/graph.js";
+import { deserializeGraph, serializeGraph } from "../../../src/core/graph/serialize.js";
 import { hashString, philox, Random } from "../../../src/core/random.js";
 import { VariableStore } from "../../../src/core/runtime/variables/index.js";
 import { Tensor } from "../../../src/core/tensor/index.js";
@@ -438,4 +442,37 @@ test("a saved graph's scopes hold no control characters", async () => {
         data.nodes[1].scope = scope;
         assert.throws(() => deserializeGraph(data), /Node 1 \("relu"\): the scope must not hold control characters/);
     }
+});
+
+test("a Tensor refuses options it does not have, and a disposed one rejects where it gives a Promise", async () => {
+    assert.throws(() => new gw.data.Tensor([1, 2], [2], "int8"), /The options of a Tensor must be an object/);
+    assert.throws(() => new gw.data.Tensor([1, 2], [2], { "dtyp": "int8" }), /The options of a Tensor: there is no option "dtyp". The options: dtype/);
+    assert.throws(() => new gw.data.Tensor([1, 2], [2], null), /The options of a Tensor must be an object/);
+    await assert.rejects(gw.data.Tensor.fromPixels({ "data": new Uint8ClampedArray(4), "width": 1, "height": 1 }, { "channel": 3 }), /The options of Tensor.fromPixels\(\): there is no option "channel"/);
+    const tensor = new gw.data.Tensor(new Float32Array(12), [2, 2, 3]);
+    tensor.dispose();
+    await assert.rejects(tensor.toPixels({ "data": new Uint8ClampedArray(16), "width": 2, "height": 2 }), /This tensor has been disposed/);
+    await assert.rejects(tensor.toBuffer({}), /This tensor has been disposed/);
+});
+
+test("a serialized graph keeps a number attribute of -0, and the codebook of an attribute of any name", () => {
+    const graph = new Graph();
+    const ops = createBuilder(graph);
+    ops.pad(ops.constant([1, 2], [2]), [1, 1], "constant", -0);
+    const loaded = deserializeGraph(JSON.parse(JSON.stringify(serializeGraph(graph))));
+    assert.ok(Object.is(loaded.nodes.at(-1).attrs.value, -0));
+    gw.ops.define({ "name": "edgeCasesTabled", "inputs": ["x"], "attrs": { "target": { "type": "dtype", "default": null } }, "args": ["target"], "shape": ([x]) => x, "dtype": ([x]) => x, "decompose": (builder, [x]) => builder.identity(x) });
+    const tabled = new Graph();
+    createBuilder(tabled).edgeCasesTabled(createBuilder(tabled).input("x", [2]), new gw.dtypes.Codebook({ "levels": [-2, 0, 2], "name": "edgeCasesLevels" }));
+    assert.deepEqual(serializeGraph(tabled).dtypes.map(({ name }) => name), ["edgeCasesLevels"]);
+});
+
+test("a decomposition that returns no value, and a -1 for a value of two batch dimensions, are refused in words", async () => {
+    gw.ops.define({ "name": "edgeCasesNoReturn", "inputs": ["x"], "shape": ([x]) => x, "dtype": ([x]) => x, "decompose": (builder, [x]) => { builder.add(x, 1); } });
+    const graph = new Graph();
+    const ops = createBuilder(graph);
+    const x = ops.input("x", [2]);
+    await assert.rejects(evaluate(graph, [ops.edgeCasesNoReturn(x)], { "feeds": { "x": [[1, 2], [2]] } }), /The decomposition of op "edgeCasesNoReturn" must return the value it made/);
+    const both = ops.add(ops.input("a", [BATCH, 1, 1]), ops.input("b", [1, BATCH, 4]));
+    assert.throws(() => ops.reshape(both, [-1, 4]), /Cannot reshape \[batch, batch, 4\] to \[-1, 4\]: the batch dimension must stay, as one dimension/);
 });

@@ -30,7 +30,9 @@ function create(node, device) {
         "run": (inputs, output, scratch) => {
             const [x, codes, scale, bias] = inputs;
             // A view of the scratch memory, made again each time: the memory may have grown.
-            const weight = { "data": new (dtype === "float64" ? Float64Array : Float32Array)(scratch.buffer, scratch.byteOffset, count), "shape": codes.shape };
+            // A weight of no elements asked for no memory, and got none.
+            const Values = dtype === "float64" ? Float64Array : Float32Array;
+            const weight = { "data": count === 0 ? new Values(0) : new Values(scratch.buffer, scratch.byteOffset, count), "shape": codes.shape };
             weightInto(codes, scale, weight.data, dtype, map);
             return product.run(bias === undefined ? [x, weight] : [x, weight, bias], output);
         }

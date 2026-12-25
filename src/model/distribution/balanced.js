@@ -25,6 +25,16 @@ import { SpeedShares } from "./speed-shares.js";
 // was lost: the runner runs it again.
 export const AGAIN = new Error("A resource was lost with the metrics it had counted.");
 
+/**
+ * Throws AGAIN where one of `replicas` (those that counted a pass's metrics, or undefined) is
+ * lost: its batches ran again elsewhere for the losses, but what it had counted went with it.
+ */
+export function requireCounted(replicas) {
+    if ([...replicas ?? []].some((replica) => replica.device.alive === false)) {
+        throw AGAIN;
+    }
+}
+
 // On the host: what a prediction can be given to any replica with.
 const onHost = (tensor) => !(tensor instanceof Tensor) || tensor.disposed || tensor[PLACE] === null;
 
@@ -135,9 +145,7 @@ export class Balanced extends Parallel {
     }
 
     async metrics(stores) {
-        if ([...this.#counted.get(stores) ?? []].some((replica) => replica.device.alive === false)) {
-            throw AGAIN;
-        }
+        requireCounted(this.#counted.get(stores));
         return super.metrics(stores);
     }
 

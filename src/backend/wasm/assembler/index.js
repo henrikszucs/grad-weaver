@@ -13,14 +13,20 @@ export function assemble(text) {
     return assembleModule(parse(text));
 }
 
-// Compiled modules by their text, so that each kernel compiles once per process.
+// Compiled modules by their text, so that each kernel compiles once per process: the oldest are
+// dropped beyond a limit, so that building many models does not keep every module (a device
+// keeps those it runs).
 const compiled = new Map();
+const COMPILED_LIMIT = 512;
 
 // The WebAssembly.Module of `text`, compiled on its first use.
 export function compileModule(text) {
     let module = compiled.get(text);
     if (module === undefined) {
         module = new WebAssembly.Module(assemble(text));
+        if (compiled.size >= COMPILED_LIMIT) {
+            compiled.delete(compiled.keys().next().value);
+        }
         compiled.set(text, module);
     }
     return module;

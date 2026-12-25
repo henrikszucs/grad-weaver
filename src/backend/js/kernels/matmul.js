@@ -7,7 +7,7 @@
 // than the threads have work for is split by runs of columns instead (cpu/products.js).
 
 import "../../../ops/definitions/index.js";
-import { productLayout, swapsMatrix } from "../../../ops/definitions/linalg.js";
+import { productLayout, sumsInFloat32, swapsMatrix } from "../../../ops/definitions/linalg.js";
 import { transposeAxes } from "../../../ops/definitions/shape.js";
 import { getReferenceKernel } from "../../../ops/reference/index.js";
 import { wrapsAt32Bits } from "../../../ops/reference/util.js";
@@ -104,10 +104,6 @@ function productJob(a, ais, aks, b, bks, bjs, result, { count = 1, rows, inner, 
     };
 }
 
-// True if a node's product sums in float32: its `accumulate` says so, and its dtype is a float
-// other than float64 (ops/definitions/linalg.js ACCUMULATE).
-const sumsSingle = (attrs, dtype) => attrs.accumulate === "float32" && dtype !== "float64";
-
 // The product of a and b ({ data, shape }) into `result`: in blocks (see productLayout() for a
 // batch of products), on the device's threads where it has several; a row at a time where the
 // dtype wraps at 32 bits.
@@ -129,7 +125,7 @@ function productKernel(op, name, run) {
         "cost": () => 0.25,
         "create": (node, device) => {
             const wrapped = wrapsAt32Bits(node.output.dtype);
-            const single = sumsSingle(node.attrs, node.output.dtype);
+            const single = sumsInFloat32(node.attrs, node.output.dtype);
             return { "run": (inputs, output) => run(inputs, node.attrs, output.data, wrapped, device, single) };
         }
     });
@@ -176,12 +172,12 @@ productKernel("matmulTransposed", "js.matmulTransposed.rows", ([a, b], { axesA, 
 export function denseInto(x, kernel, bias, output, attrs, device) {
     const layout = productLayout(x.shape, kernel.shape);
     const epilogue = epilogueFor(bias, output, attrs.activation);
-    return runProduct(device, productJob(x.data, layout.inner, 1, kernel.data, layout.columns, 1, output.data, layout, epilogue, sumsSingle(attrs, output.dtype)), output.data);
+    return runProduct(device, productJob(x.data, layout.inner, 1, kernel.data, layout.columns, 1, output.data, layout, epilogue, sumsInFloat32(attrs, output.dtype)), output.data);
 }
 compositeKernel("dense", "js.dense.rows", ([x, kernel, bias], output, attrs, round, device) => denseInto(x, kernel, bias, output, attrs, device));
 
 // matmul of floats into `output` (dequantized.js).
-export const matmulInto = (a, b, output, attrs, device) => multiply(a, b, output.data, false, device, sumsSingle(attrs, output.dtype));
+export const matmulInto = (a, b, output, attrs, device) => multiply(a, b, output.data, false, device, sumsInFloat32(attrs, output.dtype));
 
 // quantizedMatmul, a row at a time: the codes' products added up as int32, as js.matmul.rows adds
 // an int32 product (wrapping, in the same order); the sum converted to the result's dtype, times

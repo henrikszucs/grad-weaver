@@ -27,8 +27,16 @@ export function samplingOptions({ temperature = 1, topK = 0, topP = 1, seed = 0,
 }
 
 /**
+ * True if `tokens` is what a prompt or a decoder's feed takes as one sequence: an array or typed
+ * array of whole numbers, not empty.
+ */
+export const isTokens = (tokens) => (Array.isArray(tokens) || ArrayBuffer.isView(tokens)) && tokens.length > 0 && Array.prototype.every.call(tokens, Number.isInteger);
+
+/**
  * The token chosen from `values` (the scores of one sequence, from `start` on, `count` of them)
- * with `options` (samplingOptions()) and `random`, a Random.
+ * with `options` (samplingOptions()) and `random`, a Random. Where the best score is infinite (an
+ * overflowed logit, or every probability 0), the choice is among the tokens that have it; a score
+ * of NaN is an error, since no order of the tokens holds with it.
  */
 export function sampleToken(values, start, count, { temperature, topK, topP, scores }, random) {
     // Log-probabilities up to a constant, in float64.
@@ -36,6 +44,16 @@ export function sampleToken(values, start, count, { temperature, topK, topP, sco
     for (let token = 0; token < count; token++) {
         const value = values[start + token];
         logits[token] = scores === "probabilities" ? Math.log(value) : value;
+        if (Number.isNaN(logits[token])) {
+            throw new RangeError(`generate(): the model's score of token ${token} is NaN${scores === "probabilities" ? " (a probability below 0, or NaN)" : ""}.`);
+        }
+    }
+    const highest = logits.reduce((most, logit) => Math.max(most, logit), -Infinity);
+    if (!Number.isFinite(highest)) {
+        // Differences from an infinite score are NaN: the tokens that have it are equally likely.
+        logits.forEach((logit, token) => {
+            logits[token] = logit === highest ? 0 : -Infinity;
+        });
     }
     if (temperature === 0) {
         let best = 0;

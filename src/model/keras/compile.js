@@ -34,7 +34,7 @@ const OPTIMIZERS = {
     "Lion": ["Lion", { "beta_1": "beta1", "beta_2": "beta2" }]
 };
 const SHARED = { "learning_rate": "learningRate", "clipnorm": "clipNorm", "clipvalue": "clipValue", "weight_decay": "weightDecay", "gradient_accumulation_steps": "accumulationSteps" };
-const UNUSED = { "name": true, "global_clipnorm": null, "use_ema": false, "ema_momentum": true, "ema_overwrite_frequency": true, "loss_scale_factor": null, "is_legacy_optimizer": true, "decay": 0 };
+const UNUSED = { "name": true, "global_clipnorm": null, "use_ema": false, "ema_momentum": true, "ema_overwrite_frequency": true, "loss_scale_factor": null, "is_legacy_optimizer": true, "decay": 0, "jit_compile": true };
 
 // One loss: { loss, needs } of a Keras name or { class_name, config }; null where we lack it.
 function lossOf(value, problems, output) {

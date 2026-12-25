@@ -26,4 +26,4 @@ export const DATA_TYPES = {
 export const INT64 = 7;
 
 /** The IR version a model of an opset is written with: what ONNX Runtime reads for it. */
-export const irVersionOf = (opset) => (opset <= 18 ? 8 : opset <= 20 ? 9 : opset <= 21 ? 10 : 11);
+export const irVersionOf = (opset) => (opset <= 18 ? 8 : opset <= 20 ? 9 : opset <= 22 ? 10 : 11);

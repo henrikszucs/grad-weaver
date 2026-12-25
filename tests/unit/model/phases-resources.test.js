@@ -44,7 +44,10 @@ test("on two resources, two phases that share nothing train as two models on tho
     const evaluated = await phased.evaluate(samples());
     assertSameValues(evaluated.losses, [(await first.model.evaluate(samples({ "phased": false }))).losses[0], (await second.model.evaluate(samples({ "phased": false }))).losses[0]], "evaluate()");
     assert.deepEqual(phased.distribution().resources.map(({ resource, share }) => [resource, share]), ids.map((id) => [id, 0.5]));
-    assert.ok(phased.plan(ids[1]).nodes.length > 0, "the plan of the first phase's gradient step");
+    // A fixed bug: the plan was the evaluation's, which has no loss to differentiate.
+    for (const id of ids) {
+        assert.ok(phased.plan(id).nodes.some((node) => node.layer.startsWith("loss:")), "the plan of the first phase's gradient step");
+    }
     await Promise.all([phased, first.model, second.model].map((model) => model.dispose()));
 });
 

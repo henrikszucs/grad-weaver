@@ -192,3 +192,19 @@ export function imageInputs(nodes, inputNames) {
     }
     return images;
 }
+
+/**
+ * `value` with `pads` (interleaved, [before, after] per axis from the axis `first` on: 1 for a
+ * channels-last image's spatial axes) of `fill` around it, which may be an infinity or NaN (the
+ * pad op takes finite values): blocks of it joined to each side.
+ */
+export function paddedBy(ops, value, pads, fill, first = 1) {
+    return pads.reduce((x, size, index) => {
+        if (size === 0) {
+            return x;
+        }
+        const axis = Math.floor(index / 2) + first;
+        const block = ops.broadcastTo(ops.constant(fill, [], x.dtype), x.shape.map((each, at) => (at === axis ? size : each)));
+        return ops.concat(index % 2 === 0 ? [block, x] : [x, block], axis);
+    }, value);
+}

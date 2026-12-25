@@ -25,5 +25,8 @@ export function scaledProblem(codes, values) {
     if (value.kind !== "float" || value.packed) {
         return `the values must be of a native float dtype (float16, float32 or float64), not ${value.name}`;
     }
+    if (value.bits === 16 && code.bits > 16) {
+        return `float16 values have codes of 16 bits at most (it holds no larger code), not ${code.name}`;
+    }
     return null;
 }

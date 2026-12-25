@@ -103,3 +103,17 @@ test("in parts, the sums of gradients of a batch that failed midway are set to z
     await trainInParts(run, built, batch(), [], { "parts": 2, "step": 2, "learningRate": 0.1, stale });
     assert.deepEqual(calls, ["gradients", "gradients", "update"]);
 });
+
+// A fixed bug: with every layer placed by "distribution.layers", sections that do not fit were
+// not refused: create() resolved, and the first step ran out of memory.
+test("sections placed by hand that do not fit on their resources are refused by create()", async () => {
+    const resources = [await gw.backend.addResource({ "backend": "js", "memory": "64KB" }), await gw.backend.addResource({ "backend": "js", "memory": "64KB" })];
+    const input = new L.Input({ "shape": [100] });
+    const hidden = new L.Dense({ "units": 1000, "name": "hidden" }).connect(input);
+    await assert.rejects(gw.model.create({
+        "inputs": [input], "outputs": [new L.Dense({ "units": 1, "name": "out" }).connect(hidden)],
+        "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam(), resources,
+        "distribution": { "mode": "sections", "batch": 4, "layers": { "hidden": resources[0], "out": resources[1] } }
+    }), /does not fit on its resources in the sections that "distribution.layers" gives: the section on "[^"]+" needs/);
+    await Promise.all(resources.map((id) => gw.backend.removeResource(id)));
+});

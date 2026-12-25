@@ -31,18 +31,42 @@ export function requiredId(ids, token, role, what) {
 }
 
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// A pattern for a text in either case of each letter (a token found in a lowercased text).
+const inEitherCase = (text) => Array.from(text, (letter) => {
+    const [lower, upper] = [letter.toLowerCase(), letter.toUpperCase()];
+    return lower !== upper && lower.length === letter.length && upper.length === letter.length ? `[${lower}${upper}]` : escaped(letter);
+}).join("");
+const WORD_CHARACTER = "[\\p{L}\\p{N}_]";
 
 /**
- * A function that cuts a text at the special tokens (`ids`: a Map from each one's text to its
- * id): it returns the pieces in order, a string for text between and a number for a token found.
- * Where one token starts another, the longer is taken.
+ * A function that cuts a text at the special tokens (`added`: [{ content, id }], each with the
+ * flags a tokenizer.json gives an added token, false where left out): it returns the pieces in
+ * order, a string for text between and a number for a token found. Where one token starts
+ * another, the longer is taken.
+ * - lstrip, rstrip: the whitespace before, or after, the token belongs to it (RoBERTa's "<mask>").
+ * - singleWord:     found only where no letter, digit or "_" stands next to it.
+ * - folds:          found in either case of its letters: a token that is matched in the text as
+ *                   the normalizer lowercases it (CLIP's "<|startoftext|>").
  */
-export function specialSplitter(ids) {
-    if (ids.size === 0) {
+export function specialSplitter(added) {
+    const tokens = [...added].sort((a, b) => b.content.length - a.content.length);
+    if (tokens.length === 0) {
         return (text) => [text];
     }
-    const pattern = new RegExp(`(${[...ids.keys()].sort((a, b) => b.length - a.length).map(escaped).join("|")})`, "u");
-    return (text) => text.split(pattern).map((piece, index) => (index % 2 === 1 ? ids.get(piece) : piece));
+    const pattern = new RegExp(tokens.map(({ content, lstrip, rstrip, singleWord, folds }) => {
+        const found = `(${folds ? inEitherCase(content) : escaped(content)})`;
+        return `${lstrip ? "\\s*" : ""}${singleWord ? `(?<!${WORD_CHARACTER})${found}(?!${WORD_CHARACTER})` : found}${rstrip ? "\\s*" : ""}`;
+    }).join("|"), "gu");
+    return (text) => {
+        const pieces = [];
+        let from = 0;
+        for (const match of text.matchAll(pattern)) {
+            pieces.push(text.slice(from, match.index), tokens[match.findIndex((group, index) => index > 0 && group !== undefined) - 1].id);
+            from = match.index + match[0].length;
+        }
+        pieces.push(text.slice(from));
+        return pieces;
+    };
 }
 
 /** The options of encode(), checked, with their defaults. */

@@ -9,7 +9,7 @@
 // format before PyTorch 1.6 (pickles, then the storages one after another) is read by legacy.js.
 
 import { formats } from "../../formats/load.js";
-import { isBlob } from "../file/part-reader.js";
+import { isBlob } from "../../formats/part-reader.js";
 import { readDType } from "../safetensors/dtypes.js";
 import { openLegacy } from "./legacy.js";
 import { recordsOf } from "./records.js";

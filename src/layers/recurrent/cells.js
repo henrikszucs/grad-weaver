@@ -50,7 +50,8 @@ class UnitForgetBias extends Initializer {
         const units = width / 4;
         const input = this.initializer.initialize([units], random);
         const others = this.initializer.initialize([2 * units], random);
-        return Float64Array.from([...input, ...new Array(units).fill(1), ...others]);
+        // The initializer's values by position: it may give any array-like.
+        return Float64Array.from([...Array.from(input), ...new Array(units).fill(1), ...Array.from(others)]);
     }
 }
 

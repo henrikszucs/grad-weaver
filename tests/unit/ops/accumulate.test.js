@@ -81,3 +81,19 @@ test("the reference sums in float32 where accumulate says so: each product and e
     assert.deepEqual(results[5], [1, 2]);
     assert.deepEqual(results[6], [1, 2]);
 });
+
+test("integers of every width sum exactly under accumulate float32: only floats below float64 are rounded", () => {
+    // 32767 * 32767 = 1073676289, whose low 16 bits are 1; summed in float32 it rounds to a
+    // multiple of 64, and the result would be 0. 300 products of 255 * 255 are 19507500, 44 in uint8.
+    const { graph, ops } = newGraph();
+    const a = ops.input("a", [1, 1], "int16");
+    const bytes = ops.input("bytes", [1, 300], "uint8");
+    const fetches = [
+        ops.matmul(a, a, "float32"),
+        ops.matmul(bytes, ops.transpose(bytes), "float32"),
+        ops.conv2d(ops.reshape(a, [1, 1, 1, 1]), ops.reshape(a, [1, 1, 1, 1]), [1, 1], "valid", [1, 1], 1, null, "float32")
+    ];
+    const feeds = { "a": new Tensor([32767], [1, 1], { "dtype": "int16" }), "bytes": new Tensor(new Array(300).fill(255), [1, 300], { "dtype": "uint8" }) };
+    const results = run(graph, { feeds, fetches }).map((tensor) => Array.from(tensor[VALUES]));
+    assert.deepEqual(results, [[1], [44], [1]]);
+});

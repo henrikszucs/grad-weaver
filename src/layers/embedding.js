@@ -5,7 +5,7 @@ import { getDType } from "../core/dtype/index.js";
 import { formatShape } from "../core/graph/shape.js";
 import { RandomUniform } from "../initializers/index.js";
 import { Layer, requireInitializer, requireRegularizer } from "./layer.js";
-import { requireCount } from "./options.js";
+import { requireBuiltShape, requireCount } from "./options.js";
 
 /**
  * Turns integer indices into trained vectors: index i gives row i of a table of `inputDim` rows
@@ -81,6 +81,7 @@ export class PositionEmbedding extends Layer {
         if (getDType(x.dtype).kind !== "float") {
             throw new TypeError(`Layer "${this.name}" adds to float values, but its input is ${x.dtype}.`);
         }
+        requireBuiltShape(this, "positions", this.positions.shape, x.shape);
         return ops.add(x, ops.read(this.positions));
     }
 

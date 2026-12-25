@@ -164,7 +164,10 @@ export class RemoteReplica {
         }, inputs.map((input) => named[input]));
         step?.dispose();
         Object.values(planned?.feeds ?? {}).forEach((tensor) => tensor.dispose());
-        const { header, tensors } = await answer;
+        const { header, tensors } = await answer.catch((error) => {
+            planned?.forget();
+            throw error;
+        });
         if (isObject(header.plan)) {
             this.#plans[name] = header.plan;
         }

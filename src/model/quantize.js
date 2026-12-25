@@ -13,6 +13,41 @@ import { moveDescription } from "./build/saved.js";
 
 export const QUANTIZED_DTYPES = ["int8", "int4"];
 
+// Where a matrix or kernel enters a product: op -> the positions of its inputs that are one.
+const MATRIX_INPUTS = {
+    "matmul": [0, 1], "matmulTransposed": [0, 1], "dense": [1], "gather": [0], "lstm": [1], "gru": [1],
+    "conv2d": [1], "conv2dBias": [1], "conv2dTranspose": [1], "conv3d": [1], "conv3dTranspose": [1]
+};
+// Ops that hand a weight on as it is, in another shape or order.
+const PASSED_ON = new Set(["reshape", "transpose"]);
+
+/**
+ * True if a variable of a saved graph is a matrix or a kernel: every read of it goes, as it is
+ * or reshaped or transposed, into products, convolutions and lookups alone. A weight of two
+ * dimensions that is added or multiplied element by element (a GRU's bias of two rows, a
+ * normalization over several axes, PReLU's slopes) is none: its last axis is no channel that one
+ * scale could serve.
+ */
+function isMatrix(data, name) {
+    const users = new Map();
+    data.nodes.forEach((node, index) => node.inputs.forEach(([source], position) => users.set(source, [...(users.get(source) ?? []), [index, position]])));
+    const pending = data.nodes.flatMap((node, index) => (node.op === "read" && node.attrs.variable === name ? [index] : []));
+    let products = 0;
+    for (const source of pending) {
+        for (const [index, position] of users.get(source) ?? []) {
+            const { op } = data.nodes[index];
+            if (PASSED_ON.has(op) && position === 0) {
+                pending.push(index);
+            } else if (Object.hasOwn(MATRIX_INPUTS, op) && MATRIX_INPUTS[op].includes(position)) {
+                products++;
+            } else {
+                return false;
+            }
+        }
+    }
+    return products > 0;
+}
+
 // The names of the two variables that replace a weight.
 export function quantizedNames(name) {
     return { "codes": `${name}/codes`, "scale": `${name}/scale` };
@@ -22,9 +57,10 @@ export function quantizedNames(name) {
  * The weights of a saved graph (see saveParts() in model/build/saved.js) that a file holds as
  * codes and scales: name -> the dtype of their codes.
  * - quantize: null, or the dtype that quantizing gives the weights it replaces: trainable
- *   variables of a native float dtype without masters, with two dimensions or more, which
- *   nothing in the graph assigns, and whose replacements' names are free. Biases, normalization
- *   parameters, narrow weights and scaled weights (codes already) stay as they are.
+ *   variables of a native float dtype without masters, with two dimensions or more, which only
+ *   products, convolutions and lookups read (isMatrix()), which nothing in the graph assigns,
+ *   and whose replacements' names are free. Biases, normalization parameters, narrow weights
+ *   and scaled weights (codes already) stay as they are.
  * - checkpoint: false for a model file, which holds the scaled weights so too, in their own
  *   dtype. Throws for one that cannot be held so: one the graph assigns, or whose replacements'
  *   names are taken. A checkpoint holds them by their masters.
@@ -43,7 +79,7 @@ export function quantizedWeights(data, quantize, checkpoint) {
             }
             weights.set(name, dtype);
         } else if (quantize !== null && trainable && shape.length >= 2 && dtype === masterDType && getDType(dtype).kind === "float"
-            && !getDType(dtype).packed && !assigned.has(name) && clash === undefined) {
+            && !getDType(dtype).packed && !assigned.has(name) && clash === undefined && isMatrix(data, name)) {
             weights.set(name, quantize);
         }
     }

@@ -8,7 +8,7 @@ import { inDType, leakyRelu, onFloats } from "../activations/shared.js";
 import { normalizeAxis } from "../core/graph/shape.js";
 import { Zeros } from "../initializers/index.js";
 import { Layer, requireInitializer, requireRegularizer } from "./layer.js";
-import { requireInteger, requireNotNegative, requireStepsApart } from "./options.js";
+import { requireBuiltShape, requireInteger, requireNotNegative, requireStepsApart } from "./options.js";
 
 /** Applies an activation: a registered name, such as "tanh", or a function (x, ops) => value. */
 export class Activation extends Layer {
@@ -137,6 +137,7 @@ export class PReLU extends Layer {
     }
 
     call([x], ops) {
+        requireBuiltShape(this, "alpha", this.alpha.shape, x.shape);
         return onFloats((input) => {
             const slopes = inDType(ops, ops.read(this.alpha), input.dtype);
             return ops.add(ops.relu(input), ops.mul(ops.neg(slopes), ops.relu(ops.neg(input))));

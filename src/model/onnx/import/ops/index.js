@@ -18,6 +18,8 @@ const knownOnly = (what) => (ctx) => {
 };
 
 export const ONNX_OPS = {
+    // Without a prototype: an op type of a file ("toString") is no entry.
+    "__proto__": null,
     ...ELEMENTWISE,
     ...SHAPE,
     ...LINALG,

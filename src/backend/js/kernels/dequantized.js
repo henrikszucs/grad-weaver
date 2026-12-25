@@ -41,7 +41,8 @@ for (const op of ["dequantizedMatmul", "dequantizedDense"]) {
                 // The weight's memory, which the plan gives: shared with the device's threads.
                 "scratch": count * Values.BYTES_PER_ELEMENT,
                 "run": ([x, codes, scale, bias], output, scratch) => {
-                    const weight = { "data": new Values(scratch.buffer, scratch.byteOffset, count), "shape": codes.shape, dtype };
+                    // A weight of no elements asked for no memory, and got none.
+                    const weight = { "data": count === 0 ? new Values(0) : new Values(scratch.buffer, scratch.byteOffset, count), "shape": codes.shape, dtype };
                     weightInto(codes, scale, weight.data, dtype, map);
                     return op === "dequantizedDense" ? denseInto(x, weight, bias, output, node.attrs, device) : matmulInto(x, weight, output, node.attrs, device);
                 }

@@ -50,7 +50,9 @@ class Watch {
 
     // Takes an epoch's { losses, metrics }: { best, stalled }.
     take(results) {
-        const value = this.#sign * this.#valueOf(results);
+        // NaN and either infinity are never better (MonitorOptions.mode): as +Infinity, the worst.
+        const given = this.#valueOf(results);
+        const value = Number.isFinite(given) ? this.#sign * given : Infinity;
         const best = value < this.#best;
         if (best) {
             this.#best = value;

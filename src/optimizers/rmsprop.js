@@ -50,7 +50,9 @@ export class RMSprop extends Optimizer {
                 const a = slot("a");
                 const average = runningAverage(ops, ops.read(a), gradient, rho);
                 ops.assign(a, average);
-                spread = ops.sub(averageOfSquares, ops.mul(average, average));
+                // At least 0: for a gradient that stays the same the two are equal, and their
+                // difference as rounded may be below 0, whose root is NaN (Keras has no such guard).
+                spread = ops.maximum(ops.sub(averageOfSquares, ops.mul(average, average)), 0);
             }
             const step = ops.div(ops.mul(gradient, scalar(learningRate)), ops.sqrt(ops.add(spread, epsilon)));
             if (momentum === 0) {

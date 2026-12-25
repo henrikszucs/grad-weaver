@@ -58,7 +58,8 @@ export const CONV = {
     ...entries,
     "BatchNormalization": {
         "make": (options) => new layers.BatchNormalization(options),
-        "spec": { ...AFFINE, "axis": number("axis"), "momentum": number("momentum"), "moving_mean_initializer": "ignore", "moving_variance_initializer": "ignore", "synchronized": { "default": false }, "renorm": { "default": false }, "renorm_clipping": { "default": null }, "renorm_momentum": "ignore" },
+        // tf.keras 2 writes the axis as a list of one.
+        "spec": { ...AFFINE, "axis": ["axis", (value) => (Array.isArray(value) && value.length === 1 ? value[0] : typeof value === "number" ? value : undefined)], "momentum": number("momentum"), "moving_mean_initializer": "ignore", "moving_variance_initializer": "ignore", "synchronized": { "default": false }, "renorm": { "default": false }, "renorm_clipping": { "default": null }, "renorm_momentum": "ignore" },
         "weights": (config) => [...affineWeights(config), "movingMean", "movingVariance"]
     },
     "LayerNormalization": {

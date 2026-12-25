@@ -2,7 +2,7 @@
 // ratio (PSNR) of images and other signals, and the mean absolute error. Both calculate in
 // floats: in an integer dtype (an output of uint8 pixels) a difference would wrap.
 
-import { inFloats } from "../losses/loss.js";
+import { inWideFloats } from "../losses/loss.js";
 import { requirePositive } from "../optimizers/numbers.js";
 import { Metric, valuesIn } from "./metric.js";
 
@@ -58,8 +58,9 @@ export class MeanAbsoluteError extends Metric {
     }
 
     update(yTrue, yPred, ops) {
-        // In the output's dtype if it is a float, so that a GPU sums the batch; float32 otherwise.
-        const errors = ops.reduceSum(ops.abs(ops.sub(inFloats(yPred, ops), inFloats(yTrue, ops))));
+        // In the output's dtype if it is a float of 32 bits or more, so that a GPU sums the batch;
+        // float32 otherwise: a batch's sum passes what a 16-bit float holds.
+        const errors = ops.reduceSum(ops.abs(ops.sub(inWideFloats(yPred, ops), inWideFloats(yTrue, ops))));
         ops.assign(this.total, ops.add(ops.read(this.total), ops.cast(errors, "float64")));
         ops.assign(this.count, ops.add(ops.read(this.count), valuesIn(ops, yPred)));
     }

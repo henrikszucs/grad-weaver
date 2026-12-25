@@ -17,12 +17,15 @@
 // where the op gives the same dtype with it (a product of a float16 input and float32 weights reads
 // the 16-bit values), and cast back to the dtype it had, after the rounding, where the op would
 // calculate in another dtype or does not take it (the layer chose its dtypes when it was built:
-// normalize takes one for all). Positions in the model description follow the nodes.
+// normalize takes one for all). A plan replaces an earlier one for the layers it names: the
+// earlier one's casts (earlier.js) are left out, and a product of such a layer calculates in the
+// dtype its operands now have. Positions in the model description follow the nodes.
 
 import { getDType, isScaledWeight } from "../core/dtype/index.js";
 import { Graph } from "../core/graph/graph.js";
 import { deserializeGraph, serializeGraph } from "../core/graph/serialize.js";
 import { getOp } from "../ops/registry.js";
+import { earlierCasts } from "./earlier.js";
 import { masterFor } from "./plan.js";
 import { moveDescription } from "../model/build/saved.js";
 import { ancestorsOf, rootsOf, tensorsOf } from "./tensors.js";
@@ -136,6 +139,10 @@ export function applyPlan(saved, plan) {
     const nodes = new Map();
     const own = new Map();
     const outside = new Map();
+    const earlier = earlierCasts(original, plan, {
+        "products": PRODUCTS, "halves": HALVES, planned,
+        "rounds": (node) => node.inputs[0].node.op === "read" && graph.getVariable(node.inputs[0].node.attrs.variable).dtype === node.outputs[0].dtype
+    });
     const valueFor = (value, scope) => (value.node.scope !== scope ? outside.get(value) : undefined) ?? own.get(value);
     for (const node of original.nodes) {
         const { scope } = node;
@@ -147,20 +154,36 @@ export function applyPlan(saved, plan) {
             own.set(node.outputs[0], dtype === masterDType ? read : round(read, weight, scope));
             continue;
         }
+        if (earlier.operands.has(node)) {
+            own.set(node.outputs[0], valueFor(node.inputs[0], scope));
+            continue;
+        }
+        if (earlier.outputs.has(node)) {
+            const [[, dtype]] = planned.get(node.id);
+            const inner = own.get(node.inputs[0]);
+            const made = inner.dtype === dtype ? inner : cast(inner, dtype, scope);
+            own.set(node.outputs[0], made);
+            outside.set(node.outputs[0], made);
+            continue;
+        }
         let inputs = node.inputs.map((input) => valueFor(input, scope));
+        const renamed = plan.activations.has(scope) && !masterOnly.has(node.id);
         const half = PRODUCTS.has(node.op) && !masterOnly.has(node.id) ? halves.get(scope) : undefined;
         const operands = PRODUCTS.get(node.op);
         if (half !== undefined && operands.every((position) => getDType(inputs[position].dtype).kind === "float")) {
             inputs = inputs.map((input, position) => (input.dtype === half || !operands.includes(position) ? input : cast(input, half, scope)));
         } else if (inputs.some((input, index) => input.dtype !== node.inputs[index].dtype)) {
             const given = outputDTypes(node, inputs.map((input) => input.dtype), graph);
-            if (given === null || given.some((dtype, index) => dtype !== node.outputs[index].dtype)) {
+            // A product of a layer the plan names calculates in what its operands are now.
+            const free = renamed && PRODUCTS.has(node.op) && given !== null;
+            if (!free && (given === null || given.some((dtype, index) => dtype !== node.outputs[index].dtype))) {
                 inputs = inputs.map((input, index) => (input.dtype === node.inputs[index].dtype ? input : cast(input, node.inputs[index].dtype, scope)));
             }
         }
         const values = inputs[0]?.dtype;
         const sequenceHalf = SEQUENCES.has(node.op) && !masterOnly.has(node.id) && !(HALVES.has(values) && values !== halves.get(scope)) ? halves.get(scope) : undefined;
-        const attrs = sequenceHalf === undefined ? node.attrs : { ...node.attrs, "productDType": sequenceHalf };
+        // A sequence of a layer the plan names calculates in the plan's dtype, or in its values'.
+        const attrs = sequenceHalf !== undefined || (SEQUENCES.has(node.op) && renamed) ? { ...node.attrs, "productDType": sequenceHalf ?? null } : node.attrs;
         const outputs = add(node.op, inputs, attrs, node.version, scope);
         // An assignment has no outputs: it is the node added last.
         nodes.set(node, graph.nodes.at(-1));

@@ -50,3 +50,16 @@ export function predictInputs(built, name, input) {
         return tensor;
     });
 }
+
+/**
+ * What predict() resolves to for the `input` it was given: every output for an array, the first
+ * for one tensor. The other outputs of a model with several are freed here: the caller, who
+ * never gets them, could not.
+ */
+export function predictOutputs(input, outputs) {
+    if (Array.isArray(input)) {
+        return outputs;
+    }
+    outputs.slice(1).forEach((output) => output.dispose());
+    return outputs[0];
+}

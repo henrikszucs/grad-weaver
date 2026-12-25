@@ -42,6 +42,11 @@ export function inPlaceAssigns(program, order, sides, deviceAssigns, rootOf, kep
         if (read >= 0 && (late || copied.has(read) || kept.has(read))) {
             continue;
         }
+        // A reduction of a group's work reads many elements for each it writes: not in place
+        // where it reads the variable itself.
+        if ((unit.reduction || unit.statistics) && unit.inputs.includes(read)) {
+            continue;
+        }
         result.push({ variable, index, unit, read });
     }
     return result;

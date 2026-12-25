@@ -18,7 +18,8 @@ function vocabularyOf(vocabulary) {
     if (typeof vocabulary !== "string" && !Array.isArray(vocabulary)) {
         return vocabulary;
     }
-    const lines = typeof vocabulary === "string" ? vocabulary.split("\n").map((line) => line.replace(/\r$/, "")) : vocabulary;
+    // A copy: the caller's own array keeps its last line.
+    const lines = typeof vocabulary === "string" ? vocabulary.split("\n").map((line) => line.replace(/\r$/, "")) : [...vocabulary];
     if (lines.at(-1) === "") {
         lines.pop();
     }
@@ -87,7 +88,7 @@ export class WordPiece {
             }
         }
         this.#tokens.forEach((token, id) => this.#ids.set(token, id));
-        this.#split = specialSplitter(this.#special);
+        this.#split = specialSplitter(settings.added);
         const idOf = (token, role) => (token === null || token === undefined ? null : requiredId(this.#ids, token, role, NAME));
         this.#unknown = idOf(settings.unknown, "the unknown token");
         this.#start = idOf(settings.start, "the start token");

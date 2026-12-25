@@ -149,6 +149,8 @@ export class Connection {
             }
             return message;
         });
+        // Handled here too: the channel awaits it only after the sends before it.
+        bytes.catch(() => {});
         this.#sent = this.#channel[TRANSMIT](bytes, entry && (() => {
             entry.left = performance.now();
         }));

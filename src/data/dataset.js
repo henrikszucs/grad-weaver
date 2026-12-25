@@ -26,6 +26,13 @@ function positiveInteger(value, name) {
     return value;
 }
 
+function trueOrFalse(value, name) {
+    if (typeof value !== "boolean") {
+        throw new TypeError(`Dataset option "${name}" must be true or false.`);
+    }
+    return value;
+}
+
 export class Dataset {
     #loader;
     #options;
@@ -70,8 +77,8 @@ export class Dataset {
             seed,
             cacheMemory,
             "batch": positiveInteger(batch, "batch"),
-            "shuffle": Boolean(shuffle),
-            "dropRemainder": Boolean(dropRemainder),
+            "shuffle": trueOrFalse(shuffle, "shuffle"),
+            "dropRemainder": trueOrFalse(dropRemainder, "dropRemainder"),
             "concurrency": positiveInteger(concurrency, "concurrency"),
             remoteLoader
         });

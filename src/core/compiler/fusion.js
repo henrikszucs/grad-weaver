@@ -113,18 +113,30 @@ export function fuse(program, canFuse, { keyOf = () => null, limitOf = () => Inf
     // joining rule guarantees that such an order exists.
     const units = [];
     const placed = new Set();
-    const place = (group) => {
-        if (placed.has(group)) {
-            return;
-        }
-        placed.add(group);
-        group.sources.forEach(place);
-        if (group.fusable) {
-            // Merged groups hold their members group after group: in the program's order here.
-            const members = group.members.sort((a, b) => position.get(a) - position.get(b));
-            units.push(...splitGroup(members, escaping, limitOf(group.key)));
-        } else {
-            units.push(group.members[0]);
+    const done = new Set();
+    // A group after its sources, depth first, on a stack of its own: a chain of groups may be
+    // longer than the call stack.
+    const place = (first) => {
+        const pending = [first];
+        while (pending.length > 0) {
+            const group = pending.at(-1);
+            if (!placed.has(group)) {
+                placed.add(group);
+                pending.push(...[...group.sources].filter((source) => !placed.has(source)).reverse());
+                continue;
+            }
+            pending.pop();
+            if (done.has(group)) {
+                continue;
+            }
+            done.add(group);
+            if (group.fusable) {
+                // Merged groups hold their members group after group: in the program's order here.
+                const members = group.members.sort((a, b) => position.get(a) - position.get(b));
+                units.push(...splitGroup(members, escaping, limitOf(group.key)));
+            } else {
+                units.push(group.members[0]);
+            }
         }
     };
     groups.list().forEach(place);

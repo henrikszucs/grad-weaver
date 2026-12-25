@@ -13,8 +13,11 @@
 import { getOp } from "../../../ops/registry.js";
 import { sameShape } from "../../graph/shape.js";
 
-// The shape an op's rule gives for inputs of `shapes`, or null where it does not take them.
-function shapeOrNull(op, shapes, attrs) {
+/**
+ * The shape an op's rule gives for inputs of `shapes`, or null where it does not take them (the
+ * scale of quantize must broadcast to x, which a smaller x may not let it).
+ */
+export function shapeOrNull(op, shapes, attrs) {
     try {
         return getOp(op).shape(shapes, attrs);
     } catch {

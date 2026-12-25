@@ -194,3 +194,49 @@ test("a link is measured although the handshake waited for the other instance to
     await gw.backend.removeResource(remote);
     await gw.backend.removeResource(offered);
 });
+
+// A fixed bug: the trainer noted a batch's samples as kept on the other instance before the run
+// was answered; a loader that failed there once left them noted, and every later run named
+// samples that were never kept.
+test("a remote loader that fails once does not leave its samples noted as kept: the next fit() trains", async () => {
+    const load = async ({ index }) => ({ "x": new gw.data.Tensor(Float32Array.from({ "length": 50 }, (_, at) => Math.sin(index * 0.3 + at)), [50]), "y": new gw.data.Tensor([Math.cos(index)], [1]) });
+    let failures = 1;
+    const { ends } = linkedChannels(gw, { "bandwidth": Infinity, "latency": 0 });
+    const local = await gw.backend.addResource({ "backend": "js" });
+    gw.backend.offerResources(ends[1], { "resources": [local], "loaders": { "waves": async (definition) => {
+        if (definition.index === 3 && failures-- > 0) {
+            throw new Error("file not there yet");
+        }
+        return load(definition);
+    } } });
+    const remote = await gw.backend.addResource({ "backend": "remote", "options": { "channel": ends[0], "resource": local } });
+    const input = new gw.layers.Input({ "shape": [50] });
+    const model = await gw.model.create({ "inputs": [input], "outputs": [new gw.layers.Dense({ "units": 1 }).connect(input)], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam(), "resources": [remote] });
+    const dataset = new gw.data.Dataset(load, { "batch": 8, "remoteLoader": "waves", "cacheMemory": { "remote": "1MB" } });
+    dataset.add(...Array.from({ "length": 32 }, (_, index) => ({ index })));
+    await assert.rejects(model.fit(dataset, { "epochs": 1 }), /file not there yet/);
+    assert.equal((await model.fit(dataset, { "epochs": 1 })).length, 1);
+    await model.dispose();
+    await gw.backend.removeResource(remote);
+    await gw.backend.removeResource(local);
+});
+
+// A fixed bug [security]: the rows of a run were assembled into an array of numbers times the
+// width of a fed tensor, which may have no rows at all, before any row was looked for: a message
+// of a few hundred bytes made the offering instance allocate what the sender chose.
+test("an offering instance looks for a run's rows before it makes room for them", async () => {
+    const { KeptRows } = await import("../../../src/model/remote/rows.js");
+    const rows = new KeptRows(1024, new Map());
+    const wide = new gw.data.Tensor(new Float32Array(0), [0, 2 ** 24]);
+    const named = { "numbers": [0, 1, 2, 3], "inputs": ["x"], "sent": [false, false, false, false], "keep": [false, false, false, false], "counts": { "x": 1, "y": 0 } };
+    await assert.rejects(Promise.resolve().then(() => rows.assemble(named, { "x": wide })), /named sample 0, which is not kept here/);
+    await assert.rejects(Promise.resolve().then(() => rows.assemble({ ...named, "numbers": [0, 0, 0, 0] }, { "x": wide })), /name a sample more than once/);
+    wide.dispose();
+});
+
+test("a Channel and a dtype class refuse options they do not have", () => {
+    assert.throws(() => new gw.backend.Channel({ "send": () => {}, "onclose": () => {} }), /The options of a Channel: there is no option "onclose"/);
+    assert.throws(() => new gw.dtypes.Integer({ "bits": 8, "sign": false }), /The options of an Integer dtype: there is no option "sign"/);
+    assert.throws(() => new gw.dtypes.Float({ "exponentBits": 4, "mantissaBits": 3, "inf": true }), /The options of a Float dtype: there is no option "inf"/);
+    assert.throws(() => new gw.dtypes.Codebook({ "levels": [0, 1], "bit": 1 }), /The options of a Codebook dtype: there is no option "bit"/);
+});

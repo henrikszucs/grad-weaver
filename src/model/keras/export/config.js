@@ -18,6 +18,8 @@ const ACTIVATIONS = {
     "hardSilu": "hard_silu", "mish": "mish", "exp": "exponential"
 };
 // The layers that take their inputs as one list.
+// Keras layers whose padding or cropping is of one axis.
+const ONE_AXIS = new Set(["ZeroPadding1D", "Cropping1D"]);
 const LISTS = new Set(["Add", "Subtract", "Multiply", "Average", "Maximum", "Minimum", "Concatenate", "Dot", "Attention", "AdditiveAttention"]);
 
 const fail = (what) => new TypeError(`Exporting to Keras: ${what}.`);
@@ -62,7 +64,8 @@ export function layerConfig(layer, className) {
         }
         const value = kerasValue(layer[rule[0]], rule[0], layer.name);
         if (value !== undefined && value !== null) {
-            config[key] = value;
+            // Keras's layers of one axis take the axis's pair alone, not a pair per axis.
+            config[key] = ONE_AXIS.has(className) && Array.isArray(value) && Array.isArray(value[0]) ? value[0] : value;
             written.add(rule[0]);
         }
     }

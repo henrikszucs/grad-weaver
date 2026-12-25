@@ -28,6 +28,9 @@ export class CosineDecay extends LearningRateSchedule {
         this.alpha = requireRate("alpha", alpha);
         this.warmupTarget = warmupTarget === undefined ? undefined : requireRate("warmupTarget", warmupTarget);
         this.warmupSteps = requireRate("warmupSteps", warmupSteps);
+        if (this.warmupSteps > 0 && warmupTarget === undefined) {
+            throw new TypeError("CosineDecay: \"warmupSteps\" needs a \"warmupTarget\", the rate the warmup rises to.");
+        }
     }
 
     rateAt(step) {

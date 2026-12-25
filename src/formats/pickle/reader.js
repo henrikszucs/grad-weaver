@@ -19,12 +19,15 @@ export const MARK_LIMIT = 10_000;
 const utf8 = new TextDecoder("utf-8", { "fatal": false });
 const latin1 = (bytes) => Array.from(bytes, (byte) => String.fromCharCode(byte)).join("");
 
-// A little-endian two's complement integer of `bytes`: a number, or a BigInt beyond 2^53.
+// A little-endian two's complement integer of `bytes`: a number, or a BigInt beyond 2^53. Read
+// through its hexadecimal digits, which takes time linear in the bytes (shifting a BigInt byte by
+// byte takes their square).
 function longOf(bytes) {
-    let value = 0n;
+    let digits = "";
     for (let index = bytes.length - 1; index >= 0; index--) {
-        value = (value << 8n) | BigInt(bytes[index]);
+        digits += bytes[index].toString(16).padStart(2, "0");
     }
+    let value = BigInt(`0x${digits || "0"}`);
     if (bytes.length > 0 && bytes[bytes.length - 1] >= 0x80) {
         value -= 1n << BigInt(8 * bytes.length);
     }
