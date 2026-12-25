@@ -8,7 +8,7 @@ import { requireOptions } from "../core/options.js";
 import { withPrecision } from "../precision/uniform.js";
 import { checkCompile, keptCompile, resourcesOf } from "./compile.js";
 import { chooseDistribution } from "./distribution/auto.js";
-import { checkDistribution, dividedWhereAccumulating, isParallel } from "./distribution/options.js";
+import { checkDistribution, dividedWhereNeeded, isParallel } from "./distribution/options.js";
 import { readImported } from "./import-model.js";
 import { Model, READY } from "./model.js";
 
@@ -49,7 +49,7 @@ export async function create(options) {
     let resources = await resourcesOf(options.resources, "model.create()");
     // Of a model with phases, every optimizer accumulates alike (build/phases.js).
     const optimizer = Array.isArray(options.phases) ? options.phases[0]?.optimizer : options.optimizer;
-    let distribution = dividedWhereAccumulating(checkDistribution(options.distribution, resources), optimizer?.accumulationSteps ?? 1);
+    let distribution = dividedWhereNeeded(checkDistribution(options.distribution, resources), { "accumulation": optimizer?.accumulationSteps ?? 1 });
     let built = null;
     if (distribution?.mode === "auto") {
         // Built once to be estimated (auto.js), and again where the mode chosen splits the training step.
@@ -65,14 +65,16 @@ export async function create(options) {
             built = null;
         }
     }
-    const parallel = isParallel(resources, distribution);
-    built ??= buildModel(options, { parallel, "accumulate": compile.accumulate });
+    built ??= buildModel(options, { "parallel": isParallel(resources, distribution), "accumulate": compile.accumulate });
     let model;
+    let planned = built;
     try {
-        model = new Model(withPrecision(built, compile.precision, { parallel }), resources, keptCompile(compile), distribution);
+        let divided;
+        [planned, divided] = withPlan(built, compile.precision, resources, distribution);
+        model = new Model(planned, resources, keptCompile(compile), divided);
     } catch (error) {
-        // The layers are free again for another attempt.
-        built.release();
+        // The layers are free again for another attempt (of the model as built again, where it was).
+        planned.release();
         throw error;
     }
     return ready(model);
@@ -83,8 +85,21 @@ export async function create(options) {
  * once it can run (for gw.precision.apply()).
  */
 export function modelFrom(built, resources, compile, distribution = null) {
-    const parallel = isParallel(resources, distribution);
-    return ready(new Model(withPrecision(built, compile.precision, { parallel }), resources, keptCompile(compile), distribution));
+    const [planned, divided] = withPlan(built, compile.precision, resources, distribution);
+    return ready(new Model(planned, resources, keptCompile(compile), divided));
+}
+
+// [built, distribution] of a Model: `built` with its precision plan, and its distribution on
+// `resources`. Replicas in rounds by default divide every batch where the optimizer scales its
+// losses, which rounds cannot (options.js), and the model is built again so.
+function withPlan(built, precision, resources, distribution) {
+    const precise = withPrecision(built, precision, { "parallel": isParallel(resources, distribution) });
+    const divided = dividedWhereNeeded(distribution, { "lossScaled": precise.lossScaled });
+    if (divided === distribution) {
+        return [precise, distribution];
+    }
+    const parallel = isParallel(resources, divided);
+    return [withPrecision(rebuiltAs(built, parallel), precision, { parallel }), divided];
 }
 
 // The model once it can run; a model whose steps another instance cannot compile is disposed.
@@ -98,11 +113,11 @@ async function ready(model) {
     return model;
 }
 
-// An imported model built again, its training step split (`parallel`) or not, with what reading
-// the file gave it.
+// A model built again, its training step split (`parallel`) or not, with what reading a file or
+// gw.precision gave it.
 function rebuiltAs(built, parallel) {
-    const read = { "incoming": built.incoming, "training": built.training, "notes": built.notes };
-    return Object.assign(built.rebuild(parallel), read);
+    const read = ["incoming", "training", "notes", "initial"].filter((key) => built[key] !== undefined);
+    return Object.assign(built.rebuild(parallel), Object.fromEntries(read.map((key) => [key, built[key]])));
 }
 
 /**
@@ -145,7 +160,7 @@ export async function importModel(source, options = {}) {
     } else {
         // Rounds by default, but for an optimizer that accumulates gradients, which the file may
         // have given: every batch divided, as the split training step does (options.js).
-        const divided = dividedWhereAccumulating(distribution, built.accumulation);
+        const divided = dividedWhereNeeded(distribution, { "accumulation": built.accumulation });
         if (divided !== distribution) {
             distribution = divided;
             const parallel = isParallel(resources, distribution);

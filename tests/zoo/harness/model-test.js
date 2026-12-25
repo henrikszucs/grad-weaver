@@ -12,7 +12,7 @@ import gw from "../../../src/index.js";
 import { requireOnStrict } from "../../helpers/strict.js";
 import { requireAgreement, summaryOf, withKnown } from "./agreement.js";
 import { precisionsOf, precisionsOn, zooBackends } from "./backends.js";
-import { compareWithPyTorch, pytorchChanges } from "./compare.js";
+import { compareWithPyTorch, pytorchChanges, skippedRows } from "./compare.js";
 import { FINE_TUNING, onnxRows } from "./onnx.js";
 import { PYTORCH, runPyTorch } from "./pytorch.js";
 import { runOn } from "./runs.js";
@@ -28,10 +28,13 @@ import { runOn } from "./runs.js";
  * recorded in the zoo's plan, [{ backend (all where not given), precision, what, factor, reason }]
  * (withKnown() of agreement.js), whose rows are reported each time; and `float64` false for a
  * model of integer inputs (token ids), which compile.precision "float64" does not make calculate
- * in float64 (the plan's open question 7): it is compared in float32 and bfloat16; `conv1d`, the
- * Dense layers whose modules are GPT-2's Conv1D (true: all), as importWeights() takes it.
+ * in float64 (the plan's open question 7): it is compared in float32 and bfloat16; `float16`, true
+ * for a model compared in float16 too, on the GPUs, where it trains with loss scaling beside
+ * PyTorch's autocast and GradScaler, the steps each skipped counted (skippedRows() of compare.js);
+ * `conv1d`, the Dense layers whose modules are GPT-2's Conv1D (true: all), as importWeights()
+ * takes it.
  */
-export async function modelTest(title, { needs, spec, data, make, loss, onnx = false, known = [], float64 = true, conv1d = false }) {
+export async function modelTest(title, { needs, spec, data, make, loss, onnx = false, known = [], float64 = true, float16 = false, conv1d = false }) {
     const missing = [];
     for (const name of needs) {
         if (!(await isDownloaded(name))) {
@@ -63,7 +66,7 @@ export async function modelTest(title, { needs, spec, data, make, loss, onnx = f
             }
         }
         const backends = await zooBackends();
-        const precisions = precisionsOf(backends).filter((each) => float64 || each !== "float64");
+        const precisions = precisionsOf(backends, { float16 }).filter((each) => float64 || each !== "float64");
         const pytorch = runPyTorch({ ...spec, ...named, precisions, "onnx": onnx && FINE_TUNING }, arrays);
         const changes = await pytorchChanges(pytorch);
         // A language model's scores along a text are along the reference's (python/zoo.py).
@@ -72,10 +75,10 @@ export async function modelTest(title, { needs, spec, data, make, loss, onnx = f
             await context.test(`on "${backend}"`, { "skip": absent }, async (each) => {
                 const resource = await gw.backend.addResource({ backend, options });
                 try {
-                    for (const precision of precisionsOn(backend).filter((each) => float64 || each !== "float64")) {
+                    for (const precision of precisionsOn(backend, { float16 }).filter((each) => float64 || each !== "float64")) {
                         const ours = await runOn(resource, { make, "initial": pytorch.initial, "data": batches, "spec": ourSpec, precision, conv1d });
                         const cases = known.filter((entry) => entry.precision === precision && (entry.backend ?? backend) === backend);
-                        const rows = withKnown(compareWithPyTorch(ours, pytorch, changes, precision, { conv1d }), cases);
+                        const rows = withKnown([...compareWithPyTorch(ours, pytorch, changes, precision, { conv1d }), ...skippedRows(ours, pytorch, precision)], cases);
                         summaryOf(rows).forEach((line) => each.diagnostic(`${precision}: ${line}`));
                         rows.filter((row) => row.known).forEach((row) => each.diagnostic(`${precision}, known (${row.known}): ${row.what}: ${row.ours.toExponential(2)}, PyTorch's ${row.pytorch.toExponential(2)}`));
                         requireAgreement(rows, `${label} in ${precision} on "${backend}"`);

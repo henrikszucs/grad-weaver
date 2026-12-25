@@ -19,6 +19,7 @@ import { requireOptions } from "../../core/options.js";
 import { sourceReference } from "../../layers/layer.js";
 import { Optimizer } from "../../optimizers/index.js";
 import { accumulate, applyAccumulated, batchWeight } from "./accumulate.js";
+import { scaledObjective } from "./loss-scale.js";
 import { optimizerUpdate, withScope } from "./scope.js";
 import { splitTraining } from "./split.js";
 
@@ -166,7 +167,7 @@ export function emitPhases(graph, ops, parts, optimizers, { sumOf, learningRateI
     // Inputs of the model, not of a layer; an objective's weight in the dtype of its mean.
     const weights = withScope(graph, null, () => parts.losses.map((_, position) => ops.input(objectiveWeightInput(position), [], "float64")));
     // Every phase's objective and gradients first, then the updates, whose reads are not the passes'.
-    const prepared = parts.phases.map((phase) => {
+    const prepared = parts.phases.map((phase, index) => {
         let objective = null;
         for (const position of phase.losses) {
             const mean = ops.reduceMean(parts.losses[position].training);
@@ -178,6 +179,13 @@ export function emitPhases(graph, ops, parts, optimizers, { sumOf, learningRateI
             objective = ops.add(objective, extra);
         }
         const trains = new Set(phase.variables);
+        // Times the loss scale where the phase's optimizer scales it (loss-scale.js), its own.
+        graph.variableName = stateName(phase.name);
+        try {
+            objective = withScope(graph, "optimizer", () => scaledObjective(graph, ops, optimizers[index], objective));
+        } finally {
+            graph.variableName = null;
+        }
         const byVariable = variableGradients(graph, ops, objective, (name) => trains.has(name));
         if (byVariable.size === 0) {
             throw new Error(`Phase "${phase.name}" trains nothing: none of its objectives depends on a trainable variable that its "trains" names.`);

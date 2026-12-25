@@ -112,6 +112,10 @@ export class Graph {
     // Renames the variables declared while it is set, (name) => the name declared: for the
     // optimizers of a model's phases, which each keep a state of their own (model/build/phases.js).
     variableName = null;
+    // A bool scalar of the graph while it is set: ops.assign() then assigns the value where it is
+    // true and the variable's own where it is false (the update of a step that loss scaling skips,
+    // model/build/loss-scale.js).
+    assignGuard = null;
 
     addVariable(given, shape, options) {
         if (typeof given !== "string" || given === "") {

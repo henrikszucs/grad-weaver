@@ -79,7 +79,34 @@ export namespace optimizers {
          * is checked against torch 2.14.1. Lion has no form "pytorch". Default: "keras".
          */
         form?: "keras" | "pytorch";
+        /**
+         * Loss scaling, as PyTorch's GradScaler does it, so that float16 gradients too small for
+         * float16 do not become 0: the loss is multiplied by a scale before the backward pass,
+         * and the update divides the gradients by it, in float32, before clipping. A step whose
+         * gradients then hold a value that is not finite is skipped: it changes no weight, no
+         * optimizer state and no count of updates, but batch normalizations' averages and the
+         * metrics update, as in any step, and so does the count of steps that schedules go by.
+         * The losses reported are the model's own, not scaled.
+         * - "auto": "dynamic" where the training pass calculates anything in float16 (a
+         *   precision plan of float16, float16 layers or weights), none elsewhere, whose update
+         *   is then what it was without the option;
+         * - "dynamic": GradScaler's: 65,536 to start, halved at a skipped step, doubled after
+         *   2,000 steps without one;
+         * - a number: a fixed scale, which still skips a step that is not finite;
+         * - false: none;
+         * - `{ initial, growthFactor, backoffFactor, growthInterval }`: a dynamic scale with these
+         *   settings, those not given GradScaler's (65,536, 2, 0.5, 2,000).
+         *
+         * The scale is a float32 variable of the optimizer, "optimizer/lossScale" (with its count
+         * of steps, "optimizer/lossScaleSteps"), which a checkpoint keeps; each phase's optimizer
+         * has its own. A model trained in rounds ("syncEvery") cannot scale yet: replicas in
+         * rounds by default divide every batch instead. Default: "auto".
+         */
+        lossScale?: LossScale;
     }
+
+    /** The settings of loss scaling (`OptimizerOptions.lossScale`). */
+    export type LossScale = "auto" | "dynamic" | false | number | { initial?: number; growthFactor?: number; backoffFactor?: number; growthInterval?: number };
 
     /** One trained variable and the gradient of the loss with respect to it. */
     export interface Update {
@@ -122,6 +149,8 @@ export namespace optimizers {
         readonly form: "keras" | "pytorch";
         /** The setting of the weights' running averages, or null. */
         readonly ema: { readonly decay: number } | null;
+        /** The setting of loss scaling. */
+        readonly lossScale: LossScale;
         /** The learning rate for an update (0 for the first one). */
         learningRateAt(step: number): number;
         /**

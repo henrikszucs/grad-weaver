@@ -14,6 +14,7 @@
 
 import { neededNodes } from "../../core/runtime/step.js";
 import { accumulate, applyAccumulated, BATCH_WEIGHT, restartSums } from "./accumulate.js";
+import { allFinite, guarded, scalingOf } from "./loss-scale.js";
 import { assignsOf, optimizerUpdate, withScope } from "./scope.js";
 
 // The graph inputs of the update step: a trained variable's averaged gradient, and the averaged
@@ -44,10 +45,12 @@ export function replicatedVariables(steps, metricNames) {
  * of fetching them, the update runs the optimizer on their mean and sets them to zero, and the step
  * "reset" sets them to zero after a batch that failed: the gradients never leave their sections.
  * Returns { gradients, update, reset, apply, divisors, divisorInputs, losses, trained, assigned,
- * inParts }: the steps (`reset` null but in parts, `divisors` null without weights); the names of
- * the divisors' inputs; how many loss sums come first in the gradient step's fetches; and the
+ * scales, inParts }: the steps (`reset` null but in parts, `divisors` null without weights); the
+ * names of the divisors' inputs; how many loss sums come first in the gradient step's fetches; the
  * trained variables and the assigned ones, in the order of the fetches after those ({ variable,
- * input }; in parts, the gradients are not fetched).
+ * input }; in parts, the gradients are not fetched); and the loss scale where the optimizer scales
+ * its losses ([{ variable }], loss-scale.js), which the optimizer's update changes and every
+ * gradient step reads, as it does the trained variables.
  */
 export function splitTraining(graph, ops, { parts, optimizer, losses, divisors, byVariable, learningRateInput, accumulated = null, gradientDType = null, inParts = false }) {
     const trained = [...byVariable.keys()].map((name) => ({ "variable": name, "input": `${GRADIENT}${name}` }));
@@ -82,6 +85,7 @@ export function splitTraining(graph, ops, { parts, optimizer, losses, divisors, 
         "losses": losses.length,
         trained,
         assigned,
+        "scales": scalingOf(graph) === null ? [] : [{ "variable": scalingOf(graph).scale.name }],
         residuals,
         inParts
     };
@@ -91,21 +95,33 @@ export function splitTraining(graph, ops, { parts, optimizer, losses, divisors, 
  * The gradients a replica sends (`gradients`: [variable name, gradient]), in `gradientDType` where
  * given (distribution { gradientDType }): each plus what rounding the ones before it left (a
  * residual, optimizer state of each replica's own) rounded to the dtype, the residual then what
- * this rounding leaves, so that rounding errors do not add up over the steps. { sent, residuals:
- * their variables' names, assigns }.
+ * this rounding leaves, so that rounding errors do not add up over the steps. Where the optimizer
+ * scales its losses (loss-scale.js), the gradients are scaled, float16 can overflow, and the
+ * residuals stay as they were unless all that the replica sends is finite: an infinity that skips
+ * the step does not stay in them. { sent, residuals: their variables' names, assigns }.
  */
 function smaller(graph, ops, gradients, gradientDType) {
     if (gradientDType === null) {
         return { "sent": gradients.map(([, gradient]) => gradient), "residuals": [], "assigns": [] };
     }
     const residuals = [];
-    const made = withScope(graph, "optimizer", () => assignsOf(graph, () => gradients.map(([name, gradient]) => {
-        const residual = graph.addVariable(`optimizer/${name}/residual`, gradient.shape, { "dtype": gradient.dtype, "trainable": false });
-        residuals.push(residual.name);
-        const corrected = ops.add(gradient, ops.read(residual));
-        const rounded = ops.cast(corrected, gradientDType);
-        ops.assign(residual, ops.sub(corrected, ops.cast(rounded, gradient.dtype)));
-        return rounded;
-    })));
+    const scaled = scalingOf(graph) !== null;
+    const made = withScope(graph, "optimizer", () => assignsOf(graph, () => {
+        const parts = gradients.map(([name, gradient]) => {
+            const residual = graph.addVariable(`optimizer/${name}/residual`, gradient.shape, { "dtype": gradient.dtype, "trainable": false });
+            residuals.push(residual.name);
+            const corrected = ops.add(gradient, ops.read(residual));
+            const rounded = ops.cast(corrected, gradientDType);
+            const left = () => ops.assign(residual, ops.sub(corrected, ops.cast(rounded, gradient.dtype)));
+            if (!scaled) {
+                left();
+            }
+            return { rounded, left };
+        });
+        if (scaled) {
+            guarded(graph, allFinite(ops, parts.map(({ rounded }) => rounded)), () => parts.forEach(({ left }) => left()));
+        }
+        return parts.map(({ rounded }) => rounded);
+    }));
     return { "sent": made.result, residuals, "assigns": made.assigns };
 }

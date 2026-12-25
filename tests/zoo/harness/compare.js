@@ -69,3 +69,19 @@ export function compareWithPyTorch(ours, pytorch, changes, precision, { conv1d =
     rows.push(...lossesAgainst("the run's loss", ours.losses, reference.losses, yardsticks.map(({ losses }) => losses), rows[1].pytorch));
     return rows;
 }
+
+/**
+ * In float16, the steps that loss scaling skipped in the training step and in the run (runOn()'s
+ * `skipped`), against those that GradScaler skipped in PyTorch's float16 runs: a count that one of
+ * them has passes. In any other precision, none.
+ */
+export function skippedRows(ours, pytorch, precision) {
+    if (precision !== "float16") {
+        return [];
+    }
+    const yardsticks = pytorch.results.runs.filter(({ name }) => name.startsWith("float16-"));
+    return [["step", "the training step"], ["run", "the run"]].map(([part, what]) => {
+        const theirs = yardsticks.map(({ skipped }) => skipped[part]);
+        return { "what": `the steps that loss scaling skipped, in ${what}`, "ours": ours.skipped[part], "pytorch": Math.max(...theirs), "noise": false, "passes": theirs.includes(ours.skipped[part]) };
+    });
+}

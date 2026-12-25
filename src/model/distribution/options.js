@@ -53,8 +53,8 @@ export function checkDistribution(given, resources) {
     }
     if (mode === "replicas") {
         // Rounds by default (rounds.js), but where an option of a divided batch is given: shares,
-        // or the dtype its gradients travel in (and an optimizer that accumulates gradients:
-        // dividedWhereAccumulating()).
+        // or the dtype its gradients travel in (and an optimizer that accumulates gradients or
+        // scales its losses: dividedWhereNeeded()).
         const divided = options.shares !== undefined || (options.gradientDType ?? null) !== null;
         const { onLost = "continue", syncEvery = divided ? 1 : "auto", gradientDType = null } = options;
         const byDefault = options.syncEvery === undefined && !divided;
@@ -87,12 +87,14 @@ export function checkDistribution(given, resources) {
 const ROUNDS_BY_DEFAULT = Symbol("rounds by default");
 
 /**
- * The checked option for a model whose optimizer adds up the gradients of `accumulation` batches:
- * rounds cannot (each replica would accumulate alone), so replicas in rounds by default divide
- * every batch instead; anything else as it is.
+ * The checked option for a model whose optimizer adds up the gradients of `accumulation` batches,
+ * or scales its losses (`lossScaled`, model/build/loss-scale.js): rounds cannot (each replica
+ * would accumulate alone; a scale per replica is open question 5 of
+ * docs/plans/2026-12-25-porting-pytorch-models.md), so replicas in rounds by default divide every
+ * batch instead; anything else as it is.
  */
-export function dividedWhereAccumulating(distribution, accumulation) {
-    if (!distribution?.[ROUNDS_BY_DEFAULT] || accumulation <= 1) {
+export function dividedWhereNeeded(distribution, { accumulation = 1, lossScaled = false }) {
+    if (!distribution?.[ROUNDS_BY_DEFAULT] || (accumulation <= 1 && !lossScaled)) {
         return distribution;
     }
     const divided = { ...distribution, "syncEvery": 1 };

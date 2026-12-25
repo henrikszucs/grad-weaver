@@ -256,7 +256,9 @@ test("a checkpoint of each optimizer resumes training exactly where it stopped, 
         for (const variable of variables) {
             assert.deepEqual(saved.filter((name) => name.startsWith(`optimizer/${variable}/`)).sort(), slots.map((slot) => `optimizer/${variable}/${slot}`).sort(), header.optimizer.type);
         }
-        assert.deepEqual(saved.filter((name) => !variables.some((variable) => name.startsWith(`optimizer/${variable}/`))).sort(), [...shared].sort(), header.optimizer.type);
+        // The model calculates in float16, so loss scaling ("auto") keeps its scale and its count too.
+        const scaling = ["optimizer/lossScale", "optimizer/lossScaleSteps"];
+        assert.deepEqual(saved.filter((name) => !variables.some((variable) => name.startsWith(`optimizer/${variable}/`))).sort(), [...shared, ...scaling].sort(), header.optimizer.type);
         // Loading creates the optimizer the file describes, with its state.
         const resumed = await gw.model.import(checkpoint);
         assert.deepEqual(await resumed.fit(dataset, { "epochs": 2 }), history.slice(2), header.optimizer.type);

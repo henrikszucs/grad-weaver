@@ -4,13 +4,16 @@
 // output layer tied to its embedding); and `mixedTrainingAgrees()`, which trains one in float32,
 // bfloat16 and float16 (`compile.precision`) on the CPU and on a GPU and compares the two: the
 // losses within the rules of the precision, the products, convolutions and attention in its
-// dtype, and on the matrix units where the device has them. Free of Node.
+// dtype, and on the matrix units where the device has them; in float16, with loss scaling, whose
+// scale ends where the CPU's does. Free of Node.
 
 import gw from "../../src/index.js";
 import { listKernels } from "../../src/backend/kernels.js";
 import { getResource } from "../../src/backend/registry.js";
 import { Random } from "../../src/core/random.js";
+import { openModelFile } from "../../src/model/file/reader.js";
 import { agree, check, gpuBackend } from "../cases/webgpu/checks.js";
+import { exportBytes } from "./models.js";
 
 export const PRECISIONS = ["float32", "bfloat16", "float16"];
 
@@ -136,15 +139,26 @@ const NETWORKS = {
     }
 };
 
+// The loss scale a model's optimizer ends with (model/build/loss-scale.js), or null without one.
+async function lossScaleOf(model) {
+    let scale = null;
+    await (await openModelFile(await exportBytes(model, { "optimizer": true }))).read((key, values) => {
+        if (key === "optimizer:optimizer/lossScale") {
+            [scale] = values;
+        }
+    });
+    return scale;
+}
+
 // A network trained on a resource in a precision: its evaluation before and after training, the
-// losses of each epoch, and its plan.
+// losses of each epoch, its plan and its loss scale.
 async function trained(network, samples, resource, precision, options) {
     const model = await network.model(resource, precision, options);
     try {
         const before = (await model.evaluate(network.dataset(samples))).losses[0];
         const losses = (await model.fit(network.dataset(samples), { "epochs": EPOCHS })).map((log) => log.losses.train[0]);
         const after = (await model.evaluate(network.dataset(samples))).losses[0];
-        return { before, losses, after, "plan": model.plan() };
+        return { before, losses, after, "plan": model.plan(), "scale": await lossScaleOf(model) };
     } finally {
         await model.dispose();
     }
@@ -195,6 +209,9 @@ export async function mixedTrainingAgrees(cpu, gpu, kind, options = {}) {
         agree(result.losses, reference.losses, "float64", LOSSES[precision], `${label}: the losses of each epoch`);
         agree([result.after], [reference.after], "float64", LOSSES[precision], `${label}: the evaluation after training`);
         checkProducts(result.plan, network.products(options), precision, gpu, label);
+        // Loss scaling ("auto") where the model calculates in float16, its steps skipped as the CPU's.
+        check((reference.scale !== null) === (precision === "float16"), `${label}: a loss scale only in float16: ${reference.scale}`);
+        check(result.scale === reference.scale, `${label}: the loss scale ${result.scale}, the CPU's ${reference.scale}`);
     }
     check(gw.memory().tensors === tensors, `${gw.memory().tensors - tensors} tensor(s) left behind`);
 }

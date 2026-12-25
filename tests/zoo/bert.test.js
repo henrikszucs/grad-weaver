@@ -3,7 +3,8 @@
 // initialization, seeded), beside transformers' own on SMS messages, spam or not, tokenized by
 // gw.data.tokenizers.WordPiece with BERT's vocabulary to 32 tokens: the predictions of 16
 // messages, one training step of SGD, and 30 steps of fine-tuning with AdamW, whose rate rises
-// for 5 steps and falls along half a cosine (CosineDecay), in float32 and bfloat16
+// for 5 steps and falls along half a cosine (CosineDecay), in float32, bfloat16 and float16, float16
+// with loss scaling beside PyTorch's autocast and GradScaler (the steps each skipped counted)
 // (harness/model-test.js; not float64, which a model of token ids does not calculate in). Dropout
 // at 0, since a step that draws cannot be compared.
 
@@ -57,5 +58,6 @@ await modelTest("BERT (transformers', Google's published BERT-Mini) predicts, ta
     "loss": () => new gw.losses.SparseSoftmaxCrossEntropy(),
     // Its inputs are token ids: compile.precision "float64" leaves it calculating in float32 (the
     // plan's open question 7). Without batch normalization, its float32 runs stay near float64.
-    "float64": false
+    "float64": false,
+    "float16": true
 });

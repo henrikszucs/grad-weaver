@@ -309,7 +309,8 @@ src/
         build/             the model's graph: index.js (buildModel), layers.js, forward.js (the passes through
                            the layers), losses-metrics.js, finish.js (objective, gradients, optimizer update),
                            split.js (the training step of several resources), accumulate.js (gradient
-                           accumulation), decoding.js (the decoding pass of generation), saved.js (saveParts,
+                           accumulation), loss-scale.js (loss scaling: the objective scaled, the update
+                           checked and skipped), decoding.js (the decoding pass of generation), saved.js (saveParts,
                            rebuildModel), description.js (a saved model's description: its passes, moving and
                            checking it), upgrade.js (nodes of older op versions upgraded), updates.js (a shared
                            layer's state updates, one assignment per variable), options.js,
@@ -379,7 +380,7 @@ src/
                            running averages), sgd.js,
                            rmsprop.js, adagrad.js, adadelta.js, adam.js (Adam, AMSGrad), adamw.js, adamax.js,
                            nadam.js, lion.js, numbers.js (checking numeric options, the losses' and
-                           metrics' too), settings.js (saving
+                           metrics' too), loss-scale.js (the option lossScale), settings.js (saving
                            built-in optimizers)
         schedules/         schedule.js (LearningRateSchedule), decay.js (ExponentialDecay, InverseTimeDecay),
                            piecewise.js (PiecewiseConstantDecay, PolynomialDecay), cosine.js (CosineDecay,

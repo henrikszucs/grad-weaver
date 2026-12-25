@@ -203,7 +203,7 @@ export class Parallel {
 
     // The update on the primary (the split step's, or a phase's with its `suffix`), with the shares'
     // gradients and assigned values averaged, then the others given what changed; `apply` ends a group's.
-    async #update({ trained, assigned, losses, residuals }, shares, results, { step, learningRate, apply, suffix, weight }) {
+    async #update({ trained, assigned, scales, losses, residuals }, shares, results, { step, learningRate, apply, suffix, weight }) {
         const changed = [...trained, ...assigned];
         const sizes = shares.map((share) => share.size);
         const alone = shares.length === 1 && residuals.length === 0 ? results[0] : null;
@@ -225,8 +225,8 @@ export class Parallel {
         const others = this.#replicas.slice(1);
         others.filter((replica) => !active.has(replica)).forEach((replica) => this.#stale.add(replica));
         const replicated = new Set(this.#built.replicated);
-        // Until a group's update, only what the layers assign changes.
-        const moved = accumulating && !apply ? assigned : changed;
+        // Until a group's update, only what the layers assign changes; the update changes the loss scale too.
+        const moved = accumulating && !apply ? assigned : [...changed, ...scales];
         await this.#broadcast(moved.map(({ variable }) => variable).filter((name) => replicated.has(name)), others.filter((replica) => active.has(replica)));
     }
 

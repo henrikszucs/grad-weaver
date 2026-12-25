@@ -9,6 +9,7 @@ import { getDType } from "../../core/dtype/index.js";
 import { accumulate, applyAccumulated, batchWeight } from "./accumulate.js";
 import { averagesOf } from "./average.js";
 import { predictedOf } from "./description.js";
+import { scaledObjective, scalesLosses } from "./loss-scale.js";
 import { emitPhases, requireOneAccumulation, variableGradients } from "./phases.js";
 import { optimizerUpdate, withScope } from "./scope.js";
 import { replicatedVariables, splitTraining } from "./split.js";
@@ -87,8 +88,9 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
             throw new TypeError("The losses must be float values.");
         }
 
-        // Gradients with respect to every read of a trainable variable.
-        const byVariable = variableGradients(graph, ops, objective);
+        // Gradients with respect to every read of a trainable variable, of the objective times the
+        // loss scale where the optimizer scales it (loss-scale.js).
+        const byVariable = variableGradients(graph, ops, withScope(graph, "optimizer", () => scaledObjective(graph, ops, optimizer, objective)));
         const accumulated = accumulation === 1 ? null : {
             "add": (names, values) => accumulate(graph, ops, names, values, batchWeight(graph, ops, losses, parallel)),
             "apply": (names) => applyAccumulated(graph, ops, optimizer, names, learningRateInput)
@@ -146,6 +148,8 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
         phases,
         // The weights' running averages, where an optimizer keeps them (average.js), or null.
         "averages": averagesOf(graph),
+        // Whether an optimizer scales its losses (loss-scale.js), which rounds cannot.
+        "lossScaled": scalesLosses(graph),
         "inputNames": parts.inputNames,
         "targetNames": parts.targetNames,
         "sampleWeight": parts.sampleWeight,

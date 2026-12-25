@@ -31,6 +31,9 @@ export function shareAmong(built, resources, compile, distribution) {
         if (built.accumulation > 1) {
             throw new TypeError("A model trained in rounds (distribution \"syncEvery\") cannot accumulate gradients: give its optimizer no \"accumulationSteps\".");
         }
+        if (built.lossScaled) {
+            throw new TypeError("A model trained in rounds (distribution \"syncEvery\") cannot scale its losses yet: give its optimizer \"lossScale\": false, or divide every batch (\"syncEvery\": 1).");
+        }
         const replicas = makeReplicas(built, resources, compile, { "alone": true });
         return { replicas, "sharing": new Rounds(built, replicas, distribution.syncEvery) };
     }

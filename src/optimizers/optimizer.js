@@ -9,6 +9,7 @@ import { inDType } from "../activations/shared.js";
 import { getDType } from "../core/dtype/index.js";
 import { requireClassOptions } from "../core/options.js";
 import { Constant } from "../initializers/index.js";
+import { checkLossScale, lossScaleSettings } from "./loss-scale.js";
 import { requireNumber, requirePositive } from "./numbers.js";
 import { LearningRateSchedule, scheduleSettings } from "./schedules/index.js";
 
@@ -28,7 +29,7 @@ export const runningAverageOfSquares = (ops, average, value, beta) => ops.add(op
 
 export class Optimizer {
     static className = "Optimizer";
-    static options = ["learningRate", "clipNorm", "clipValue", "weightDecay", "excludeFromWeightDecay", "accumulationSteps", "ema", "form"];
+    static options = ["learningRate", "clipNorm", "clipValue", "weightDecay", "excludeFromWeightDecay", "accumulationSteps", "ema", "form", "lossScale"];
     // The learning rate and the weight decay of an optimizer of this class when none is given
     // (SGD's learning rate is 0.01, AdamW's weight decay 0.004).
     static defaultLearningRate = 0.001;
@@ -61,6 +62,10 @@ export class Optimizer {
      *                 "pytorch", those of torch.optim's class: its weight decay added to the
      *                 gradient (but AdamW's), its defaults (pytorchDefaults) and the rule of each
      *                 class where it differs. Default "keras".
+     * - lossScale:    loss scaling for float16 gradients, as PyTorch's GradScaler (loss-scale.js):
+     *                 "auto" (dynamic where the training pass calculates in float16), "dynamic",
+     *                 a number (a fixed scale), false, or { initial, growthFactor, backoffFactor,
+     *                 growthInterval }. Default "auto".
      */
     constructor(options = {}) {
         requireClassOptions(options, new.target, "Optimizer options", "optimizers");
@@ -96,6 +101,7 @@ export class Optimizer {
         this.clipValue = clipValue;
         this.weightDecay = weightDecay;
         this.excludeFromWeightDecay = [...excludeFromWeightDecay];
+        this.lossScale = checkLossScale(options.lossScale === undefined ? "auto" : options.lossScale);
     }
 
     // The default of option `name` in this optimizer's form: torch.optim's in form "pytorch",
@@ -127,7 +133,8 @@ export class Optimizer {
             ...(clipValue === undefined ? {} : { clipValue }),
             ...(weightDecay === 0 && this.defaultOf("weightDecay", this.constructor.defaultWeightDecay) === 0 ? {} : { weightDecay }),
             ...(excludeFromWeightDecay.length === 0 ? {} : { "excludeFromWeightDecay": [...excludeFromWeightDecay] }),
-            ...(accumulationSteps === 1 ? {} : { accumulationSteps })
+            ...(accumulationSteps === 1 ? {} : { accumulationSteps }),
+            ...lossScaleSettings(this.lossScale)
         };
     }
 

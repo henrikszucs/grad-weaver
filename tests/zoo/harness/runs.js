@@ -2,10 +2,12 @@
 // starting weights: its predictions on a batch (and a language model's tokens written after a
 // prompt); one training step of SGD, its loss and each weight's change (in float64), of the
 // weights whose changes the PyTorch side writes (its spec's `changes`); and a short run's losses,
-// step by step, with the model's own optimizer. On the batches the PyTorch side takes, in the same
-// order.
+// step by step, with the model's own optimizer; in float16, the steps of each that loss scaling
+// skipped. On the batches the PyTorch side takes, in the same order.
 
 import gw from "../../../src/index.js";
+import { INTERNALS } from "../../../src/model/model.js";
+import { DYNAMIC } from "../../../src/optimizers/loss-scale.js";
 import { pytorchKeyOf } from "./layout.js";
 
 const DTYPES = new Map([[Float32Array, "float32"], [Float64Array, "float64"], [Int32Array, "int32"]]);
@@ -107,6 +109,18 @@ async function decodedAlong(model, text, prompt) {
     return values;
 }
 
+// How many steps loss scaling skipped in a model (model/build/loss-scale.js), or null where it does
+// not scale: each halves the scale, which no run of the zoo trains long enough to double. Read from
+// its variables between its calls, as gw.precision reads them.
+async function skippedIn(model) {
+    const { built, runner, queue } = model[INTERNALS]();
+    if (!built.graph.variables.has("optimizer/lossScale")) {
+        return null;
+    }
+    const [scale] = await queue.enqueue(() => runner.variables.hostData("optimizer/lossScale"));
+    return Math.round(Math.log2(DYNAMIC.initial / scale));
+}
+
 // The losses of `epochs` epochs of training `model` on `data`, batch by batch: of a model of
 // several losses their sum, as the PyTorch side adds them (each weighs 1).
 async function lossesOf(model, data, batch, epochs = 1) {
@@ -125,13 +139,14 @@ async function lossesOf(model, data, batch, epochs = 1) {
  * { x }, step: { x, y }, run: { x, y } } the arrays, and `spec` the PyTorch side's (its step's
  * learning rate, its run's batch, epochs (1 by default) and optimizer, the weights whose changes it writes, and a
  * language model's: the length of what it writes, and `text`, the reference's prompt and tokens
- * written). Gives { predictions, written, decoded, loss, changes, types, state, losses }:
+ * written). Gives { predictions, written, decoded, loss, changes, types, state, losses, skipped }:
  * `written` the tokens written after `data.generate.x`, a prompt [1, steps], taking the best
  * each time, and `decoded` the decoding pass's scores along `spec.generate.text` after the
  * prompt (only with that prompt); `changes` each chosen weight's { shape, values, before }, its
  * change in the step and its values before it; `types` each layer's type; `state` the weights
  * that are not trained (batch normalization's averages, which a model keeps in float32 in any
- * precision).
+ * precision); `skipped` { step, run }, the steps that loss scaling skipped in each (null where the
+ * model does not scale, as in any precision but float16).
  */
 export async function runOn(resource, { make, initial, data: given, spec, precision, conv1d = false }) {
     const options = { "resources": [resource], "compile": precision === "float32" ? undefined : { precision } };
@@ -161,6 +176,7 @@ export async function runOn(resource, { make, initial, data: given, spec, precis
             const was = before.get(name).values;
             return [name, { shape, "values": values.map((value, index) => value - was[index]), "before": was }];
         }));
+        result.skipped = { "step": await skippedIn(model) };
     } finally {
         await model.dispose();
     }
@@ -168,6 +184,7 @@ export async function runOn(resource, { make, initial, data: given, spec, precis
     try {
         await importAll(trained, initial, conv1d);
         result.losses = await lossesOf(trained, data.run, spec.run.batch, spec.run.epochs);
+        result.skipped.run = await skippedIn(trained);
     } finally {
         await trained.dispose();
     }

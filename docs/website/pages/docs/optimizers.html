@@ -52,6 +52,7 @@
             <tr><td><code>accumulationSteps</code></td><td>How many batches make one update (gradient accumulation): their gradients are added up, and the optimizer runs on their mean after the last of them. 8 batches of 32 then train as one of 256, with the memory of a batch of 32. The learning rate goes by updates. 1 by default. Not in a model in <a class="link" href="#/docs/backends/sections">sections</a> yet, nor in rounds; the optimizers of a model's <a class="link" href="#/docs/models/phases">phases</a> take the same number.</td></tr>
             <tr><td><code>ema</code></td><td><code>{ "decay": 0.999 }</code>: keep a running average of every trained weight (an exponential moving average). Training does not read it; <code>predict()</code>, <code>evaluate()</code>, <code>generate()</code> and <code>getWeights()</code> do with <code>{ "weights": "average" }</code>, on one resource or several, and <code>export()</code> writes it with <code>{ "average": true }</code>. Diffusion models and GANs are usually sampled with the averaged weights. Default: none.</td></tr>
             <tr><td><code>form</code></td><td>Whose optimizer of the same name it is: <code>"keras"</code> (the default), with Keras's rules and defaults, or <code>"pytorch"</code>, with torch.optim's (<a class="link" href="#/docs/optimizers/pytorch">From PyTorch</a>). <code>Lion</code> has only Keras's, since torch.optim has none.</td></tr>
+            <tr><td><code>lossScale</code></td><td>Loss scaling for float16 gradients, as PyTorch's <code>GradScaler</code> (<a class="link" href="#/docs/optimizers/loss-scaling">Loss scaling</a>): <code>"auto"</code> (the default) scales where the model calculates in float16 and nowhere else; <code>"dynamic"</code>, a number (a fixed scale), <code>false</code>, or <code>{ initial, growthFactor, backoffFactor, growthInterval }</code>.</td></tr>
         </tbody>
     </table>
 </div>
@@ -114,6 +115,33 @@ const optimizer = new gw.optimizers.SGD({ "learningRate": 0.1, "momentum": 0.9, 
     Rprop, LBFGS, SparseAdam, Muon). <code>Adam</code> is the published algorithm in either form;
     Keras adds <code>epsilon</code> before it corrects the averages' start at zero, which makes it
     up to 32 times larger in the first steps and about the same after a few thousand.
+</p>
+
+<h2 class="h6" id="loss-scaling">Loss scaling</h2>
+<p>
+    float16 holds numbers down to about 6e-8; many gradients are smaller and would become 0. So a
+    model that calculates in float16 (<code>"compile": { "precision": "float16" }</code>, or
+    float16 layers or weights) scales its loss: it multiplies the loss by a scale before the
+    backward pass, and the update divides the gradients by it again, in float32, before clipping.
+    By default the scale is dynamic, as PyTorch's <code>GradScaler</code>: 65,536 to start,
+    halved whenever a gradient overflows, doubled after 2,000 steps without that. A step whose
+    gradients hold an infinity or NaN is skipped: it changes no weight, no optimizer state and no
+    count of updates, while batch normalizations' averages and the metrics update as in any step,
+    and the learning rate's schedule counts it. The losses you see are the model's own.
+</p>
+<pre><code class="language-js">// scaler = torch.amp.GradScaler(); with torch.autocast("cuda", dtype=torch.float16): ...
+const model = await gw.model.create({ ...options, "compile": { "precision": "float16" } });   // scales by itself
+
+// GradScaler(init_scale=1024, growth_interval=500)
+const optimizer = new gw.optimizers.Adam({ "lossScale": { "initial": 1024, "growthInterval": 500 } });</code></pre>
+<p>
+    A model in float32 or bfloat16 (whose range is float32's) builds none of it, and trains
+    exactly as without the option. The scale is optimizer state, which a checkpoint keeps; each of
+    a model's <a class="link" href="#/docs/models/phases">phases</a> has its own. It works with
+    gradient accumulation (the scale changes once a group), on several resources and in
+    <a class="link" href="#/docs/backends/sections">sections</a>; a model trained in rounds
+    (<code>syncEvery</code>) cannot scale yet, so replicas that would train in rounds by default
+    divide every batch instead.
 </p>
 
 <h2 class="h6" id="own">Your own</h2>

@@ -2,8 +2,9 @@
 model as PyTorch's own implementation builds it (a function of a module of this folder: vision.py
 for torchvision's), its starting weights, and what the zoo compares with GradWeaver's, each in
 float64 (the reference), in float32 on the CPU and on CUDA (TF32 off), and in bfloat16 under
-autocast (on CUDA where there is one): the predictions of a batch in inference mode, one training
-step of SGD in training mode (each tensor's change), and a short run's losses, step by step. The
+autocast, and where the test asks, in float16 under autocast with GradScaler (each on CUDA where
+there is one): the predictions of a batch in inference mode, one training step of SGD in training
+mode (each tensor's change), and a short run's losses, step by step. The
 test writes a folder (spec.json, and each array as raw little-endian values, <name>.bin) and runs
 
     python tests/zoo/python/zoo.py <folder>
@@ -14,7 +15,8 @@ in the training step, in float64), with `onnx` model.onnx (the model in inferenc
 PyTorch's exporter writes it by default, its batch normalizations folded into the convolutions)
 and model-unfolded.onnx (exported with optimize=False, which keeps them apart), and results.json:
 { versions, runs: [{ name, predictions (the file), step: { loss, inferenceLoss (the step's batch's
-loss in inference mode), file }, losses, fineTuning (with `onnx`, of the float64 and float32
+loss in inference mode), file }, losses, skipped (of float16: the steps GradScaler skipped, { step,
+run }), fineTuning (with `onnx`, of the float64 and float32
 runs: the losses of `rounds` steps of SGD at `learningRate` on the step's batch in inference mode,
 as a model imported from ONNX trains), written, decoded }], text, onnx: { normalizations (the
 model's BatchNorm modules), folded and kept (the BatchNormalization nodes of model.onnx and of
@@ -142,15 +144,28 @@ def runs_here(precisions):
     PyTorch's own runs are from it."""
     runs = [("float64-cpu", torch.float64, None, "cpu"), ("float32-cpu", torch.float32, None, "cpu")]
     if torch.cuda.is_available():
-        runs += [("float64-cuda", torch.float64, None, "cuda"), ("float32-cuda", torch.float32, None, "cuda"), ("bfloat16-cuda", torch.float32, torch.bfloat16, "cuda")]
+        runs += [("float64-cuda", torch.float64, None, "cuda"), ("float32-cuda", torch.float32, None, "cuda"), ("bfloat16-cuda", torch.float32, torch.bfloat16, "cuda"), ("float16-cuda", torch.float32, torch.float16, "cuda")]
     else:
-        # bfloat16 under autocast on the CPU takes ten times as long as on CUDA: only without it.
-        runs.append(("bfloat16-cpu", torch.float32, torch.bfloat16, "cpu"))
+        # 16-bit autocast on the CPU takes ten times as long as on CUDA: only without it.
+        runs += [("bfloat16-cpu", torch.float32, torch.bfloat16, "cpu"), ("float16-cpu", torch.float32, torch.float16, "cpu")]
     return [run for run in runs if run[0] == "float64-cpu" or run[0].split("-")[0] in precisions]
 
 
 def autocast(device, dtype):
     return torch.autocast(device_type=device, dtype=dtype, enabled=dtype is not None)
+
+
+def scaler_of(device, dtype):
+    """GradScaler with its defaults where autocast is float16, as PyTorch's recipe for float16
+    trains; else one that is off, whose scale(), step() and update() are the plain backward and
+    step."""
+    return torch.amp.GradScaler(device, enabled=dtype == torch.float16)
+
+
+def skipped_by(scaler):
+    """The steps a scaler skipped: each halved its scale, which no run here is long enough to
+    double (2,000 steps)."""
+    return round(math.log2(65536 / scaler.get_scale())) if scaler.is_enabled() else None
 
 
 def step_changes(model, initial, chosen):
@@ -191,20 +206,24 @@ def compare(folder, spec, start, name, dtype, cast, device, text):
     initial = {key: value.detach().clone().cpu() for key, value in start.state_dict().items()}
     model.train()
     optimizer = torch.optim.SGD(model.parameters(), lr=spec["step"]["learningRate"])
+    scaler = scaler_of(device, cast)
     optimizer.zero_grad()
     with autocast(device, cast):
         scores = model(*x)
     loss = loss_of(spec, scores, y)
-    loss.backward()
-    optimizer.step()
+    scaler.scale(loss).backward()
+    scaler.step(optimizer)
+    scaler.update()
     file = "step-" + name + ".safetensors"
     save_file(step_changes(model, initial, spec.get("changes", {})), os.path.join(folder, file))
     step = {"loss": loss.item(), "inferenceLoss": inference_loss, "file": file}
+    skipped = {"step": skipped_by(scaler)}
 
     model = copy.deepcopy(start).to(device=device, dtype=dtype)
     model.train()
     run = spec["run"]
     optimizer, scheduler = optimizer_of(run["optimizer"], model.parameters())
+    scaler = scaler_of(device, cast)
     ys = classes_of(folder, spec, run["y"])
     losses = []
     # Its batches, over `epochs` epochs (1 by default; a graph's run takes the one sample, its graph, again).
@@ -215,12 +234,14 @@ def compare(folder, spec, start, name, dtype, cast, device, text):
         with autocast(device, cast):
             scores = model(*x)
         loss = loss_of(spec, scores, y)
-        loss.backward()
-        optimizer.step()
+        scaler.scale(loss).backward()
+        scaler.step(optimizer)
+        scaler.update()
         if scheduler is not None:
             scheduler.step()
         losses.append(loss.item())
-    result = {"name": name, "predictions": predictions, "step": step, "losses": losses}
+    skipped["run"] = skipped_by(scaler)
+    result = {"name": name, "predictions": predictions, "step": step, "losses": losses, "skipped": skipped}
     if spec.get("onnx") and cast is None:
         result["fineTuning"] = fine_tuning(folder, spec, start, dtype, device)
     if spec.get("generate"):

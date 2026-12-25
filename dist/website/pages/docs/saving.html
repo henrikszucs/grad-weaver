@@ -146,7 +146,9 @@ float32 masters; what a layer chose for itself stays; a plan applied later overr
 weight by weight. In <code>"float16"</code> and <code>"bfloat16"</code>, as in PyTorch's mixed
 precision, the layers' matrix products, convolutions and attention calculate in that dtype too, forward and backward: on
 <code>"vulkan"</code> and <code>"cuda"</code>, they run on the GPU's matrix units where its
-driver offers them (tested on NVIDIA's RTX 3090), several times as fast as in float32.
+driver offers them (tested on NVIDIA's RTX 3090), several times as fast as in float32. In
+float16, the optimizer scales the loss so that small gradients do not become 0, as PyTorch's
+<code>GradScaler</code> (<a class="link" href="#/docs/optimizers/loss-scaling">Loss scaling</a>).
 </p>
 <pre><code class="language-js">const model = await gw.model.create({ ...options, "compile": { "precision": "bfloat16" } });</code></pre>
 <p>

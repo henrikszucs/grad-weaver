@@ -39,8 +39,12 @@ export function createBuilder(graph) {
         }
         return isScaledWeight(found) ? builder.fakeQuantize(value, found.dtype) : builder.cast(value, found.dtype);
     };
+    // Under the graph's assignGuard, the value where it is true, the variable's as it is kept where not.
     builder.assign = (variable, value) => {
-        graph.addNode("assign", [value], { "variable": variableName(variable) });
+        const name = variableName(variable);
+        const guard = graph.assignGuard;
+        const kept = guard === null ? value : builder.select(guard, value, graph.addNode("read", [], { "variable": name })[0]);
+        graph.addNode("assign", [kept], { "variable": name });
     };
     // attention and attentionDropout without a mask: one that allows every pair, a single true.
     for (const name of ["attention", "attentionDropout"]) {

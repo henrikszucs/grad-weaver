@@ -115,14 +115,16 @@ test("AdamW decays each weight by learningRate * weightDecay of itself, then giv
 test("AdamW decays the float32 master of a float16 variable", async () => {
     // x = 0 gives the weight a gradient of 0, so that only the decay moves it. Each step takes
     // 1e-4 of the weight, less than half the gap between 1 and the float16 value below it:
-    // decaying the float16 value itself would leave it at 1 for ever.
+    // decaying the float16 value itself would leave it at 1 for ever. Without loss scaling, which
+    // would skip the first step: the gradient of a float16 loss starts as the scale, 65,536, which
+    // float16 cannot hold (tests/unit/training/loss-scale.test.js).
     const input = new Input({ "shape": [1], "dtype": "float16" });
     const scale = new Scale({ "weightDType": "float16", "start": 1 }).connect(input);
     const model = await gw.model.create({
         "inputs": [input],
         "outputs": [scale],
         "losses": [new gw.losses.MeanSquaredError()],
-        "optimizer": new gw.optimizers.AdamW({ "learningRate": 0.1, "weightDecay": 0.001 })
+        "optimizer": new gw.optimizers.AdamW({ "learningRate": 0.1, "weightDecay": 0.001, "lossScale": false })
     });
     assert.equal(scale.weight.masterDType, "float32");
     const dataset = new Dataset(async () => ({ "x": new Tensor([0], [1], { "dtype": "float16" }), "y": new Tensor([0], [1], { "dtype": "float16" }) }));
@@ -189,6 +191,6 @@ test("an optimizer of one's own writes only its rule with updateEach(), and gets
     const expected = byHand(3, 0.5, (step) => 0.1 * 0.5 ** step, 0.2);
     assertClose(await weightsAfter(3, "float64", 0.5, new Descent({ "learningRate": schedule, "weightDecay": 0.2 })), expected, 1e-12);
     assertClose(await weightsAfter(3, "float32", 0.5, new Descent({ "learningRate": schedule, "weightDecay": 0.2 })), expected, 1e-6);
-    // A float16 weight is updated in its float32 master.
-    assertClose(await weightsAfter(3, "float16", 0.5, new Descent({ "learningRate": schedule, "weightDecay": 0.2 })), expected, 1e-3);
+    // A float16 weight is updated in its float32 master (without loss scaling, as above).
+    assertClose(await weightsAfter(3, "float16", 0.5, new Descent({ "learningRate": schedule, "weightDecay": 0.2, "lossScale": false })), expected, 1e-3);
 });
