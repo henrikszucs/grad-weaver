@@ -4,8 +4,9 @@
 // (64 x 64, ImageNet's normalization; the positions' table interpolated to 4 x 4 patches on the
 // PyTorch side, as transformers does for another size): the predictions of 16 test images, one
 // training step of SGD, and 30 steps of fine-tuning with AdamW, in float64, float32 and bfloat16
-// (harness/model-test.js). Its class token is a layer of the port's own, whose weight the port
-// sets itself (models/own-layers.js). Dropout at 0, since a step that draws cannot be compared.
+// (harness/model-test.js). Its class token and positions are ClassToken and PositionEmbedding
+// layers, which importWeights() reads at transformers' keys as published. Dropout at 0, since a
+// step that draws cannot be compared.
 
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,7 +15,6 @@ import { load } from "../../datasets/index.mjs";
 import gw from "../../src/index.js";
 import { IMAGENET, imageSamples } from "./harness/images.js";
 import { modelTest } from "./harness/model-test.js";
-import { importWithOwn } from "./models/own-layers.js";
 import { vit } from "./models/vit.js";
 
 const BATCH = 32;
@@ -41,6 +41,5 @@ await modelTest("DeiT-tiny (transformers' ViT, Facebook's published weights) pre
         const { input, output } = vit(gw, { "classes": 100, "size": [64, 64], dtype });
         return gw.model.create({ "inputs": [input], "outputs": [output], "losses": [new gw.losses.SparseSoftmaxCrossEntropy()], ...options });
     },
-    "load": (model, initial) => importWithOwn(gw, model, initial),
     "loss": () => new gw.losses.SparseSoftmaxCrossEntropy()
 });

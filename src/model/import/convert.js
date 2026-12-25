@@ -43,14 +43,34 @@ export function permute(values, shape, order) {
 /** The tensor `key` as it is. */
 export const as = (key) => ({ "keys": [key], "expected": (shape) => [shape], "values": ([tensor]) => tensor });
 
+// A shape without its axes of 1, which do not move a value.
+const withoutOnes = (shape) => shape.filter((length) => length !== 1);
+
+/**
+ * The tensor `key` as it is, of the weight's shape or that with axes of 1 among it: a parameter
+ * of no module, held to broadcast (ConvNeXt's layer scale [dim, 1, 1], ViT's class token
+ * [1, 1, dim]), for a weight [dim].
+ */
+export const squeezed = (key) => ({
+    "keys": [key],
+    "expected": (shape) => [shape],
+    "fits": (found, needed) => withoutOnes(found).join() === withoutOnes(needed).join(),
+    "needs": (needed) => `[${needed.join(", ")}] (axes of 1 aside)`,
+    "values": ([tensor]) => tensor
+});
+
 /**
  * The first rows of the tensor `key`, a table of at least as many rows of the weight's width: a
- * published model's positions (GPT-2's 1024, BERT's 512) for a model of fewer steps.
+ * published model's positions (GPT-2's 1024, BERT's 512) for a model of fewer steps; also of a
+ * parameter of them with axes of 1 before them (ViT's [1, positions, dim]).
  */
 export const firstRows = (key) => ({
     "keys": [key],
     "expected": (shape) => [shape],
-    "fits": (found, needed) => found.length === needed.length && found[0] >= needed[0] && found.slice(1).every((length, axis) => length === needed[axis + 1]),
+    "fits": (found, needed) => {
+        const own = found.length > needed.length && found.slice(0, found.length - needed.length).every((length) => length === 1) ? found.slice(found.length - needed.length) : found;
+        return own.length === needed.length && own[0] >= needed[0] && own.slice(1).every((length, axis) => length === needed[axis + 1]);
+    },
     "needs": (needed) => `[${needed[0]} or more, ${needed.slice(1).join(", ")}]`,
     "values": ([tensor], shape) => ({ "values": tensor.values.subarray(0, shape.reduce((product, length) => product * length, 1)), "dtype": tensor.dtype })
 });

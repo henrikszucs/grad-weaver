@@ -9,6 +9,7 @@ Layers for sequences, such as text: [batch, steps] of tokens (words as numbers),
 <tbody>
 <tr><td><code>Embedding</code></td><td>Turns each token into a learned vector: token i gives row i of a table, and a number outside it gives zeros (the <a class="link" href="#/docs/ops/values/shapes">gather</a> op, int32 indices). Options: <code>inputDim</code> (the number of rows), <code>outputDim</code> (the vector's length), both required.<div class="backends"><span class="backend host">webgl · host to cast float tokens to int32</span></div></td></tr>
 <tr><td><code>PositionEmbedding</code></td><td>Adds a learned vector to each position, so later layers can tell the positions apart. Put it after an Embedding.</td></tr>
+<tr><td><code>ClassToken</code></td><td>Puts a learned vector before each sample's steps: <code>[batch, steps, features]</code> becomes <code>[batch, 1 + steps, features]</code>, as a vision transformer's class token, whose output the classifier then reads. Options: <code>initializer</code> (zeros by default), <code>regularizer</code>.</td></tr>
 </tbody>
 </table>
 </div>

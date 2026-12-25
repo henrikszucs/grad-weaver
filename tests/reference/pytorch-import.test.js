@@ -1,6 +1,7 @@
 // importWeights() of safetensors files in PyTorch's layouts: for every torch.nn module of the table
-// (src/model/import/pytorch.js), PyTorch saves a module with random weights and computes its
-// outputs, and a model of the layers that do the same work, given those weights, must compute them
+// (src/model/import/pytorch.js), and parameters of no module at their own keys, PyTorch saves a
+// module with random weights and computes its outputs, and a model of the layers that do the same
+// work, given those weights, must compute them
 // within float32 precision. Inputs and outputs are channels last on our side; the script moves
 // the channels for the modules that take them first. Skipped where no Python has torch and
 // safetensors (a failure under GRADWEAVER_STRICT, as on CI: strict.js).
@@ -130,6 +131,25 @@ const CASES = [
         "inputs": [[8, 3]],
         "names": { "conv": "0" },
         "layers": ([x]) => new L.MaxPooling1D({ "poolSize": 2, "padding": 1, "ceilMode": true }).connect(new L.Conv1D({ "filters": 4, "kernelSize": 1, "name": "conv" }).connect(x))
+    },
+    // Parameters of no module, at their own keys: ConvNeXt's layer scale [channels, 1, 1] on
+    // channels first, a vision transformer's class token [1, 1, width] and positions [1, positions, width].
+    {
+        "name": "layerScale",
+        "module": "nn.ParameterDict({\"layer_scale\": nn.Parameter(torch.empty(4, 1, 1))})",
+        "call": "module[\"layer_scale\"] * inputs[0]",
+        "channelsFirst": true,
+        "inputs": [[3, 2, 4]],
+        "names": { "layer_scale": "layer_scale" },
+        "layers": ([x]) => new L.LayerScale({ "name": "layer_scale" }).connect(x)
+    },
+    {
+        "name": "classToken",
+        "module": "nn.ParameterDict({\"cls_token\": nn.Parameter(torch.empty(1, 1, 4)), \"position_embeddings\": nn.Parameter(torch.empty(1, 6, 4))})",
+        "call": "torch.cat([module[\"cls_token\"].expand(inputs[0].shape[0], -1, -1), inputs[0]], 1) + module[\"position_embeddings\"][:, :inputs[0].shape[1] + 1]",
+        "inputs": [[3, 4]],
+        "names": { "cls_token": "cls_token", "position_embeddings": "position_embeddings" },
+        "layers": ([x]) => new L.PositionEmbedding({ "name": "position_embeddings" }).connect(new L.ClassToken({ "name": "cls_token" }).connect(x))
     },
     {
         "name": "sequential",

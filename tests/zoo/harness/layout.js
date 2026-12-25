@@ -38,6 +38,9 @@ function recurrentKeyOf(layer, variable, type) {
     return { "key": `${layer}.${variable === "kernel" ? "weight_ih_l0" : "weight_hh_l0"}`, "kernel": ["gates", order] };
 }
 
+// The layers whose weight may be a parameter of no module, at the layer's own key.
+const PARAMETERS = new Set(["layerScale", "classToken", "positionEmbedding"]);
+
 // GroupQueryAttention's projections, as Llama's attention holds them, Linear modules of their own
 // (and MultiHeadAttention's, as transformers' newer models hold them).
 const GROUPED = { "query": "q_proj", "key": "k_proj", "value": "v_proj", "output": "o_proj" };
@@ -73,6 +76,11 @@ export function pytorchKeyOf(name, types, has = () => false) {
     const own = types.get(layer);
     if (Object.hasOwn(GATES, own)) {
         return recurrentKeyOf(layer, variable, own);
+    }
+    // A parameter of no module (ConvNeXt's layer scale, ViT's class token and positions) is at its
+    // layer's own key, as published, where PyTorch's side has it: its axes of 1 do not move a value.
+    if (PARAMETERS.has(own) && has(layer)) {
+        return { "key": layer, "kernel": own === "positionEmbedding" ? "rows" : false };
     }
     if (!Object.hasOwn(NAMES, variable) || own === undefined) {
         throw new Error(`The zoo's layout knows no weight "${variable}" of a layer of type ${own} (${name}).`);

@@ -7,10 +7,15 @@
 // where the file has no key of the Embedding's (GPT-2's `lm_head.weight` for `wte.weight`).
 
 import { TIED } from "../../layers/layer.js";
-import { as, at, blocks, firstRows, kernel, stacked, summed, vectorBlocks } from "./convert.js";
+import { as, at, blocks, firstRows, kernel, squeezed, stacked, summed, vectorBlocks } from "./convert.js";
 
 // nn.Linear and the convolutions: a kernel and a bias.
 const projection = (module) => ({ "kernel": kernel(at(module, "weight")), "bias": as(at(module, "bias")) });
+
+// The key of a layer of one parameter: the module's own where the file has it, a parameter of no
+// module (ConvNeXt's `features.1.0.layer_scale`, ViT's `vit.embeddings.cls_token`), else the first
+// of `names` under it that the file has (a module's `weight`, timm's `gamma`).
+const ownKey = (module, has, names) => (has(module) ? module : names.map((name) => at(module, name)).find(has) ?? at(module, names[0]));
 
 // The normalizations: an affine transform, `weight` and `bias`.
 const affine = (module) => ({ "gamma": as(at(module, "weight")), "beta": as(at(module, "bias")) });
@@ -83,8 +88,11 @@ const LAYOUTS = {
     "groupNormalization": affine,
     "rmsNormalization": (module) => ({ "scale": as(at(module, "weight")) }),
     "embedding": (module) => ({ "embeddings": as(at(module, "weight")) }),
-    // An nn.Embedding of positions, of which a model of fewer steps takes the first rows.
-    "positionEmbedding": (module) => ({ "positions": firstRows(at(module, "weight")) }),
+    // An nn.Embedding of positions, or a parameter of them (ViT's [1, positions, dim]), of which a
+    // model of fewer steps takes the first rows.
+    "positionEmbedding": (module, suffix, has) => ({ "positions": firstRows(ownKey(module, has, ["weight"])) }),
+    "layerScale": (module, suffix, has) => ({ "gamma": squeezed(ownKey(module, has, ["weight", "gamma"])) }),
+    "classToken": (module, suffix, has) => ({ "token": squeezed(ownKey(module, has, ["weight"])) }),
     "multiHeadAttention": (module, suffix, has) => attention(module, has),
     "groupQueryAttention": groupedAttention,
     "simpleRnn": (module, suffix) => recurrent(module, suffix, "simpleRnn"),

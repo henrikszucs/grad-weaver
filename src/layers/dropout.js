@@ -1,6 +1,6 @@
 // Dropout: sets a random share of its input to zero while the model trains; SpatialDropout1D,
-// 2D and 3D drop whole channels. The draws come from the randomUniform op, so every backend drops
-// the same values.
+// 2D and 3D drop whole channels, and StochasticDepth whole samples (a residual branch's). The
+// draws come from the randomUniform op, so every backend drops the same values.
 
 import { inDType } from "../activations/shared.js";
 import { getDType } from "../core/dtype/index.js";
@@ -91,6 +91,46 @@ function spatialDropout(rank, typeName, className) {
 export const SpatialDropout1D = spatialDropout(3, "spatialDropout1d", "SpatialDropout1D");
 export const SpatialDropout2D = spatialDropout(4, "spatialDropout2d", "SpatialDropout2D");
 export const SpatialDropout3D = spatialDropout(5, "spatialDropout3d", "SpatialDropout3D");
+
+/**
+ * Stochastic depth (Huang et al. 2016), as torchvision's StochasticDepth: while the model trains,
+ * drops its whole input with probability `rate`, of each sample apart ("row", the default) or of
+ * the whole batch at once ("batch"), and scales what it keeps by 1 / (1 - rate). It goes on a
+ * residual branch, before the sum, so that a dropped branch leaves the sum its shortcut: the
+ * network is shallower for that sample and step. Otherwise it passes its input through. Its draws
+ * follow the seed, the layer and the step, as Dropout's: the same on every backend, not PyTorch's.
+ */
+export class StochasticDepth extends Dropout {
+    static typeName = "stochasticDepth";
+    static className = "StochasticDepth";
+    static options = ["mode"];
+    static inputCount = 1;
+
+    /**
+     * @param options Dropout's options (rate, seed), and
+     * - mode: "row" (the default), a draw per sample; or "batch", one for the whole batch
+     */
+    constructor(options = {}) {
+        super(options);
+        const { mode = "row" } = options;
+        if (mode !== "row" && mode !== "batch") {
+            throw new TypeError(`Layer "${this.name}": "mode" must be "row" or "batch", but it is ${JSON.stringify(mode)}.`);
+        }
+        this.mode = mode;
+    }
+
+    call([x], ops, context) {
+        if (!context.training || this.rate === 0) {
+            return x;
+        }
+        if (!isBatch(x.shape[0])) {
+            throw new RangeError(`Layer "${this.name}" takes inputs with the batch dimension first, but got ${formatShape(x.shape)}.`);
+        }
+        requireFloats(this, x, "drops");
+        const ones = new Array(x.shape.length - 1).fill(1);
+        return dropValues(ops, context, x, this.rate, this.seed, this.mode === "row" ? [x.shape[0], ...ones] : [1, ...ones]);
+    }
+}
 
 /**
  * x with a share `rate` of its values set to zero and the rest scaled up by 1 / (1 - rate), with

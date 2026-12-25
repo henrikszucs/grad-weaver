@@ -21,6 +21,7 @@ Inputs, fully connected layers, layers that change the shape of each sample, and
 <thead><tr><th>Layer</th><th>What it does</th></tr></thead>
 <tbody>
 <tr><td><code>Dense</code></td><td>Each output is a weighted sum of all the inputs, with learned weights: <code>activation(x · kernel + bias)</code> (the <a class="link" href="#/docs/ops/products/matrix-products">dense</a> op). Each step of a sequence gets the same weights. Options: <code>units</code> (how many outputs, required), <code>activation</code>, <code>useBias</code>, <code>tiedTo</code> (tied weights: an Embedding layer of the model whose table, transposed, is the kernel, as GPT-2's output layer is its token embedding; the table stays one weight, trained by both layers and saved once; <code>units</code> is the table's <code>inputDim</code>).</td></tr>
+<tr><td><code>LayerScale</code></td><td>Multiplies each channel (the last axis) by a learned factor, which starts small: a residual branch scaled as torchvision's ConvNeXt and the vision transformers of timm scale theirs. Options: <code>initialValue</code> (1e-6 by default), <code>regularizer</code>.</td></tr>
 </tbody>
 </table>
 </div>

@@ -111,11 +111,17 @@ A layer option `axis` counts the batch dimension as axis 0, as in Keras. Images 
 
 - `Dropout({ rate, seed })` (inverted dropout, active only in the training pass).
 - Made of existing ops (step 9 of the ops-and-layers plan): `SpatialDropout1D`/`2D`/`3D` (Dropout with one draw per sample and channel, broadcast), `GaussianNoise({ stddev })`, `GaussianDropout({ rate })` and `AlphaDropout({ rate })` (training only; normal numbers from `context.randomNormal()`, Box–Muller of two `randomUniform` draws; `noise.js`).
+- `StochasticDepth({ rate, mode, seed })` (step 3 of [the porting plan](../plans/2026-12-25-porting-pytorch-models.md); `dropout.js`): Dropout with one draw per sample (`mode: "row"`, [batch, 1, ...]) or one for the batch (`"batch"`, [1, ...]), broadcast, as torchvision's StochasticDepth, for a residual branch before its sum. The batch's one draw is small work, which the placement keeps on the host.
 
 ### Embeddings
 
 - `Embedding({ inputDim, outputDim })` (a `gather` from its table).
 - `PositionEmbedding` (adds a trained vector to each position of a sequence).
+- `ClassToken({ initializer, regularizer })` (`parameters.js`, step 3 of the porting plan): a trained vector `token` [features], cast to the input's dtype, broadcast to [batch, 1, features] and concatenated before the steps, a vision transformer's class token.
+
+### Layer scale (`parameters.js`)
+
+- `LayerScale({ initialValue, regularizer })` (step 3 of the porting plan): the input times a trained factor per channel, `gamma` [channels] of the last axis, 1e-6 to start with, cast to the input's dtype, as torchvision's ConvNeXt and timm's vision transformers scale a residual branch. It and ClassToken check that their input is floats of the features their variable was made for (a `share()` node on other inputs).
 
 ### Attention and masks
 

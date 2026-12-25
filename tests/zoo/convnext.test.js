@@ -2,9 +2,9 @@
 // ImageNet weights and a new last layer of 100 scores (PyTorch's initialization, seeded), beside
 // torchvision's own on CIFAR-100's images made twice as large (64 x 64, ImageNet's normalization):
 // the predictions of 16 test images, one training step of SGD, and 10 steps of fine-tuning with
-// AdamW, in float64, float32 and bfloat16 (harness/model-test.js). Its layer scales are a layer of
-// the port's own, whose weights the port sets itself (models/own-layers.js). Stochastic depth at
-// 0, since a step that draws cannot be compared.
+// AdamW, in float64, float32 and bfloat16 (harness/model-test.js). Its layer scales are
+// LayerScale layers, which importWeights() reads at torchvision's keys as published. Stochastic
+// depth at 0, since a step that draws cannot be compared.
 
 import { fileURLToPath } from "node:url";
 import { urlOf } from "../../datasets/files.mjs";
@@ -13,7 +13,6 @@ import gw from "../../src/index.js";
 import { IMAGENET, imageSamples } from "./harness/images.js";
 import { modelTest } from "./harness/model-test.js";
 import { convnextTiny } from "./models/convnext.js";
-import { importWithOwn } from "./models/own-layers.js";
 
 const BATCH = 16;
 // A run of 10 steps: the zoo's heaviest files run side by side within the runner's 10 minutes each.
@@ -40,6 +39,5 @@ await modelTest("ConvNeXt-Tiny (torchvision's, its published weights) predicts, 
         const { input, output } = convnextTiny(gw, { "classes": 100, "size": [64, 64], dtype });
         return gw.model.create({ "inputs": [input], "outputs": [output], "losses": [new gw.losses.SparseSoftmaxCrossEntropy()], ...options });
     },
-    "load": (model, initial) => importWithOwn(gw, model, initial),
     "loss": () => new gw.losses.SparseSoftmaxCrossEntropy()
 });

@@ -217,6 +217,40 @@ test("importWeights() with PyTorch's layout: a PositionEmbedding takes the first
     model.dispose();
 });
 
+test("importWeights() with PyTorch's layout: a parameter of no module at its own key, its axes of 1 aside (layer scale, class token, positions)", async () => {
+    // torchvision's ConvNeXt holds a block's layer scale [channels, 1, 1] as a parameter of the
+    // block, transformers' ViT its class token [1, 1, width] and its positions [1, positions, width].
+    const patches = new L.Input({ "shape": [3, 2] });
+    const scaled = new L.LayerScale({ "name": "features.1.0.layer_scale" }).connect(patches);
+    const tokens = new L.ClassToken({ "name": "vit.embeddings.cls_token" }).connect(scaled);
+    const model = await create([patches], new L.PositionEmbedding({ "name": "vit.embeddings.position_embeddings" }).connect(tokens));
+    const table = Array.from({ "length": 6 * 2 }, (_, index) => index / 10);
+    const published = {
+        "features.1.0.layer_scale": [[2, 1, 1], [0.5, 0.25]],
+        "vit.embeddings.cls_token": [[1, 1, 2], [0.125, -0.125]],
+        "vit.embeddings.position_embeddings": [[1, 6, 2], table]
+    };
+    await model.importWeights(await fileOf(published), { "layout": "pytorch", "strict": true });
+    const weights = await weightsOf(model);
+    assert.deepEqual(weights["features.1.0.layer_scale/gamma"], [0.5, 0.25]);
+    assert.deepEqual(weights["vit.embeddings.cls_token/token"], [0.125, -0.125]);
+    assert.deepEqual(weights["vit.embeddings.position_embeddings/positions"], table.slice(0, 8).map(Math.fround));
+    await assert.rejects(model.importWeights(await fileOf({ ...published, "features.1.0.layer_scale": [[3, 1, 1], [1, 2, 3]] }), { "layout": "pytorch" }),
+        /"features\.1\.0\.layer_scale" needs shape \[2\] \(axes of 1 aside\) in PyTorch's layout, but has \[3, 1, 1\]/);
+    await assert.rejects(model.importWeights(await fileOf({ ...published, "vit.embeddings.position_embeddings": [[2, 6, 2], table.concat(table)] }), { "layout": "pytorch" }),
+        /needs shape \[4 or more, 2\]/);
+    model.dispose();
+    // A layer scale of a module of its own: its weight, or timm's gamma.
+    for (const key of ["scale.weight", "scale.gamma"]) {
+        const input = new L.Input({ "shape": [2] });
+        const own = await create([input], new L.LayerScale({ "name": "scale" }).connect(input));
+        await own.importWeights(await fileOf({ [key]: [[2], [3, 4]] }), { "layout": "pytorch", "strict": true });
+        assert.deepEqual((await weightsOf(own))["scale/gamma"], [3, 4], key);
+        await assert.rejects(own.importWeights(await fileOf({}), { "layout": "pytorch", "strict": true }), /Not in the file: scale\/gamma/);
+        own.dispose();
+    }
+});
+
 test("importWeights() with PyTorch's layout: a MultiHeadAttention reads transformers' q_proj, k_proj, v_proj and o_proj too, with their biases", async () => {
     const input = new L.Input({ "shape": [3, 4] });
     const model = await create([input], new L.MultiHeadAttention({ "heads": 2, "keyDim": 2, "name": "attention" }).connect(input));

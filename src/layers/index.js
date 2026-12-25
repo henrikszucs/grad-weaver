@@ -6,12 +6,13 @@ export { Cropping1D, Cropping2D, Cropping3D, ZeroPadding1D, ZeroPadding2D, ZeroP
 export { AdditiveAttention, Attention, GroupQueryAttention, MultiHeadAttention } from "./attention/index.js";
 export { Conv1D, Conv1DTranspose, Conv2D, Conv2DTranspose, Conv3D, Conv3DTranspose, DepthwiseConv1D, DepthwiseConv2D, SeparableConv1D, SeparableConv2D } from "./conv/index.js";
 export { Dense, Flatten, Input } from "./core.js";
-export { Dropout, SpatialDropout1D, SpatialDropout2D, SpatialDropout3D } from "./dropout.js";
+export { Dropout, SpatialDropout1D, SpatialDropout2D, SpatialDropout3D, StochasticDepth } from "./dropout.js";
 export { Embedding, PositionEmbedding } from "./embedding.js";
 export { Layer } from "./layer.js";
 export { PaddingMask } from "./mask.js";
 export { Add, Average, Concatenate, Dot, Maximum, Minimum, Multiply, Subtract } from "./merging.js";
 export { AlphaDropout, GaussianDropout, GaussianNoise } from "./noise.js";
+export { ClassToken, LayerScale } from "./parameters.js";
 export { BatchNormalization, GroupNormalization, LayerNormalization, RMSNormalization, UnitNormalization } from "./normalization/index.js";
 export {
     AveragePooling1D, AveragePooling2D, AveragePooling3D, GlobalAveragePooling1D, GlobalAveragePooling2D, GlobalAveragePooling3D, GlobalMaxPooling1D,

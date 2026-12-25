@@ -775,6 +775,23 @@ export namespace layers {
     /** Dropout of whole channels of volumes, [batch, depth, height, width, channels]. */
     export class SpatialDropout3D extends Dropout {}
 
+    export interface StochasticDepthOptions extends DropoutOptions {
+        /** "row" (the default): a draw per sample; "batch": one draw for the whole batch. */
+        mode?: "row" | "batch";
+    }
+
+    /**
+     * Stochastic depth, as torchvision's StochasticDepth: while the model trains, drops its whole
+     * input with probability `rate`, of each sample apart ("row") or of the whole batch, and
+     * scales what it keeps by 1 / (1 - rate); otherwise it passes its input through. It goes on
+     * a residual branch, before the sum, so that a dropped branch leaves the sum its shortcut.
+     * Its draws follow the seed, the layer and the step, as Dropout's: the same on every backend
+     * and after a checkpoint is resumed, but not PyTorch's.
+     */
+    export class StochasticDepth extends Dropout {
+        constructor(options: StochasticDepthOptions);
+    }
+
     export interface GaussianNoiseOptions extends LayerOptions {
         /** The standard deviation of the noise, from 0 up. */
         stddev: number;
@@ -1022,6 +1039,40 @@ export namespace layers {
      */
     export class PositionEmbedding extends Layer {
         constructor(options?: PositionEmbeddingOptions);
+    }
+
+    export interface ClassTokenOptions extends LayerOptions {
+        /** Of the vector. Default: Zeros, as torchvision's vision transformer. */
+        initializer?: initializers.Initializer;
+        /** A term of the vector that training minimises. Default: none. */
+        regularizer?: regularizers.Regularizer | null;
+    }
+
+    /**
+     * A trained vector, `token`, put before each sample's steps: [batch, steps, features] gives
+     * [batch, 1 + steps, features], the vector first. A vision transformer's class token, whose
+     * output the classifier reads (torchvision's `class_token`, transformers' `cls_token`). Its
+     * vector is cast to its input's dtype.
+     */
+    export class ClassToken extends Layer {
+        constructor(options?: ClassTokenOptions);
+    }
+
+    export interface LayerScaleOptions extends LayerOptions {
+        /** Every factor's starting value. Default 1e-6, as torchvision's ConvNeXt. */
+        initialValue?: number;
+        /** A term of the factors that training minimises. Default: none. */
+        regularizer?: regularizers.Regularizer | null;
+    }
+
+    /**
+     * The input times a trained factor per channel (the last axis), `gamma`, which starts at
+     * `initialValue`: a residual branch that starts small, as torchvision's ConvNeXt and timm's
+     * vision transformers scale theirs. Any input [batch, ..., channels]; its factors are cast to
+     * its dtype.
+     */
+    export class LayerScale extends Layer {
+        constructor(options?: LayerScaleOptions);
     }
 
     /** The settings of rotary positions (`rotary` of the attention layers). */

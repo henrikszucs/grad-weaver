@@ -4,9 +4,9 @@ initialization (zoo.py seeds it first); where `weights` names a published file (
 .pth, or a folder of transformers', downloaded and checked by datasets/), its weights are loaded,
 and a last layer of `classes` scores replaces the published one, as a model is fine-tuned. Dropout
 and stochastic depth are `dropout` and `stochastic_depth` (default 0: a training step that draws
-random numbers cannot be compared). Where a parameter has no module of its own (ConvNeXt's layer
-scale, ViT's class token and positions), the state_dict names it "<name>.weight", in the shape of
-the port's layer (models/own-layers.js)."""
+random numbers cannot be compared). The state_dicts are handed over as published: a parameter of
+no module of its own (ConvNeXt's layer scale, ViT's class token and positions) at its own key, in
+its own shape, which importWeights() reads."""
 
 import torch
 import torchvision
@@ -32,32 +32,9 @@ def mobilenet_v3_small(options):
     return published(model, options, 3)
 
 
-class Renamed(torch.nn.Module):
-    """`inner` called as it is, its state_dict renamed by `rename` (a function of the dict)."""
-
-    def __init__(self, inner, rename):
-        super().__init__()
-        self.inner = inner
-        self.rename = rename
-
-    def forward(self, *inputs):
-        return self.inner(*inputs)
-
-    def state_dict(self, *args, **kwargs):
-        return self.rename({key.removeprefix("inner."): value for key, value in super().state_dict(*args, **kwargs).items()})
-
-
-def layer_scales(state):
-    """ConvNeXt's layer scales ([channels, 1, 1], a parameter of each block) as "<name>.weight",
-    [channels]."""
-    for key in [key for key in state if key.endswith(".layer_scale")]:
-        state[key + ".weight"] = state.pop(key).reshape(-1)
-    return state
-
-
 def convnext_tiny(options):
     model = torchvision.models.convnext_tiny(stochastic_depth_prob=options.get("stochastic_depth", 0.0))
-    return Renamed(published(model, options, 2), layer_scales)
+    return published(model, options, 2)
 
 
 def interpolated(positions, side):
@@ -93,9 +70,8 @@ class Vit(torch.nn.Module):
     """transformers' ViTForImageClassification (DeiT-tiny's published architecture) on images of
     `size` x `size`: of the published folder `weights` (from_pretrained, which reads its older
     names), its positions' table interpolated to the size as transformers does for another size,
-    or of `config` (ViTConfig's options); a new classifier of `classes` scores. Its state_dict as
-    the port's (models/vit.js): the class token and the positions as "<name>.weight", [width] and
-    [steps, width]."""
+    or of `config` (ViTConfig's options); a new classifier of `classes` scores. Its state_dict
+    is the inner model's, its floating tensors alone (not the positions' ids), as published."""
 
     def __init__(self, options):
         super().__init__()
@@ -119,10 +95,7 @@ class Vit(torch.nn.Module):
         return self.inner(pixel_values=images).logits
 
     def state_dict(self, *args, **kwargs):
-        state = {key.removeprefix("inner."): value for key, value in super().state_dict(*args, **kwargs).items() if value.is_floating_point()}
-        state["vit.embeddings.cls_token.weight"] = state.pop("vit.embeddings.cls_token").reshape(-1)
-        state["vit.embeddings.position_embeddings.weight"] = state.pop("vit.embeddings.position_embeddings")[0]
-        return state
+        return {key.removeprefix("inner."): value for key, value in super().state_dict(*args, **kwargs).items() if value.is_floating_point()}
 
 
 def vit(options):

@@ -1,8 +1,9 @@
 // GPU cases: models that train on the GPU as on the CPU (convolutional networks, classifiers,
-// the reshaping, merging, activation, normalization and noise layers and TimeDistributed, the
-// convolution layers of one, two and three axes, the recurrent layers, Transformers and the
-// attention variants, the README model, also with each optimizer, a model with each regression
-// loss, layers of narrow dtypes and the diagnostics of what of them runs widened or on the host),
+// the reshaping, merging, activation, normalization and noise layers and TimeDistributed, layer
+// scale, class tokens and stochastic depth, the convolution layers of one, two and three axes, the
+// recurrent layers, Transformers and the attention variants, the README model, also with each
+// optimizer, a model with each regression loss, layers of narrow dtypes and the diagnostics of
+// what of them runs widened or on the host),
 // saving and loading them; the metrics of classes; losses with weights; regularizers; weights read
 // and set back; phases, averages, a shared BatchNormalization and weights in PyTorch's layout;
 // a residual network and a small Transformer trained in float32, bfloat16 and float16, on the
@@ -298,6 +299,59 @@ add("the reshaping, merging, activation, normalization and noise layers train on
     // layer, keep small values in float64, on the host).
     const own = (node) => node.layer !== "" && node.layer !== "optimizer" && !/^(loss|metric):/.test(node.layer);
     const hosted = trained.model.plan().nodes.filter((node) => own(node) && /^(js|wasm)\./.test(node.kernel));
+    check(hosted.length === 0, `on the host: ${hosted.map((node) => `${node.layer} ${node.op} ${node.kernel}`).join(", ")}`);
+    await reference.model.dispose();
+    await trained.model.dispose();
+    await gw.backend.removeResource(cpu);
+    await gw.backend.removeResource(gpu);
+});
+
+// The layers of PyTorch's parameters, a class token and layer scales, on residual branches
+// through stochastic depth of both modes: the GPU drops the samples (and the batches) the CPU drops.
+add("layer scale, a class token and stochastic depth train on the GPU as on the CPU", async () => {
+    const random = new Random(16, "residual");
+    const samples = Array.from({ "length": 48 }, () => {
+        const steps = Array.from({ "length": 12 }, () => random.normal());
+        return { steps, "label": steps[0] + steps[7] > 0 ? [1, 0] : [0, 1] };
+    });
+    const names = ["token", "scale", "depth", "scale2", "depth2"];
+    const train = async (resource) => {
+        const L = gw.layers;
+        const he = (seed) => new gw.initializers.HeNormal({ seed });
+        const steps = new L.Input({ "shape": [3, 4] });
+        const token = new L.ClassToken({ "initializer": new gw.initializers.RandomNormal({ "stddev": 0.5, "seed": 1 }), "name": "token" });
+        const x = token.connect(new L.Dense({ "units": 6, "kernelInitializer": he(2) }).connect(steps));
+        const branch = new L.LayerScale({ "initialValue": 0.5, "name": "scale" }).connect(new L.Dense({ "units": 6, "activation": "relu", "kernelInitializer": he(3) }).connect(x));
+        const y = new L.Add().connect(x, new L.StochasticDepth({ "rate": 0.4, "seed": 2, "name": "depth" }).connect(branch));
+        const second = new L.LayerScale({ "initialValue": 0.25, "name": "scale2" }).connect(new L.Dense({ "units": 6, "kernelInitializer": he(4) }).connect(y));
+        const z = new L.Add().connect(y, new L.StochasticDepth({ "rate": 0.3, "mode": "batch", "name": "depth2" }).connect(second));
+        const scores = new L.Dense({ "units": 2, "kernelInitializer": he(5) }).connect(new L.Flatten().connect(z));
+        const model = await gw.model.create({
+            "inputs": [steps],
+            "outputs": [scores],
+            "losses": [new gw.losses.SoftmaxCrossEntropy()],
+            "optimizer": new gw.optimizers.Adam({ "learningRate": 0.01 }),
+            "resources": [resource]
+        });
+        const dataset = new gw.data.Dataset(async (sample) => ({ "x": new Tensor(sample.steps, [3, 4]), "y": new Tensor(sample.label, [2]) }), { "batch": 12 });
+        dataset.add(...samples);
+        const history = await model.fit(dataset, { "epochs": 3 });
+        return { model, history };
+    };
+    const cpu = await gw.backend.addResource({ "backend": "js" });
+    const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
+    const reference = await train(cpu);
+    const trained = await train(gpu);
+    // The same samples are dropped on both: otherwise the losses would differ far more.
+    trained.history.forEach((epoch, index) => {
+        agree(epoch.losses.train, reference.history[index].losses.train, "float64", 1e-4, `loss of epoch ${index}`);
+    });
+    const nodes = trained.model.plan().nodes;
+    check(nodes.some((node) => node.layer === "depth" && node.kernel === `${gpuBackend.name}.randomUniform.philox`), "the samples' draws run on the GPU");
+    // The batch's one draw ("batch") is a small value, which the placement keeps on the host
+    // beside the step's count; the rest of the layers runs on the GPU.
+    const batchDraw = (node) => node.layer === "depth2" && (node.op === "randomUniform" || node.op === "fused(greater)");
+    const hosted = nodes.filter((node) => names.includes(node.layer) && /^(js|wasm)\./.test(node.kernel) && !batchDraw(node));
     check(hosted.length === 0, `on the host: ${hosted.map((node) => `${node.layer} ${node.op} ${node.kernel}`).join(", ")}`);
     await reference.model.dispose();
     await trained.model.dispose();

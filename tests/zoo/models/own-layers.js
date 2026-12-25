@@ -12,8 +12,6 @@ const made = new WeakMap();
  * parameter of no module of its own, named so there, in the shape of ours).
  */
 export const OWN = {
-    "layerScale": { "gamma": "weight" },
-    "classToken": { "token": "weight" },
     "graphConvolution": { "bias": "bias" },
     "graphAttention": { "att_src": "att_src", "att_dst": "att_dst", "bias": "bias" }
 };
@@ -34,38 +32,6 @@ function classesOf(gw) {
     }
     const L = gw.layers;
     const classes = {
-        /**
-         * torchvision's layer scale (ConvNeXt's blocks): the input times a trained factor per
-         * channel, "gamma", 1e-6 to start with.
-         */
-        "LayerScale": class LayerScale extends L.Layer {
-            static typeName = "layerScale";
-
-            build([shape]) {
-                this.gamma = this.addVariable("gamma", [shape.at(-1)], { "initializer": new gw.initializers.Constant({ "value": 1e-6 }) });
-            }
-
-            call([x], ops) {
-                return ops.mul(x, ops.cast(ops.read(this.gamma), x.dtype));
-            }
-        },
-        /**
-         * A vision transformer's class token: a trained vector, "token", put before the
-         * patches of each sample: [batch, steps, features] gives [batch, 1 + steps, features].
-         */
-        "ClassToken": class ClassToken extends L.Layer {
-            static typeName = "classToken";
-
-            build([shape]) {
-                this.token = this.addVariable("token", [shape.at(-1)], { "initializer": new gw.initializers.Zeros() });
-            }
-
-            call([x], ops) {
-                const features = x.shape.at(-1);
-                const token = ops.broadcastTo(ops.reshape(ops.cast(ops.read(this.token), x.dtype), [1, 1, features]), [x.shape[0], 1, features]);
-                return ops.concat([token, x], 1);
-            }
-        },
         /**
          * A graph convolution's propagation (Kipf & Welling, 2017) of a graph of `nodes`: each
          * node's features [batch, nodes, features] become the sum of its edges' sources', each
@@ -135,12 +101,6 @@ function classesOf(gw) {
     made.set(gw, classes);
     return classes;
 }
-
-/** The LayerScale class of `gw`. */
-export const layerScaleOf = (gw) => classesOf(gw).LayerScale;
-
-/** The ClassToken class of `gw`. */
-export const classTokenOf = (gw) => classesOf(gw).ClassToken;
 
 /** The GraphConvolution class of `gw`. */
 export const graphConvolutionOf = (gw) => classesOf(gw).GraphConvolution;
