@@ -53,5 +53,7 @@ await modelTest("GPT-2 small (transformers', OpenAI's published weights) predict
         return gw.model.create({ "inputs": [input], "outputs": [output], "losses": [new gw.losses.SparseSoftmaxCrossEntropy()], "generation": true, ...options });
     },
     "loss": () => new gw.losses.SparseSoftmaxCrossEntropy(),
-    "float64": false
+    "float64": false,
+    // Its MLP's Conv1D modules, read as they are.
+    "conv1d": true
 });

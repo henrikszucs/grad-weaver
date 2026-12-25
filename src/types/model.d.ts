@@ -470,15 +470,20 @@ export namespace model {
          * them, at keys "<layer name>.<variable name>" ("." for each "/"; or as Python
          * identifiers, as the export writes names that are not). "pytorch": as the `torch.nn`
          * modules that do a layer's work hold them in their `state_dict`, converted by layer
-         * type: Linear (Dense), Conv1d to Conv3d (and their depthwise layers, with `groups`),
-         * ConvTranspose1d to ConvTranspose3d, BatchNorm, LayerNorm, GroupNorm, RMSNorm,
-         * Embedding, MultiheadAttention (`batch_first=True`), RNN, LSTM and GRU (layer 0, and
-         * both directions under Bidirectional; a GRU with `resetAfter: true`), each also inside
-         * TimeDistributed. A layer of another type is missing. The conversion needs the layer
+         * type: Linear (Dense; GPT-2's Conv1D with `conv1d`), Conv1d to Conv3d (and their
+         * depthwise layers, with `groups`), ConvTranspose1d to ConvTranspose3d, BatchNorm,
+         * LayerNorm, GroupNorm, RMSNorm, Embedding, MultiheadAttention (`batch_first=True`; or
+         * GPT-2's attention, its `c_attn` and `c_proj`, whose saved masks are passed over), RNN,
+         * LSTM and GRU (layer 0, and both directions under Bidirectional; a GRU with
+         * `resetAfter: true`; both biases kept with `recurrentBias: true`, else summed), and a
+         * parameter of no module (LayerScale, ClassToken, PositionEmbedding: at the layer's key),
+         * each also inside TimeDistributed. A layer of another type is missing, unless its class
+         * declares `pytorchLayout` (see `layers.Layer`). The conversion needs the layer
          * types, so a model loaded from a file refuses it: read such a file with
          * `data.readTensors` and set the weights with `setWeights`. Equal weights do not
          * mean equal settings: PyTorch's normalizations use an epsilon of 1e-5 where ours default
-         * to 0.001, and its padding is a number where ours is "valid" or "same".
+         * to 0.001, and its BatchNorm's `momentum=0.1` is our `momentum: 0.9` (ours defaults to
+         * 0.99), its running variance unbiased (`movingVariance: "unbiased"`).
          * "source": for a model imported from an ONNX file, each weight at the name of the
          * initializer it came from, laid out again as the import laid it out: later weights of
          * the same tool's export, or a `.pt` state dict of the module it was exported from (but
@@ -497,6 +502,14 @@ export namespace model {
          * Default: each layer's own name.
          */
         names?: Record<string, string>;
+        /**
+         * Of the "pytorch" layout, the Dense layers whose modules are transformers' Conv1D, as
+         * GPT-2's are: true for all of them, or their names. A Conv1D's weight is [in, out], a
+         * Dense kernel as it is, where nn.Linear's is [out, in] and is transposed; a square
+         * matrix cannot tell which, so the option says. (GPT-2's attention is told by its
+         * `c_attn` alone.) Default: false, none.
+         */
+        conv1d?: boolean | string[];
         /**
          * The file's format. Default: told from its first bytes. An ONNX file's initializers are
          * read at their names with "." for each "/", as the layouts look for them: those of a

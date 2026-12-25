@@ -171,7 +171,7 @@ async function readOnnxModel(bytes, options, onnxOptions, { parallel, accumulate
  * options.format.
  */
 export async function importWeights(built, store, source, options) {
-    const { strict, layout, names, format, key, files } = importWeightsOptions(options);
+    const { strict, layout, names, format, key, files, conv1d } = importWeightsOptions(options);
     const caller = "importWeights()";
     const opening = await opened(source, "file of weights", format, { caller, "reads": ["gradweaver", "safetensors", "pytorch", "sharded", "onnx", "keras", "hdf5", "npz"] });
     const { reader } = opening;
@@ -195,5 +195,5 @@ export async function importWeights(built, store, source, options) {
     }
     // An ONNX file's initializers at "." for "/", as the layouts but "source" look for them.
     const file = await openTensorFile(source, reader, opening.format, { key, files, caller, "dotted": layout !== "source" });
-    return importSafetensorsWeights(built, store, file, { strict, layout, names });
+    return importSafetensorsWeights(built, store, file, { strict, layout, names, conv1d });
 }

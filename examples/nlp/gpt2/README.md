@@ -17,17 +17,18 @@ A model here has one fixed context, the number of tokens it reads at once. GPT-2
 
 The file is `model.safetensors` of [openai-community/gpt2](https://huggingface.co/openai-community/gpt2) on the Hugging Face Hub, 548 MB, under the MIT license, at a fixed revision. It comes from the repository's [datasets/](../../../datasets/) folder, as the datasets do: `loadGpt2Weights()` there downloads it if it is missing and checks its SHA-256 hash every time it is read; `npm run dependency -- gpt2 gpt2-tokenizer` gets it ahead of time (it is left out of "all the datasets" for its size). Its source and citation are in [datasets/README.md](../../../datasets/README.md).
 
-Its tensors are named and shaped as the PyTorch module that wrote them, which is not laid out as the layers here are. `loadGpt2Weights()` in [model.mjs](model.mjs) copies them in two ways:
+Its tensors are named and shaped as the PyTorch module that wrote them, which is not laid out as the layers here are. `loadGpt2Weights()` in [model.mjs](model.mjs) reads them with one call, `importWeights()` with `layout: "pytorch"`, which converts each tensor by the type of the layer it goes to; `names` says where each layer's module is, and `conv1d: true` that the Dense layers' modules are GPT-2's own:
 
-| In the file | Here | How |
+| In the file | Here | Converted |
 |---|---|---|
-| `wte.weight` [50257, 768] | the Embedding's table | `importWeights()` with `layout: "pytorch"`, `names` and `strict: false` |
-| `ln_1`, `ln_2` and `ln_f`: `weight`, `bias` | each LayerNormalization's `gamma`, `beta` | the same call |
-| `wpe.weight` [1024, 768] | the PositionEmbedding's table: its first rows | `readSafetensors()`, `setWeights()` |
-| `attn.c_attn.weight` [768, 2304] and `bias` | MultiHeadAttention's query, key and value kernels [768, 768] and biases: a third of the columns each | the same |
-| `attn.c_proj`, `mlp.c_fc`, `mlp.c_proj`: `weight`, `bias` | MultiHeadAttention's output kernel, the two Dense layers | the same, as they are |
-| `attn.bias` [1, 1, 1024, 1024] | nothing: the causal mask, which `causal: true` is | left out |
+| `wte.weight` [50257, 768] | the Embedding's table | as it is |
+| `wpe.weight` [1024, 768] | the PositionEmbedding's table | its first rows, as many as the context |
+| `ln_1`, `ln_2` and `ln_f`: `weight`, `bias` | each LayerNormalization's `gamma`, `beta` | renamed |
+| `attn.c_attn.weight` [768, 2304] and `bias` | MultiHeadAttention's query, key and value kernels [768, 768] and biases | a third of the columns each |
+| `attn.c_proj`: `weight`, `bias` | MultiHeadAttention's output kernel and bias | as they are |
+| `mlp.c_fc`, `mlp.c_proj`: `weight`, `bias` | the two Dense layers | as they are (`conv1d`) |
+| `attn.bias` [1, 1, 1024, 1024] | nothing: the causal mask, which `causal: true` is | passed over |
 
-`importWeights()` converts what a `torch.nn` module holds (an Embedding, a LayerNorm, a Linear, a MultiheadAttention). GPT-2's own module for its matrices, `Conv1D`, holds them as [inputs, outputs], which is the layout of Dense here and not of PyTorch's Linear, and one of them is three projections side by side: those are read with `gw.data.readSafetensors()`, one block at a time, and set with `setWeights()` under the weights' names, which `model.summary()` lists.
+GPT-2's own module for its matrices, `Conv1D`, holds them as [inputs, outputs], which is the layout of Dense here and not of PyTorch's Linear, whose [outputs, inputs] `importWeights()` transposes. A square matrix looks the same either way, so `conv1d` says which layers have the first; attention is told by its `c_attn`.
 
 The copy is checked against PyTorch: `tests/reference/gpt2.test.js` runs this model beside the same network computed in PyTorch from the same file. The scores of the next token differ by 0.00005 at most, and the tokens written at temperature 0 are the same.

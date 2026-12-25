@@ -31,9 +31,10 @@ export async function pytorchChanges(pytorch) {
 
 /**
  * The rows of a model in `precision` on one resource (`ours`, runOn()'s), against `pytorch`
- * (runPyTorch()'s) and its `changes` (pytorchChanges()'s).
+ * (runPyTorch()'s) and its `changes` (pytorchChanges()'s); `conv1d`, the Dense layers whose
+ * kernels were read from GPT-2's Conv1D (importWeights()'s option).
  */
-export function compareWithPyTorch(ours, pytorch, changes, precision) {
+export function compareWithPyTorch(ours, pytorch, changes, precision, { conv1d = false } = {}) {
     const { runs } = pytorch.results;
     const reference = runs.find(({ name }) => name === REFERENCE);
     const yardsticks = runs.filter(({ name }) => name !== REFERENCE && name.startsWith(`${precision}-`));
@@ -46,7 +47,7 @@ export function compareWithPyTorch(ours, pytorch, changes, precision) {
         rows.push(writtenAgainst("the tokens written", ours.written, reference, yardsticks));
     }
     for (const [name, { shape, values, before }] of ours.changes) {
-        const { key, kernel } = pytorchKeyOf(name, ours.types, (wanted) => changes.get(REFERENCE).has(wanted));
+        const { key, kernel } = pytorchKeyOf(name, ours.types, (wanted) => changes.get(REFERENCE).has(wanted), conv1d);
         // Of several keys, their tensors one after another.
         const of = (run) => {
             const tensors = [key].flat().map((each) => changes.get(run.name).get(each));

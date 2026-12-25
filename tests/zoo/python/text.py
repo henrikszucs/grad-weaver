@@ -1,16 +1,17 @@
 """transformers' text models for the zoo (zoo.py): each function takes the spec's options and gives a
 module that calls the model as GradWeaver's port takes it, and whose state_dict names its weights as
-the port's layers do, so that importWeights() with PyTorch's layout reads them: an attention's
-query, key and value Linear modules (GPT-2's one Conv1D of the three) as nn.MultiheadAttention's
-in_proj_weight and in_proj_bias (the matrix of the three, in that order), and its output Linear as
-out_proj, under the attention's name (Llama's grouped-query attention as it is: q_proj, k_proj,
-v_proj, o_proj); integer buffers left out, and an output layer tied to the token embedding too
-(the port reads the table at the embedding's key). With `weights`, a published model's files
-(downloaded and checked by datasets/), read offline; else `config`. transformers' own layers
-throughout: from_pretrained() would otherwise put kernels of the Hugging Face Hub in their place
-in training (use_kernels, on by default since transformers 5), downloading them. Dropout is 0 (a
-training step that draws cannot be compared). A language model also writes: write(ids, length),
-the tokens that transformers' generate() writes after a prompt, taking the best each time."""
+the port's layers do, so that importWeights() with PyTorch's layout reads them: BERT's attention's
+query, key and value Linear modules as nn.MultiheadAttention's in_proj_weight and in_proj_bias
+(the matrix of the three, in that order), and its output Linear as out_proj, under the attention's
+name (GPT-2's as published: its c_attn and c_proj, and its Conv1D modules; Llama's grouped-query
+attention as it is: q_proj, k_proj, v_proj, o_proj); integer buffers left out, and an output layer
+tied to the token embedding too (the port reads the table at the embedding's key). With `weights`,
+a published model's files (downloaded and checked by datasets/), read offline; else `config`.
+transformers' own layers throughout: from_pretrained() would otherwise put kernels of the Hugging
+Face Hub in their place in training (use_kernels, on by default since transformers 5), downloading
+them. Dropout is 0 (a training step that draws cannot be compared). A language model also writes:
+write(ids, length), the tokens that transformers' generate() writes after a prompt, taking the
+best each time."""
 
 import torch
 from safetensors.torch import load_file
@@ -82,9 +83,10 @@ class LanguageModel(torch.nn.Module):
 class Gpt2(LanguageModel):
     """GPT2LMHeadModel, GPT-2 small (GPT2Config's defaults), from the weights of `weights` (a
     safetensors file of the transformer's keys, "wte.weight", "h.0.attn.c_attn.weight", ...: the
-    published model.safetensors), or PyTorch's initialization; its state_dict as the port's
-    (models/gpt2.js): GPT-2's Conv1D modules, which hold [inputs, outputs], as Linear's [outputs,
-    inputs], c_attn and c_proj of each attention as nn.MultiheadAttention's."""
+    published model.safetensors), or PyTorch's initialization; its state_dict as published, under
+    "transformer.": GPT-2's Conv1D modules, which hold [inputs, outputs], each attention's c_attn
+    (query, key and value side by side) and c_proj, which importWeights() reads as they are (the
+    port's option `conv1d`)."""
 
     def __init__(self, options):
         super().__init__()
@@ -95,19 +97,9 @@ class Gpt2(LanguageModel):
             # older versions, which this one computes.
             state = {key: value for key, value in load_file(options["weights"]).items() if not key.endswith(".attn.bias")}
             self.inner.transformer.load_state_dict(state, strict=True)
-        self.layers = config.n_layer
 
     def state_dict(self, *args, **kwargs):
-        state = self.floating_state(*args, **kwargs)
-        for layer in range(self.layers):
-            at = f"transformer.h.{layer}"
-            state[f"{at}.attn.in_proj_weight"] = state.pop(f"{at}.attn.c_attn.weight").t()
-            state[f"{at}.attn.in_proj_bias"] = state.pop(f"{at}.attn.c_attn.bias")
-            state[f"{at}.attn.out_proj.weight"] = state.pop(f"{at}.attn.c_proj.weight").t()
-            state[f"{at}.attn.out_proj.bias"] = state.pop(f"{at}.attn.c_proj.bias")
-            for name in ("c_fc", "c_proj"):
-                state[f"{at}.mlp.{name}.weight"] = state[f"{at}.mlp.{name}.weight"].t()
-        return state
+        return self.floating_state(*args, **kwargs)
 
 
 def gpt2(options):

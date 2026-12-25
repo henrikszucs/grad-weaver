@@ -5,13 +5,19 @@
 // table is in the docs, on the page of models; a layer's class may add to it (`static
 // pytorchLayout`, a custom layer's). A Dense tied to an Embedding (`tiedTo`) has no
 // kernel of its own: its module's `weight` is the Embedding's table, which is read from there
-// where the file has no key of the Embedding's (GPT-2's `lm_head.weight` for `wte.weight`).
+// where the file has no key of the Embedding's (GPT-2's `lm_head.weight` for `wte.weight`). GPT-2's
+// Conv1D modules hold [in, out], as a Dense layer's kernel is: the option `conv1d` names the Dense
+// layers that read one as it is, since a square matrix cannot tell its layout.
 
 import { TIED } from "../../layers/layer.js";
-import { as, at, blocks, firstRows, kernel, squeezed, stacked, summed, vectorBlocks } from "./convert.js";
+import { as, at, blocks, columnBlock, firstRows, kernel, squeezed, stacked, summed, vectorBlocks } from "./convert.js";
 
 // nn.Linear and the convolutions: a kernel and a bias.
 const projection = (module) => ({ "kernel": kernel(at(module, "weight")), "bias": as(at(module, "bias")) });
+
+// GPT-2's Conv1D (transformers'), for a Dense layer that the option `conv1d` names: its weight
+// [in, out] is a kernel as ours is, as it is.
+const conv1dProjection = (module) => ({ "kernel": as(at(module, "weight")), "bias": as(at(module, "bias")) });
 
 // The key of a layer of one parameter: the module's own where the file has it, a parameter of no
 // module (ConvNeXt's `features.1.0.layer_scale`, ViT's `vit.embeddings.cls_token`), else the first
@@ -51,6 +57,9 @@ function attention(module, has) {
     if (has(at(module, "q_proj.weight"))) {
         return groupedAttention(module);
     }
+    if (has(at(module, "c_attn.weight"))) {
+        return gpt2Attention(module);
+    }
     const joined = has(at(module, "in_proj_weight"));
     const projection = (part, name) => ({
         [`${name}/kernel`]: joined ? blocks(at(module, "in_proj_weight"), 3, [part]) : kernel(at(module, `${name[0]}_proj_weight`)),
@@ -63,6 +72,17 @@ function attention(module, has) {
         "output/kernel": kernel(at(module, "out_proj.weight")),
         "output/bias": as(at(module, "out_proj.bias"))
     };
+}
+
+// GPT-2's attention (transformers' GPT2Attention): c_attn, a Conv1D [E, 3 · E] whose columns are
+// the query's, key's and value's projections side by side, their biases in one; and c_proj, a
+// Conv1D [E, E]. A Conv1D holds [in, out], as our kernels are: nothing is transposed.
+function gpt2Attention(module) {
+    const part = (index, name) => ({
+        [`${name}/kernel`]: columnBlock(at(module, "c_attn.weight"), 3, index),
+        [`${name}/bias`]: vectorBlocks(at(module, "c_attn.bias"), 3, [index])
+    });
+    return { ...part(0, "query"), ...part(1, "key"), ...part(2, "value"), "output/kernel": as(at(module, "c_proj.weight")), "output/bias": as(at(module, "c_proj.bias")) };
 }
 
 // Grouped-query attention as Llama's, Mistral's and Qwen's attention modules hold it ("self_attn"):
@@ -115,23 +135,30 @@ function declaredLayout(layer, module, type) {
     return Object.fromEntries(Object.entries(declared).map(([variable, key]) => [variable, squeezed(key === "" ? module : at(module, key))]));
 }
 
-// Keys of a module's state_dict that hold no weight of the layer: BatchNorm's count of batches.
-const COUNTERS = { "batchNormalization": ["num_batches_tracked"] };
+// Keys of a module's state_dict that hold no weight of the layer, by (module, has): BatchNorm's count
+// of batches, and GPT-2's causal masks, buffers that its older versions saved (OpenAI's file has
+// "h.0.attn.bias").
+const COUNTERS = {
+    "batchNormalization": () => ["num_batches_tracked"],
+    "multiHeadAttention": (module, has) => (has(at(module, "c_attn.weight")) ? ["bias", "masked_bias"] : [])
+};
 
 /**
  * Where a model's weights are in a file of PyTorch's layouts. `layers` are the model's layer
  * nodes (built.layers: { name, type, prefix, inner, layer }), `weights` its weight variables by name,
- * `has(key)` whether the file has a key, and `names` layer name -> module prefix. Returns
- * { conversions: variable name -> conversion, reasons: variable name -> why it has none,
- * consumed(key): true for a key that holds no weight }.
+ * `has(key)` whether the file has a key, `names` layer name -> module prefix, and `conv1d` the
+ * Dense layers (true: all) whose modules are GPT-2's Conv1D. Returns { conversions: variable name
+ * -> conversion, reasons: variable name -> why it has none, consumed(key): true for a key that
+ * holds no weight }.
  */
-export function pytorchPlan(layers, weights, has, names) {
+export function pytorchPlan(layers, weights, has, names, conv1d = false) {
     const conversions = new Map();
     const reasons = new Map();
     const consumed = new Set();
     // The weights of a layer (prefix), but those of the layers inside it.
     const ownWeights = ({ prefix, inner }) => [...weights.values()].filter(({ name }) => name.startsWith(`${prefix}/`)
         && !inner.some((layer) => name.startsWith(`${layer.prefix}/`)));
+    const dense = new Set();
     const walk = (layer, module, suffix) => {
         const { prefix, type, inner } = layer;
         if (type === "bidirectional") {
@@ -140,7 +167,11 @@ export function pytorchPlan(layers, weights, has, names) {
         } else if (type === "timeDistributed") {
             walk(inner[0], module, suffix);
         }
-        const table = LAYOUTS[type]?.(module, suffix, has);
+        if (type === "dense") {
+            dense.add(prefix);
+        }
+        const fromConv1d = type === "dense" && (conv1d === true || (Array.isArray(conv1d) && conv1d.includes(prefix)));
+        const table = fromConv1d ? conv1dProjection(module) : LAYOUTS[type]?.(module, suffix, has);
         const declared = declaredLayout(layer.layer, module, type);
         const layout = { ...table, ...declared };
         for (const variable of ownWeights(layer)) {
@@ -152,7 +183,7 @@ export function pytorchPlan(layers, weights, has, names) {
                 reasons.set(variable.name, found ?? (table || declared ? `PyTorch's layout of a ${type} layer has nothing for it` : `no PyTorch layout is known for layers of type ${type}`));
             }
         }
-        (COUNTERS[type] ?? []).forEach((name) => consumed.add(at(module, name)));
+        (COUNTERS[type]?.(module, has) ?? []).forEach((name) => consumed.add(at(module, name)));
     };
     const moduleOf = (prefix) => names[prefix] ?? prefix;
     const seen = new Set();
@@ -161,6 +192,10 @@ export function pytorchPlan(layers, weights, has, names) {
             seen.add(layer.prefix);
             walk(layer, moduleOf(layer.prefix), "_l0");
         }
+    }
+    const unknown = Array.isArray(conv1d) ? conv1d.filter((name) => !dense.has(name)) : [];
+    if (unknown.length > 0) {
+        throw new Error(`importWeights(): "conv1d" names ${unknown.map((name) => `"${name}"`).join(", ")}, which this model has no Dense layer of.`);
     }
     // A tied Dense's `weight` is its Embedding's table, [units, features] as PyTorch keeps a
     // Linear's: the table is read from it where the Embedding's own key is not in the file, and

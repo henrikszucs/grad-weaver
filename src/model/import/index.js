@@ -16,13 +16,14 @@ import { sourcePlan } from "./source.js";
 const LAYOUTS = ["gradweaver", "pytorch", "source", "keras"];
 
 /**
- * The options of importWeights(), checked: { strict, layout, names, format, key }; `layout` and
- * `names` are undefined where not given (they are for safetensors and PyTorch files), `format`
+ * The options of importWeights(), checked: { strict, layout, names, format, key, files, conv1d };
+ * `layout` and `names` are undefined where not given (they are for safetensors and PyTorch files),
+ * `conv1d` false (it is for PyTorch's layout), `format`
  * (checked by ../formats.js) where the file's first bytes tell it, and `key` (a PyTorch
  * checkpoint's state dict, ../torch-file/) where the file holds one.
  */
 export function importWeightsOptions(options) {
-    const { strict = true, layout, names, format, key, files } = requireOptions(options, ["strict", "layout", "names", "format", "key", "files"], "The options of importWeights()");
+    const { strict = true, layout, names, format, key, files, conv1d = false } = requireOptions(options, ["strict", "layout", "names", "format", "key", "files", "conv1d"], "The options of importWeights()");
     if (files !== undefined && typeof files !== "function") {
         throw new TypeError("importWeights(): \"files\" must be a function of a shard's name that gives its source.");
     }
@@ -38,7 +39,13 @@ export function importWeightsOptions(options) {
     if (names !== undefined && (names === null || typeof names !== "object" || Array.isArray(names) || !Object.values(names).every((prefix) => typeof prefix === "string"))) {
         throw new TypeError("importWeights(): \"names\" must be an object that gives a layer's name the prefix of its keys in the file (\"\" for none).");
     }
-    return { strict, layout, names, format, key, files };
+    if (conv1d !== false && conv1d !== true && !(Array.isArray(conv1d) && conv1d.every((name) => typeof name === "string"))) {
+        throw new TypeError("importWeights(): \"conv1d\" must be true, false or a list of the names of Dense layers whose modules are GPT-2's Conv1D.");
+    }
+    if (conv1d !== false && layout !== "pytorch") {
+        throw new TypeError("importWeights(): \"conv1d\" names the Dense layers that read GPT-2's Conv1D modules, which PyTorch's layout converts: give it with { layout: \"pytorch\" }.");
+    }
+    return { strict, layout, names, format, key, files, conv1d };
 }
 
 // The names of a model's layers that hold weights: those `names` may name.
@@ -49,10 +56,10 @@ function layerNames(built, weights) {
 // How a layout's plan fits a file: { conversions, reasons, extra, mismatch }, `reasons` the weights
 // missing (name -> why), `extra` the keys no weight uses, `mismatch` the first shape that does not
 // fit, as a message, or null.
-function fitOf(built, weights, file, layout, names) {
+function fitOf(built, weights, file, layout, names, conv1d = false) {
     const entries = new Map(file.entries.map((entry) => [entry.key, entry]));
     const has = (key) => entries.has(key);
-    const { conversions, reasons, consumed } = layout === "pytorch" ? pytorchPlan(built.layers, weights, has, names)
+    const { conversions, reasons, consumed } = layout === "pytorch" ? pytorchPlan(built.layers, weights, has, names, conv1d)
         : layout === "source" ? sourcePlan(weights, has, built.parts.sources, entries) : gradweaverPlan(weights, has, names, file.metadata);
     // A conversion whose keys the file lacks leaves its weight missing.
     for (const [name, conversion] of conversions) {
@@ -84,7 +91,7 @@ function fitOf(built, weights, file, layout, names) {
  * Gives the file up when anything fails. Where a PyTorch file does not fit GradWeaver's layout (the
  * default) but fits PyTorch's, the error says so.
  */
-export async function importSafetensorsWeights(built, store, file, { strict, layout, names = {} }) {
+export async function importSafetensorsWeights(built, store, file, { strict, layout, names = {}, conv1d = false }) {
     try {
         const weights = weightVariables(built);
         const known = layerNames(built, weights);
@@ -99,7 +106,7 @@ export async function importSafetensorsWeights(built, store, file, { strict, lay
             throw new Error("importWeights(): PyTorch's layout is converted by layer type, which a loaded model does not know. Read the file with gw.data.readTensors() and set the weights with setWeights().");
         }
         const chosen = layout ?? "gradweaver";
-        const fit = fitOf(built, weights, file, chosen, names);
+        const fit = fitOf(built, weights, file, chosen, names, conv1d);
         const fails = (each) => (strict && (each.reasons.size > 0 || each.extra.length > 0)) || each.mismatch !== null;
         // A PyTorch file read in GradWeaver's layout that fits PyTorch's: a hint, in the error.
         const hint = () => (layout === undefined && file.format === "pytorch" && built.layers !== undefined && !fails(fitOf(built, weights, file, "pytorch", names))

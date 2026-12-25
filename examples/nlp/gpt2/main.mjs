@@ -2,10 +2,10 @@
 // here with its own weights. The Shakespeare tutorial trains a small Transformer from nothing;
 // this one builds the same kind of network at GPT-2 small's size (124 million weights), fills it
 // with the published weights, and lets it write. Shows a network built in code to fit a
-// published model (model.mjs), weights from a safetensors file (importWeights() for what it
-// knows, readSafetensors() and setWeights() for the rest), GPT-2's tokenizer (text to tokens
-// and back, also while the text is being written), the scores of the next token, and
-// generate() with its choices: the best token every time, or drawn with a temperature.
+// published model (model.mjs), weights from a safetensors file as PyTorch saved them
+// (importWeights() with PyTorch's layout), GPT-2's tokenizer (text to tokens and back, also
+// while the text is being written), the scores of the next token, and generate() with its
+// choices: the best token every time, or drawn with a temperature.
 //
 // Run it:  node examples/nlp/gpt2/main.mjs
 //          node examples/nlp/gpt2/main.mjs "A text of your own to continue"

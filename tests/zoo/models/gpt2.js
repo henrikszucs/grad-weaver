@@ -1,8 +1,8 @@
 // GPT-2 (Radford et al., 2019) as transformers builds it to write text (GPT2LMHeadModel), ported to
 // GradWeaver's layers as a user porting it would, each named as transformers' module, so that
-// importWeights() with { layout: "pytorch" } finds every weight (its attention as
-// nn.MultiheadAttention's, and its Conv1D modules as Linear's, as which the zoo's PyTorch side names
-// them, python/text.py): the tokens' and positions' embeddings added; blocks of a layer
+// importWeights() with { layout: "pytorch", conv1d: true } finds every weight as published (its
+// attention's c_attn and c_proj, and its Conv1D modules, which hold [in, out] as a Dense layer's
+// kernel does, python/text.py): the tokens' and positions' embeddings added; blocks of a layer
 // normalization, causal self-attention and its residual sum, a layer normalization, a feed-forward
 // layer of GELU (its tanh form) and its residual sum; a last normalization, and the scores of the
 // next token from the token embedding's table, tied. As examples/nlp/gpt2/ builds it, under

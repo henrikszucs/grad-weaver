@@ -28,9 +28,10 @@ import { runOn } from "./runs.js";
  * recorded in the zoo's plan, [{ backend (all where not given), precision, what, factor, reason }]
  * (withKnown() of agreement.js), whose rows are reported each time; and `float64` false for a
  * model of integer inputs (token ids), which compile.precision "float64" does not make calculate
- * in float64 (the plan's open question 7): it is compared in float32 and bfloat16.
+ * in float64 (the plan's open question 7): it is compared in float32 and bfloat16; `conv1d`, the
+ * Dense layers whose modules are GPT-2's Conv1D (true: all), as importWeights() takes it.
  */
-export async function modelTest(title, { needs, spec, data, make, loss, onnx = false, known = [], float64 = true }) {
+export async function modelTest(title, { needs, spec, data, make, loss, onnx = false, known = [], float64 = true, conv1d = false }) {
     const missing = [];
     for (const name of needs) {
         if (!(await isDownloaded(name))) {
@@ -72,9 +73,9 @@ export async function modelTest(title, { needs, spec, data, make, loss, onnx = f
                 const resource = await gw.backend.addResource({ backend, options });
                 try {
                     for (const precision of precisionsOn(backend).filter((each) => float64 || each !== "float64")) {
-                        const ours = await runOn(resource, { make, "initial": pytorch.initial, "data": batches, "spec": ourSpec, precision });
+                        const ours = await runOn(resource, { make, "initial": pytorch.initial, "data": batches, "spec": ourSpec, precision, conv1d });
                         const cases = known.filter((entry) => entry.precision === precision && (entry.backend ?? backend) === backend);
-                        const rows = withKnown(compareWithPyTorch(ours, pytorch, changes, precision), cases);
+                        const rows = withKnown(compareWithPyTorch(ours, pytorch, changes, precision, { conv1d }), cases);
                         summaryOf(rows).forEach((line) => each.diagnostic(`${precision}: ${line}`));
                         rows.filter((row) => row.known).forEach((row) => each.diagnostic(`${precision}, known (${row.known}): ${row.what}: ${row.ours.toExponential(2)}, PyTorch's ${row.pytorch.toExponential(2)}`));
                         requireAgreement(rows, `${label} in ${precision} on "${backend}"`);

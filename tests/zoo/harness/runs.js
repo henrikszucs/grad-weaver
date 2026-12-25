@@ -42,8 +42,9 @@ function datasetOf({ x, y }, batch) {
 }
 
 // How the starting weights go into a model: by PyTorch's layout, every weight found (strict), the
-// ports' own layers by the layouts they declare (static pytorchLayout, models/own-layers.js).
-const importAll = (model, initial) => model.importWeights(initial, { "layout": "pytorch", "strict": true });
+// ports' own layers by the layouts they declare (static pytorchLayout, models/own-layers.js), and
+// the Dense layers that `conv1d` names by GPT-2's Conv1D.
+const importAll = (model, initial, conv1d) => model.importWeights(initial, { "layout": "pytorch", "strict": true, conv1d });
 
 // The learning rate of a run's optimizer: a number, or its `schedule` (CosineDecay's options).
 const rateOf = ({ learningRate, schedule }) => (schedule ? new gw.optimizers.schedules.CosineDecay(schedule) : learningRate);
@@ -119,7 +120,7 @@ async function lossesOf(model, data, batch, epochs = 1) {
  * `options` { resources, optimizer, compile }, those of create() it takes, and inputs of `dtype`:
  * float64 for a model in float64, which computes in float64 only from float64 inputs, float32
  * otherwise), and gives it `initial`, the PyTorch side's starting weights (a safetensors file), by
- * importWeights() of PyTorch's layout; `data` { predict:
+ * importWeights() of PyTorch's layout (with its option `conv1d`); `data` { predict:
  * { x }, step: { x, y }, run: { x, y } } the arrays, and `spec` the PyTorch side's (its step's
  * learning rate, its run's batch, epochs (1 by default) and optimizer, the weights whose changes it writes, and a
  * language model's: the length of what it writes, and `text`, the reference's prompt and tokens
@@ -131,14 +132,14 @@ async function lossesOf(model, data, batch, epochs = 1) {
  * that are not trained (batch normalization's averages, which a model keeps in float32 in any
  * precision).
  */
-export async function runOn(resource, { make, initial, data: given, spec, precision }) {
+export async function runOn(resource, { make, initial, data: given, spec, precision, conv1d = false }) {
     const options = { "resources": [resource], "compile": precision === "float32" ? undefined : { precision } };
     const dtype = precision === "float64" ? "float64" : "float32";
     const data = dtype === "float64" ? inFloat64(given) : given;
     const result = {};
     const model = await make({ ...options, "optimizer": new gw.optimizers.SGD({ "learningRate": spec.step.learningRate }) }, { dtype });
     try {
-        await importAll(model, initial);
+        await importAll(model, initial, conv1d);
         const { layers } = model.summary();
         result.types = new Map(layers.map(({ name, type }) => [name, type]));
         result.state = new Set(layers.flatMap(({ weights }) => weights.filter(({ trainable }) => !trainable).map(({ name }) => name)));
@@ -164,7 +165,7 @@ export async function runOn(resource, { make, initial, data: given, spec, precis
     }
     const trained = await make({ ...options, "optimizer": OPTIMIZERS[spec.run.optimizer.name](spec.run.optimizer) }, { dtype });
     try {
-        await importAll(trained, initial);
+        await importAll(trained, initial, conv1d);
         result.losses = await lossesOf(trained, data.run, spec.run.batch, spec.run.epochs);
     } finally {
         await trained.dispose();

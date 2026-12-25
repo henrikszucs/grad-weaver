@@ -49,20 +49,29 @@ const GROUPED = { "query": "q_proj", "key": "k_proj", "value": "v_proj", "output
  * The key of our weight `name` ("<layer>/<variable>", an attention's "<layer>/<projection>/
  * <variable>") in PyTorch's state_dict, and how its values there become ours: { key, kernel },
  * `kernel` "kernel", "depthwise", "rows" (the first of a longer table's), ["third", i, bias]
- * (a third of attention's projections), ["gates", order] and ["gateVectors", order] (a
- * recurrent layer's, its gates reordered), or false (as it is); `key` a list of keys where the
- * weight is several of PyTorch's tensors, one after another (a GRU's two biases). `types` maps each layer's name to its
- * type (summary()); `has(key)` says whether PyTorch's side has a key, which tells a
- * MultiHeadAttention's two layouts apart (transformers' q_proj, k_proj, v_proj and o_proj, or
- * nn.MultiheadAttention's in_proj).
+ * (a third of attention's projections), ["columns", i, bias] (a third of GPT-2's c_attn's
+ * columns), ["gates", order] and ["gateVectors", order] (a recurrent layer's, its gates
+ * reordered), or false (as it is); `key` a list of keys where the weight is several of PyTorch's
+ * tensors, one after another (a GRU's two biases). `types` maps each layer's name to its type
+ * (summary()); `has(key)` says whether PyTorch's side has a key, which tells a
+ * MultiHeadAttention's three layouts apart (transformers' q_proj, k_proj, v_proj and o_proj,
+ * GPT-2's c_attn and c_proj, or nn.MultiheadAttention's in_proj); `conv1d`, importWeights()'s
+ * option, the Dense layers whose kernels are GPT-2's Conv1D [in, out], as ours (true: all).
  */
-export function pytorchKeyOf(name, types, has = () => false) {
+export function pytorchKeyOf(name, types, has = () => false, conv1d = false) {
     const parts = name.split("/");
     const module = parts.slice(0, -2).join("/");
     const type = parts.length >= 3 ? types.get(module) : undefined;
     if (type === "groupQueryAttention" || (type === "multiHeadAttention" && has(`${module}.q_proj.weight`))) {
         const [projection, variable] = parts.slice(-2);
         return { "key": `${module}.${GROUPED[projection]}.${NAMES[variable]}`, "kernel": variable === "kernel" && "kernel" };
+    }
+    if (type === "multiHeadAttention" && has(`${module}.c_attn.weight`)) {
+        const [projection, variable] = parts.slice(-2);
+        if (projection === "output") {
+            return { "key": `${module}.c_proj.${NAMES[variable]}`, "kernel": false };
+        }
+        return { "key": `${module}.c_attn.${NAMES[variable]}`, "kernel": ["columns", ATTENTION[projection], variable === "bias"] };
     }
     if (type === "multiHeadAttention") {
         const [projection, variable] = parts.slice(-2);
@@ -85,7 +94,8 @@ export function pytorchKeyOf(name, types, has = () => false) {
     if (!Object.hasOwn(NAMES, variable) || own === undefined) {
         throw new Error(`The zoo's layout knows no weight "${variable}" of a layer of type ${own} (${name}).`);
     }
-    const kernel = variable === "kernel" ? (KERNELS.has(own) && "kernel") || (DEPTHWISE.has(own) && "depthwise") || false : false;
+    const fromConv1d = own === "dense" && (conv1d === true || (Array.isArray(conv1d) && conv1d.includes(layer)));
+    const kernel = variable === "kernel" && !fromConv1d ? (KERNELS.has(own) && "kernel") || (DEPTHWISE.has(own) && "depthwise") || false : false;
     return { "key": `${layer}.${NAMES[variable]}`, "kernel": own === "positionEmbedding" ? "rows" : kernel };
 }
 
@@ -127,6 +137,18 @@ export function inOurLayout({ values, shape }, ourShape, kernel) {
             order.forEach((from, gate) => {
                 result.set(values.subarray(vector * length + from * units, vector * length + (from + 1) * units), vector * length + gate * units);
             });
+        }
+    } else if (Array.isArray(kernel) && kernel[0] === "columns") {
+        // GPT-2's c_attn [in, 3 · E]: a third of its columns, as they are (of its bias, a third).
+        const [, third, bias] = kernel;
+        if (bias) {
+            result = values.subarray(third * size, (third + 1) * size);
+        } else {
+            const [inputs, width] = ourShape;
+            result = new Float64Array(size);
+            for (let row = 0; row < inputs; row++) {
+                result.set(values.subarray((row * 3 + third) * width, (row * 3 + third + 1) * width), row * width);
+            }
         }
     } else if (Array.isArray(kernel)) {
         const [, third, bias] = kernel;

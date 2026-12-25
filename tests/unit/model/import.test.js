@@ -396,3 +396,52 @@ test("importWeights() with PyTorch's layout: a GroupQueryAttention reads Llama's
     assert.deepEqual(weights["self_attn/output/kernel"], transposed(matrix(4, 4, 4), 4, 4).map(Math.fround));
     model.dispose();
 });
+
+test("importWeights() with PyTorch's layout: GPT-2's Conv1D read as it is (conv1d), its attention cut by columns (c_attn), its saved masks passed over", async () => {
+    const make = async () => {
+        const input = new L.Input({ "shape": [3, 4] });
+        const attention = new L.MultiHeadAttention({ "heads": 2, "keyDim": 2, "name": "attention" }).connect(input);
+        const hidden = new L.Dense({ "units": 4, "name": "hidden" }).connect(attention);
+        return create([input], new L.Dense({ "units": 4, "name": "projection" }).connect(hidden));
+    };
+    const matrix = (rows, columns, base) => Array.from({ "length": rows * columns }, (_, index) => base + index / 100);
+    // GPT-2's block as transformers' GPT2Block holds it: Conv1D weights [in, out], c_attn the
+    // query's, key's and value's columns side by side; the causal mask an older version saved.
+    const file = await fileOf({
+        "h.0.attn.c_attn.weight": [[4, 12], matrix(4, 12, 1)],
+        "h.0.attn.c_attn.bias": [[12], matrix(1, 12, 2)],
+        "h.0.attn.c_proj.weight": [[4, 4], matrix(4, 4, 3)],
+        "h.0.attn.c_proj.bias": [[4], matrix(1, 4, 4)],
+        "h.0.attn.bias": [[1, 1, 3, 3], [1, 0, 0, 1, 1, 0, 1, 1, 1]],
+        "h.0.attn.masked_bias": [[], [-1e4]],
+        "h.0.mlp.c_fc.weight": [[4, 4], matrix(4, 4, 5)],
+        "h.0.mlp.c_fc.bias": [[4], matrix(1, 4, 6)],
+        "h.0.mlp.c_proj.weight": [[4, 4], matrix(4, 4, 7)],
+        "h.0.mlp.c_proj.bias": [[4], matrix(1, 4, 8)]
+    });
+    const names = { "attention": "h.0.attn", "hidden": "h.0.mlp.c_fc", "projection": "h.0.mlp.c_proj" };
+    const model = await make();
+    await model.importWeights(file, { "layout": "pytorch", names, "conv1d": true });
+    const weights = await weightsOf(model);
+    const joined = matrix(4, 12, 1).map(Math.fround);
+    ["query", "key", "value"].forEach((name, part) => {
+        const columns = Array.from({ "length": 16 }, (_, index) => joined[Math.floor(index / 4) * 12 + part * 4 + index % 4]);
+        assert.deepEqual(weights[`attention/${name}/kernel`], columns, name);
+        assert.deepEqual(weights[`attention/${name}/bias`], matrix(1, 12, 2).slice(part * 4, part * 4 + 4).map(Math.fround), name);
+    });
+    assert.deepEqual(weights["attention/output/kernel"], matrix(4, 4, 3).map(Math.fround));
+    assert.deepEqual(weights["attention/output/bias"], matrix(1, 4, 4).map(Math.fround));
+    // A square Conv1D is read as it is, where nn.Linear's would be transposed.
+    assert.deepEqual(weights["hidden/kernel"], matrix(4, 4, 5).map(Math.fround));
+    assert.deepEqual(weights["projection/kernel"], matrix(4, 4, 7).map(Math.fround));
+    // By name, the others as nn.Linear's.
+    await model.importWeights(file, { "layout": "pytorch", names, "conv1d": ["hidden"] });
+    const some = await weightsOf(model);
+    assert.deepEqual(some["hidden/kernel"], matrix(4, 4, 5).map(Math.fround));
+    assert.deepEqual(some["projection/kernel"], transposed(matrix(4, 4, 7), 4, 4).map(Math.fround));
+    // What is refused, by what it should be.
+    await assert.rejects(model.importWeights(file, { "names": names, "conv1d": true }), /"conv1d" names the Dense layers that read GPT-2's Conv1D modules, which PyTorch's layout converts: give it with \{ layout: "pytorch" \}/);
+    await assert.rejects(model.importWeights(file, { "layout": "pytorch", names, "conv1d": "hidden" }), /"conv1d" must be true, false or a list of the names of Dense layers/);
+    await assert.rejects(model.importWeights(file, { "layout": "pytorch", names, "conv1d": ["attention", "hidden"] }), /"conv1d" names "attention", which this model has no Dense layer of/);
+    model.dispose();
+});

@@ -118,6 +118,23 @@ export const blocks = (key, count, parts) => ({
     }
 });
 
+/**
+ * Columns part · width onward of a matrix [in, count · width], as they are: one projection of
+ * GPT-2's joined attention (`c_attn`, a Conv1D [E, 3 · E], the query's, key's and value's side by
+ * side), for a kernel [in, width].
+ */
+export const columnBlock = (key, count, part) => ({
+    "keys": [key],
+    "expected": ([inputs, width]) => [[inputs, count * width]],
+    "values": ([tensor], [inputs, width]) => {
+        const result = new tensor.values.constructor(inputs * width);
+        for (let row = 0; row < inputs; row++) {
+            result.set(tensor.values.subarray((row * count + part) * width, (row * count + part + 1) * width), row * width);
+        }
+        return { "values": result, "dtype": tensor.dtype };
+    }
+});
+
 /** A vector [parts.length · width] of blocks of a tensor [count · width]: block parts[i] first. */
 export const vectorBlocks = (key, count, parts) => ({
     "keys": [key],
