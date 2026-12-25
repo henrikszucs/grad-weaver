@@ -36,8 +36,9 @@ function network() {
         "outputs": [scores],
         "losses": [new gw.losses.SparseSoftmaxCrossEntropy()],
         "metrics": [new gw.metrics.SparseCategoricalAccuracy({ "name": "accuracy" })],
-        // A small learning rate: fine-tuning adjusts trained weights, it does not start over.
-        "optimizer": new gw.optimizers.Adam({ "learningRate": 0.001 })
+        // Adam as train.py's torch.optim.Adam, its rules and defaults ("form": "pytorch"), at a
+        // smaller learning rate: fine-tuning adjusts trained weights, it does not start over.
+        "optimizer": new gw.optimizers.Adam({ "learningRate": 0.001, "form": "pytorch" })
     });
 }
 

@@ -24,7 +24,7 @@ await modelTest("An MLP of a table (torch.nn's) tells Adult's incomes, takes a t
         "loss": "crossEntropy",
         "predict": {},
         "step": { "learningRate": 0.1 },
-        "run": { "batch": BATCH, "optimizer": { "name": "adamw", "learningRate": 0.001, "epsilon": 1e-8, "weightDecay": 0.0001 } }
+        "run": { "batch": BATCH, "optimizer": { "name": "adamw", "learningRate": 0.001, "weightDecay": 0.0001 } }
     },
     "data": async () => batches,
     "make": (options, { dtype }) => {

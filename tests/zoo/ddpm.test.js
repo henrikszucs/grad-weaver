@@ -27,7 +27,7 @@ await modelTest("DDPM's U-Net (as its paper's code builds it) tells the noise, t
         "loss": "meanSquaredError",
         "predict": {},
         "step": { "learningRate": 0.1 },
-        "run": { "batch": BATCH, "optimizer": { "name": "adamw", "learningRate": 0.0002, "epsilon": 1e-8, "weightDecay": 0.0001 } }
+        "run": { "batch": BATCH, "optimizer": { "name": "adamw", "learningRate": 0.0002, "weightDecay": 0.0001 } }
     },
     "data": async () => {
         const cifar = await load("cifar10", { "download": false });

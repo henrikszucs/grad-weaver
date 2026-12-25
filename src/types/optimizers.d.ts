@@ -16,7 +16,9 @@ export namespace optimizers {
         /**
          * A number, a schedule (`optimizers.schedules`), or a function of the step number. A model
          * file keeps a number or a built-in schedule, not a function nor a schedule of one's own
-         * (the optimizer is then given again when loading). Default: 0.001 (SGD: 0.01).
+         * (the optimizer is then given again when loading). Default: 0.001 (SGD: 0.01); in form
+         * "pytorch", torch.optim's (SGD, Adam and AdamW: 0.001; RMSprop and Adagrad: 0.01;
+         * Adamax and Nadam: 0.002; Adadelta: 1).
          */
         learningRate?: LearningRate;
         /** Scale gradients down together when their global norm exceeds this. Default: off. */
@@ -30,7 +32,10 @@ export namespace optimizers {
          * Decoupled weight decay: in every step, each trained variable first loses this share of
          * its value per unit of the learning rate (`w -= learningRate * weightDecay * w`, with the
          * learning rate of that step), and then gets the optimizer's update. A variable with
-         * master weights decays its master. A non-negative number. Default: 0 (AdamW: 0.004).
+         * master weights decays its master. In form "pytorch" the decay is added to the gradient
+         * instead, `g + weightDecay * w`, before the optimizer's rule, as torch.optim's
+         * `weight_decay` is (but AdamW's, which stays decoupled). A non-negative number. Default:
+         * 0 (AdamW: 0.004; in form "pytorch" 0.01).
          */
         weightDecay?: number;
         /**
@@ -62,6 +67,18 @@ export namespace optimizers {
          * number. Default: 1.
          */
         accumulationSteps?: number;
+        /**
+         * Whose optimizer of the same name this one is: "keras", the rules and defaults of
+         * Keras's, or "pytorch", those of torch.optim's class, so that a PyTorch recipe ports
+         * as written: `torch.optim.SGD(params, lr, momentum=0.9, weight_decay=5e-4)` is
+         * `new SGD({ learningRate: lr, momentum: 0.9, weightDecay: 5e-4, form: "pytorch" })`.
+         * Form "pytorch" adds the weight decay to the gradient (but AdamW's), takes torch.optim's
+         * defaults (each class's options say which), and its rule where it differs: SGD's and
+         * RMSprop's buffers without the learning rate, so that a schedule steps as PyTorch's
+         * scheduler does, and epsilon where torch.optim adds it (RMSprop, Adagrad, Adamax). Each
+         * is checked against torch 2.14.1. Lion has no form "pytorch". Default: "keras".
+         */
+        form?: "keras" | "pytorch";
     }
 
     /** One trained variable and the gradient of the loss with respect to it. */
@@ -101,6 +118,8 @@ export namespace optimizers {
         readonly weightDecay: number;
         readonly excludeFromWeightDecay: readonly string[];
         readonly accumulationSteps: number;
+        /** Whose rules and defaults it follows, Keras's or torch.optim's. */
+        readonly form: "keras" | "pytorch";
         /** The setting of the weights' running averages, or null. */
         readonly ema: { readonly decay: number } | null;
         /** The learning rate for an update (0 for the first one). */
@@ -134,7 +153,8 @@ export namespace optimizers {
          * Emits each variable's update around `rule`: the gradient in the dtype of the update
          * (float32 at least), the rule's update of its state, then the weight read (the master
          * of a variable with master weights), decayed (`decayed()`), changed by the rule and
-         * assigned in the dtype it is kept in.
+         * assigned in the dtype it is kept in. In form "pytorch" the weight is read first, and
+         * the rule takes the gradient with the decay added, `g + weightDecay * w`.
          */
         protected updateEach(
             scope: ops.VariableScope,
@@ -162,28 +182,42 @@ export namespace optimizers {
          * kept. Default: 0.
          */
         momentum?: number;
-        /** Nesterov's momentum, which steps from where the velocity leads. Default: false. */
+        /**
+         * Nesterov's momentum, which steps from where the velocity leads. In form "pytorch" it
+         * needs a momentum above 0 and no dampening, as torch.optim's. Default: false.
+         */
         nesterov?: boolean;
+        /**
+         * Form "pytorch" alone: the share of each gradient that does not go into the buffer,
+         * from 0 to 1 (torch.optim's `dampening`). Default: 0.
+         */
+        dampening?: number;
     }
 
     /**
      * Gradient descent, as Keras's: `w -= learningRate * g`. With momentum, a velocity
      * `m = momentum * m - learningRate * g` and `w += m`; with Nesterov's, `w += momentum * m -
-     * learningRate * g` from the new `m`. PyTorch's keeps its velocity without the learning rate,
-     * which gives the same steps only while the learning rate stays the same.
+     * learningRate * g` from the new `m`. torch.optim's (form "pytorch") keeps a buffer without
+     * the learning rate, `b = momentum * b + (1 - dampening) * g` (`b = g` on the first update),
+     * and `w -= learningRate * b`, with Nesterov's `w -= learningRate * (g + momentum * b)`: the
+     * two forms give the same steps only while the learning rate stays the same.
      */
     export class SGD extends Optimizer {
         constructor(options?: SGDOptions);
         readonly momentum: number;
         readonly nesterov: boolean;
+        readonly dampening: number;
     }
 
     export interface RMSpropOptions extends OptimizerOptions {
-        /** Decay of the squared-gradient average, at least 0 and below 1. Default: 0.9. */
+        /**
+         * Decay of the squared-gradient average (torch.optim's `alpha`), at least 0 and below 1.
+         * Default: 0.9 (form "pytorch": 0.99).
+         */
         rho?: number;
         /** How much of the velocity stays from step to step, from 0 to 1. Default: 0. */
         momentum?: number;
-        /** Default: 1e-7. */
+        /** Default: 1e-7 (form "pytorch": 1e-8). */
         epsilon?: number;
         /** Divide by the gradient's variance rather than its mean square. Default: false. */
         centered?: boolean;
@@ -192,8 +226,9 @@ export namespace optimizers {
     /**
      * RMSprop, as Keras's: `v = rho * v + (1 - rho) * g²` and `w -= learningRate * g /
      * √(v + epsilon)`; centered, `√(v - a² + epsilon)` with the gradient's average `a`; with
-     * momentum, the steps go into a velocity that moves the weight. PyTorch's adds epsilon outside
-     * the square root, and its rho (alpha) is 0.99 by default.
+     * momentum, the steps go into a velocity that moves the weight. torch.optim's (form
+     * "pytorch") adds epsilon outside the square root, `d = √v + epsilon`, and keeps its buffer
+     * without the learning rate: `b = momentum * b + g / d` and `w -= learningRate * b`.
      */
     export class RMSprop extends Optimizer {
         constructor(options?: RMSpropOptions);
@@ -204,34 +239,41 @@ export namespace optimizers {
     }
 
     export interface AdagradOptions extends OptimizerOptions {
-        /** Where the sum of squared gradients starts, at least 0. Default: 0.1. */
+        /** Where the sum of squared gradients starts, at least 0. Default: 0.1 (form "pytorch": 0). */
         initialAccumulatorValue?: number;
-        /** Default: 1e-7. */
+        /** Default: 1e-7 (form "pytorch": 1e-10). */
         epsilon?: number;
+        /**
+         * Update t steps by `learningRate / (1 + (t - 1) * learningRateDecay)` (torch.optim's
+         * `lr_decay`), at least 0. Default: 0.
+         */
+        learningRateDecay?: number;
     }
 
     /**
      * Adagrad (Duchi, Hazan & Singer 2011), as Keras's: `a += g²` and `w -= learningRate * g /
-     * √(a + epsilon)`, so that each weight's steps shrink as its gradients add up.
+     * √(a + epsilon)`, so that each weight's steps shrink as its gradients add up. torch.optim's
+     * (form "pytorch") adds epsilon outside the square root, `√a + epsilon`.
      */
     export class Adagrad extends Optimizer {
         constructor(options?: AdagradOptions);
         readonly initialAccumulatorValue: number;
         readonly epsilon: number;
+        readonly learningRateDecay: number;
     }
 
     export interface AdadeltaOptions extends OptimizerOptions {
-        /** Decay of both averages, at least 0 and below 1. Default: 0.95. */
+        /** Decay of both averages, at least 0 and below 1. Default: 0.95 (form "pytorch": 0.9). */
         rho?: number;
-        /** Keeps the division stable, and starts the steps. Default: 1e-7. */
+        /** Keeps the division stable, and starts the steps. Default: 1e-7 (form "pytorch": 1e-6). */
         epsilon?: number;
     }
 
     /**
-     * Adadelta (Zeiler 2012), as Keras's: `a = rho * a + (1 - rho) * g²`, the change `Δ = -√(d +
-     * epsilon) * g / √(a + epsilon)`, `d = rho * d + (1 - rho) * Δ²` and `w += learningRate * Δ`:
-     * each weight's steps take the size of its recent changes. Its learning rate is Keras's
-     * default, 0.001; the paper's and PyTorch's is 1.
+     * Adadelta (Zeiler 2012), as Keras's and torch.optim's: `a = rho * a + (1 - rho) * g²`, the
+     * change `Δ = -√(d + epsilon) * g / √(a + epsilon)`, `d = rho * d + (1 - rho) * Δ²` and `w +=
+     * learningRate * Δ`: each weight's steps take the size of its recent changes. Its learning
+     * rate is Keras's default, 0.001; the paper's and torch.optim's (form "pytorch") is 1.
      */
     export class Adadelta extends Optimizer {
         constructor(options?: AdadeltaOptions);
@@ -244,7 +286,7 @@ export namespace optimizers {
         beta1?: number;
         /** Default: 0.999. */
         beta2?: number;
-        /** Default: 1e-7. */
+        /** Default: 1e-7 (form "pytorch": 1e-8). */
         epsilon?: number;
         /**
          * AMSGrad (Reddi et al. 2018): divide by the largest second average so far, kept in a
@@ -254,8 +296,10 @@ export namespace optimizers {
     }
 
     /**
-     * Adam (Kingma & Ba 2015), as published and as PyTorch's: Keras's adds ε before its bias
-     * correction, which makes it up to 1 / √(1 − β₂) larger in the first steps.
+     * Adam (Kingma & Ba 2015), as published and as torch.optim's: Keras's adds ε before its bias
+     * correction, which makes it up to 1 / √(1 − β₂) larger in the first steps. Form "pytorch"
+     * adds the weight decay to the gradient, as torch.optim.Adam's `weight_decay` (L2); AdamW
+     * keeps it decoupled.
      */
     export class Adam extends Optimizer {
         constructor(options?: AdamOptions);
@@ -265,13 +309,14 @@ export namespace optimizers {
         readonly amsgrad: boolean;
     }
 
-    /** Adam's options; `weightDecay` defaults to 0.004. */
+    /** Adam's options; `weightDecay` defaults to 0.004 (form "pytorch": 0.01). */
     export type AdamWOptions = AdamOptions;
 
     /**
-     * AdamW (Loshchilov & Hutter 2019), as in Keras: Adam with decoupled weight decay, 0.004 by
-     * default. The decay does not pass through Adam's averages, so it pulls every weight towards
-     * zero by the same share of its value, however large its gradients are.
+     * AdamW (Loshchilov & Hutter 2019), as in Keras and torch.optim: Adam with decoupled weight
+     * decay, 0.004 by default (form "pytorch": 0.01). The decay does not pass through Adam's
+     * averages, so it pulls every weight towards zero by the same share of its value, however
+     * large its gradients are.
      */
     export class AdamW extends Adam {
         constructor(options?: AdamWOptions);
@@ -282,14 +327,16 @@ export namespace optimizers {
         beta1?: number;
         /** Decay of the largest gradient, at least 0 and below 1. Default: 0.999. */
         beta2?: number;
-        /** Default: 1e-7. */
+        /** Default: 1e-7 (form "pytorch": 1e-8). */
         epsilon?: number;
     }
 
     /**
      * Adamax (Kingma & Ba 2015), as Keras's: Adam with the largest recent gradient in place of the
      * root of the squared gradients' average: `m = beta1 * m + (1 - beta1) * g`, `u = max(beta2 *
-     * u, |g|)` and `w -= learningRate * m / ((1 - beta1^t) * (u + epsilon))`.
+     * u, |g|)` and `w -= learningRate * m / ((1 - beta1^t) * (u + epsilon))`. torch.optim's (form
+     * "pytorch") adds epsilon inside the max, `u = max(beta2 * u, |g| + epsilon)`, and divides
+     * by `(1 - beta1^t) * u`.
      */
     export class Adamax extends Optimizer {
         constructor(options?: AdamaxOptions);
@@ -303,21 +350,28 @@ export namespace optimizers {
         beta1?: number;
         /** Decay of the squared-gradient average, at least 0 and below 1. Default: 0.999. */
         beta2?: number;
-        /** Default: 1e-7. */
+        /** Default: 1e-7 (form "pytorch": 1e-8). */
         epsilon?: number;
+        /**
+         * How fast the momentum warms up, `beta1 * (1 - 0.5 * 0.96^(t * momentumDecay))`
+         * (torch.optim's `momentum_decay`), above 0. Default: 1, Keras's warmup (form
+         * "pytorch": 0.004, 250 times slower).
+         */
+        momentumDecay?: number;
     }
 
     /**
-     * Nadam (Dozat 2016), as Keras's: Adam with Nesterov's momentum, whose momentum warms up as
-     * `beta1 * (1 - 0.5 * 0.96^t)`. It keeps the product of the momenta so far in a float64
-     * variable, "optimizer/momentumProduct", beside the count of updates. PyTorch's momentum
-     * warms up 250 times more slowly (its `momentum_decay` of 0.004).
+     * Nadam (Dozat 2016), as Keras's and torch.optim's NAdam: Adam with Nesterov's momentum,
+     * whose momentum warms up as `beta1 * (1 - 0.5 * 0.96^(t * momentumDecay))`. It keeps the
+     * product of the momenta so far in a float64 variable, "optimizer/momentumProduct", beside
+     * the count of updates.
      */
     export class Nadam extends Optimizer {
         constructor(options?: NadamOptions);
         readonly beta1: number;
         readonly beta2: number;
         readonly epsilon: number;
+        readonly momentumDecay: number;
     }
 
     export interface LionOptions extends OptimizerOptions {
@@ -331,7 +385,8 @@ export namespace optimizers {
      * Lion (Chen et al. 2023), as Keras's: `w -= learningRate * sign(beta1 * m + (1 - beta1) *
      * g)`, then `m = beta2 * m + (1 - beta2) * g`. Every step moves each weight by the whole
      * learning rate, so it wants one 3 to 10 times smaller than Adam's, and a larger weight
-     * decay. It keeps one slot per variable, Adam two.
+     * decay. It keeps one slot per variable, Adam two. It has no form "pytorch", since
+     * torch.optim has no Lion.
      */
     export class Lion extends Optimizer {
         constructor(options?: LionOptions);

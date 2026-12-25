@@ -65,7 +65,7 @@ export async function onnxRows(resource, pytorch, data, loss) {
     } finally {
         await folded.dispose();
     }
-    const model = await imported(pytorch.onnx.unfolded, { "losses": [loss()], "optimizer": new gw.optimizers.SGD({ "learningRate": FINE_TUNING.learningRate }) });
+    const model = await imported(pytorch.onnx.unfolded, { "losses": [loss()], "optimizer": new gw.optimizers.SGD({ "learningRate": FINE_TUNING.learningRate, "form": "pytorch" }) });
     try {
         rows.push(against("the ONNX import's predictions, its normalizations apart", await predictionsOf(model, data), reference.predictions, yardsticks.map((run) => run.predictions), largestDifference));
         const losses = [];

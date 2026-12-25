@@ -1,6 +1,6 @@
 // Lion, as Keras's: steps of the same size for every weight, in the direction of the sign of an
 // interpolation between the momentum and the gradient. Its momentum is a variable of the graph,
-// so that a checkpoint saves it.
+// so that a checkpoint saves it. It has no form "pytorch", since torch.optim has no Lion.
 
 import { requireShare } from "./numbers.js";
 import { Optimizer, runningAverage } from "./optimizer.js";
@@ -24,6 +24,9 @@ export class Lion extends Optimizer {
      */
     constructor(options = {}) {
         super(options);
+        if (this.form === "pytorch") {
+            throw new TypeError("Lion has no form \"pytorch\": torch.optim has no Lion.");
+        }
         const { beta1 = 0.9, beta2 = 0.99 } = options;
         this.beta1 = requireShare("beta1", beta1);
         this.beta2 = requireShare("beta2", beta2);

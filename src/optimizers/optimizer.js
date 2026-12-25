@@ -1,8 +1,9 @@
 // Optimizer: the base class of all optimizers. An optimizer's update rule is written in ops, so
 // a whole training step (forward, loss, backward, update) is one graph. The base holds what every
-// update shares: the learning rate (a number, a function or a schedule), clipping, decoupled
-// weight decay, how many batches make an update (model/build/accumulate.js), the count of updates, and the shape of each variable's update (updateEach()), so
-// that a built-in optimizer writes only its rule.
+// update shares: the learning rate (a number, a function or a schedule), clipping, weight decay,
+// how many batches make an update (model/build/accumulate.js), the count of updates, the form
+// (Keras's rules and defaults, or torch.optim's) and the shape of each variable's update
+// (updateEach()), so that a built-in optimizer writes only its rule.
 
 import { inDType } from "../activations/shared.js";
 import { getDType } from "../core/dtype/index.js";
@@ -27,11 +28,17 @@ export const runningAverageOfSquares = (ops, average, value, beta) => ops.add(op
 
 export class Optimizer {
     static className = "Optimizer";
-    static options = ["learningRate", "clipNorm", "clipValue", "weightDecay", "excludeFromWeightDecay", "accumulationSteps", "ema"];
+    static options = ["learningRate", "clipNorm", "clipValue", "weightDecay", "excludeFromWeightDecay", "accumulationSteps", "ema", "form"];
     // The learning rate and the weight decay of an optimizer of this class when none is given
     // (SGD's learning rate is 0.01, AdamW's weight decay 0.004).
     static defaultLearningRate = 0.001;
     static defaultWeightDecay = 0;
+    // The defaults of form "pytorch" where torch.optim's class of the same name differs from
+    // Keras's (defaultOf()), as torch 2.14.1 has them.
+    static pytorchDefaults = {};
+    // Whether form "pytorch" decays the weights apart from the gradient, as torch.optim.AdamW does,
+    // rather than adding weightDecay * w to the gradient, as its other classes do.
+    static pytorchDecoupled = false;
 
     /**
      * @param options
@@ -50,10 +57,19 @@ export class Optimizer {
      * - ema:          { decay }: keep a running average of every weight it trains (an exponential
      *                 moving average, model/build/average.js), each update moving it by 1 - decay
      *                 towards the new weight. Default: none.
+     * - form:         "keras", the rules and defaults of Keras's optimizer of the same name, or
+     *                 "pytorch", those of torch.optim's class: its weight decay added to the
+     *                 gradient (but AdamW's), its defaults (pytorchDefaults) and the rule of each
+     *                 class where it differs. Default "keras".
      */
     constructor(options = {}) {
         requireClassOptions(options, new.target, "Optimizer options", "optimizers");
-        const { learningRate = new.target.defaultLearningRate, clipNorm, clipValue, weightDecay = new.target.defaultWeightDecay, excludeFromWeightDecay = [], accumulationSteps = 1, ema = null } = options;
+        const { form = "keras" } = options;
+        if (form !== "keras" && form !== "pytorch") {
+            throw new TypeError("\"form\" must be \"keras\" (Keras's rules and defaults) or \"pytorch\" (torch.optim's).");
+        }
+        this.form = form;
+        const { learningRate = this.defaultOf("learningRate", new.target.defaultLearningRate), clipNorm, clipValue, weightDecay = this.defaultOf("weightDecay", new.target.defaultWeightDecay), excludeFromWeightDecay = [], accumulationSteps = 1, ema = null } = options;
         if (typeof learningRate !== "function" && !(learningRate instanceof LearningRateSchedule)) {
             requireNumber("learningRate", learningRate, (rate) => rate >= 0, "a non-negative number, a schedule or a function of the step");
         }
@@ -82,17 +98,34 @@ export class Optimizer {
         this.excludeFromWeightDecay = [...excludeFromWeightDecay];
     }
 
+    // The default of option `name` in this optimizer's form: torch.optim's in form "pytorch",
+    // where the class's pytorchDefaults has one, else `keras`, Keras's.
+    defaultOf(name, keras) {
+        const pytorch = this.form === "pytorch" ? this.constructor.pytorchDefaults : {};
+        return Object.hasOwn(pytorch, name) ? pytorch[name] : keras;
+    }
+
+    // An option of form "pytorch" alone, one of torch.optim's that Keras's optimizer lacks: its
+    // value, or undefined; refused by name in form "keras".
+    pytorchOption(options, name) {
+        if (options[name] !== undefined && this.form !== "pytorch") {
+            throw new TypeError(`"${name}" is an option of form "pytorch" (torch.optim's), which ${this.constructor.className} of form "keras" does not take.`);
+        }
+        return options[name];
+    }
+
     // The options this optimizer was created with, for saving (see optimizerSettings()): those
     // left at their defaults are left out, but the weight decay of a class whose default is not 0.
     // Subclasses add their own.
     settings() {
-        const { learningRate, clipNorm, clipValue, weightDecay, excludeFromWeightDecay, accumulationSteps, ema } = this;
+        const { learningRate, clipNorm, clipValue, weightDecay, excludeFromWeightDecay, accumulationSteps, ema, form } = this;
         return {
+            ...(form === "keras" ? {} : { form }),
             ...(ema === null ? {} : { "ema": { ...ema } }),
             "learningRate": learningRate instanceof LearningRateSchedule ? scheduleSettings(learningRate) : learningRate,
             ...(clipNorm === undefined ? {} : { clipNorm }),
             ...(clipValue === undefined ? {} : { clipValue }),
-            ...(weightDecay === 0 && this.constructor.defaultWeightDecay === 0 ? {} : { weightDecay }),
+            ...(weightDecay === 0 && this.defaultOf("weightDecay", this.constructor.defaultWeightDecay) === 0 ? {} : { weightDecay }),
             ...(excludeFromWeightDecay.length === 0 ? {} : { "excludeFromWeightDecay": [...excludeFromWeightDecay] }),
             ...(accumulationSteps === 1 ? {} : { accumulationSteps })
         };
@@ -153,7 +186,9 @@ export class Optimizer {
      * float (float16) squared gradients underflow to zero. The rule updates the optimizer's state
      * from the gradient; then the weight is read (for a variable with master weights its float32
      * master, so that small updates add up instead of being rounded away), decayed (decayed()),
-     * changed by the rule and assigned in the dtype it is kept in.
+     * changed by the rule and assigned in the dtype it is kept in. In form "pytorch" (but
+     * AdamW's, pytorchDecoupled), the weight is read first and the decay is added to the gradient
+     * the rule takes, g + weightDecay * w, as torch.optim's classes do; the weight is not decayed.
      *
      * rule({ variable, gradient, dtype, slot, scalar }) emits the update of the state and returns
      * (weight) => the new weight, both in `dtype`:
@@ -165,15 +200,31 @@ export class Optimizer {
      *                 step) cast to `dtype`
      */
     updateEach(graph, ops, updates, learningRate, rule) {
+        const coupled = this.form === "pytorch" && !this.constructor.pytorchDecoupled;
         for (const { variable, gradient } of updates) {
             const dtype = getDType(gradient.dtype).bits < 32 ? "float32" : gradient.dtype;
             const slot = (name, start = 0) => graph.addVariable(`optimizer/${variable.name}/${name}`, variable.shape, { dtype, "trainable": false, "initializer": start === 0 ? null : new Constant({ "value": start }) });
             const scalar = (value) => ops.cast(value, dtype);
-            const change = rule({ variable, "gradient": inDType(ops, gradient, dtype), dtype, slot, scalar });
+            const given = inDType(ops, gradient, dtype);
+            if (coupled) {
+                const current = ops.read(variable);
+                const weight = inDType(ops, current, dtype);
+                const decayed = this.decays(variable) ? ops.add(given, ops.mul(weight, this.weightDecay)) : given;
+                const change = rule({ variable, "gradient": decayed, dtype, slot, scalar });
+                ops.assign(variable, inDType(ops, change(weight), current.dtype));
+                continue;
+            }
+            const change = rule({ variable, "gradient": given, dtype, slot, scalar });
             const current = ops.read(variable);
             const updated = change(this.decayed(ops, variable, inDType(ops, current, dtype), learningRate));
             ops.assign(variable, inDType(ops, updated, current.dtype));
         }
+    }
+
+    // Whether `variable` decays: there is a decay, and its name holds no part of
+    // excludeFromWeightDecay.
+    decays(variable) {
+        return this.weightDecay !== 0 && !this.excludeFromWeightDecay.some((part) => variable.name.includes(part));
     }
 
     // The weight that a rule's change applies to, decayed: w - learningRate * weightDecay * w,
@@ -181,7 +232,7 @@ export class Optimizer {
     // `weight` is in the dtype of the update; the factor is one scalar, calculated in float64 as
     // the step's other coefficients are, and rounded once. Without a decay nothing is emitted.
     decayed(ops, variable, weight, learningRate) {
-        if (this.weightDecay === 0 || this.excludeFromWeightDecay.some((part) => variable.name.includes(part))) {
+        if (!this.decays(variable)) {
             return weight;
         }
         const factor = inDType(ops, ops.mul(learningRate, this.weightDecay), weight.dtype);

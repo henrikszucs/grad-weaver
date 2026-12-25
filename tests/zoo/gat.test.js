@@ -25,7 +25,7 @@ await modelTest("A graph attention network (as its paper describes it) classifie
         "ignoreClass": IGNORED,
         "predict": {},
         "step": { "learningRate": 0.5 },
-        "run": { "batch": 1, "epochs": 30, "optimizer": { "name": "adamw", "learningRate": 0.01, "epsilon": 1e-8, "weightDecay": 0.0005 } }
+        "run": { "batch": 1, "epochs": 30, "optimizer": { "name": "adamw", "learningRate": 0.01, "weightDecay": 0.0005 } }
     },
     "data": async () => batches,
     "make": (options, { dtype }) => {

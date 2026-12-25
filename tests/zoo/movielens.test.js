@@ -25,7 +25,7 @@ await modelTest("A two-tower recommender (torch.nn's) guesses MovieLens' ratings
         "loss": "meanSquaredError",
         "predict": {},
         "step": { "learningRate": 0.01 },
-        "run": { "batch": BATCH, "optimizer": { "name": "adamw", "learningRate": 0.001, "epsilon": 1e-8, "weightDecay": 0.0001 } }
+        "run": { "batch": BATCH, "optimizer": { "name": "adamw", "learningRate": 0.001, "weightDecay": 0.0001 } }
     },
     "data": async () => batches,
     "make": (options) => {

@@ -30,7 +30,7 @@ await modelTest("EfficientNet-B0 (torchvision's, its published weights) predicts
         "loss": "crossEntropy",
         "predict": { "x": "predict-x" },
         "step": { "x": "step-x", "y": "step-y", "learningRate": 0.05 },
-        "run": { "x": "run-x", "y": "run-y", "batch": BATCH, "optimizer": { "name": "adamw", "learningRate": 0.0003, "epsilon": 1e-8, "weightDecay": 0.01 } }
+        "run": { "x": "run-x", "y": "run-y", "batch": BATCH, "optimizer": { "name": "adamw", "learningRate": 0.0003, "weightDecay": 0.01 } }
     },
     "data": async () => {
         const cifar = await load("cifar100", { "download": false });

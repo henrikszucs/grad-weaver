@@ -34,7 +34,7 @@ await modelTest("A translator (torch.nn.Transformer) scores, takes a training st
         "labelSmoothing": 0.1,
         "predict": {},
         "step": { "learningRate": 0.1 },
-        "run": { "batch": BATCH, "optimizer": { "name": "adamw", "learningRate": 0.001, "epsilon": 1e-8, "weightDecay": 0.0001 } }
+        "run": { "batch": BATCH, "optimizer": { "name": "adamw", "learningRate": 0.001, "weightDecay": 0.0001 } }
     },
     "data": async () => batches,
     "make": (options) => {

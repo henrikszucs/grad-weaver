@@ -41,7 +41,7 @@ await modelTest("BERT (transformers', Google's published BERT-Mini) predicts, ta
         "step": { "learningRate": 0.05 },
         "run": {
             "batch": BATCH,
-            "optimizer": { "name": "adamw", "epsilon": 1e-8, "weightDecay": 0.01, "schedule": { "initialLearningRate": 0, "warmupTarget": 0.0001, "warmupSteps": 5, "decaySteps": RUN - 5 } }
+            "optimizer": { "name": "adamw", "weightDecay": 0.01, "schedule": { "initialLearningRate": 0, "warmupTarget": 0.0001, "warmupSteps": 5, "decaySteps": RUN - 5 } }
         }
     },
     "data": async () => {

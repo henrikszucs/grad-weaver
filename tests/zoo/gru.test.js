@@ -22,7 +22,7 @@ await modelTest("A GRU (torch.nn's) forecasts, takes a training step and trains 
         "loss": "meanSquaredError",
         "predict": {},
         "step": { "learningRate": 0.05 },
-        "run": { "batch": BATCH, "optimizer": { "name": "adamw", "learningRate": 0.001, "epsilon": 1e-8, "weightDecay": 0.0001 } }
+        "run": { "batch": BATCH, "optimizer": { "name": "adamw", "learningRate": 0.001, "weightDecay": 0.0001 } }
     },
     "data": () => seriesBatches({ "steps": STEPS, "predict": 16, "batch": BATCH, "run": RUN }),
     "make": (options, { dtype }) => {

@@ -36,7 +36,7 @@ await modelTest("GPT-2 small (transformers', OpenAI's published weights) predict
         "step": { "learningRate": 0.01 },
         "run": {
             "batch": BATCH,
-            "optimizer": { "name": "adamw", "epsilon": 1e-8, "weightDecay": 0.01, "schedule": { "initialLearningRate": 0, "warmupTarget": 0.0001, "warmupSteps": 2, "decaySteps": RUN - 2 } }
+            "optimizer": { "name": "adamw", "weightDecay": 0.01, "schedule": { "initialLearningRate": 0, "warmupTarget": 0.0001, "warmupSteps": 2, "decaySteps": RUN - 2 } }
         },
         // 124 million changes of 4 runs in float64 are 4 GB: these are 16 million of them.
         "changes": { "keys": "^transformer\\.(h\\.(0|11)\\.|ln_f|wte|wpe)", "rows": { "transformer.wte.weight": 2048 } },

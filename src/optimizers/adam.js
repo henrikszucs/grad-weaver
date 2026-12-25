@@ -9,23 +9,26 @@ import { oneMinusPower, Optimizer, runningAverage, runningAverageOfSquares } fro
  * Adam (Kingma & Ba 2015): each variable gets its own step size, from running averages of its
  * gradient (m) and of its squared gradient (v). With amsgrad (Reddi et al. 2018), the largest v
  * so far takes v's place, so that a step never grows because the gradients became smaller.
+ * torch.optim.Adam's rule (form "pytorch") is the same, with its weight decay added to the
+ * gradient and an epsilon of 1e-8.
  */
 export class Adam extends Optimizer {
     // The name a saved model gives it (class names do not survive the build).
     static typeName = "adam";
     static className = "Adam";
     static options = ["beta1", "beta2", "epsilon", "amsgrad"];
+    static pytorchDefaults = { "epsilon": 1e-8 };
 
     /**
      * @param options the optimizer options, and
      * - beta1:   decay of the gradient average. Default 0.9.
      * - beta2:   decay of the squared-gradient average. Default 0.999.
-     * - epsilon: keeps the division stable. Default 1e-7.
+     * - epsilon: keeps the division stable. Default 1e-7 (form "pytorch": 1e-8).
      * - amsgrad: divide by the largest squared-gradient average so far. Default false.
      */
     constructor(options = {}) {
         super(options);
-        const { beta1 = 0.9, beta2 = 0.999, epsilon = 1e-7, amsgrad = false } = options;
+        const { beta1 = 0.9, beta2 = 0.999, epsilon = this.defaultOf("epsilon", 1e-7), amsgrad = false } = options;
         this.beta1 = requireDecay("beta1", beta1);
         this.beta2 = requireDecay("beta2", beta2);
         this.epsilon = requirePositive("epsilon", epsilon);

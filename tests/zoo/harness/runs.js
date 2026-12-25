@@ -49,10 +49,11 @@ const importAll = (model, initial, conv1d) => model.importWeights(initial, { "la
 // The learning rate of a run's optimizer: a number, or its `schedule` (CosineDecay's options).
 const rateOf = ({ learningRate, schedule }) => (schedule ? new gw.optimizers.schedules.CosineDecay(schedule) : learningRate);
 
-// The optimizers a run may take, from its settings (as python/zoo.py makes PyTorch's).
+// The optimizers a run may take, from its settings, of form "pytorch": torch.optim's rules and its
+// defaults for what the settings leave out, as python/zoo.py makes PyTorch's.
 const OPTIMIZERS = {
-    "sgd": (settings) => new gw.optimizers.SGD({ "learningRate": rateOf(settings), "momentum": settings.momentum ?? 0 }),
-    "adamw": ({ beta1 = 0.9, beta2 = 0.999, epsilon, weightDecay, ...rate }) => new gw.optimizers.AdamW({ "learningRate": rateOf(rate), beta1, beta2, epsilon, weightDecay })
+    "sgd": (settings) => new gw.optimizers.SGD({ "learningRate": rateOf(settings), "momentum": settings.momentum ?? 0, "form": "pytorch" }),
+    "adamw": ({ beta1 = 0.9, beta2 = 0.999, epsilon, weightDecay, ...rate }) => new gw.optimizers.AdamW({ "learningRate": rateOf(rate), beta1, beta2, epsilon, weightDecay, "form": "pytorch" })
 };
 
 // The weights whose changes are compared, by name, each the rows of it compared (undefined: all):
@@ -137,7 +138,7 @@ export async function runOn(resource, { make, initial, data: given, spec, precis
     const dtype = precision === "float64" ? "float64" : "float32";
     const data = dtype === "float64" ? inFloat64(given) : given;
     const result = {};
-    const model = await make({ ...options, "optimizer": new gw.optimizers.SGD({ "learningRate": spec.step.learningRate }) }, { dtype });
+    const model = await make({ ...options, "optimizer": new gw.optimizers.SGD({ "learningRate": spec.step.learningRate, "form": "pytorch" }) }, { dtype });
     try {
         await importAll(model, initial, conv1d);
         const { layers } = model.summary();

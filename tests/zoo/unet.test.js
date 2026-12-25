@@ -31,7 +31,7 @@ await modelTest("A U-Net (torch.nn's, as its paper describes it) segments, takes
         "loss": "crossEntropyDice",
         "predict": {},
         "step": { "learningRate": 0.05 },
-        "run": { "batch": BATCH, "optimizer": { "name": "adamw", "learningRate": 0.001, "epsilon": 1e-8, "weightDecay": 0.0001 } }
+        "run": { "batch": BATCH, "optimizer": { "name": "adamw", "learningRate": 0.001, "weightDecay": 0.0001 } }
     },
     "data": async () => {
         const batches = petsBatches(SIZE, {

@@ -30,7 +30,7 @@ await modelTest("DeiT-tiny (transformers' ViT, Facebook's published weights) pre
         "loss": "crossEntropy",
         "predict": {},
         "step": { "learningRate": 0.05 },
-        "run": { "batch": BATCH, "optimizer": { "name": "adamw", "learningRate": 0.0001, "epsilon": 1e-8, "weightDecay": 0.05 } }
+        "run": { "batch": BATCH, "optimizer": { "name": "adamw", "learningRate": 0.0001, "weightDecay": 0.05 } }
     },
     "data": async () => {
         const cifar = await load("cifar100", { "download": false });

@@ -8,7 +8,8 @@
 
 <h2 class="h6" id="built-in">The optimizers</h2>
 <p>
-    They are Keras's, with its defaults. An update runs where the weights are, each weight's in
+    They are Keras's, with its defaults, or with <code>"form": "pytorch"</code> torch.optim's
+    (<a class="link" href="#/docs/optimizers/pytorch">From PyTorch</a>). An update runs where the weights are, each weight's in
     one loop or shader; only a few single numbers per step, such as that step's learning rate,
     are calculated on the CPU, in float64. What an optimizer keeps for each weight is kept in
     float32 at least, and a checkpoint saves it.
@@ -17,14 +18,14 @@
     <table class="stripes ops">
         <thead><tr><th>Optimizer</th><th>What it does</th></tr></thead>
         <tbody>
-            <tr><td><code>SGD</code></td><td>Steps against the gradient: <code>w -= learningRate × g</code>, with a <code>learningRate</code> of 0.01 by default. With <code>momentum</code> (0 to 1; 0 by default), the steps build up a velocity: <code>m = momentum × m − learningRate × g</code>, then <code>w += m</code>; with <code>nesterov</code>, Nesterov's momentum, which steps from where the velocity leads.</td></tr>
+            <tr><td><code>SGD</code></td><td>Steps against the gradient: <code>w -= learningRate × g</code>, with a <code>learningRate</code> of 0.01 by default. With <code>momentum</code> (0 to 1; 0 by default), the steps build up a velocity: <code>m = momentum × m − learningRate × g</code>, then <code>w += m</code>; with <code>nesterov</code>, Nesterov's momentum, which steps from where the velocity leads. In form <code>"pytorch"</code>, <code>dampening</code> (0 to 1; 0 by default) leaves that share of each gradient out of the velocity.</td></tr>
             <tr><td><code>RMSprop</code></td><td>Divides each step by the root of a running average of the squared gradients: <code>v = rho × v + (1 − rho) × g²</code>, <code>w −= learningRate × g / √(v + epsilon)</code>. Options: <code>rho</code> (0.9), <code>epsilon</code> (1e-7), <code>centered</code> (false: divide by the gradient's variance instead), <code>momentum</code> (0).</td></tr>
-            <tr><td><code>Adagrad</code></td><td>Divides each step by the root of the sum of all squared gradients so far, so a weight's steps shrink as its gradients add up (Duchi, Hazan and Singer, 2011). Options: <code>initialAccumulatorValue</code> (0.1, where the sum starts), <code>epsilon</code> (1e-7).</td></tr>
+            <tr><td><code>Adagrad</code></td><td>Divides each step by the root of the sum of all squared gradients so far, so a weight's steps shrink as its gradients add up (Duchi, Hazan and Singer, 2011). Options: <code>initialAccumulatorValue</code> (0.1, where the sum starts), <code>epsilon</code> (1e-7), <code>learningRateDecay</code> (0: update <code>t</code> steps by <code>learningRate / (1 + (t − 1) × learningRateDecay)</code>).</td></tr>
             <tr><td><code>Adadelta</code></td><td>Gives each weight steps the size of its recent changes (Zeiler, 2012): it divides the root of a running average of the squared changes by that of the squared gradients, <code>Δ = −√(d + epsilon) × g / √(a + epsilon)</code>, and moves <code>w += learningRate × Δ</code>. Options: <code>rho</code> (0.95, the averages' decay), <code>epsilon</code> (1e-7, which also starts the steps). The learning rate is Keras's 0.001, with which it learns slowly; the paper's is 1.</td></tr>
             <tr><td><code>Adam</code></td><td>Adam (Kingma and Ba, 2015) keeps running averages of each weight's gradient and of its square, so each weight gets a step size of its own. Options: <code>beta1</code> (0.9), <code>beta2</code> (0.999), <code>epsilon</code> (1e-7), <code>amsgrad</code> (false: AMSGrad, Reddi et al. 2018, divides by the largest average of squares so far, which it keeps).</td></tr>
             <tr><td><code>AdamW</code></td><td>Adam with weight decay, as in Keras (Loshchilov and Hutter, 2019): <code>weightDecay</code> is 0.004 by default, where every other optimizer's is 0. With 0 it gives Adam's results.</td></tr>
             <tr><td><code>Adamax</code></td><td>Adam with the largest recent gradient in place of the root of the squared gradients' average (Kingma and Ba, 2015): <code>u = max(beta2 × u, |g|)</code>, <code>w −= learningRate × m / ((1 − beta1<sup>t</sup>) × (u + epsilon))</code>. Options: <code>beta1</code> (0.9), <code>beta2</code> (0.999), <code>epsilon</code> (1e-7).</td></tr>
-            <tr><td><code>Nadam</code></td><td>Adam with Nesterov's momentum (Dozat, 2016), whose momentum warms up over the first steps as <code>beta1 × (1 − 0.5 × 0.96<sup>t</sup>)</code>. It keeps the product of the momenta so far in a float64 variable, which on a GPU stays on the CPU, as the step's other single numbers. Options: <code>beta1</code> (0.9), <code>beta2</code> (0.999), <code>epsilon</code> (1e-7).</td></tr>
+            <tr><td><code>Nadam</code></td><td>Adam with Nesterov's momentum (Dozat, 2016), whose momentum warms up over the first steps as <code>beta1 × (1 − 0.5 × 0.96<sup>t × momentumDecay</sup>)</code>. It keeps the product of the momenta so far in a float64 variable, which on a GPU stays on the CPU, as the step's other single numbers. Options: <code>beta1</code> (0.9), <code>beta2</code> (0.999), <code>epsilon</code> (1e-7), <code>momentumDecay</code> (1, Keras's warmup).</td></tr>
             <tr><td><code>Lion</code></td><td>Moves each weight by the whole learning rate, in the direction of the sign of its momentum and gradient mixed (Chen et al., 2023): <code>w −= learningRate × sign(beta1 × m + (1 − beta1) × g)</code>, then <code>m = beta2 × m + (1 − beta2) × g</code>. Options: <code>beta1</code> (0.9), <code>beta2</code> (0.99). It keeps one value per weight where Adam keeps two, and wants a learning rate 3 to 10 times smaller than Adam's, and a larger <code>weightDecay</code>.</td></tr>
         </tbody>
     </table>
@@ -43,13 +44,14 @@
     <table class="stripes ops">
         <thead><tr><th>Option</th><th>What it does</th></tr></thead>
         <tbody>
-            <tr><td><code>learningRate</code></td><td>How far each step moves the weights: a number (0.001 by default), a <a class="link" href="#/docs/optimizers/schedules">schedule</a>, or a function of the step number (0 for the first) that gives each step's rate.</td></tr>
+            <tr><td><code>learningRate</code></td><td>How far each step moves the weights: a number (0.001 by default; <code>SGD</code>: 0.01), a <a class="link" href="#/docs/optimizers/schedules">schedule</a>, or a function of the step number (0 for the first) that gives each step's rate.</td></tr>
             <tr><td><code>clipNorm</code></td><td>A limit on the size of the gradients: when all of them together (the square root of the sum of their squares) exceed it, they are scaled down to it. Off by default. The sums use <a class="link" href="#/docs/ops/reductions/reducing">reduceSum</a>.</td></tr>
             <tr><td><code>clipValue</code></td><td>A limit on each value of each gradient: one beyond ±<code>clipValue</code> becomes ±<code>clipValue</code>, in the gradient's dtype. Off by default. With <code>clipNorm</code> too, the values are clipped first.</td></tr>
-            <tr><td><code>weightDecay</code></td><td>Each step first shrinks every trained weight by <code>learningRate × weightDecay</code> of its value, separately from the gradient (decoupled, as Keras's <code>weight_decay</code>), then updates it. A weight kept in a narrower dtype decays its float32 master. 0 by default (<code>AdamW</code>: 0.004).</td></tr>
+            <tr><td><code>weightDecay</code></td><td>Each step first shrinks every trained weight by <code>learningRate × weightDecay</code> of its value, separately from the gradient (decoupled, as Keras's <code>weight_decay</code>), then updates it. In form <code>"pytorch"</code> it is added to the gradient instead, <code>g + weightDecay × w</code>, as torch.optim's <code>weight_decay</code> (but <code>AdamW</code>'s, which stays decoupled). A weight kept in a narrower dtype decays its float32 master. 0 by default (<code>AdamW</code>: 0.004).</td></tr>
             <tr><td><code>excludeFromWeightDecay</code></td><td>Parts of weight names: a weight whose name holds one is not decayed, as <code>["bias", "gamma", "beta"]</code> leaves out biases and normalizations. None by default.</td></tr>
             <tr><td><code>accumulationSteps</code></td><td>How many batches make one update (gradient accumulation): their gradients are added up, and the optimizer runs on their mean after the last of them. 8 batches of 32 then train as one of 256, with the memory of a batch of 32. The learning rate goes by updates. 1 by default. Not in a model in <a class="link" href="#/docs/backends/sections">sections</a> yet, nor in rounds; the optimizers of a model's <a class="link" href="#/docs/models/phases">phases</a> take the same number.</td></tr>
             <tr><td><code>ema</code></td><td><code>{ "decay": 0.999 }</code>: keep a running average of every trained weight (an exponential moving average). Training does not read it; <code>predict()</code>, <code>evaluate()</code>, <code>generate()</code> and <code>getWeights()</code> do with <code>{ "weights": "average" }</code>, on one resource or several, and <code>export()</code> writes it with <code>{ "average": true }</code>. Diffusion models and GANs are usually sampled with the averaged weights. Default: none.</td></tr>
+            <tr><td><code>form</code></td><td>Whose optimizer of the same name it is: <code>"keras"</code> (the default), with Keras's rules and defaults, or <code>"pytorch"</code>, with torch.optim's (<a class="link" href="#/docs/optimizers/pytorch">From PyTorch</a>). <code>Lion</code> has only Keras's, since torch.optim has none.</td></tr>
         </tbody>
     </table>
 </div>
@@ -83,22 +85,36 @@ const optimizer = new gw.optimizers.AdamW({ learningRate, "excludeFromWeightDeca
     </table>
 </div>
 
-<h2 class="h6" id="pytorch">From PyTorch or Keras</h2>
+<h2 class="h6" id="pytorch">From PyTorch</h2>
 <p>
     The rules and defaults are Keras's, so a model ported from Keras trains with the same
-    numbers. From PyTorch, some numbers change:
+    numbers. A training recipe of PyTorch's ports with <code>"form": "pytorch"</code>, which gives
+    each optimizer the rule and the defaults of torch.optim's class of the same name, each checked
+    against torch 2.14.1 step by step, under a learning rate that changes:
 </p>
+<pre><code class="language-js">// torch.optim.SGD(model.parameters(), lr=0.1, momentum=0.9, weight_decay=5e-4)
+const optimizer = new gw.optimizers.SGD({ "learningRate": 0.1, "momentum": 0.9, "weightDecay": 5e-4, "form": "pytorch" });</code></pre>
+<p>What the form changes:</p>
 <ul>
-    <li><code>SGD</code>: PyTorch keeps its velocity without the learning rate (<code>b = momentum × b + g</code>, <code>w −= lr × b</code>). That gives the same steps while the learning rate stays the same, and different ones under a schedule.</li>
-    <li><code>RMSprop</code>: PyTorch's <code>alpha</code> is this <code>rho</code>, 0.99 by default, not 0.9, and it adds <code>eps</code> outside the square root, not inside.</li>
-    <li><code>Adagrad</code>: PyTorch's sum starts at 0, not 0.1, and it adds <code>eps</code> outside the square root.</li>
-    <li><code>Adadelta</code>: PyTorch's learning rate is 1 by default, here 0.001, as in Keras, and its <code>rho</code> 0.9, not 0.95.</li>
-    <li><code>Adamax</code>: PyTorch adds <code>eps</code> to <code>|g|</code> inside the maximum, and its learning rate is 0.002.</li>
-    <li><code>Nadam</code>: PyTorch's <code>NAdam</code> warms its momentum up 250 times more slowly (<code>momentum_decay</code> 0.004: <code>0.96<sup>0.004 t</sup></code>), and its learning rate is 0.002.</li>
-    <li>PyTorch's <code>eps</code> is 1e-8 by default (Adagrad's 1e-10, Adadelta's 1e-6), here 1e-7, as in Keras.</li>
-    <li><code>Adam</code> is the published algorithm, as PyTorch's is. Keras adds <code>epsilon</code> before it corrects the averages' start at zero, which makes it up to 32 times larger in the first steps and about the same after a few thousand.</li>
-    <li>Weight decay is decoupled, as in <code>AdamW</code> and Keras's <code>weight_decay</code>: PyTorch's <code>weight_decay</code> of <code>SGD</code>, <code>RMSprop</code>, <code>Adagrad</code>, <code>Adadelta</code>, <code>Adamax</code>, <code>NAdam</code> and <code>Adam</code> adds it to the gradient instead, so it goes through the optimizer's averages.</li>
+    <li><code>weightDecay</code> is added to the gradient, as torch.optim's <code>weight_decay</code> of <code>SGD</code>, <code>RMSprop</code>, <code>Adagrad</code>, <code>Adadelta</code>, <code>Adam</code>, <code>Adamax</code> and <code>NAdam</code>, so it goes through the optimizer's averages. <code>AdamW</code>'s stays decoupled, as torch.optim's.</li>
+    <li><code>SGD</code> keeps its velocity without the learning rate (<code>b = momentum × b + (1 − dampening) × g</code>, <code>w −= lr × b</code>), so a schedule changes the steps as PyTorch's scheduler does; Keras's form gives the same steps only while the learning rate stays the same. <code>RMSprop</code>'s velocity is kept the same way.</li>
+    <li><code>RMSprop</code>, <code>Adagrad</code> and <code>Adamax</code> add <code>epsilon</code> where PyTorch's do: outside the square root, or to <code>|g|</code> inside the maximum.</li>
+    <li>The defaults are PyTorch's: <code>epsilon</code> 1e-8 (<code>Adagrad</code>'s 1e-10, <code>Adadelta</code>'s 1e-6); learning rates of 0.001 (<code>SGD</code>, <code>Adam</code>, <code>AdamW</code>), 0.01 (<code>RMSprop</code>, <code>Adagrad</code>), 0.002 (<code>Adamax</code>, <code>Nadam</code>) and 1 (<code>Adadelta</code>); <code>AdamW</code>'s decay 0.01, <code>RMSprop</code>'s <code>rho</code> 0.99, <code>Adadelta</code>'s 0.9, <code>Adagrad</code>'s sum starting at 0, and <code>Nadam</code>'s <code>momentumDecay</code> 0.004, whose momentum warms up 250 times more slowly than Keras's.</li>
 </ul>
+<p>
+    PyTorch's names: <code>lr</code> is <code>learningRate</code>, <code>betas</code> are
+    <code>beta1</code> and <code>beta2</code>, <code>eps</code> is <code>epsilon</code>,
+    RMSprop's <code>alpha</code> is <code>rho</code>, <code>lr_decay</code> is
+    <code>learningRateDecay</code> and <code>momentum_decay</code> is <code>momentumDecay</code>.
+    A parameter group with <code>weight_decay=0</code> (for biases and normalizations, say) is
+    <code>excludeFromWeightDecay</code>, and <code>clip_grad_norm_</code> before
+    <code>step()</code> is <code>clipNorm</code>. Not here: <code>maximize</code> (negate the loss
+    instead), the <code>decoupled_weight_decay</code> of <code>Adam</code> (that is
+    <code>AdamW</code>) and of <code>NAdam</code>, and torch.optim's other classes (RAdam, ASGD,
+    Rprop, LBFGS, SparseAdam, Muon). <code>Adam</code> is the published algorithm in either form;
+    Keras adds <code>epsilon</code> before it corrects the averages' start at zero, which makes it
+    up to 32 times larger in the first steps and about the same after a few thousand.
+</p>
 
 <h2 class="h6" id="own">Your own</h2>
 <p>

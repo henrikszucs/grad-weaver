@@ -121,14 +121,16 @@ def cosine_rate(schedule, step):
 
 def optimizer_of(settings, parameters):
     """The optimizer of `settings`, and its scheduler, or None: a `schedule` (cosine) in place of a
-    learning rate, as GradWeaver's takes one."""
+    learning rate, as GradWeaver's takes one. What the settings leave out is torch.optim's default,
+    which GradWeaver's optimizers of form "pytorch" take too."""
     schedule = settings.get("schedule")
     rate = 1.0 if schedule else settings["learningRate"]
     if settings["name"] == "sgd":
         optimizer = torch.optim.SGD(parameters, lr=rate, momentum=settings.get("momentum", 0))
     elif settings["name"] == "adamw":
         betas = (settings.get("beta1", 0.9), settings.get("beta2", 0.999))
-        optimizer = torch.optim.AdamW(parameters, lr=rate, betas=betas, eps=settings["epsilon"], weight_decay=settings["weightDecay"])
+        given = {"eps": settings.get("epsilon"), "weight_decay": settings.get("weightDecay")}
+        optimizer = torch.optim.AdamW(parameters, lr=rate, betas=betas, **{name: value for name, value in given.items() if value is not None})
     else:
         raise ValueError("unknown optimizer " + settings["name"])
     return optimizer, (torch.optim.lr_scheduler.LambdaLR(optimizer, lambda step: cosine_rate(schedule, step)) if schedule else None)

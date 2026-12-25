@@ -25,7 +25,7 @@ await modelTest("DQN (torch.nn's Q-network) learns a cart-pole's transitions as 
         "loss": "huber",
         "predict": {},
         "step": { "learningRate": 0.01 },
-        "run": { "batch": BATCH, "optimizer": { "name": "adamw", "learningRate": 0.001, "epsilon": 1e-8, "weightDecay": 0.0001 } }
+        "run": { "batch": BATCH, "optimizer": { "name": "adamw", "learningRate": 0.001, "weightDecay": 0.0001 } }
     },
     "data": async () => {
         const all = cartPoleTransitions(BATCH * (RUN + 2), 7);
