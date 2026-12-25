@@ -21,8 +21,10 @@ const ACTIVATIONS = {
 const ONE_AXIS = new Set(["ZeroPadding1D", "Cropping1D"]);
 // The layers that take their inputs as one list.
 const LISTS = new Set(["Add", "Subtract", "Multiply", "Average", "Maximum", "Minimum", "Concatenate", "Dot", "Attention", "AdditiveAttention"]);
-// Options of ours that are PyTorch's, which Keras's layers lack, and the values that are Keras's.
-const PYTORCH_ONLY = [["paddingMode", "zeros"], ["ceilMode", false], ["countPadding", false]];
+// Options of ours that are PyTorch's, which Keras's layers lack: the option, the value that is
+// Keras's, and the property the layer keeps it in where that is not the option's name.
+const PYTORCH_ONLY = [["paddingMode", "zeros"], ["ceilMode", false], ["countPadding", false], ["recurrentBias", false],
+    ["movingVariance", "batch", "averagedVariance"]];
 
 const fail = (what) => new TypeError(`Exporting to Keras: ${what}.`);
 
@@ -58,9 +60,9 @@ export function layerConfig(layer, className) {
     if (layer.rotary) {
         throw fail(`layer "${layer.name}" has rotary positions ("rotary"), which Keras's ${className} has not`);
     }
-    for (const [option, plain] of PYTORCH_ONLY) {
-        if (layer[option] !== undefined && layer[option] !== plain) {
-            throw fail(`layer "${layer.name}" has "${option}" ${JSON.stringify(layer[option])}, which Keras's ${className} has no option for`);
+    for (const [option, plain, property = option] of PYTORCH_ONLY) {
+        if (layer[property] !== undefined && layer[property] !== plain) {
+            throw fail(`layer "${layer.name}" has "${option}" ${JSON.stringify(layer[property])}, which Keras's ${className} has no option for`);
         }
     }
     // A convolution's or a pooling's padding of numbers (ZeroPadding's padding is its own). Zeros

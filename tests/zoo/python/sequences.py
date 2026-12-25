@@ -6,10 +6,8 @@ levels of two dilated causal convolutions (padded on both sides, the last output
 with ReLU, and a residual sum (a 1 x 1 convolution where the channels change), then ReLU; the
 last step's channels through a Linear.
 
-PyTorch's LSTM has two biases, the input's and the state's, both trained, where GradWeaver's (and
-Keras's) has one: they add up to the same model, but an SGD step moves their sum twice as far
-as one bias moves. The state's bias is held at zero (not trained), so that the two train alike
-(the zoo's plan, step 8). A GRU's two biases are GradWeaver's too (resetAfter)."""
+PyTorch's LSTM has two biases, the input's and the state's, both trained: the port's LSTM has
+them too (recurrentBias), and a GRU's two are GradWeaver's GRU's with resetAfter."""
 
 import torch
 
@@ -20,10 +18,6 @@ class Recurrent(torch.nn.Module):
     def __init__(self, kind, features, units):
         super().__init__()
         self.rnn = getattr(torch.nn, kind)(features, units, batch_first=True)
-        if kind == "LSTM":
-            with torch.no_grad():
-                self.rnn.bias_hh_l0.zero_()
-            self.rnn.bias_hh_l0.requires_grad_(False)
         self.head = torch.nn.Linear(units, 1)
 
     def forward(self, series):

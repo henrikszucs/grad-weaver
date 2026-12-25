@@ -102,12 +102,13 @@ export class Recurrent extends Layer {
     }
 
     // Declares the weights for inputs of `features` values a step: the input's kernel, the
-    // state's (recurrent) kernel, and a bias, with one part per gate.
+    // state's (recurrent) kernel, and a bias, with one part per gate; with recurrentBias (a
+    // SimpleRNN's and an LSTM's option) two, the input's and the state's, as rows [2, width].
     buildCell(features) {
         const width = this.constructor.gates * this.units;
         this.kernel = this.addVariable("kernel", [features, width], { "initializer": this.kernelInitializer, "regularizer": this.kernelRegularizer });
         this.recurrentKernel = this.addVariable("recurrentKernel", [this.units, width], { "initializer": this.recurrentInitializer, "regularizer": this.recurrentRegularizer });
-        this.bias = this.useBias ? this.addVariable("bias", [width], { "initializer": this.biasStart(), "regularizer": this.biasRegularizer }) : null;
+        this.bias = this.useBias ? this.addVariable("bias", this.recurrentBias ? [2, width] : [width], { "initializer": this.biasStart(), "regularizer": this.biasRegularizer }) : null;
     }
 
     // The initializer of the bias.
@@ -115,8 +116,9 @@ export class Recurrent extends Layer {
         return this.biasInitializer;
     }
 
-    // The weights, each read once for all the steps: { kernel, recurrent, inputBias, ... }.
-    weightsOf(ops) {
+    // The weights, each read once for all the steps, for a sequence of `dtype`: { kernel,
+    // recurrent, inputBias, ... }.
+    weightsOf(ops, dtype) {
         return { "kernel": ops.read(this.kernel), "recurrent": ops.read(this.recurrentKernel), "inputBias": this.bias ? ops.read(this.bias) : null };
     }
 
@@ -137,7 +139,7 @@ export class Recurrent extends Layer {
         }
         const [x] = inputs;
         const batch = x.shape[0];
-        const weights = this.weightsOf(ops);
+        const weights = this.weightsOf(ops, x.dtype);
         // The input's part of every gate, [batch, gates * units], as unroll() makes it for a step.
         let part = ops.reshape(ops.matmul(x, weights.kernel), [batch, weights.kernel.shape[1]]);
         if (weights.inputBias) {
@@ -181,7 +183,7 @@ export class Recurrent extends Layer {
             checkMask(this, mask.shape.slice(1), steps);
             allowed = mask.dtype === "bool" ? mask : differsFrom(ops, mask, 0);
         }
-        const weights = this.weightsOf(ops);
+        const weights = this.weightsOf(ops, x.dtype);
         // The input's part of every gate, for all steps at once: [batch, steps, gates * units].
         let projected = ops.matmul(x, weights.kernel);
         if (weights.inputBias) {

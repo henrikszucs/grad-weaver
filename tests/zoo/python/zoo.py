@@ -33,9 +33,8 @@ the reference's tokens written; and `decoded`, the scores of a forward pass alon
 the prompt, a row per token, in decoded-<run>.bin as the predictions, which the decoding pass
 gives a step at a time) }.
 
-A batch normalization keeps the batch's variance in its moving average in GradWeaver (Keras's),
-the unbiased one in PyTorch: each step's change of a running_var is written as GradWeaver's would
-be, from the count of values the layer normalized (the plan's "Where it stands").
+A batch normalization's running_var is compared as PyTorch keeps it: the ports' take the batch's
+unbiased variance too (movingVariance "unbiased").
 """
 
 import copy
@@ -147,21 +146,9 @@ def autocast(device, dtype):
     return torch.autocast(device_type=device, dtype=dtype, enabled=dtype is not None)
 
 
-def norm_counts(model):
-    """The values each batch normalization normalizes per channel in a forward pass, by module name."""
-    counts = {}
-    hooks = []
-    for name, module in model.named_modules():
-        if isinstance(module, torch.nn.modules.batchnorm._BatchNorm) and module.track_running_stats:
-            def hook(module, args, name=name):
-                counts[name] = args[0].numel() // args[0].shape[1]
-            hooks.append(module.register_forward_pre_hook(hook))
-    return counts, hooks
-
-
-def step_changes(model, initial, counts, chosen):
-    """Each floating tensor's change from `initial`, in float64; a running_var's as GradWeaver's.
-    `chosen`: the spec's `changes`, which tensors (and of which only the first rows)."""
+def step_changes(model, initial, chosen):
+    """Each floating tensor's change from `initial`, in float64. `chosen`: the spec's
+    `changes`, which tensors (and of which only the first rows)."""
     changes = {}
     state = model.state_dict()
     keys, rows = re.compile(chosen.get("keys", "")), chosen.get("rows", {})
@@ -170,13 +157,6 @@ def step_changes(model, initial, counts, chosen):
             continue
         before = start.double()
         after = state[key].detach().double().cpu()
-        module = key.rpartition(".")[0]
-        if key.endswith(".running_var") and module in counts:
-            share = model.get_submodule(module).momentum
-            n = counts[module]
-            # PyTorch's: (1 - share) before + share * unbiased; GradWeaver's takes the batch's.
-            unbiased = (after - (1 - share) * before) / share
-            after = (1 - share) * before + share * unbiased * (n - 1) / n
         changes[key] = (after - before)[:rows.get(key)].contiguous()
     return changes
 
@@ -203,7 +183,6 @@ def compare(folder, spec, start, name, dtype, cast, device, text):
 
     initial = {key: value.detach().clone().cpu() for key, value in start.state_dict().items()}
     model.train()
-    counts, hooks = norm_counts(model)
     optimizer = torch.optim.SGD(model.parameters(), lr=spec["step"]["learningRate"])
     optimizer.zero_grad()
     with autocast(device, cast):
@@ -211,10 +190,8 @@ def compare(folder, spec, start, name, dtype, cast, device, text):
     loss = loss_of(spec, scores, y)
     loss.backward()
     optimizer.step()
-    for hook in hooks:
-        hook.remove()
     file = "step-" + name + ".safetensors"
-    save_file(step_changes(model, initial, counts, spec.get("changes", {})), os.path.join(folder, file))
+    save_file(step_changes(model, initial, spec.get("changes", {})), os.path.join(folder, file))
     step = {"loss": loss.item(), "inferenceLoss": inference_loss, "file": file}
 
     model = copy.deepcopy(start).to(device=device, dtype=dtype)

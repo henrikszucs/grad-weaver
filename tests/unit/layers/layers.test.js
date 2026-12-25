@@ -11,6 +11,7 @@ import { VariableStore } from "../../../src/core/runtime/variables/index.js";
 import { Tensor, VALUES } from "../../../src/core/tensor/index.js";
 import { buildModel, RANDOM_STEP } from "../../../src/model/build/index.js";
 import { assertClose } from "../../helpers/helpers.js";
+import { exportBytes } from "../../helpers/models.js";
 
 // A model of `layers` in a row after an input of `shape`, which is not trained.
 async function chain(shape, ...layers) {
@@ -205,6 +206,27 @@ test("BatchNormalization: batch statistics and running averages while training, 
     assertClose(result.inference, values.map((value) => value / Math.sqrt(1 + 1e-3)));
     assert.deepEqual(layer.gamma.shape, [2]);
     assert.equal(layer.movingMean.trainable, false);
+});
+
+test("BatchNormalization with movingVariance \"unbiased\": PyTorch's running variance, normalized with the batch's own", async () => {
+    // Two features over a batch of 4: variances 1.25 and 125, their unbiased estimates 4 / 3 of them.
+    const values = [1, 10, 2, 20, 3, 30, 4, 40];
+    const result = passes([2], [new gw.layers.BatchNormalization({ "momentum": 0.9, "epsilon": 1e-3, "movingVariance": "unbiased", "name": "norm" })], values, [4, 2]);
+    assertClose(result.training, values.map((value, index) => (index % 2 === 0 ? (value - 2.5) / Math.sqrt(1.25 + 1e-3) : (value - 25) / Math.sqrt(125 + 1e-3))));
+    assertClose(result.after["norm/movingMean"], [0.25, 2.5]);
+    assertClose(result.after["norm/movingVariance"], [0.9 + 0.1 * 5 / 3, 0.9 + 0.1 * 500 / 3]);
+    // Of images, a feature's values are its samples' positions: 2 samples of 3 give 6, variance
+    // 17.5 / 6, unbiased 17.5 / 5.
+    const images = passes([1, 3, 1], [new gw.layers.BatchNormalization({ "momentum": 0.9, "movingVariance": "unbiased", "name": "norm" })], [1, 2, 3, 4, 5, 6], [2, 1, 3, 1]);
+    assertClose(images.after["norm/movingVariance"], [0.9 + 0.1 * 3.5]);
+    // A feature of one value, which PyTorch refuses, keeps the batch's variance: no division by 0.
+    const one = passes([2], [new gw.layers.BatchNormalization({ "momentum": 0.9, "movingVariance": "unbiased", "name": "norm" })], [1, 2], [1, 2]);
+    assertClose(one.after["norm/movingVariance"], [0.9, 0.9]);
+    assert.throws(() => new gw.layers.BatchNormalization({ "movingVariance": "sample" }), /"movingVariance" must be "batch" or "unbiased"/);
+    // Keras's layer keeps the batch's variance: its format refuses the option by name.
+    const model = await chain([2], new gw.layers.BatchNormalization({ "movingVariance": "unbiased", "name": "norm" }));
+    await assert.rejects(exportBytes(model, { "format": "keras" }), /layer "norm" has "movingVariance" "unbiased", which Keras's BatchNormalization has no option for/);
+    await model.dispose();
 });
 
 test("BatchNormalization along another axis, with gamma and beta, and without them", () => {

@@ -1,10 +1,10 @@
 // The zoo's models of sequences (python/sequences.py), ported to GradWeaver's layers as a user
 // porting them would, each named as the PyTorch module, so that importWeights() with
-// { layout: "pytorch" } finds every weight: a recurrent layer (LSTM, or GRU with the reset after
-// the state's product, as PyTorch's) and a Dense layer of its last step's output; and a temporal
-// convolutional network, levels of two dilated causal convolutions with ReLU and a residual sum
-// (a 1 x 1 convolution where the channels change), then ReLU, and a Dense layer of the last step.
-// Series [batch, steps, features], one value forecast.
+// { layout: "pytorch" } finds every weight: a recurrent layer (LSTM with PyTorch's two biases, or
+// GRU with the reset after the state's product, as PyTorch's) and a Dense layer of its last step's
+// output; and a temporal convolutional network, levels of two dilated causal convolutions with
+// ReLU and a residual sum (a 1 x 1 convolution where the channels change), then ReLU, and a Dense
+// layer of the last step. Series [batch, steps, features], one value forecast.
 
 /**
  * A recurrent layer ("rnn", of `kind` "LSTM" or "GRU") of `units` over series of `steps` and
@@ -13,7 +13,7 @@
 export function recurrent(gw, { kind, steps, features, units, dtype = "float32" }) {
     const L = gw.layers;
     const input = new L.Input({ "shape": [steps, features], dtype, "name": "series" });
-    const layer = kind === "LSTM" ? new L.LSTM({ units, "name": "rnn" }) : new L.GRU({ units, "resetAfter": true, "name": "rnn" });
+    const layer = kind === "LSTM" ? new L.LSTM({ units, "recurrentBias": true, "name": "rnn" }) : new L.GRU({ units, "resetAfter": true, "name": "rnn" });
     return { input, "output": new L.Dense({ "units": 1, "name": "head" }).connect(layer.connect(input)) };
 }
 

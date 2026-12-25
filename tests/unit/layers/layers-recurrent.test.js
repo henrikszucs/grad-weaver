@@ -8,6 +8,7 @@ import gw from "../../../src/index.js";
 import { Random } from "../../../src/core/random.js";
 import { assertClose } from "../../helpers/helpers.js";
 import { chain, joined, passes } from "../../helpers/layer-models.js";
+import { exportBytes } from "../../helpers/models.js";
 import { Given, numbers, referenceRecurrent } from "../../helpers/recurrent-reference.js";
 
 const { SimpleRNN, LSTM, GRU, Input } = gw.layers;
@@ -131,6 +132,34 @@ test("the weights are named, shaped and started as in Keras: Orthogonal recurren
     assert.match(new SimpleRNN({ "units": 1 }).name, /^simpleRnn_\d+$/);
     assert.match(new LSTM({ "units": 1 }).name, /^lstm_\d+$/);
     assert.match(new GRU({ "units": 1 }).name, /^gru_\d+$/);
+});
+
+test("recurrentBias: an LSTM's and a SimpleRNN's two biases, the input's and the state's, as PyTorch's, which add up to one", async () => {
+    const [units, features, steps] = [2, 3, 4];
+    for (const [Kind, gates] of [[LSTM, 4], [SimpleRNN, 1]]) {
+        const width = gates * units;
+        const kernel = numbers(features * width, 11), recurrent = numbers(units * width, 12);
+        // Eighths, which float32 holds and adds exactly: the rows' sum is the one bias, bit for bit.
+        const rows = Array.from({ "length": 2 * width }, (_, index) => ((index * 5) % 7 - 3) / 8);
+        const own = Kind === LSTM ? { "unitForgetBias": false } : {};
+        const make = (options, bias) => new Kind({ units, ...own, ...options, "returnSequences": true, "kernelInitializer": new Given(kernel), "recurrentInitializer": new Given(recurrent), "biasInitializer": new Given(bias) });
+        const two = make({ "recurrentBias": true }, rows);
+        const one = make({}, rows.slice(0, width).map((value, index) => value + rows[width + index]));
+        const x = numbers(2 * steps * features, 13);
+        const [apart, summed] = [two, one].map((layer) => passes([steps, features], [layer], x, [2, steps, features]));
+        assert.deepEqual(apart.training, summed.training, Kind.className);
+        assert.deepEqual(two.bias.shape, [2, width]);
+    }
+    // unitForgetBias puts its 1 in the input's row; the state's starts from biasInitializer.
+    const { after } = passes([4, 2], [new LSTM({ "units": 3, "recurrentBias": true, "name": "lstm" })], numbers(8, 4), [1, 4, 2]);
+    assert.deepEqual(after["lstm/bias"], [0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, ...new Array(12).fill(0)]);
+    // Bidirectional's backward layer, made from the forward one, has the two too.
+    assert.equal(new gw.layers.Bidirectional({ "layer": new LSTM({ "units": 2, "recurrentBias": true }) }).backwardLayer.recurrentBias, true);
+    assert.throws(() => new GRU({ "units": 2, "recurrentBias": true }), /gw\.layers\.GRU has no option "recurrentBias"/);
+    assert.throws(() => new LSTM({ "units": 2, "recurrentBias": 1 }), /"recurrentBias" must be true or false/);
+    const model = await chain([3, 2], new LSTM({ "units": 2, "recurrentBias": true, "name": "rnn" }));
+    await assert.rejects(exportBytes(model, { "format": "keras" }), /layer "rnn" has "recurrentBias" true, which Keras's LSTM has no option for/);
+    await model.dispose();
 });
 
 test("the recurrent layers refuse what they cannot read", async () => {

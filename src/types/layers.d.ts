@@ -818,13 +818,20 @@ export namespace layers {
         center?: boolean;
         /** Scale by a trained gamma. Default true. */
         scale?: boolean;
+        /**
+         * What the running average of the variance takes: "batch" (the default), the batch's
+         * variance, as Keras's layer; or "unbiased", its unbiased estimate, n / (n - 1) times it
+         * for the n values a feature has in the batch, as PyTorch's `running_var`. Both
+         * normalize with the batch's own variance while the model trains.
+         */
+        movingVariance?: "batch" | "unbiased";
     }
 
     /**
      * Normalizes each feature (an axis, by default the last: the channels of an image) to mean 0
      * and variance 1, then scales and shifts it by trained amounts. While the model trains, the
      * mean and variance are those of the batch, and running averages of them are kept, which
-     * are saved with the weights. Otherwise the averages are used, so that the result for a
+     * are saved with the weights (of the variance, as `movingVariance` says). Otherwise the averages are used, so that the result for a
      * sample does not depend on the rest of its batch. A frozen layer (`trainable: false`) uses
      * its averages while the model trains too, and never updates them, as in Keras: this is how
      * a pretrained part of a model stays fixed. A layer on several paths (`share()`) normalizes
@@ -1265,6 +1272,15 @@ export namespace layers {
         mask?: boolean;
     }
 
+    export interface SimpleRNNOptions extends RecurrentOptions {
+        /**
+         * true: two biases, the input's and the state's, as PyTorch's nn.RNN has (`bias_ih`
+         * and `bias_hh`): the bias is [2, units], and the two add up to the one bias it is
+         * otherwise. Default false.
+         */
+        recurrentBias?: boolean;
+    }
+
     /**
      * The simplest recurrent layer: a sequence [batch, steps, features] is read step by step,
      * and each step's state is activation(input · kernel + bias + state before · recurrent
@@ -1272,14 +1288,23 @@ export namespace layers {
      * model, so very long sequences make a large model (a "many-ops" diagnostic says so).
      */
     export class SimpleRNN extends Layer {
-        constructor(options: RecurrentOptions);
+        constructor(options: SimpleRNNOptions);
     }
 
     export interface LSTMOptions extends RecurrentOptions {
         /** Of the gates. Default "sigmoid". */
         recurrentActivation?: activations.Activation;
-        /** true: the forget gate's bias starts at 1, so the cell keeps what it holds at first. Default true. */
+        /**
+         * true: the forget gate's bias starts at 1, so the cell keeps what it holds at first
+         * (of two biases, the input's does). Default true.
+         */
         unitForgetBias?: boolean;
+        /**
+         * true: two biases, the input's and the state's, as PyTorch's nn.LSTM has (`bias_ih`
+         * and `bias_hh`): the bias is [2, 4 * units], and the two add up to the one bias it is
+         * otherwise. Default false.
+         */
+        recurrentBias?: boolean;
     }
 
     /**
@@ -1287,7 +1312,7 @@ export namespace layers {
      * decide what of the cell to forget, what to add and what to output, so it remembers over
      * many steps. Its weights are Keras's, with the gates in Keras's order (input, forget,
      * candidate, output): kernel [features, 4 * units], recurrent kernel [units, 4 * units],
-     * bias [4 * units]. Its states are the output and the cell. Where its activations are
+     * bias [4 * units] ([2, 4 * units] with `recurrentBias`). Its states are the output and the cell. Where its activations are
      * built-in ones of one op each (not leakyRelu or softmax, nor a function of one's own) and
      * its weights are of the sequence's dtype or a wider one (not float32 weights for a float64
      * sequence), its whole sequence is one op (ops.lstm); otherwise it is unrolled, as a

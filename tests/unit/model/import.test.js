@@ -169,6 +169,31 @@ test("importWeights() with PyTorch's layout: kernels transposed, a GRU's gates r
     fresh.dispose();
 });
 
+test("importWeights() with PyTorch's layout: an LSTM's and an RNN's two biases, two rows with recurrentBias, their sum without", async () => {
+    // nn.LSTM's and nn.RNN's gates are ours, in our order: their biases are ours as they are.
+    for (const [Kind, gates] of [[L.LSTM, 4], [L.SimpleRNN, 1]]) {
+        const width = gates * 2;
+        const make = async (recurrentBias) => {
+            const sequence = new L.Input({ "shape": [3, 2] });
+            return create([sequence], new Kind({ "units": 2, recurrentBias, "name": "rnn" }).connect(sequence));
+        };
+        const [inputBias, stateBias] = [Array.from({ "length": width }, (_, index) => index / 4), Array.from({ "length": width }, (_, index) => -index / 8)];
+        const file = await fileOf({
+            "rnn.weight_ih_l0": [[width, 2], new Array(2 * width).fill(0.5)],
+            "rnn.weight_hh_l0": [[width, 2], new Array(2 * width).fill(0.25)],
+            "rnn.bias_ih_l0": [[width], inputBias],
+            "rnn.bias_hh_l0": [[width], stateBias]
+        });
+        const [two, one] = [await make(true), await make(false)];
+        await two.importWeights(file, { "layout": "pytorch", "strict": true });
+        await one.importWeights(file, { "layout": "pytorch", "strict": true });
+        assert.deepEqual((await weightsOf(two))["rnn/bias"], [...inputBias, ...stateBias], Kind.className);
+        assert.deepEqual((await weightsOf(one))["rnn/bias"], inputBias.map((value, index) => value + stateBias[index]), Kind.className);
+        two.dispose();
+        one.dispose();
+    }
+});
+
 test("importWeights() with PyTorch's layout names a layer it has no layout for, and a GRU without resetAfter", async () => {
     const input = new L.Input({ "shape": [4, 4, 2] });
     const model = await create([input], new L.SeparableConv2D({ "filters": 2, "kernelSize": 3, "name": "separable" }).connect(input));

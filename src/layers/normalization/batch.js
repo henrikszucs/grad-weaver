@@ -1,9 +1,11 @@
 // BatchNormalization: normalizes each feature with the statistics of the batch while the model
-// trains, and with running averages of them otherwise. It normalizes with the normalize op, which
+// trains, and with running averages of them otherwise: of the batch's variance, as Keras's, or of
+// its unbiased estimate, as PyTorch's (movingVariance). It normalizes with the normalize op, which
 // takes a native float, so other inputs are cast to float32 first.
 
 import { inDType } from "../../activations/shared.js";
 import { Ones, Zeros } from "../../initializers/index.js";
+import { reducedCount } from "../../ops/definitions/rules.js";
 import { Layer } from "../layer.js";
 import { requireBoolean, requireInteger, requirePositive, requireStepsApart } from "../options.js";
 import { featureAxis, normalizable, parameterOf } from "./shared.js";
@@ -13,7 +15,9 @@ import { featureAxis, normalizable, parameterOf } from "./shared.js";
  * and variance 1, then scales and shifts it by trained amounts, gamma and beta. While the model
  * trains, the mean and variance are those of the batch, over every other axis, and running
  * averages of them are kept. Otherwise those averages are used, so that a sample's result does
- * not depend on the rest of its batch.
+ * not depend on the rest of its batch. The average of the variance takes the batch's own, as
+ * Keras's does, or with movingVariance "unbiased" its unbiased estimate, n / (n - 1) times it for
+ * n values a feature, as PyTorch's running_var does.
  *
  * A frozen layer (`trainable: false`) uses its averages in the training pass too and never
  * updates them, as Keras does: a pretrained part of a model stays what it was.
@@ -23,10 +27,21 @@ import { featureAxis, normalizable, parameterOf } from "./shared.js";
  * connected, as a PyTorch module called several times in a step does (the model chains the
  * paths' assignments: model/build/updates.js).
  */
+// What turns a variance over `axes` of x into its unbiased estimate: n / (n - 1) for the n values
+// it is of, a tensor where the batch dimension is among them. Of one value (which PyTorch refuses
+// to train on) it is 1: that variance, 0, stays as it is.
+function unbiasing(ops, x, axes, dtype) {
+    const count = reducedCount(ops, x, axes, dtype);
+    if (typeof count === "number") {
+        return count / Math.max(count - 1, 1);
+    }
+    return ops.div(count, ops.maximum(ops.sub(count, 1), 1));
+}
+
 export class BatchNormalization extends Layer {
     static typeName = "batchNormalization";
     static className = "BatchNormalization";
-    static options = ["axis", "momentum", "epsilon", "center", "scale"];
+    static options = ["axis", "momentum", "epsilon", "center", "scale", "movingVariance"];
     static inputCount = 1;
 
     /**
@@ -37,10 +52,13 @@ export class BatchNormalization extends Layer {
      *             by zero. Default 0.001.
      * - center:   true (the default) to shift by beta
      * - scale:    true (the default) to scale by gamma
+     * - movingVariance: what the running average of the variance takes: "batch" (the default),
+     *             the batch's variance, as Keras's; or "unbiased", its unbiased estimate, as
+     *             PyTorch's. Both normalize with the batch's own variance while training.
      */
     constructor(options = {}) {
         super(options);
-        const { axis = -1, momentum = 0.99, epsilon = 1e-3, center = true, scale = true } = options;
+        const { axis = -1, momentum = 0.99, epsilon = 1e-3, center = true, scale = true, movingVariance = "batch" } = options;
         requireInteger(this, "axis", axis);
         if (typeof momentum !== "number" || !(momentum >= 0 && momentum <= 1)) {
             throw new TypeError(`Layer "${this.name}": "momentum" must be a number from 0 to 1.`);
@@ -50,6 +68,11 @@ export class BatchNormalization extends Layer {
         this.epsilon = requirePositive(this, "epsilon", epsilon);
         this.center = requireBoolean(this, "center", center);
         this.scale = requireBoolean(this, "scale", scale);
+        if (movingVariance !== "batch" && movingVariance !== "unbiased") {
+            throw new TypeError(`Layer "${this.name}": "movingVariance" must be "batch" or "unbiased", but it is ${JSON.stringify(movingVariance)}.`);
+        }
+        // Not this.movingVariance, which is the average's variable.
+        this.averagedVariance = movingVariance;
     }
 
     build([inputShape]) {
@@ -83,7 +106,11 @@ export class BatchNormalization extends Layer {
             // The running averages of the statistics of the batch, updated when the step ends.
             for (const [variable, value] of [[this.movingMean, mean], [this.movingVariance, variance]]) {
                 const kept = ops.mul(ops.read(variable), this.momentum);
-                const updated = ops.add(kept, ops.mul(ops.cast(ops.stopGradient(value), variable.dtype), 1 - this.momentum));
+                let taken = ops.cast(ops.stopGradient(value), variable.dtype);
+                if (variable === this.movingVariance && this.averagedVariance === "unbiased") {
+                    taken = ops.mul(taken, unbiasing(ops, input, others, taken.dtype));
+                }
+                const updated = ops.add(kept, ops.mul(taken, 1 - this.momentum));
                 ops.assign(variable, inDType(ops, updated, variable.dtype));
             }
             // Normalized with those statistics (normalizeWith), an element-wise op that a GPU

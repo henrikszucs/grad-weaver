@@ -1,8 +1,9 @@
 // PyTorch's building blocks as the zoo's ports write them (the plan's decision 2), each layer named
 // as PyTorch's module, so that importWeights() with { layout: "pytorch" } finds its weights:
 // torch.nn.Conv2d with PyTorch's padding (a number of zeros on each side, the layer's own);
-// BatchNorm2d with its epsilon and momentum (ours is 1 minus PyTorch's); and
-// torchvision's Conv2dNormActivation and SqueezeExcitation (torchvision.ops.misc). Channels last.
+// BatchNorm2d with its epsilon and momentum (ours is 1 minus PyTorch's) and its running variance
+// (unbiased); and torchvision's Conv2dNormActivation and SqueezeExcitation (torchvision.ops.misc).
+// Channels last.
 
 /**
  * torch.nn.Conv2d of a square `kernel` on `channels` channels: `padding` zeros on each side,
@@ -18,8 +19,11 @@ export function conv(gw, x, { channels, filters, kernel, stride = 1, padding = 0
     return new L.Conv2D({ filters, groups, ...common }).connect(x);
 }
 
-/** torch.nn.BatchNorm2d with PyTorch's `eps` and `momentum` (default 1e-5 and 0.1). */
-export const norm = (gw, x, name, { eps = 1e-5, momentum = 0.1 } = {}) => new gw.layers.BatchNormalization({ "epsilon": eps, "momentum": 1 - momentum, name }).connect(x);
+/**
+ * torch.nn.BatchNorm2d with PyTorch's `eps` and `momentum` (default 1e-5 and 0.1), its running
+ * variance the batch's unbiased one, as PyTorch's `running_var`.
+ */
+export const norm = (gw, x, name, { eps = 1e-5, momentum = 0.1 } = {}) => new gw.layers.BatchNormalization({ "epsilon": eps, "momentum": 1 - momentum, "movingVariance": "unbiased", name }).connect(x);
 
 /** An activation by its name in gw.activations ("relu", "hardSilu", "silu", ...), or none. */
 export const activate = (gw, x, activation) => (activation === null ? x : new gw.layers.Activation({ activation }).connect(x));

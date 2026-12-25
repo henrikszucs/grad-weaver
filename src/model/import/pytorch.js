@@ -17,12 +17,14 @@ const affine = (module) => ({ "gamma": as(at(module, "weight")), "beta": as(at(m
 
 // nn.RNN, nn.LSTM and nn.GRU, layer 0 (`suffix` "_l0", or "_l0_reverse" for the backward layer of
 // a bidirectional one). nn.RNN and nn.LSTM have our gates in our order (an LSTM's i, f, g, o);
-// they add two biases. nn.GRU's are r, z, n where ours are z, r, n, and it resets after the
-// product, as a GRU with resetAfter does, whose bias is [input bias, recurrent bias].
+// their two biases are a layer's with recurrentBias, [bias_ih, bias_hh], or else summed into its
+// one. nn.GRU's are r, z, n where ours are z, r, n, and it resets after the product, as a GRU
+// with resetAfter does, whose bias is [input bias, recurrent bias].
 function recurrent(module, suffix, gates) {
     const key = (name) => at(module, `${name}${suffix}`);
     if (gates !== "gru") {
-        return { "kernel": kernel(key("weight_ih")), "recurrentKernel": kernel(key("weight_hh")), "bias": summed(key("bias_ih"), key("bias_hh")) };
+        const bias = (variable) => (variable.shape.length === 2 ? stacked([as(key("bias_ih")), as(key("bias_hh"))]) : summed(key("bias_ih"), key("bias_hh")));
+        return { "kernel": kernel(key("weight_ih")), "recurrentKernel": kernel(key("weight_hh")), bias };
     }
     const order = [1, 0, 2];
     return {

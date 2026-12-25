@@ -163,7 +163,7 @@ export const COVERS = [
     { "prefix": "src/model/distribution/", "run": ["unit/model", "unit/api", "gpu/webgpu-distribution.test.js"] },
     { "prefix": "src/model/pytorch/", "run": ["unit/model", "unit/api", "reference/pytorch.test.js", "reference/pytorch-recurrent.test.js", "reference/pytorch-import.test.js"] },
     { "prefix": "src/model/safetensors/", "run": ["unit/model", "unit/api", "reference/pytorch.test.js", "reference/pytorch-import.test.js", "reference/keras-import.test.js"] },
-    { "prefix": "src/model/import/", "run": ["unit/model", "reference/pytorch-import.test.js", "reference/keras-import.test.js", "zoo"] },
+    { "prefix": "src/model/import/", "run": ["unit/model", "reference/pytorch-import.test.js", "reference/pytorch-training.test.js", "reference/keras-import.test.js", "zoo"] },
     { "prefix": "src/model/generation/", "run": ["unit/model", "gpu/webgpu-training.test.js", "browser/browser-webgl.test.js", "zoo/gpt2.test.js", "zoo/smollm.test.js"] },
     { "prefix": "src/precision/", "run": ["unit/model", "unit/compiler", "gpu/webgpu-precision.test.js"] },
     { "prefix": "src/data/", "run": ["unit/model", "unit/core", "gpu/webgpu-tensor-datasets.test.js"] },

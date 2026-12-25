@@ -28,12 +28,12 @@ const ATTENTION = { "query": 0, "key": 1, "value": 2 };
 const GATES = { "lstm": [0, 1, 2, 3], "gru": [1, 0, 2], "simpleRnn": [0] };
 
 // A recurrent layer's weight: its kernels from PyTorch's [gates · units, inputs] (transposed, the
-// gates reordered); its bias from the input's bias (an LSTM's state bias is held at zero on the
-// PyTorch side, python/sequences.py), or of a GRU from the two, its rows.
+// gates reordered); its bias from the input's bias and the state's, its two rows (an LSTM's with
+// recurrentBias, a GRU's with resetAfter, as the zoo's ports have them).
 function recurrentKeyOf(layer, variable, type) {
     const order = GATES[type];
     if (variable === "bias") {
-        return { "key": type === "gru" ? [`${layer}.bias_ih_l0`, `${layer}.bias_hh_l0`] : `${layer}.bias_ih_l0`, "kernel": ["gateVectors", order] };
+        return { "key": [`${layer}.bias_ih_l0`, `${layer}.bias_hh_l0`], "kernel": ["gateVectors", order] };
     }
     return { "key": `${layer}.${variable === "kernel" ? "weight_ih_l0" : "weight_hh_l0"}`, "kernel": ["gates", order] };
 }
