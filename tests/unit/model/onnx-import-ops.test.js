@@ -53,7 +53,7 @@ test("Einsum: products after transposes, sums, \"...\" and one operand, as MatMu
         "outputs": [{ "name": "y", "dtype": "float32", "dims": ["batch"] }],
         "build": (graph) => graph.node("Einsum", ["a"], { "equation": attribute.string("bii->b") }, { "named": "y" })
     });
-    await assert.rejects(gw.model.import(files["model.onnx"]), /takes a diagonal \("bii->b"\)/);
+    await assert.rejects(gw.model.import(files["model.onnx"]), /\(Einsum\) cannot be read as our ops: einsum takes a diagonal: a letter twice in one operand \("bii->b"\)/);
 });
 
 test("GatherElements and ScatterElements' \"add\": takeAlong and addAlong, indices counted from the end, shorter ones, and what is refused", async () => {

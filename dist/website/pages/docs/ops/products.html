@@ -10,6 +10,7 @@ Most of a network's work. Images are channels last: [batch, height, width, chann
 <tr><td><code>matmul(a, b)</code></td><td>The matrix product: a [rows, inner] times b [inner, columns], or batches of them</td></tr>
 <tr><td><code>matmulTransposed(a, b, axesA, axesB)</code> <span class="op-kind">composite</span></td><td>matmul of a and b with reordered axes; the compiler uses it for you</td></tr>
 <tr><td><code>dense(x, kernel, bias, activation)</code> <span class="op-kind">composite</span></td><td>A Dense layer's math in one op, with activation "linear" or "relu"</td></tr>
+<tr><td><code>einsum(equation, a, b)</code> <span class="op-kind">composite</span></td><td>The products and sums that an equation names, as PyTorch's <code>einsum</code>: <code>einsum("bhqd,bhkd->bhqk", query, key)</code> gives attention's scores. One operand or two (<code>b</code> may be left out). "..." stands for the axes the letters leave; without "->", the result is the letters named once, in alphabetical order. Made of transposes, reshapes and one matmul, or a reduceSum of one operand. Refused by name: a diagonal (a letter twice in one operand), a letter of one operand alone summed beside a second, and sizes of a letter that differ, which PyTorch broadcasts where one is 1</td></tr>
 </tbody>
 </table>
 </div>

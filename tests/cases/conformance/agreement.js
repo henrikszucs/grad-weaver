@@ -40,7 +40,7 @@ export const EXACT = new Set([
 
 // The ops whose results are sums of many terms.
 export const SUMS = new Set([
-    "matmul", "matmulTransposed", "dense", "conv2d", "conv2dBias", "conv2dTranspose", "conv2dKernelGradient",
+    "matmul", "matmulTransposed", "dense", "einsum", "conv2d", "conv2dBias", "conv2dTranspose", "conv2dKernelGradient",
     "conv3d", "conv3dTranspose", "conv3dKernelGradient", "avgPool", "maxPoolGrad", "resample", "resize", "reduceSum",
     "reduceMean", "variance", "logSumExp", "cumulativeSum", "scatterAdd", "indexAdd", "addAlong", "quantizedMatmul",
     "dequantizedMatmul", "dequantizedDense",

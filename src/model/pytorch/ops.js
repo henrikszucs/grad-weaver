@@ -137,6 +137,8 @@ export const OPS = {
     "broadcastTo": (node, ctx) => `${ctx.ref(node.inputs[0])}.expand(${ctx.dims(node.attrs.shape)})`,
     "dim": (node, ctx) => `torch.tensor(${ctx.ref(node.inputs[0])}.shape[${normalizeAxis(node.attrs.axis, node.inputs[0].shape.length)}], dtype=torch.int32, device=${ctx.device()})`,
     "matmul": call("torch.matmul"),
+    // The equation as it is: torch.einsum reads it as einsum does.
+    "einsum": (node, ctx) => `torch.einsum(${JSON.stringify(node.attrs.equation)}, ${node.inputs.map((input) => ctx.tensor(input, result(node))).join(", ")})`,
     ...SPATIAL_OPS,
     "gather": (node, ctx) => `${ctx.helper("_gather")}(${ctx.ref(node.inputs[0])}, ${ctx.ref(node.inputs[1])})`,
     "concat": (node, ctx) => `torch.cat([${node.inputs.map((input) => ctx.tensor(input, result(node))).join(", ")}], dim=${normalizeAxis(node.attrs.axis, node.inputs[0].shape.length)})`,

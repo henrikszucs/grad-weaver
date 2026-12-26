@@ -1047,6 +1047,89 @@ test("sort, argTopK and topK: argSort's values, and its first k, the largest or 
     assert.deepEqual((await compute([ties], (ops, v) => ops.argTopK(v, 2, 0, false))).values, [2, 0]);
 });
 
+// einsum by loops over the values of every letter of an equation with "->" and without "...": each
+// element of the result the sum of the operands' products. Returns { shape, values }.
+function einsumByLoops(equation, operands) {
+    const [left, right] = equation.split("->");
+    const terms = left.split(",");
+    const sizes = new Map(terms.flatMap((term, index) => [...term].map((letter, axis) => [letter, operands[index][1][axis]])));
+    const offset = (term, shape, at) => [...term].reduce((sum, letter, axis) => sum * shape[axis] + at[letter], 0);
+    const shape = [...right].map((letter) => sizes.get(letter));
+    const result = new Array(shape.reduce((product, size) => product * size, 1)).fill(0);
+    const letters = [...sizes.keys()];
+    const count = letters.reduce((product, letter) => product * sizes.get(letter), 1);
+    for (let flat = 0; flat < count; flat++) {
+        const at = {};
+        letters.reduceRight((rest, letter) => {
+            at[letter] = rest % sizes.get(letter);
+            return Math.floor(rest / sizes.get(letter));
+        }, flat);
+        result[offset(right, shape, at)] += terms.reduce((product, term, index) => product * operands[index][0][offset(term, operands[index][1], at)], 1);
+    }
+    return { shape, "values": result };
+}
+
+test("einsum: the products and sums an equation names, as loops over its letters give them", async () => {
+    const random = new Random(12, "einsum");
+    const whole = (shape, dtype) => [Array.from({ "length": shape.reduce((product, size) => product * size, 1) }, () => random.below(9) - 4), shape, dtype];
+    const EQUATIONS = [
+        ["bhqd,bhkd->bhqk", [2, 3, 4, 5], [2, 3, 6, 5]],
+        ["bhqd,bhkd->bkhq", [2, 3, 4, 5], [2, 3, 6, 5]],
+        ["bhqk,bhkd->bhqd", [2, 3, 4, 6], [2, 3, 6, 5]],
+        ["ij,kj->ik", [3, 4], [5, 4]],
+        ["bij,jk->kbi", [2, 3, 4], [4, 5]],
+        ["ij,i->j", [3, 4], [3]],
+        ["i,j->ij", [3], [4]],
+        ["i,i->", [5], [5]],
+        ["ijk,ikj->i", [2, 3, 4], [2, 4, 3]],
+        ["bhqd->bq", [2, 3, 4, 5]],
+        ["ijk->kij", [2, 3, 4]],
+        ["ijk->", [2, 3, 4]]
+    ];
+    for (const [equation, ...shapes] of EQUATIONS) {
+        for (const dtype of ["float64", "int32", "float32"]) {
+            const operands = shapes.map((shape) => whole(shape, dtype));
+            const result = await compute(operands, (ops, ...values) => ops.einsum(equation, ...values));
+            assert.deepEqual(result, { ...einsumByLoops(equation, operands), dtype }, `${equation} in ${dtype}`);
+        }
+    }
+    // "..." and an equation without "->", as the equation they stand for.
+    const same = async (given, written, shapes) => {
+        const operands = shapes.map((shape) => whole(shape, "float64"));
+        const value = async (equation) => (await compute(operands, (ops, ...values) => ops.einsum(equation, ...values))).values;
+        assert.deepEqual(await value(given), await value(written), `${given} as ${written}`);
+    };
+    await same("...qd,...kd->...qk", "bhqd,bhkd->bhqk", [[2, 3, 4, 5], [2, 3, 6, 5]]);
+    await same("...ij,jk->...ik", "abij,jk->abik", [[2, 3, 4, 5], [5, 6]]);
+    await same("...ij,...jk->...ik", "abij,bjk->abik", [[2, 3, 4, 5], [3, 5, 2]]);
+    await same("i...,i...->...", "iab,iab->ab", [[3, 2, 4], [3, 2, 4]]);
+    await same("...ij->ij", "abij->ij", [[2, 3, 4, 5]]);
+    await same("ij,jk", "ij,jk->ik", [[2, 3], [3, 4]]);
+    await same("aj,jB", "aj,jB->Ba", [[2, 3], [3, 4]]);
+    await same("ba", "ba->ab", [[2, 3]]);
+    // Bools count in int32, a transpose of bools too.
+    const flags = [[1, 0, 1, 1, 1, 0], [2, 3], "bool"];
+    assert.deepEqual(await compute([flags, flags], (ops, a, b) => ops.einsum("ij,kj->ik", a, b)), { "shape": [2, 2], "dtype": "int32", "values": [2, 1, 1, 2] });
+    assert.deepEqual(await compute([flags], (ops, a) => ops.einsum("ij->ji", a)), { "shape": [3, 2], "dtype": "int32", "values": [1, 1, 0, 1, 1, 0] });
+});
+
+test("einsum: the batch dimension in each place, the operands swapping places where it is the columns", async () => {
+    const random = new Random(13, "einsum-batch");
+    const whole = (shape) => Array.from({ "length": shape.reduce((product, size) => product * size, 1) }, () => random.below(9) - 4);
+    for (const [equation, [shapeA, symbolicA], [shapeB, symbolicB]] of [
+        ["ij,bj->ib", [[4, 3], [4, 3]], [[5, 3], [BATCH, 3]]],
+        ["bi,bj->ij", [[5, 3], [BATCH, 3]], [[5, 2], [BATCH, 2]]],
+        ["bhqd,bhkd->hbqk", [[2, 3, 4, 5], [BATCH, 3, 4, 5]], [[2, 3, 6, 5], [BATCH, 3, 6, 5]]],
+        ["bqd,kd->qkb", [[2, 4, 5], [BATCH, 4, 5]], [[6, 5], [6, 5]]]
+    ]) {
+        const { graph, ops } = newGraph();
+        const [a, b] = [whole(shapeA), whole(shapeB)];
+        const result = ops.einsum(equation, ops.input("a", symbolicA, "float64"), ops.input("b", symbolicB, "float64"));
+        const [{ values }] = await evaluate(graph, [result], { "feeds": { "a": [a, shapeA, "float64"], "b": [b, shapeB, "float64"] } });
+        assert.deepEqual(values, einsumByLoops(equation, [[a, shapeA], [b, shapeB]]).values, equation);
+    }
+});
+
 test("flip and roll: the elements reversed, and moved around, as a direct loop gives them", async () => {
     const random = new Random(5, "rearranged");
     const x = [Array.from({ "length": 24 }, () => random.normal()), [2, 3, 4], "float64"];

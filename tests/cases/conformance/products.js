@@ -1,6 +1,8 @@
 // The conformance cases of the products, convolutions, pooling, resampling and attention: the
 // shapes their kernels treat differently (batches, broadcast batches, an empty sum, strides,
-// padding, dilations, groups), with numbers from a seed and with edge values. Free of Node.
+// padding, dilations, groups), and einsum's equations (batches, rows and columns moved, "...",
+// the batch dimension as columns, one operand), with numbers from a seed and with edge values.
+// Free of Node.
 
 import { BATCH } from "../../../src/core/graph/batch.js";
 
@@ -50,6 +52,14 @@ export const PRODUCT_CASES = [
     ["matmulTransposed", [
         { "name": "both", "inputs": [x([4, 3]), x([2, 4])], "attrs": { "axesA": [1, 0], "axesB": [1, 0] } },
         { "name": "heads", "inputs": [x([2, 3, 2, 4]), x([2, 5, 2, 4])], "attrs": { "axesA": [0, 2, 1, 3], "axesB": [0, 2, 3, 1] } }
+    ]],
+    ["einsum", [
+        { "name": "attention's scores", "inputs": [x([2, 3, 4, 5]), x([2, 3, 6, 5])], "attrs": { "equation": "bhqd,bhkd->bhqk" } },
+        { "name": "rows and columns moved, two dtypes", "pairs": true, "inputs": [x([2, 3, 4]), y([4, 5])], "attrs": { "equation": "bij,jk->kbi" } },
+        { "name": "\"...\", the batch dimension as columns", "inputs": [x([4, 3]), x([BATCH, 2, 3], { "feed": [3, 2, 3] })], "attrs": { "equation": "kd,...d->k..." } },
+        { "name": "one operand, without \"->\"", "inputs": [x([2, 3, 4])], "attrs": { "equation": "bji" } },
+        { "name": "one operand summed", "inputs": [x([2, 3, 4])], "attrs": { "equation": "bij->jb" } },
+        { "name": "edges", "inputs": [edges([5, 27]), edges([27, 3])], "attrs": { "equation": "ij,jk" } }
     ]],
     ["dense", [
         { "name": "linear", "inputs": [x([3, 4]), x([4, 5]), x([5])], "attrs": {} },

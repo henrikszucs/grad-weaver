@@ -348,6 +348,32 @@ test("in PyTorch: picking along an axis, by a list and by an index each, the lar
     await model.dispose();
 });
 
+test("in PyTorch: einsum as torch.einsum: attention's products, \"...\", the batch dimension as columns, one operand, on floats and integers", { skip }, async () => {
+    class Products extends gw.layers.Layer {
+        call([y, ints], ops) {
+            // [batch, 2, 3, 4]: two heads of three steps, against themselves and mixed back.
+            const heads = ops.reshape(y, [-1, 2, 3, 4]);
+            const scores = ops.einsum("bhqd,bhkd->bhqk", heads, heads);
+            const mixed = ops.einsum("bhqk,bhkd->bqhd", scores, heads);
+            const weights = ops.constant(numbers(20, 5), [5, 4], "float32");
+            const projected = ops.einsum("...d,kd->...k", mixed, weights);
+            const columns = ops.einsum("kb->bk", ops.einsum("kd,bd->kb", weights, ops.reduceSum(heads, [1, 2])));
+            const table = ops.constant([1, -2, 0, 3, 2, -1, 4, 0, -3, 1, 1, 2], [6, 2], "int32");
+            const flat = (values, dtype) => ops.concat(values.map((value) => ops.cast(ops.reshape(value, [value.shape[0], -1]), dtype)), 1);
+            return [
+                flat([scores, mixed, projected, columns, ops.einsum("bqhd->bd", mixed)], "float32"),
+                flat([ops.einsum("bi,bj->bij", ints, ints), ops.einsum("bi,ij", ints, table), ops.einsum("bi->b", ints)], "int32")
+            ];
+        }
+    }
+    const x = new Input({ "shape": [24] });
+    const ints = new Input({ "shape": [6], "dtype": "int32" });
+    const products = new Products().connect(new Dense({ "units": 24 }).connect(x), ints);
+    const model = await create([x, ints], [0, 1].map((index) => products.output(index)));
+    await agrees(model, [[numbers(48, 7), [2, 24]], [[-2, 0, 4, 1, 7, 3, 2, 2, -1, 0, 5, 1], [2, 6], "int32"]]);
+    await model.dispose();
+});
+
 test("in PyTorch: argMax, argSort, the top k, cumulativeSum and the reductions made of reduceMax, on floats with NaN and on integers with ties", { skip }, async () => {
     class Scanned extends gw.layers.Layer {
         call([y, ints], ops) {

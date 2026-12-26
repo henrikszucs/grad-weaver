@@ -553,6 +553,22 @@ test("sort and topK: each value's gradient goes back to the place it came from",
     await checkGradients([x], (ops, v) => weighed(ops, ops.sort(ops.topK(v, 2, 1), 1, true)));
 });
 
+test("einsum: through its decomposition, of two operands and of one, the batch dimension in each place", async () => {
+    const a = [spread(24, 5), [2, 3, 4]];
+    const b = [spread(40, 7), [2, 4, 5]];
+    const squares = (ops, value) => ops.reduceSum(ops.mul(value, value));
+    await checkGradients([a, b], (ops, x, y) => weighed(ops, ops.einsum("bij,bjk->bki", x, y)));
+    await checkGradients([a, [spread(12, 3), [3, 4]]], (ops, x, y) => weighed(ops, ops.einsum("bij,ij->jb", x, y)));
+    await checkGradients([a, [spread(3, 9), [3]]], (ops, x, y) => weighed(ops, ops.einsum("bij,i->bj", x, y)));
+    await checkGradients([a], (ops, x) => weighed(ops, ops.einsum("bij->jb", x)));
+    await checkGradients([a], (ops, x) => weighed(ops, ops.einsum("...j->j", x)));
+    // The batch dimension as the columns (the operands swap places), in the sums, and in the rows.
+    const samples = [spread(15, 13), [5, 3], [BATCH, 3]];
+    await checkGradients([[spread(12, 11), [4, 3]], samples], (ops, w, x) => squares(ops, ops.einsum("ij,bj->ib", w, x)));
+    await checkGradients([samples, [spread(10, 17), [5, 2], [BATCH, 2]]], (ops, x, y) => weighed(ops, ops.einsum("bi,bj->ij", x, y)));
+    await checkGradients([[...a, [BATCH, 3, 4]], [spread(20, 19), [5, 4]]], (ops, x, y) => squares(ops, ops.einsum("bij,kj->ikb", x, y)));
+});
+
 test("cumulativeSum, logSumExp and reduceMin", async () => {
     const x = [spread(12, 3), [2, 3, 2]];
     for (const [exclusive, reverse] of [[false, false], [true, false], [false, true], [true, true]]) {

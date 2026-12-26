@@ -104,7 +104,7 @@ export namespace ops {
      * compiler runs the decomposition instead. Their kernels give the decomposition's results:
      * bit for bit on "js", within float32 precision on a GPU. They are softmax, logSoftmax,
      * sigmoid, variance, normalize, normalizeWith, normalizeGrad, reduceMaxGrad, indexMaxGrad, attention, attentionGrad,
-     * attentionDropout, attentionDropoutGrad, lstm, gru, lstmGrad, gruGrad, dense, conv2dBias, matmulTransposed, dequantize,
+     * attentionDropout, attentionDropoutGrad, lstm, gru, lstmGrad, gruGrad, dense, conv2dBias, matmulTransposed, einsum, dequantize,
      * quantizedMatmul, dequantizedMatmul, dequantizedDense and fakeQuantize; the comparisons less, lessEqual,
      * greaterEqual and notEqual, logicalXor, trunc, square, reciprocal, rsqrt and clip; the
      * activations softplus, softsign, elu, selu, hardSigmoid, hardSilu, mish, logSigmoid, gelu,
@@ -163,6 +163,19 @@ export namespace ops {
          * has a kernel for it, so a layer need not use it.
          */
         dense(x: SymbolicTensor, kernel: SymbolicTensor, bias: SymbolicTensor, activation?: "linear" | "relu", accumulate?: "float64" | "float32"): SymbolicTensor;
+        /**
+         * The products and sums of one or two operands that an equation names, as torch.einsum
+         * takes them: einsum("bhqd,bhkd->bhqk", query, key). Of two operands, a letter of both
+         * and of the result is a batch, one of both alone is summed, and one of an operand and
+         * the result is a row or a column; of one operand, a letter missing from the result is
+         * summed. "..." stands for the axes the letters leave, aligned from the last; without
+         * "->", the result is "..." and then the letters named once, in alphabetical order,
+         * capitals first. Its products are one matmul after transposes, with matmul's sums and
+         * dtype (reduceSum's of one operand). Refused by name: a letter twice in one operand (a
+         * diagonal), a letter of one operand alone summed beside a second, sizes of a letter that
+         * differ (PyTorch broadcasts a size of 1), and more than two operands. Composite.
+         */
+        einsum(equation: string, a: SymbolicTensor, b?: SymbolicTensor): SymbolicTensor;
         add(a: Operand, b: Operand): SymbolicTensor;
         sub(a: Operand, b: Operand): SymbolicTensor;
         mul(a: Operand, b: Operand): SymbolicTensor;

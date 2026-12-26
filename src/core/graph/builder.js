@@ -55,6 +55,9 @@ export function createBuilder(graph) {
     const { lstm, gru } = builder;
     builder.lstm = (projected, recurrent, mask = null, ...rest) => lstm(projected, recurrent, mask ?? builder.constant(1, [], "bool"), ...rest);
     builder.gru = (projected, recurrent, bias, mask = null, ...rest) => gru(projected, recurrent, bias, mask ?? builder.constant(1, [], "bool"), ...rest);
+    // einsum takes its equation first, then one operand or two, as torch.einsum does.
+    const einsum = builder.einsum;
+    builder.einsum = (equation, ...operands) => einsum(operands, equation);
     // A -1 in the new shape is worked out from x's (see inferShape()); the node holds the result.
     const reshape = builder.reshape;
     builder.reshape = (x, shape, ...rest) => reshape(x, x instanceof SymbolicTensor && Array.isArray(shape) ? inferShape(x.shape, shape) : shape, ...rest);

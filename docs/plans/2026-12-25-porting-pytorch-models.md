@@ -1,6 +1,6 @@
 # Plan: Porting PyTorch models (what a port meets, made the library's)
 
-**Status:** in progress: steps 1 to 11 done (2026-12-25 and 26; what was found: [step 1](#step-1-padding-as-pytorch-pads-what-was-found-2026-12-25), [step 2](#step-2-batch-normalization-and-recurrent-biases-as-pytorch-keeps-them-what-was-found-2026-12-25), [step 3](#step-3-layer-scale-class-tokens-stochastic-depth-what-was-found-2026-12-25), [step 4](#step-4-the-layout-of-a-layer-of-ones-own-what-was-found-2026-12-25), [step 5](#step-5-gpt-2s-file-as-published-what-was-found-2026-12-25), [step 6](#step-6-onnx-exports-that-fine-tune-what-was-found-2026-12-25), [step 7](#step-7-torchoptims-rules-what-was-found-2026-12-25), [step 8](#step-8-loss-scaling-what-was-found-2026-12-26), [step 9](#step-9-picking-along-an-axis-what-was-found-2026-12-26), [step 10](#step-10-sorting-and-the-top-k-what-was-found-2026-12-26), [step 11](#step-11-a-largest-by-index-what-was-found-2026-12-26)). The owner asked on 2026-12-25 for this plan, after a look at what could come next: what a user porting a PyTorch model meets, which [the model zoo](done/2026-12-20-model-zoo.md) found model by model and left as the owner's open questions (1 to 4, 8, 10 to 12), and the differences that the website's page on importing from PyTorch tells users to work around. On the same day the owner asked for the [steps](#steps) to be carried out, in the order proposed, until the plan is done. The [decisions](#decisions-proposed) are carried out as proposed; the owner may still change them.
+**Status:** in progress: steps 1 to 12 done (2026-12-25 and 26; what was found: [step 1](#step-1-padding-as-pytorch-pads-what-was-found-2026-12-25), [step 2](#step-2-batch-normalization-and-recurrent-biases-as-pytorch-keeps-them-what-was-found-2026-12-25), [step 3](#step-3-layer-scale-class-tokens-stochastic-depth-what-was-found-2026-12-25), [step 4](#step-4-the-layout-of-a-layer-of-ones-own-what-was-found-2026-12-25), [step 5](#step-5-gpt-2s-file-as-published-what-was-found-2026-12-25), [step 6](#step-6-onnx-exports-that-fine-tune-what-was-found-2026-12-25), [step 7](#step-7-torchoptims-rules-what-was-found-2026-12-25), [step 8](#step-8-loss-scaling-what-was-found-2026-12-26), [step 9](#step-9-picking-along-an-axis-what-was-found-2026-12-26), [step 10](#step-10-sorting-and-the-top-k-what-was-found-2026-12-26), [step 11](#step-11-a-largest-by-index-what-was-found-2026-12-26), [step 12](#step-12-einsum-what-was-found-2026-12-26)). The owner asked on 2026-12-25 for this plan, after a look at what could come next: what a user porting a PyTorch model meets, which [the model zoo](done/2026-12-20-model-zoo.md) found model by model and left as the owner's open questions (1 to 4, 8, 10 to 12), and the differences that the website's page on importing from PyTorch tells users to work around. On the same day the owner asked for the [steps](#steps) to be carried out, in the order proposed, until the plan is done. The [decisions](#decisions-proposed) are carried out as proposed; the owner may still change them.
 **Date:** 2026-12-25
 **Related:** [the model zoo](done/2026-12-20-model-zoo.md) (what each port worked around, and its open questions), [the zoo's gaps and float32](done/2026-12-21-zoo-gaps-and-float32.md) (open question 1: `sort` and `topK` on the radix sort of its Part 2), [faster than PyTorch](done/2026-12-16-faster-than-pytorch.md) (open question 2: loss scaling for float16), [the first release](2026-12-14-first-release.md) (what its steps found: GPT-2's `Conv1D` matrices; what it left out: `einsum`, sorting and top-k), [WebGPU's speed](done/2026-12-22-webgpu-speed.md) (what is left: padding as a copy), [training essentials](done/2026-12-10-training-essentials.md) (generation's design, its §8), [the model formats plan](done/2026-12-12-model-formats.md) (the importers; its fourth review: PyTorch's pools' padding, and ONNX's `TopK` not read), the website's page on importing from PyTorch (`docs/website/pages/docs/import/pytorch.html`, its "Settings to match").
 
@@ -336,6 +336,36 @@ Steps 10, 11 and 13 need the PyTorch environment (`.venvs/pytorch`); every step 
     - The WebGL shaders' dialects (`webgl.test.js`).
     - The exports in PyTorch and in ONNX Runtime, and the refusal of opset 17 (`onnx-export.test.js`).
 - **On the way.** The list of composite ops in the declarations (`src/types/ops.d.ts`) lacked step 10's `sort`, `argTopK` and `topK`. It has them now, with `indexMaxGrad`.
+
+### Step 12: einsum, what was found (2026-12-26)
+
+- **The op.** `einsum(equation, a, b?)` is a composite op (`src/ops/definitions/composite/einsum.js`): variadic, with the equation as its attribute. The builder takes the equation first, as torch.einsum does, through a method of its own in `core/graph/builder.js`, as attention's is. Nodes are copied with `graph.addNode`, never through the builder, so nothing else sees that order. The equation is read as torch.einsum reads it, checked against PyTorch 2.14.1:
+    - "..." is aligned from the last axis, and summed where the result leaves it out;
+    - without "->", the result is "..." and then the letters named once, in alphabetical order, capitals first;
+    - spaces may go anywhere.
+
+  The decomposition is the ONNX import's lowering, moved. The dtype is matmul's (bools count in int32), and reduceSum's for one operand, a transpose of bools included, so that the dtype rule needs no shapes. There is no kernel: the parts run on every backend.
+- **The batch dimension, which the import's lowering missed.** The lowering merged each group of letters (batches, rows, sums, columns) with a reshape, in the equation's order. A reshape merges the batch dimension only with the axes behind it. So a group whose batch letter came after another letter failed, as in "bhqd,bhkd->hbqk", whose batches are h and b. The batch dimension as a column failed too ("kd,bd->kb"), since matmul refuses it as its second matrix's columns. Now the batch letter goes first in its group, and the operands swap places where it is a column: the same products, summed in the same order.
+- **Refused by name.** As the plan had it: a letter twice in one operand (a diagonal), a letter of one operand alone summed beside a second operand, and more than two operands. Also refused:
+    - sizes of a letter that differ (PyTorch broadcasts a size of 1, of a letter and of "..."; ours does not);
+    - a result with two batch dimensions;
+    - the batch dimension merged with an axis of size 0, which no multiple of it holds.
+
+  The ONNX import's messages are now the op's.
+- **Formats.**
+    - The ONNX import's `Einsum` is one line, a call of the op. The compiler now folds the transposes that the lowering used to fold into the transpose before them (`ctx.transpose()`; `program/simplify.js`).
+    - The PyTorch export writes `torch.einsum` with the equation as given; the op has checked that it holds only letters, "...", "," and "->".
+    - The ONNX export writes the decomposition (Transpose, Reshape, MatMul, ReduceSum). ONNX Runtime computes what `predict()` does from it, and the import reads it back bit for bit (a case of `tests/helpers/onnx-cases.js`).
+- **Against PyTorch.** `tests/reference/pytorch-ops.test.js` runs the equations that the ONNX import's tests read, and more: "..." of two widths, a result without "->" with capitals, an outer product, a dot product, one operand. In int32 the results agree bit for bit; in float64 within 1e-12, and in float32 within 1e-6. PyTorch sums in an order of its own (float32 in float32), where ours sums in float64 and rounds once, as matmul does.
+- **The tests.**
+    - The rules and refusals (`graph.test.js`).
+    - Values against loops over the letters in three dtypes, "..." and results without "->" against the equations they stand for, bools, and the batch dimension in each group (`kernels.test.js`).
+    - Numerical gradients of two operands and of one, with the batch dimension in the columns, the sums and the rows (`autodiff.test.js`).
+    - Conformance cases (`products.js`, held as the sums of `agreement.js` are). They pass on `"webgpu"` (in Node and in a browser), on `"vulkan"` with and without its optional features (on the RTX 3090 and on lavapipe), on `"cuda"`, and on `"webgl2"` and `"webgl"` in a browser.
+    - The PyTorch export of attention's products, "...", the batch dimension as columns, and integers (`pytorch.test.js`).
+    - The ONNX import's tests, its GPT written with einsum among them.
+    - Its use in `everyOp()` (`ops-edge-cases.test.js`), the graph that every op is saved and read back in.
+- **The zoo.** No port wrote an einsum as products, so none changes. [The zoo's list of ops it lacked](done/2026-12-20-model-zoo.md) now says that einsum is one.
 
 ## Where the code goes
 

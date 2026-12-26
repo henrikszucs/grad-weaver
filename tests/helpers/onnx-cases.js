@@ -1,7 +1,7 @@
 // The models the ONNX export is tested on, and the import with it: a Dense layer with every
 // built-in activation, the convolutions, pools, normalizations, dropout, resizing, padding, the
 // recurrent layers, attention, an embedding, picks and sums with an index each, sorts and top k's,
-// a small CNN.
+// einsum's products, a small CNN.
 // name -> [input shape, the layers on the input, the input's dtype (float32 where not given)].
 // Free of Node.
 
@@ -23,6 +23,19 @@ class Sorted extends L.Layer {
     call([x], ops) {
         const sorts = [ops.sort(x, -1), ops.sort(x, 1, true), ops.argSort(x, 1), ops.topK(x, 2), ops.argTopK(x, 2), ops.topK(x, 3, 1, false), ops.argTopK(x, 3, 1, false)];
         return ops.concat(sorts.map((value) => ops.reshape(ops.cast(value, "float32"), [value.shape[0], -1])), 1);
+    }
+}
+
+// einsum: the steps' scores against each other, "..." against a matrix, the batch dimension as
+// columns (and moved back to the front), one operand summed, side by side.
+class Products extends L.Layer {
+    call([x], ops) {
+        const weights = ops.constant(Array.from({ "length": 12 }, (_, index) => Math.sin(index + 1)), [3, 4], "float32");
+        const products = [
+            ops.einsum("bqd,bkd->bqk", x, x), ops.einsum("...d,kd->...k", x, weights),
+            ops.einsum("kb->bk", ops.einsum("kd,bd->kb", weights, ops.reduceSum(x, [1]))), ops.einsum("bqd->bd", x)
+        ];
+        return ops.concat(products.map((value) => ops.reshape(value, [value.shape[0], -1])), 1);
     }
 }
 
@@ -62,6 +75,7 @@ export const ONNX_CASES = {
     "attention": [[6, 8], (x) => new L.MultiHeadAttention({ "heads": 2, "keyDim": 4, "causal": true }).connect(x)],
     "along": [[6], (x) => new Along().connect(x), "int32"],
     "sorted": [[4, 5], (x) => new Sorted().connect(x)],
+    "einsum": [[5, 4], (x) => new Products().connect(x)],
     "embedding": [[5], (x) => new L.Dense({ "units": 3 }).connect(new L.Embedding({ "inputDim": 7, "outputDim": 4 }).connect(x)), "int32"],
     "cnn": [[8, 8, 2], (x) => new L.Dense({ "units": 3, "activation": "softmax" }).connect(new L.Flatten().connect(new L.MaxPooling2D().connect(new L.Conv2D({ "filters": 4, "kernelSize": 3, "padding": "same", "activation": "relu" }).connect(x))))]
 };

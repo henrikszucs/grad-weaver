@@ -6,9 +6,11 @@
 // stable=True, argTopK as argsort's first k, and topK as torch.topk's values, bit for bit, with
 // ties, NaN, infinities and -0 beside +0; indexMax as index_reduce_ with "amax" into the dtype's
 // smallest, on such values too, bit for bit but its zeros (of -0 and +0 PyTorch's CPU keeps the
-// first, ours +0). Step 12 of the porting plan (docs/plans/2026-12-25-porting-pytorch-models.md)
-// adds einsum. One Python run computes every case. PyTorch is optional: where no Python has torch the test is
-// skipped (under GRADWEAVER_STRICT it fails: strict.js).
+// first, ours +0); einsum as torch.einsum on the equations that the ONNX import reads and more ("...",
+// none of "->", one operand), int32's bit for bit, the floats' within their rounding (PyTorch sums in
+// an order of its own, float32's in float32). One Python run computes every case. PyTorch is
+// optional: where no Python has torch the test is skipped (under GRADWEAVER_STRICT it fails:
+// strict.js).
 
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -38,6 +40,10 @@ def sent(v):
     return v
 results = []
 for case in json.load(open(sys.argv[1])):
+    if case["op"] == "einsum":
+        operands = [torch.tensor(values, dtype=DTYPES[case["dtype"]]).reshape(shape) for values, shape in case["operands"]]
+        results.append([sent(v) for v in torch.einsum(case["equation"], *operands).flatten().tolist()])
+        continue
     given = [float(v) if isinstance(v, str) else v for v in case["x"]]
     x = torch.tensor(given, dtype=DTYPES[case["dtype"]]).reshape(case["shape"])
     op, axis = case["op"], case["axis"]
@@ -71,7 +77,7 @@ print(json.dumps(results))
 function inPyTorch(cases) {
     const folder = mkdtempSync(join(tmpdir(), "gradweaver-ops-"));
     try {
-        writeFileSync(join(folder, "cases.json"), JSON.stringify(cases.map((item) => ({ ...item, "x": item.x.map(sent) }))));
+        writeFileSync(join(folder, "cases.json"), JSON.stringify(cases.map((item) => (item.x === undefined ? item : { ...item, "x": item.x.map(sent) }))));
         writeFileSync(join(folder, "run.py"), SCRIPT);
         const run = spawnSync(PYTHON, [join(folder, "run.py"), join(folder, "cases.json")], { "encoding": "utf8", "timeout": 300000, "maxBuffer": 1 << 26 });
         if (run.status !== 0) {
@@ -101,6 +107,18 @@ async function ours({ op, x, shape, dtype, indices, indexShape, axis, size, desc
         result = op === "argSort" || op === "sort" ? ops[op](value, axis, descending) : ops[op](value, k, axis, largest);
     }
     const [{ values }] = await evaluate(graph, [result], { feeds });
+    return values;
+}
+
+// An einsum case's result in the interpreter.
+async function oursEinsum({ equation, operands, dtype }) {
+    const { graph, ops } = newGraph();
+    const feeds = {};
+    const inputs = operands.map(([values, shape], index) => {
+        feeds[`x${index}`] = [values, shape, dtype];
+        return ops.input(`x${index}`, shape, dtype);
+    });
+    const [{ values }] = await evaluate(graph, [ops.einsum(equation, ...inputs)], { feeds });
     return values;
 }
 
@@ -142,9 +160,27 @@ const MAXIMA = ["float32", "float64", "int32"].flatMap((dtype) => [0, 1, 2, -1].
     return { "op": "indexMax", "x": tied(sizeOf(SHAPE), dtype), "shape": SHAPE, dtype, "indices": below(SHAPE[along], 4), axis, "size": 4 };
 }));
 
+// The equations that the ONNX import's tests read (tests/unit/model/onnx-import-ops.test.js, a GPT's
+// attention in tests/reference/onnx-import.test.js), and "..." of several widths, none of "->"
+// (capitals first), an outer product, a dot product, and one operand.
+const EINSUMS = ["float32", "float64", "int32"].flatMap((dtype) => [
+    ["bhqd,bhkd->bhqk", [2, 3, 4, 5], [2, 3, 6, 5]],
+    ["...qd,...kd->...qk", [2, 3, 4, 5], [2, 3, 6, 5]],
+    ["bhqd,bhkd->bkhq", [2, 3, 4, 5], [2, 3, 6, 5]],
+    ["bhqk,bhkd->bhqd", [2, 3, 4, 6], [2, 3, 6, 5]],
+    ["bhqd->bq", [2, 3, 4, 5]],
+    ["...ij,...jk->...ik", [2, 3, 4, 5], [3, 5, 2]],
+    ["bij,jk->kbi", [2, 3, 4], [4, 5]],
+    ["aj,jB", [2, 3], [3, 4]],
+    ["i,j->ij", [3], [4]],
+    ["i,i->", [5], [5]],
+    ["...ij->ij", [2, 3, 4, 5]],
+    ["ba", [2, 3]]
+].map(([equation, ...shapes]) => ({ "op": "einsum", equation, dtype, "operands": shapes.map((shape) => [numbers(sizeOf(shape), dtype), shape]) })));
+
 // Every case in one run of Python, made by the first test that needs it.
 let computed = null;
-const inPyTorchOnce = () => (computed ??= inPyTorch([...CASES, ...SORTS, ...MAXIMA]));
+const inPyTorchOnce = () => (computed ??= inPyTorch([...CASES, ...SORTS, ...MAXIMA, ...EINSUMS]));
 
 test("takeAlong and addAlong agree with torch.gather and scatter_add_, along every axis, in float32, float64 and int32", { "skip": problem ?? false }, async () => {
     const results = inPyTorchOnce();
@@ -173,5 +209,17 @@ test("indexMax agrees with index_reduce_ (\"amax\", include_self=False) into the
     const zeros = (values) => values.map((value) => (value === 0 ? 0 : value));
     for (const [index, item] of MAXIMA.entries()) {
         assertSameValues(zeros(await ours(item)), zeros(results[index]), `indexMax along axis ${item.axis} in ${item.dtype}`);
+    }
+});
+
+test("einsum agrees with torch.einsum: int32 bit for bit, float64 and float32 within their rounding", { "skip": problem ?? false }, async () => {
+    const results = inPyTorchOnce().slice(CASES.length + SORTS.length + MAXIMA.length);
+    for (const [index, item] of EINSUMS.entries()) {
+        const values = await oursEinsum(item);
+        if (item.dtype === "int32") {
+            assertSameValues(values, results[index], `einsum "${item.equation}" in int32`);
+        } else {
+            assertClose(values, results[index], item.dtype === "float64" ? 1e-12 : 1e-6);
+        }
     }
 });

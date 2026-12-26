@@ -12,6 +12,7 @@ import "./activations.js";
 import "./normalize.js";
 import "./layer-ops.js";
 import "./matmul-transposed.js";
+import "./einsum.js";
 import "./max-grad.js";
 import "./index-max-grad.js";
 import "./attention.js";

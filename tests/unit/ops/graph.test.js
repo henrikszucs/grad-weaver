@@ -665,6 +665,57 @@ test("argSort, sort, argTopK and topK: shapes, dtypes, and what they refuse", ()
     assert.throws(() => ops.topK(x, 1, 0), /topK cannot pick the best along the batch dimension/);
 });
 
+test("einsum: shapes, dtypes, the batch dimension, and what it refuses", () => {
+    const { ops } = newGraph();
+    const q = ops.input("q", [BATCH, 3, 4, 5], "float32");
+    const k = ops.input("k", [BATCH, 3, 6, 5], "float16");
+    const scores = ops.einsum("bhqd,bhkd->bhqk", q, k);
+    assert.deepEqual([scores.shape, scores.dtype], [[BATCH, 3, 4, 6], "float32"]);
+    assert.deepEqual([scores.node.inputs.length, scores.node.attrs], [2, { "equation": "bhqd,bhkd->bhqk" }]);
+    assert.deepEqual(ops.einsum("...qd,...kd->...qk", q, k).shape, [BATCH, 3, 4, 6]);
+    assert.deepEqual(ops.einsum("bhqd, bhkd -> bkhq", q, k).shape, [BATCH, 6, 3, 4]);
+    assert.deepEqual(ops.einsum("bhqd,bhkd->hbqk", q, k).shape, [3, BATCH, 4, 6]);
+    // One operand: its letters missing from the result summed, "..." too.
+    assert.deepEqual(ops.einsum("bhqd->bq", q).shape, [BATCH, 4]);
+    assert.deepEqual(ops.einsum("b...d->db", q).shape, [5, BATCH]);
+    assert.deepEqual(ops.einsum("...d->d", q).shape, [5]);
+    assert.deepEqual(ops.einsum("bhqd->", q).shape, []);
+    // Without "->": "..." and then the letters named once, in alphabetical order, capitals first.
+    const m = ops.input("m", [2, 3], "int8");
+    const n = ops.input("n", [3, 7], "int8");
+    assert.deepEqual([ops.einsum("ij,jk", m, n).shape, ops.einsum("ij,jk", m, n).dtype], [[2, 7], "int8"]);
+    assert.deepEqual(ops.einsum("aj,jB", m, n).shape, [7, 2]);
+    assert.deepEqual(ops.einsum("bA,Ab", m, ops.input("t", [3, 2], "int8")).shape, []);
+    assert.deepEqual(ops.einsum("ba", m).shape, [3, 2]);
+    assert.deepEqual(ops.einsum("...ij,...jk", q, ops.input("w", [BATCH, 3, 5, 2])).shape, [BATCH, 3, 4, 2]);
+    // "..." aligned from the last: the second operand's covers the last of the first's.
+    assert.deepEqual(ops.einsum("...ij,...jk->...ik", q, ops.input("v", [3, 5, 2])).shape, [BATCH, 3, 4, 2]);
+    // The batch dimension as columns (the operands swap places), summed, or in the rows.
+    const x = ops.input("x", [BATCH, 3], "float32");
+    assert.deepEqual(ops.einsum("ij,bj->ib", ops.input("weights", [4, 3]), x).shape, [4, BATCH]);
+    assert.deepEqual(ops.einsum("bi,bj->ij", x, x).shape, [3, 3]);
+    // dtypes: matmul's of two operands, reduceSum's of one; bools count in int32.
+    const flags = ops.input("flags", [2, 3], "bool");
+    assert.equal(ops.einsum("ij,ij->i", flags, flags).dtype, "int32");
+    assert.equal(ops.einsum("ij->ji", flags).dtype, "int32");
+    assert.equal(ops.einsum("ij->ji", ops.input("halves", [2, 2], "bfloat16")).dtype, "bfloat16");
+
+    assert.throws(() => ops.einsum("i,i,i->i", x, x, x), /einsum multiplies one or two operands, not 3 \("i,i,i->i"\)/);
+    assert.throws(() => ops.einsum("bii->b", ops.input("square", [BATCH, 3, 3])), /einsum takes a diagonal: a letter twice in one operand \("bii->b"\)/);
+    assert.throws(() => ops.einsum("ij,jk->k", m, n), /einsum sums a letter of one operand alone \("ij,jk->k"\)/);
+    assert.throws(() => ops.einsum("ij,jk->ik", m, m), /einsum has the letter "j" of size 3 and 2, which it does not broadcast \("ij,jk->ik"\)/);
+    assert.throws(() => ops.einsum("...i,...i->...", q, ops.input("short", [6, 5])), /einsum has an axis of "\.\.\." of size 4 and 6/);
+    assert.throws(() => ops.einsum("ijk,jk->i", m, n), /einsum names 3 axes of operand 1, which has 2 \(\[2, 3\]\)/);
+    assert.throws(() => ops.einsum("ij,jk->ik", m), /einsum names 2 operand\(s\), but got 1/);
+    assert.throws(() => ops.einsum("i1,j->ij", m, n), /einsum needs terms of letters and at most one "\.\.\." each/);
+    assert.throws(() => ops.einsum("ij->ij->i", m), /einsum needs terms of letters/);
+    assert.throws(() => ops.einsum("ij->iz", m), /einsum names a letter of the result twice, or one that no operand has \("ij->iz"\)/);
+    assert.throws(() => ops.einsum("ij->ii", m), /einsum names a letter of the result twice/);
+    assert.throws(() => ops.einsum("bi,ci->bc", x, x), /einsum would give a result with two batch dimensions, \[batch, batch\]/);
+    assert.throws(() => ops.einsum("bz,k->bzk", ops.input("none", [BATCH, 0]), ops.input("few", [2])), /einsum cannot merge the batch dimension with an axis of size 0 \("bz,k->bzk"\)/);
+    assert.throws(() => ops.einsum(3, m), /attribute "equation" must be of type string/);
+});
+
 test("flip, roll, pad, tile, repeat, stack, split, oneHot and classValue: shapes, dtypes, and what they refuse", () => {
     const { ops } = newGraph();
     const x = ops.input("x", [BATCH, 2, 3], "int8");

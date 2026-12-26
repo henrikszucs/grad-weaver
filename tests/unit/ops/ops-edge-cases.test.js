@@ -403,7 +403,7 @@ function everyOp() {
     const gated = ops.gru(parts, gruKernel, gruBias, ops.greater(ops.reshape(ops.slice(flat, 1, 0, 2), [BATCH, 2]), -0.4));
     const gatedGradient = ops.gruGrad(parts, gruKernel, gruBias, ops.constant(1, [], "bool"), gated, gated);
     const composites = [ops.softmax(flat), ops.logSoftmax(flat, 0), ops.sigmoid(flat), ops.variance(flat, [0], true), normal, backward, given, layer, convolved2, transposedProduct, maxGradient,
-        attended, attentionGradient, dropped, droppedGradient, remembered, rememberedGradient, gated, gatedGradient]
+        attended, attentionGradient, dropped, droppedGradient, remembered, rememberedGradient, gated, gatedGradient, ops.einsum("bi,ij->bj", flat, ops.read(weights))]
         .map((value) => ops.reduceSum(value)).reduce((a, b) => ops.add(a, b));
     // Quantization.
     const quarter = ops.constant(0.25, []);

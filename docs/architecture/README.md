@@ -86,8 +86,8 @@ src/
                            rules.js (the shared shape and dtype rules, checks, and helpers of gradients and
                            decompositions); composite/:
                            the ops defined by a decomposition (softmax.js, normalize.js, layer-ops.js,
-                           matmul-transposed.js, max-grad.js, index-max-grad.js, attention.js, attention-grad.js,
-                           attention-dropout.js: attention with dropout and its gradient,
+                           matmul-transposed.js, einsum.js, max-grad.js, index-max-grad.js, attention.js,
+                           attention-grad.js, attention-dropout.js: attention with dropout and its gradient,
                            recurrent.js, recurrent-grad.js: lstm and gru, a recurrent layer's whole
                            sequence, and their gradients, with recurrent-cells.js: the cells and the loop
                            over the steps, which the layers unrolled share,
