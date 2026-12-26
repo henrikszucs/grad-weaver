@@ -14,7 +14,7 @@ const CODEBOOK_LEVELS = 256;
 const PACKED_INT_PRODUCT_BITS = 15;
 
 // The ops whose results are long sums of products or values.
-export const LONG_SUMS = new Set(["matmul", "matmulTransposed", "reduceSum", "cumulativeSum", "conv2d", "conv2dTranspose", "conv2dKernelGradient", "scatterAdd", "indexAdd", "resample"]);
+export const LONG_SUMS = new Set(["matmul", "matmulTransposed", "reduceSum", "cumulativeSum", "conv2d", "conv2dTranspose", "conv2dKernelGradient", "scatterAdd", "indexAdd", "addAlong", "resample"]);
 
 /**
  * How a GPU rounds a result to the values of `dtype` (resolved: getDType()), holding packed

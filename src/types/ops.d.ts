@@ -516,6 +516,22 @@ export namespace ops {
          * that names no slice adds nothing. The gradient of indexSelect, and the other way around.
          */
         indexAdd(values: SymbolicTensor, indices: SymbolicTensor, axis: number, size: number): SymbolicTensor;
+        /**
+         * For every position of `indices` (integers, of x's shape but along `axis`), x's element
+         * at its index along the axis: the result has the indices' shape. PyTorch's `gather`,
+         * NumPy's `take_along_axis`, ONNX's GatherElements. The axis cannot be the batch
+         * dimension. An index that names no position (negative, or not below the axis's size)
+         * gives zeros. The gradient with respect to x is addAlong.
+         */
+        takeAlong(x: SymbolicTensor, indices: SymbolicTensor, axis: number): SymbolicTensor;
+        /**
+         * `size` positions along `axis`, each the sum of the values whose index names it, added in
+         * the order of the indices along the axis; `indices` has the shape of `values`, and the
+         * result theirs but `size` along the axis. PyTorch's `scatter_add_` into zeros, ONNX's
+         * ScatterElements with the reduction "add". An index that names no position adds
+         * nothing. The gradient of takeAlong, and the other way around.
+         */
+        addAlong(values: SymbolicTensor, indices: SymbolicTensor, axis: number, size: number): SymbolicTensor;
         /** The order of the elements reversed along each of `axes`. Composite. */
         flip(x: SymbolicTensor, axes: number[]): SymbolicTensor;
         /**

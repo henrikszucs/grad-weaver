@@ -34,7 +34,7 @@ const LARGEST = 3.4028234663852886e38;
 // The ops whose float results are the values of their inputs, moved or picked.
 export const EXACT = new Set([
     "reshape", "transpose", "broadcastTo", "concat", "slice", "flip", "roll", "tile", "repeat", "stack",
-    "pad", "spaceToDepth", "depthToSpace", "stopGradient", "gather", "indexSelect", "oneHot", "select",
+    "pad", "spaceToDepth", "depthToSpace", "stopGradient", "gather", "indexSelect", "takeAlong", "oneHot", "select",
     "maximum", "minimum", "neg", "abs", "relu", "reduceMax", "reduceMin", "maxPool", "floor", "ceil", "round"
 ]);
 
@@ -42,7 +42,7 @@ export const EXACT = new Set([
 export const SUMS = new Set([
     "matmul", "matmulTransposed", "dense", "conv2d", "conv2dBias", "conv2dTranspose", "conv2dKernelGradient",
     "conv3d", "conv3dTranspose", "conv3dKernelGradient", "avgPool", "maxPoolGrad", "resample", "resize", "reduceSum",
-    "reduceMean", "variance", "logSumExp", "cumulativeSum", "scatterAdd", "indexAdd", "quantizedMatmul",
+    "reduceMean", "variance", "logSumExp", "cumulativeSum", "scatterAdd", "indexAdd", "addAlong", "quantizedMatmul",
     "dequantizedMatmul", "dequantizedDense",
     "attention", "attentionGrad", "attentionDropout", "attentionDropoutGrad", "normalize", "normalizeWith", "normalizeGrad", "softmax", "logSoftmax"
 ]);

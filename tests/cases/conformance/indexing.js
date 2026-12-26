@@ -1,6 +1,5 @@
-// The conformance cases of gathering and scattering, one-hot rows, the value of a named class,
-// random numbers and quantization
-// (with the products of a quantized weight):
+// The conformance cases of gathering and scattering (along an axis too), one-hot rows, the value
+// of a named class, random numbers and quantization (with the products of a quantized weight):
 // indices that name nothing (-1, and one past the end) among the others, codes at their limits,
 // and scales per tensor and per channel. Free of Node.
 
@@ -38,6 +37,16 @@ export const INDEXING_CASES = [
         { "name": "middle axis", "inputs": [x([3, 6, 2]), indices([6], 5)], "attrs": { "axis": 1, "size": 5 } },
         { "name": "indices of every dtype", "pairs": true, "inputs": [x([3, 6, 2]), anyIndices([6], 5)], "attrs": { "axis": 1, "size": 5 } },
         { "name": "edges", "inputs": [x([9, 3], { "values": "edges" }), indices([9], 4)], "attrs": { "axis": 0, "size": 4 } }
+    ]],
+    ["takeAlong", [
+        { "name": "middle axis", "inputs": [x([3, 5, 2], { "values": "edges" }), indices([3, 4, 2], 5)], "attrs": { "axis": 1 } },
+        { "name": "last axis, more indices than positions", "inputs": [x([2, 4]), indices([2, 6], 4)], "attrs": { "axis": 1 } },
+        { "name": "indices of every dtype", "pairs": true, "inputs": [x([2, 4]), anyIndices([2, 3], 4)], "attrs": { "axis": 1 } }
+    ]],
+    ["addAlong", [
+        { "name": "middle axis", "inputs": [x([3, 6, 2]), indices([3, 6, 2], 5)], "attrs": { "axis": 1, "size": 5 } },
+        { "name": "indices of every dtype", "pairs": true, "inputs": [x([3, 6, 2]), anyIndices([3, 6, 2], 5)], "attrs": { "axis": 1, "size": 5 } },
+        { "name": "edges", "inputs": [x([9, 3], { "values": "edges" }), indices([9, 3], 4)], "attrs": { "axis": 0, "size": 4 } }
     ]],
     ["oneHot", ["float32", "int8", "bool"].map((dtype) => ({
         "name": `as ${dtype}`, "inputs": [x([6], { "values": "indices", "below": 4 })], "attrs": { "depth": 4, dtype }

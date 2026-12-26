@@ -2,8 +2,9 @@
 // computation in plainer ONNX ops (MatMul, Transpose, ReduceSum, Softmax, Where): Einsum's products
 // after transposes (batches, sums, "...", one operand), Trilu, Attention
 // (causal, with a mask, a scale, three dimensions with its heads named), shapes computed at run
-// time from the batch; LSTM, GRU and RNN against their equations, forward and reverse; and what is
-// refused by name.
+// time from the batch; LSTM, GRU and RNN against their equations, forward and reverse;
+// GatherElements and ScatterElements' "add" against the same picks and sums in JavaScript; and
+// what is refused by name.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -53,6 +54,35 @@ test("Einsum: products after transposes, sums, \"...\" and one operand, as MatMu
         "build": (graph) => graph.node("Einsum", ["a"], { "equation": attribute.string("bii->b") }, { "named": "y" })
     });
     await assert.rejects(gw.model.import(files["model.onnx"]), /takes a diagonal \("bii->b"\)/);
+});
+
+test("GatherElements and ScatterElements' \"add\": takeAlong and addAlong, indices counted from the end, shorter ones, and what is refused", async () => {
+    const x = values(2 * 3 * 4, 0.37);
+    // Indices made from x: -4 to 3 along an axis of 4, ONNX counting the negative ones from the end.
+    const indicesOf = (graph, name = "x") => graph.node("Cast", [graph.node("Floor", [graph.node("Mul", [name, graph.constant(Float32Array.of(8), [], "float32")])])], { "to": attribute.int(7) });
+    const at = (index) => Math.floor(x[index] * 8) + (Math.floor(x[index] * 8) < 0 ? 4 : 0);
+    const picked = await predicted((graph) => graph.node("GatherElements", ["x", indicesOf(graph)], { "axis": attribute.int(-1) }, { "named": "y" }), { "x": [x, [2, 3, 4]] }, ["batch", 3, 4]);
+    close(picked, Array.from(x, (_, index) => x[index - (index % 4) + at(index)]), "GatherElements");
+    // Two indices of the last axis's four: GatherElements reads the first two along axis 1 alone.
+    const short = await predicted((graph) => {
+        const indices = graph.node("Slice", [indicesOf(graph), graph.int64([0]), graph.int64([2]), graph.int64([1])]);
+        return graph.node("GatherElements", ["x", indices], { "axis": attribute.int(2) }, { "named": "y" });
+    }, { "x": [x, [2, 3, 4]] }, ["batch", 2, 4]);
+    close(short, picked.filter((_, index) => Math.floor(index / 4) % 3 < 2), "shorter indices");
+    const scattered = await predicted((graph) => graph.node("ScatterElements", ["x", indicesOf(graph), "x"], { "axis": attribute.int(2), "reduction": attribute.string("add") }, { "named": "y" }), { "x": [x, [2, 3, 4]] }, ["batch", 3, 4]);
+    const sums = Float32Array.from(x);
+    x.forEach((value, index) => {
+        sums[index - (index % 4) + at(index)] += value;
+    });
+    close(scattered, [...sums], "ScatterElements");
+    for (const [attributes, refusal] of [[{}, /the reduction "none", where GradWeaver adds \("add"\) alone/], [{ "reduction": attribute.string("max") }, /the reduction "max"/]]) {
+        const files = await onnxFile({
+            "inputs": [{ "name": "x", "dtype": "float32", "dims": ["batch", 3, 4] }],
+            "outputs": [{ "name": "y", "dtype": "float32", "dims": ["batch", 3, 4] }],
+            "build": (graph) => graph.node("ScatterElements", ["x", indicesOf(graph), "x"], { "axis": attribute.int(2), ...attributes }, { "named": "y" })
+        });
+        await assert.rejects(gw.model.import(files["model.onnx"]), refusal);
+    }
 });
 
 test("Trilu and Attention: causal, with a mask and a scale, in four dimensions and in three, as their parts", async () => {

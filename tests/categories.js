@@ -138,7 +138,7 @@ export const COVERS = [
     { "prefix": "src/core/compiler/statistics.js", "run": ["unit/compiler", "gpu/webgpu-statistics.test.js", "vulkan/vulkan-statistics.test.js", "cuda/cuda-statistics.test.js", "browser/browser-webgpu.test.js"] },
     // Slices read where they are used run on the GPUs alone: their element-wise groups (cases/webgpu/elementwise.js).
     { "prefix": "src/core/compiler/views.js", "run": ["unit/compiler", "unit/backends/gpu-views.test.js", "gpu/webgpu-elementwise.test.js", "gpu/webgpu-batch-sizes.test.js", "vulkan/vulkan-elementwise-shared.test.js", "cuda/cuda-elementwise-shared.test.js", "browser/browser-webgpu.test.js"] },
-    { "prefix": "src/ops/", "run": ["unit", "conformance"] },
+    { "prefix": "src/ops/", "run": ["unit", "conformance", "reference/pytorch-ops.test.js"] },
     { "prefix": "src/dtypes/", "run": ["unit", "conformance"] },
     { "prefix": "src/backend/", "run": ["unit", "conformance", "gpu", "vulkan", "cuda"] },
     { "prefix": "src/backend/cpu/", "run": ["unit", "conformance"] },
@@ -158,7 +158,7 @@ export const COVERS = [
     { "prefix": "src/regularizers/", "run": ["unit/training", "unit/layers", "unit/model", "reference/keras-regularizers.test.js"] },
     { "prefix": "src/losses/", "run": ["unit/training", "unit/compiler", "unit/model", "reference/keras-losses.test.js", "zoo"] },
     { "prefix": "src/metrics/", "run": ["unit/training", "unit/layers", "unit/model"] },
-    { "prefix": "src/optimizers/", "run": ["unit/training", "unit/model", "reference/keras-optimizers.test.js", "zoo"] },
+    { "prefix": "src/optimizers/", "run": ["unit/training", "unit/model", "reference/keras-optimizers.test.js", "reference/pytorch-optimizers.test.js", "zoo"] },
     { "prefix": "src/model/", "run": ["unit"] },
     { "prefix": "src/model/distribution/", "run": ["unit/model", "unit/api", "gpu/webgpu-distribution.test.js"] },
     { "prefix": "src/model/pytorch/", "run": ["unit/model", "unit/api", "reference/pytorch.test.js", "reference/pytorch-recurrent.test.js", "reference/pytorch-import.test.js"] },

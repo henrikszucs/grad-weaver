@@ -12,6 +12,7 @@
 // shaders. Narrow dtypes are read into the type they are calculated in, summed there, and rounded
 // once at the end, as on the host.
 
+export { addAlongShader, takeAlongShader } from "./along.js";
 export { conv2dKernelGradientTiledPasses, convSplitPasses, convSplitPays, convTiledShader } from "./conv-tiled.js";
 export { convPhasesPasses, convPhasesTake } from "./conv-phases.js";
 export { logSumExpRowsShader, logSumExpSharedPays, logSumExpSharedShader } from "./logsumexp.js";

@@ -1,5 +1,6 @@
-// The ops that pick and count in ONNX: gather and indexSelect (an index that names no row picks
-// zeros, as ours does, where ONNX's Gather leaves it undefined: a Where around the Gather), argMax
+// The ops that pick and count in ONNX: gather, indexSelect and takeAlong (an index that names no
+// row picks zeros, as ours does, where ONNX's Gather and GatherElements leave it undefined: a Where
+// around them), addAlong (ScatterElements with the reduction "add", into zeros), argMax
 // (ONNX's gives int64, cast to our int32), dim (Shape of one axis), cumulativeSum (CumSum), and
 // resample, which ONNX's Resize cannot do with every filter: a MatMul by its table of taps along
 // the axis, the table every backend builds (resample-taps.js), so the weights are the same.
@@ -33,6 +34,35 @@ function indexSelect(node, ctx) {
     const shape = x.shape.map((_, each) => (each === axis ? indices.shape[0] : 1));
     const mask = ctx.node("Reshape", [valid, ctx.int64(shape)]);
     return ctx.node("Where", [mask, picked, ctx.scalar(0, node.outputs[0].dtype)]);
+}
+
+// Zeros of a node's result, its shape with the batch in it.
+const zerosOf = (node, ctx) => ctx.node("Expand", [ctx.scalar(0, node.outputs[0].dtype), ctx.shapeOf(node.outputs[0].shape)]);
+
+// Elements along `axis` at an index for every position, zeros where an index names none.
+function takeAlong(node, ctx) {
+    const [x, indices] = node.inputs;
+    const axis = node.attrs.axis < 0 ? node.attrs.axis + x.shape.length : node.attrs.axis;
+    if (x.shape[axis] === 0) {
+        return zerosOf(node, ctx);
+    }
+    const { safe, valid } = checkedIndices(ctx, indices, x.shape[axis]);
+    const picked = ctx.node("GatherElements", [ctx.ref(x), safe], { "axis": attribute.int(axis) });
+    return ctx.node("Where", [valid, picked, ctx.scalar(0, node.outputs[0].dtype)]);
+}
+
+// Values added up into place along `axis`: ScatterElements with the reduction "add" into zeros, a
+// value whose index names no position becoming a 0 added at position 0.
+function addAlong(node, ctx) {
+    const [values, indices] = node.inputs;
+    const dtype = node.outputs[0].dtype;
+    const axis = node.attrs.axis < 0 ? node.attrs.axis + values.shape.length : node.attrs.axis;
+    if (node.attrs.size === 0) {
+        return zerosOf(node, ctx);
+    }
+    const { safe, valid } = checkedIndices(ctx, indices, node.attrs.size);
+    const kept = ctx.node("Where", [valid, ctx.as(values, dtype), ctx.scalar(0, dtype)]);
+    return ctx.node("ScatterElements", [zerosOf(node, ctx), safe, kept], { "axis": attribute.int(axis), "reduction": attribute.string("add") });
 }
 
 // The weights of a resample node as a matrix [input positions, result positions], from its taps.
@@ -69,6 +99,8 @@ function resample(node, ctx) {
 export const PICKS = {
     gather,
     indexSelect,
+    takeAlong,
+    addAlong,
     resample,
     "argMax": (node, ctx) => ctx.as64(ctx.node("ArgMax", [ctx.ref(node.inputs[0])], { "axis": attribute.int(node.attrs.axis), "keepdims": attribute.int(node.attrs.keepDims ? 1 : 0) }), node.outputs[0].dtype),
     "dim": (node, ctx) => {

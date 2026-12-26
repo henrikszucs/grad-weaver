@@ -79,11 +79,12 @@ src/
     ops/
         registry.js, attributes.js, rewrites.js; define.js (gw.ops.define: ops of the user's own)
         definitions/       one file per family of ops (math.js: pow, sin, rounding, erf, ...; logical.js:
-                           equal, the logical ops, isNaN; pick.js: indexSelect, indexAdd; reduce.js: the
-                           reductions, argMax; scan.js: cumulativeSum; conv.js with conv-shapes.js, the
-                           attributes and shape rules of 2 and 3 spatial axes; resample.js with
-                           resample-taps.js, the tables of taps every kernel shares); rules.js (the shared
-                           shape and dtype rules, checks, and helpers of gradients and decompositions); composite/:
+                           equal, the logical ops, isNaN; pick.js: indexSelect, indexAdd; along.js: takeAlong,
+                           addAlong; reduce.js: the reductions, argMax; scan.js: cumulativeSum; conv.js with
+                           conv-shapes.js, the attributes and shape rules of 2 and 3 spatial axes;
+                           resample.js with resample-taps.js, the tables of taps every kernel shares);
+                           rules.js (the shared shape and dtype rules, checks, and helpers of gradients and
+                           decompositions); composite/:
                            the ops defined by a decomposition (softmax.js, normalize.js, layer-ops.js,
                            matmul-transposed.js, max-grad.js, attention.js, attention-grad.js,
                            attention-dropout.js: attention with dropout and its gradient,
@@ -184,7 +185,7 @@ src/
                            last-workgroup.js: split sums in one pass, where the device has a fence of its scope,
                            shape.js, conv.js, conv-packed.js, conv-blocked.js, kernel-gradient.js,
                            kernel-gradient-packed.js, kernel-gradient-blocked.js, packing.js: what the packed, blocked
-                           and split kernels share, gather.js, pick.js, random.js, scan.js: argMax and cumulativeSum,
+                           and split kernels share, gather.js, pick.js, along.js, random.js, scan.js: argMax and cumulativeSum,
                            groups.js with softmax.js, max-grad.js and normalize.js: composite ops, attention.js and
                            attention-grad.js; copies.js and pixels.js with sampling.js: the device's own shaders);
                            kernels/ (index.js registers every kernel, helpers.js: kernels of one draw or several)
@@ -322,13 +323,13 @@ src/
         safetensors/       safetensors files: index.js, reader.js (the header
                            checked before anything is read), writer.js (for the PyTorch export), dtypes.js
         onnx/              ONNX: schema.js (its messages' field numbers); export/ (index.js: writeOnnx, emit.js:
-                           the walk, ops.js, spatial.js: convolutions and pools, picks.js: gathers, resampling,
+                           the walk, ops.js, spatial.js: convolutions and pools, picks.js: gathers, sums along an axis, resampling,
                            graph.js: nodes, initializers); import/ (index.js: importOnnx, read.js: the
                            ModelProto, tensors.js: a tensor's values, context.js: a pass's translation, fold.js:
                            what is known at import, layout.js: the layout pass, weights.js: variables and sources, tensor-file.js: the
                            initializers for readTensors(); ops/: the table, a file per family, attention.js:
                            attention written out read as the op, resize.js:
-                           Resize by tables)
+                           Resize by tables, picks.js: GatherElements and ScatterElements)
         keras/             Keras 3's .keras files: index.js (openKeras, readKeras), config.js (the dialects,
                            options), structure.js (the layers made and connected), weights.js (the vars of
                            model.weights.h5), import-weights.js (importWeights, readTensors), compile.js,

@@ -519,6 +519,15 @@ test("indexSelect, indexAdd, flip, roll, pad, tile, repeat and stack", async () 
     await checkGradients([[...x, [BATCH, 3, 2]]], (ops, v) => weighed(ops, ops.flip(ops.pad(v, [0, 0, 1, 1, 0, 0], "reflect"), [1])));
 });
 
+test("takeAlong and addAlong", async () => {
+    // Along axis 1 of [2, 3, 2], an index for every position: some picked twice, -1 and 3 naming none.
+    const indices = (ops) => ops.constant([2, 0, 0, 0, 2, -1, 1, 1, 3, 1, 1, 0], [2, 3, 2], "int32");
+    const x = [spread(12, 3), [2, 3, 2]];
+    await checkGradients([x], (ops, v) => weighed(ops, ops.takeAlong(v, indices(ops), 1)));
+    await checkGradients([x], (ops, v) => weighed(ops, ops.addAlong(v, indices(ops), 1, 3)));
+    await checkGradients([x], (ops, v) => weighed(ops, ops.takeAlong(ops.addAlong(v, indices(ops), 1, 4), indices(ops), 1)));
+});
+
 test("cumulativeSum, logSumExp and reduceMin", async () => {
     const x = [spread(12, 3), [2, 3, 2]];
     for (const [exclusive, reverse] of [[false, false], [true, false], [false, true], [true, true]]) {

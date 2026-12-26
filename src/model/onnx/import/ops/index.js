@@ -7,6 +7,7 @@ import { EINSUM } from "./einsum.js";
 import { ELEMENTWISE } from "./elementwise.js";
 import { LINALG } from "./linalg.js";
 import { NORMALIZE } from "./normalize.js";
+import { PICKS } from "./picks.js";
 import { RECURRENT } from "./recurrent.js";
 import { RESIZE } from "./resize.js";
 import { SHAPE } from "./shape.js";
@@ -22,6 +23,7 @@ export const ONNX_OPS = {
     "__proto__": null,
     ...ELEMENTWISE,
     ...SHAPE,
+    ...PICKS,
     ...LINALG,
     ...NORMALIZE,
     ...SPATIAL,

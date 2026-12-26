@@ -135,6 +135,8 @@ export const OPS = {
     "concat": (node, ctx) => `torch.cat([${node.inputs.map((input) => ctx.tensor(input, result(node))).join(", ")}], dim=${normalizeAxis(node.attrs.axis, node.inputs[0].shape.length)})`,
     "slice": (node, ctx) => `${ctx.ref(node.inputs[0])}.narrow(${normalizeAxis(node.attrs.axis, node.inputs[0].shape.length)}, ${node.attrs.start}, ${node.attrs.size})`,
     "indexSelect": (node, ctx) => `${ctx.helper("_index_select")}(${ctx.tensor(node.inputs[0], result(node))}, ${ctx.tensor(node.inputs[1], node.inputs[1].dtype)}, ${axisOf(node, node.attrs.axis)})`,
+    "takeAlong": (node, ctx) => `${ctx.helper("_take_along")}(${ctx.tensor(node.inputs[0], result(node))}, ${ctx.tensor(node.inputs[1], node.inputs[1].dtype)}, ${axisOf(node, node.attrs.axis)})`,
+    "addAlong": (node, ctx) => `${ctx.helper("_add_along")}(${ctx.tensor(node.inputs[0], result(node))}, ${ctx.tensor(node.inputs[1], node.inputs[1].dtype)}, ${axisOf(node, node.attrs.axis)}, ${node.attrs.size})`,
     // Composite ops that PyTorch has as they are: written as one call, not as their decompositions.
     "flip": (node, ctx) => `torch.flip(${ctx.tensor(node.inputs[0], result(node))}, ${tuple(node.attrs.axes.map((axis) => axisOf(node, axis)))})`,
     "roll": (node, ctx) => `torch.roll(${ctx.tensor(node.inputs[0], result(node))}, ${node.attrs.shift}, ${axisOf(node, node.attrs.axis)})`,

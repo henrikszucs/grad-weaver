@@ -4,6 +4,7 @@
 // device. The device's own shaders (copies.js, pixels.js with sampling.js) are imported by path
 // from device/.
 
+export { addAlongShader, takeAlongShader } from "./along.js";
 export { attentionPasses } from "./attention.js";
 export { attentionGradPasses } from "./attention-grad.js";
 export { conv2dShader, conv2dTransposeShader } from "./conv.js";

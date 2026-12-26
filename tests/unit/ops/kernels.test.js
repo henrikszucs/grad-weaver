@@ -925,6 +925,51 @@ test("indexSelect and indexAdd are adjoint: <indexSelect(x, i), y> = <x, indexAd
     assert.ok(Math.abs(left - right) < 1e-5 * Math.max(1, Math.abs(left)), `${left} != ${right}`);
 });
 
+test("takeAlong: an element along an axis for every index, zeros for an index that names none, any dtype", async () => {
+    const x = [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [2, 3, 2]];
+    const middle = await compute([x, [[2, 0, 1, 1, 0, -1, 3, 2], [2, 2, 2], "int32"]], (ops, value, indices) => ops.takeAlong(value, indices, 1));
+    assert.deepEqual(middle, { "shape": [2, 2, 2], "dtype": "float32", "values": [5, 2, 3, 4, 7, 0, 0, 12] });
+    const last = await compute([x, [Array.from({ "length": 18 }, (_, index) => [1, 1, 0][index % 3]), [2, 3, 3], "uint8"]], (ops, value, indices) => ops.takeAlong(value, indices, -1));
+    assert.deepEqual(last.values, [2, 2, 1, 4, 4, 3, 6, 6, 5, 8, 8, 7, 10, 10, 9, 12, 12, 11]);
+    const first = await compute([x, [[1, 0, 0, 1, 1, 1], [1, 3, 2], "int8"]], (ops, value, indices) => ops.takeAlong(value, indices, 0));
+    assert.deepEqual(first, { "shape": [1, 3, 2], "dtype": "float32", "values": [7, 2, 3, 10, 11, 12] });
+    // Special values are copied as they are, of any dtype.
+    const special = await compute([[[NaN, -0, Infinity, -Infinity], [4], "float64"], [[3, 1, 0, 2, 9], [5], "int16"]], (ops, value, indices) => ops.takeAlong(value, indices, 0));
+    assertSameValues(special.values, [-Infinity, -0, NaN, Infinity, 0], "special values");
+    const narrow = await compute([[[0.3, 2.7, -1.1], [3], "fp8_e4m3"], [[2, 7, 0], [3], "uint32"]], (ops, value, indices) => ops.takeAlong(value, indices, 0));
+    assert.deepEqual(narrow, { "shape": [3], "dtype": "fp8_e4m3", "values": [-1.125, 0, 0.3125] });
+    const flags = await compute([[[1, 0, 1], [3], "bool"], [[2, 2, 1, -5], [4], "int32"]], (ops, value, indices) => ops.takeAlong(value, indices, 0));
+    assert.deepEqual(flags, { "shape": [4], "dtype": "bool", "values": [1, 1, 0, 0] });
+    const none = await compute([x, [[], [2, 0, 2], "int32"]], (ops, value, indices) => ops.takeAlong(value, indices, 1));
+    assert.deepEqual(none, { "shape": [2, 0, 2], "dtype": "float32", "values": [] });
+});
+
+test("addAlong: values added up in the order of their indices along an axis, from +0, ints wrapping at 32 bits", async () => {
+    const values = [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [2, 3, 2]];
+    const sums = await compute([values, [[2, 0, 0, 0, 2, -1, 1, 1, 3, 1, 1, 0], [2, 3, 2], "int32"]], (ops, x, indices) => ops.addAlong(x, indices, 1, 3));
+    assert.deepEqual(sums, { "shape": [2, 3, 2], "dtype": "float32", "values": [3, 6, 0, 0, 6, 0, 0, 12, 18, 18, 0, 0] });
+    const counted = await compute([[[1, 0, 1, 1], [2, 2], "bool"], [[1, -1, 0, 1], [2, 2], "int8"]], (ops, flags, indices) => ops.addAlong(flags, indices, 1, 2));
+    assert.deepEqual(counted, { "shape": [2, 2], "dtype": "int32", "values": [0, 1, 1, 1] });
+    const wrapped = await compute([[[2 ** 31 - 1, 5], [1, 2], "int32"], [[0, 0], [1, 2], "uint8"]], (ops, x, indices) => ops.addAlong(x, indices, 1, 1));
+    assert.deepEqual(wrapped.values, [-(2 ** 31) + 4]);
+    // NaN spreads only to its own position, infinities of both signs make one, and a sum of -0
+    // alone is +0, as PyTorch's scatter_add_ into zeros gives it.
+    const special = await compute([[[NaN, 1, -0, Infinity, -Infinity, -0], [6]], [[0, 1, 1, 2, 2, 3], [6], "int32"]], (ops, x, indices) => ops.addAlong(x, indices, 0, 4));
+    assertSameValues(special.values, [NaN, 1, NaN, 0], "special values");
+});
+
+test("takeAlong and addAlong are adjoint: <takeAlong(x, i), y> = <x, addAlong(y, i)>", async () => {
+    const random = new Random(6, "adjoint with an index each");
+    const x = Array.from({ "length": 24 }, () => random.normal());
+    const indices = Array.from({ "length": 42 }, () => random.below(6) - 1);
+    const y = Array.from({ "length": 42 }, () => random.normal());
+    const picked = await compute([[x, [2, 4, 3]], [indices, [2, 7, 3], "int32"]], (ops, value, at) => ops.takeAlong(value, at, 1));
+    const summed = await compute([[y, [2, 7, 3]], [indices, [2, 7, 3], "int32"]], (ops, value, at) => ops.addAlong(value, at, 1, 4));
+    const left = picked.values.reduce((sum, value, index) => sum + value * y[index], 0);
+    const right = summed.values.reduce((sum, value, index) => sum + value * x[index], 0);
+    assert.ok(Math.abs(left - right) < 1e-5 * Math.max(1, Math.abs(left)), `${left} != ${right}`);
+});
+
 test("flip and roll: the elements reversed, and moved around, as a direct loop gives them", async () => {
     const random = new Random(5, "rearranged");
     const x = [Array.from({ "length": 24 }, () => random.normal()), [2, 3, 4], "float64"];

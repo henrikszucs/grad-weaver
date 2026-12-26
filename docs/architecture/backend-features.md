@@ -95,7 +95,7 @@ What a device holds a tensor of each dtype in: as it is, in a wider dtype (each 
 
 ### Ops by backend
 
-The 129 ops of the registry, in its order; ops that every backend runs alike share a row. ° marks a composite op (69 of them). A cell says:
+The 131 ops of the registry, in its order; ops that every backend runs alike share a row. ° marks a composite op (69 of them). A cell says:
 
 - `—`: a value of the graph (an input, a constant, a variable read or assigned): no work of its own.
 - `shares memory`: the result is its input's memory; nothing runs.
@@ -127,7 +127,8 @@ The 129 ops of the registry, in its order; ops that every backend runs alike sha
 | `conv2dTranspose` | kernel: reference, rows | kernel: simd* | kernel: direct, packed*, blocked*; for the floats, else host | kernel: direct, packed*, blocked*; host for the packed integers | kernel: tiled*, split*, phases*, direct; host for the packed integers | kernel: tiled*, split*, phases*, direct, bfloat16Matrices*, float16Matrices*; host for int4, uint4, int24, int30, float24_e8m15 | kernel: tiled*, split*, phases*, direct, bfloat16Matrices*, float16Matrices*; host for int4, uint4, int24, int30, float24_e8m15 |
 | `conv2dKernelGradient` | kernel: reference, rows | kernel: simd* | kernel: direct, split, packed*, blocked*; for the floats, else host | kernel: direct, split, packed*, blocked*; host for the packed integers | kernel: tiled*, depthwise*, direct; host for the packed integers | kernel: tiled*, depthwise*, direct, bfloat16Matrices*, float16Matrices*; host for int4, uint4, int24, int30, float24_e8m15 | kernel: tiled*, depthwise*, direct, bfloat16Matrices*, float16Matrices*; host for int4, uint4, int24, int30, float24_e8m15 |
 | `scatterAdd`, `indexAdd` | kernel | `"js"` kernel | kernel: direct; for the floats, else host | kernel: direct; host for the packed integers | kernel: direct, listed; host for the packed integers | kernel: direct, listed; host for int4, uint4, int24, int30, float24_e8m15 | kernel: direct, listed; host for int4, uint4, int24, int30, float24_e8m15 |
-| `indexSelect` | kernel | `"js"` kernel | kernel: direct | kernel: direct | kernel: direct | kernel: direct; host for float24_e8m15 | kernel: direct; host for float24_e8m15 |
+| `indexSelect`, `takeAlong` | kernel | `"js"` kernel | kernel: direct | kernel: direct | kernel: direct | kernel: direct; host for float24_e8m15 | kernel: direct; host for float24_e8m15 |
+| `addAlong` | kernel | `"js"` kernel | kernel: direct; for the floats, else host | kernel: direct; host for the packed integers | kernel: direct; host for the packed integers | kernel: direct; host for int4, uint4, int24, int30, float24_e8m15 | kernel: direct; host for int4, uint4, int24, int30, float24_e8m15 |
 | `resample` | kernel: reference, rows | `"js"` kernel | kernel: direct; for the floats, else host | kernel: direct; host for the packed integers | kernel: taps; host for the packed integers | kernel: taps; host for int4, uint4, int24, int30, float24_e8m15 | kernel: taps; host for int4, uint4, int24, int30, float24_e8m15 |
 | `randomUniform` | kernel | `"js"` kernel | host | kernel: philox | kernel: philox | kernel: philox; host for float24_e8m15 | kernel: philox; host for float24_e8m15 |
 | `softmax`°, `logSoftmax`° | kernel: rows; for float32, float64, else parts | `"js"` kernel; for float32, float64, else parts | kernel: rows; for float32, else parts | kernel: rows; for float32, else parts | kernel: rows, shared; for float32, else parts | kernel: rows, shared; for float32, else parts | kernel: rows, shared; for float32, else parts |

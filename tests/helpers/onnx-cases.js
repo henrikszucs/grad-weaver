@@ -1,11 +1,21 @@
 // The models the ONNX export is tested on, and the import with it: a Dense layer with every
 // built-in activation, the convolutions, pools, normalizations, dropout, resizing, padding, the
-// recurrent layers, attention, an embedding, a small CNN. name -> [input shape, the layers on the
-// input, the input's dtype (float32 where not given)]. Free of Node.
+// recurrent layers, attention, an embedding, picks and sums with an index each, a small CNN.
+// name -> [input shape, the layers on the input, the input's dtype (float32 where not given)].
+// Free of Node.
 
 import gw from "../../src/index.js";
 
 const L = gw.layers;
+// An index for every position, the tokens' own (from 6 on, naming none of the 6): values picked
+// along the last axis, and added up into 4 positions there.
+class Along extends L.Layer {
+    call([tokens], ops) {
+        const values = ops.sin(ops.cast(tokens, "float32"));
+        return ops.concat([ops.takeAlong(values, tokens, 1), ops.addAlong(values, tokens, 1, 4)], 1);
+    }
+}
+
 export const ACTIVATIONS = ["linear", "relu", "sigmoid", "softmax", "tanh", "gelu", "silu", "leakyRelu", "geluExact", "elu", "selu", "softplus", "softsign", "hardSigmoid", "hardSilu", "mish", "exp"];
 
 export const ONNX_CASES = {
@@ -40,6 +50,7 @@ export const ONNX_CASES = {
     "gru": [[5, 3], (x) => new L.GRU({ "units": 4, "returnSequences": true }).connect(x)],
     "rnn-bidirectional": [[5, 3], (x) => new L.Bidirectional({ "layer": new L.SimpleRNN({ "units": 2 }) }).connect(x)],
     "attention": [[6, 8], (x) => new L.MultiHeadAttention({ "heads": 2, "keyDim": 4, "causal": true }).connect(x)],
+    "along": [[6], (x) => new Along().connect(x), "int32"],
     "embedding": [[5], (x) => new L.Dense({ "units": 3 }).connect(new L.Embedding({ "inputDim": 7, "outputDim": 4 }).connect(x)), "int32"],
     "cnn": [[8, 8, 2], (x) => new L.Dense({ "units": 3, "activation": "softmax" }).connect(new L.Flatten().connect(new L.MaxPooling2D().connect(new L.Conv2D({ "filters": 4, "kernelSize": 3, "padding": "same", "activation": "relu" }).connect(x))))]
 };

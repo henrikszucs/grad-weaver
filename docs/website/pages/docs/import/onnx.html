@@ -96,7 +96,9 @@ await model.fit(dataset, { "epochs": 3 });</code></pre>
     <code>GroupNorm</code> as PyTorch writes it, around an <code>InstanceNormalization</code>,
     is one normalization without a transpose), the activations, <code>Resize</code> in every mode PyTorch
     writes (nearest, bilinear, bicubic, with <code>align_corners</code> or not, as a product by a
-    table of weights per axis), files of a fixed batch. An older one is refused, with its opset named;
+    table of weights per axis), <code>gather</code> and <code>scatter_add</code> along an axis
+    (<code>GatherElements</code>, and <code>ScatterElements</code> that adds), files of a fixed batch.
+    An older one is refused, with its opset named;
     <code>onnx.version_converter</code> brings it to 11. Constants and shape computations
     (<code>Shape</code>, <code>Gather</code>, <code>Concat</code> feeding a <code>Reshape</code>)
     are worked out when the file is imported, and nodes that no output reads are not read (a file

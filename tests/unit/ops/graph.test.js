@@ -579,6 +579,33 @@ test("indexSelect and indexAdd: shapes, dtypes, and what they refuse", () => {
     assert.throws(() => ops.indexAdd(ops.input("batchFirst", [4, BATCH]), indices, 1, 5), /indexAdd cannot pick along the batch dimension/);
 });
 
+test("takeAlong and addAlong: shapes, dtypes, and what they refuse", () => {
+    const { ops } = newGraph();
+    const x = ops.input("x", [BATCH, 5, 3]);
+    const indices = ops.input("indices", [BATCH, 4, 3], "int32");
+    const picked = ops.takeAlong(x, indices, 1);
+    assert.deepEqual(picked.shape, [BATCH, 4, 3]);
+    assert.equal(picked.dtype, "float32");
+    assert.deepEqual(ops.takeAlong(x, ops.input("last", [BATCH, 5, 7], "uint4"), -1).shape, [BATCH, 5, 7]);
+    assert.equal(ops.takeAlong(ops.input("bytes", [2, 6], "uint8"), ops.input("pairs", [2, 2], "int8"), 1).dtype, "uint8");
+    // In front of the batch dimension.
+    assert.deepEqual(ops.takeAlong(ops.input("front", [3, BATCH]), ops.input("frontIndices", [4, BATCH], "int32"), 0).shape, [4, BATCH]);
+    assert.deepEqual(ops.addAlong(picked, indices, 1, 5).shape, [BATCH, 5, 3]);
+    assert.deepEqual(ops.addAlong(picked, indices, -2, 0).shape, [BATCH, 0, 3]);
+    assert.equal(ops.addAlong(ops.input("flags", [BATCH, 4, 3], "bool"), indices, 1, 2).dtype, "int32");
+
+    assert.throws(() => ops.takeAlong(x, ops.input("floats", [BATCH, 4, 3]), 1), /takeAlong needs integer indices, not float32/);
+    assert.throws(() => ops.takeAlong(x, indices, 0), /takeAlong cannot pick along the batch dimension \(axis 0 of \[batch, 5, 3\]\)/);
+    assert.throws(() => ops.takeAlong(x, ops.input("narrower", [BATCH, 4, 2], "int32"), 1), /takeAlong needs indices of the shape of x, \[batch, 5, 3\], but along axis 1, not \[batch, 4, 2\]/);
+    assert.throws(() => ops.takeAlong(x, ops.input("flat", [4], "int32"), 1), /indices of the shape of x/);
+    assert.throws(() => ops.takeAlong(ops.input("table", [5, 3]), ops.input("perSample", [BATCH, 3], "int32"), 0), /takeAlong cannot pick along the batch dimension \(axis 0 of \[batch, 3\]\)/);
+    assert.throws(() => ops.takeAlong(x, indices, 3), /Axis 3 is out of range/);
+    assert.throws(() => ops.addAlong(picked, ops.input("other", [BATCH, 4, 2], "int32"), 1, 5), /addAlong needs indices of the shape of the values, \[batch, 4, 3\], not \[batch, 4, 2\]/);
+    assert.throws(() => ops.addAlong(picked, indices, 1, -1), /a size of at least 0, not -1/);
+    assert.throws(() => ops.addAlong(picked, ops.input("bools", [BATCH, 4, 3], "bool"), 1, 5), /addAlong needs integer indices, not bool/);
+    assert.throws(() => ops.addAlong(picked, indices, 0, 5), /addAlong cannot add along the batch dimension/);
+});
+
 test("flip, roll, pad, tile, repeat, stack, split, oneHot and classValue: shapes, dtypes, and what they refuse", () => {
     const { ops } = newGraph();
     const x = ops.input("x", [BATCH, 2, 3], "int8");

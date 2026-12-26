@@ -21,6 +21,26 @@ export const HELPERS = {
     picked = torch.index_select(x, dim, indices.clamp(0, size - 1).long())
     return torch.where(known.reshape(shape), picked, torch.zeros((), dtype=x.dtype, device=x.device))`,
 
+    "_take_along": `def _take_along(x, indices, dim):
+    """x's elements along \`dim\` at \`indices\`, of x's shape but along \`dim\`; an index that names no position gives zeros."""
+    size = x.shape[dim]
+    if size == 0:
+        return torch.zeros(indices.shape, dtype=x.dtype, device=x.device)
+    known = (indices >= 0) & (indices < size)
+    picked = torch.gather(x, dim, indices.clamp(0, size - 1).long())
+    return torch.where(known, picked, torch.zeros((), dtype=x.dtype, device=x.device))`,
+
+    "_add_along": `def _add_along(values, indices, dim, size):
+    """\`size\` positions along \`dim\`, each the sum of the values whose index names it; an index that names no position adds nothing."""
+    shape = list(values.shape)
+    shape[dim] = size
+    result = torch.zeros(shape, dtype=values.dtype, device=values.device)
+    if size == 0:
+        return result
+    known = (indices >= 0) & (indices < size)
+    kept = torch.where(known, values, torch.zeros((), dtype=values.dtype, device=values.device))
+    return result.scatter_add_(dim, indices.clamp(0, size - 1).long(), kept)`,
+
     "_cumulative_sum": `def _cumulative_sum(x, dim, exclusive, reverse, dtype):
     """Running sums along \`dim\`, from the end if \`reverse\`; \`exclusive\` leaves each element out."""
     if reverse:
