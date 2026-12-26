@@ -2,7 +2,7 @@
 // case: NaN, the infinities and -0 where the host has them, and the remainder of floats near whole
 // quotients, pow of subnormal numbers, the variance of no elements, divisions by the largest
 // numbers, pow of powers of two, NaN rounded to a narrow float on "webgl", pow to negative whole
-// powers and quantize by huge scales. They run on the
+// powers, quantize by huge scales, and argSort's order of subnormal numbers beside ±0. They run on the
 // backend of the devices they are given (`devices.backend`, default
 // gpuBackend's: "webgpu", or "vulkan" and "cuda", which run them too), so that the WebGL cases run them too; "webgl" promises neither NaN and infinities
 // nor -0 (docs/architecture/webgl.md), and skips the cases of those. The conformance sweep
@@ -10,6 +10,7 @@
 
 import { BATCH } from "../../../src/core/graph/batch.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";
+import { Random } from "../../../src/core/random.js";
 import { DeviceVariableStore } from "../../../src/core/runtime/variables/index.js";
 import { Tensor, VALUES } from "../../../src/core/tensor/index.js";
 import { caseList, check, compare, gpuBackend, newGraph } from "./checks.js";
@@ -189,5 +190,50 @@ add("pow of a small number to a negative whole power is finite where the host's 
     const scaled = newGraph();
     const quantized = [scaled.ops.quantize(scaled.ops.input("x", [4]), scaled.ops.input("scale", []), "int8")];
     await compare(devices.device, scaled.graph, { "fetches": quantized }, { "x": [[3e38, -2e38, 1e38, 5e37], [4]], "scale": [[1e38], []] }, { "backend": backendOf(devices), "smallOnHost": false, "exact": true });
+    return null;
+});
+
+// argSort compared floats with <, which a GPU may answer for a subnormal number as for 0 in one
+// comparison and not in the next: on SwiftShader the sweep's sort of float32 put -0 where 0
+// belonged, beside 1e-40, once. Now the shaders compare the values' bits, one order throughout:
+// each row's is the host's, or the host's of the row with its subnormal numbers as 0 (where the
+// GPU reads them so), never a mix. Rows in a workgroup's memory and longer ones, in passes.
+add("argSort orders subnormal numbers beside ±0 one way throughout: the host's order, or the host's of them as 0", async (devices) => {
+    const skip = unpromised(devices);
+    if (skip) {
+        return skip;
+    }
+    const random = new Random(31, "subnormal sort");
+    const tiny = [0, 2 ** -133, 3 * 2 ** -133, 2 ** -127, 2 ** -126, 2 ** -100, 1];
+    const sets = [["float32", 2 ** -126, tiny], ["bfloat16", 2 ** -126, tiny]];
+    if (devices.device.target.float64 === true) {
+        sets.push(["float64", 2 ** -1022, [0, 5e-324, 1e-310, 2 ** -1022, 1e-300, 1]]);
+    }
+    for (const [dtype, smallest, magnitudes] of sets) {
+        const values = magnitudes.flatMap((value) => [value, -value]);
+        for (const [rows, length, descending] of [[24, 37, false], [2, 9000, true]]) {
+            const x = Array.from({ "length": rows * length }, () => values[random.below(values.length)]);
+            const { graph, ops } = newGraph();
+            const fetches = [ops.argSort(ops.input("x", [BATCH, length], dtype), 1, descending)];
+            const executable = new Executable(graph, { fetches }, { "backend": backendOf(devices), "device": devices.device, "smallOnHost": false });
+            const variables = new DeviceVariableStore(graph, devices.device);
+            try {
+                const feed = new Tensor(x, [rows, length], { dtype });
+                const [result] = await executable.run({ "feeds": { "x": feed }, variables });
+                const positions = Array.from(result[VALUES]);
+                [result, feed].forEach((tensor) => tensor.dispose());
+                for (let r = 0; r < rows; r++) {
+                    const row = x.slice(r * length, (r + 1) * length);
+                    const sorted = (keys) => [...keys.keys()].sort((p, q) => (descending ? keys[q] - keys[p] : keys[p] - keys[q])).join();
+                    const got = positions.slice(r * length, (r + 1) * length).join();
+                    const asZero = sorted(row.map((value) => (Math.abs(value) < smallest ? 0 : value)));
+                    check(got === sorted(row) || got === asZero, `row ${r} of ${rows} x ${length} ${dtype}: neither the host's order nor that of its subnormal numbers as 0`);
+                }
+            } finally {
+                executable.dispose();
+                variables.dispose();
+            }
+        }
+    }
     return null;
 });

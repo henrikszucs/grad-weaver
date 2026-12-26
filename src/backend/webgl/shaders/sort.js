@@ -6,24 +6,38 @@
 // exact below 2^24) and x's values at them, and keeps the position its slot gets. The stages
 // differ only in their k and j, which are uniforms, so all of them draw three programs: the
 // first stage's (whose positions are in their order), the others', and the last, which draws
-// the result. NaN is told from the bits in GLSL ES 3.00; GLSL ES 1.00 has none.
+// the result. In GLSL ES 3.00 floats compare by their bits, as the WebGPU shaders' do (sortKey(),
+// which a subnormal number read as 0 in one comparison and not in the next cannot unsettle), and
+// NaN is told from them; GLSL ES 1.00 has no bits, and compares with <.
 
 import { sizeOf } from "../../../core/graph/shape.js";
 import { around } from "../../../ops/reference/util.js";
 import { Glsl, ZERO } from "../glsl/index.js";
 
-// The order's functions (sortLess, sortBefore, as in the WebGPU shaders), declared once with the
-// stages' uniforms.
+// The order's functions (sortKey, sortLess, sortBefore, as in the WebGPU shaders), declared once
+// with the stages' uniforms.
 function orderFunctions(glsl, type, length, descending) {
     const index = glsl.index;
     const [first, second] = descending ? ["kb", "ka"] : ["ka", "kb"];
-    const isNaN = (value) => (type === "float" && glsl.version === 2 ? `((floatBitsToUint(${value}) & 0x7fffffffu) > 0x7f800000u)` : "false");
+    const bits = type === "float" && glsl.version === 2;
+    const isNaN = (value) => (bits ? `((floatBitsToUint(${value}) & 0x7fffffffu) > 0x7f800000u)` : "false");
+    const key = bits
+        ? [
+            "highp uint sortKey(float a) {",
+            "    highp uint raw = floatBitsToUint(a);",
+            "    highp uint bits = (raw & 0x7fffffffu) == 0u ? 0u : raw;",
+            "    return (bits & 0x80000000u) != 0u ? ~bits : bits | 0x80000000u;",
+            "}",
+            ""
+        ]
+        : [];
     return [
         `uniform highp ${index} sortK;`,
         `uniform highp ${index} sortJ;`,
         "",
+        ...key,
         `bool sortLess(${type} a, ${type} b) {`,
-        `    return ${type === "float" ? `!${isNaN("a")} && (${isNaN("b")} || a < b)` : "a < b"};`,
+        `    return ${type === "float" ? `!${isNaN("a")} && (${isNaN("b")} || ${bits ? "sortKey(a) < sortKey(b)" : "a < b"})` : "a < b"};`,
         "}",
         "",
         `bool sortBefore(${type} ka, ${index} pa, ${type} kb, ${index} pb) {`,

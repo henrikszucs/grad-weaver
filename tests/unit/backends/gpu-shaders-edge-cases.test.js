@@ -8,11 +8,12 @@ import { Random } from "../../../src/core/random.js";
 import { ERF_F32 } from "../../../src/backend/gpu/math.js";
 import { targetOf } from "../../../src/backend/cuda/device/target.js";
 import { writePtx } from "../../../src/backend/cuda/ptx/index.js";
+import { Op } from "../../../src/backend/vulkan/spirv/enums.js";
 import { compileWgsl } from "../../../src/backend/vulkan/wgsl/index.js";
 import { offsetExpression } from "../../../src/backend/webgpu/wgsl/index.js";
 import { MATH } from "../../../src/backend/webgpu/wgsl/math.js";
 import { erf } from "../../../src/ops/reference/functions.js";
-import { conv2dKernelGradientTiledPasses, convTiledShader, normalizeGradPasses, reduceSplitPasses, variancePasses } from "../../../src/backend/webgpu/shaders/index.js";
+import { argSortPasses, conv2dKernelGradientTiledPasses, convTiledShader, normalizeGradPasses, reduceSplitPasses, variancePasses } from "../../../src/backend/webgpu/shaders/index.js";
 import { onePass } from "../../../src/backend/webgpu/shaders/last-workgroup.js";
 import { columnsOf } from "../../../src/backend/webgpu/shaders/groups.js";
 import { splitting } from "../../../src/backend/webgpu/shaders/split-product.js";
@@ -189,4 +190,25 @@ test("a split product and a split sum in float64 keep their partial sums in 8 by
     const sums = reduceSplitPasses(sum, TARGET);
     assert.equal(sums.passes.length, 2, "two passes: f64 has no one-pass sums");
     assert.equal(sums.scratch, 8 * sums.passes[0].count, "8 bytes a partial sum");
+});
+
+// argSort compared floats with <, which a GPU may answer for a subnormal number as for 0 in one
+// comparison and not in the next (SwiftShader did, once): its passes order the values' bits as
+// integers, rows in a workgroup's memory and those sorted in passes, and compare no floats at all.
+test("argSort's passes hold no comparison of floats: they order the values' bits as integers", () => {
+    const comparisons = new Set(Object.entries(Op).filter(([name]) => /^F(Ord|Unord)/.test(name)).map(([, opcode]) => opcode));
+    for (const dtype of ["float32", "float64"]) {
+        for (const [length, descending] of [[37, false], [9000, true]]) {
+            const node = { "op": "argSort", "attrs": { "axis": 1, descending }, "inputs": [{ "shape": [2, length], dtype }], "output": { "shape": [2, length], "dtype": "int32" } };
+            const { passes } = argSortPasses(node, TARGET);
+            assert.equal(passes.length > 1, length > 4096, `${length} positions in ${passes.length} passes`);
+            for (const { source } of passes) {
+                const { words } = compileWgsl(source, TARGET);
+                for (let at = 5; at < words.length; at += words[at] >>> 16) {
+                    assert.ok(!comparisons.has(words[at] & 0xffff), `${dtype}: a float comparison, opcode ${words[at] & 0xffff}`);
+                }
+                writePtx(words, { "capability": TARGET.capability, "isa": TARGET.isa }, null);
+            }
+        }
+    }
 });

@@ -6,8 +6,8 @@
 // holds, from the device's target) is sorted in workgroup memory, several rows to a workgroup
 // where they are short. A longer row is sorted in blocks of `slots`, which are then merged in
 // scratch memory: an invocation per pair of positions while the pairs lie a block or more apart,
-// then in workgroup memory again. The design had a radix sort for long rows; the network needs
-// no keys that order floats as numbers, and its passes are the same for every dtype.
+// then in workgroup memory again. The design had a radix sort for long rows; the network compares
+// two values at a time, and its passes are the same for every dtype.
 
 import { sizeOf } from "../../../core/graph/shape.js";
 import { around } from "../../../ops/reference/util.js";
@@ -24,13 +24,29 @@ const isNaN = (value, type) => (type === "f64"
 
 // The functions of the order: sortLess(a, b), whether value a is below b; and sortBefore(), whether
 // position pa (its key ka) comes before pb (kb): positions past the row's end (padding) after
-// every other, and among themselves by position.
+// every other, and among themselves by position. Floats compare by their bits as unsigned
+// integers that order as the numbers (sortKey(): -0 as +0, a negative number's bits inverted, a
+// positive one's sign set), not by <: WGSL lets a GPU read a subnormal number as 0 in one
+// comparison and not in the next, and SwiftShader did, which misplaced -0 beside float32's 1e-40
+// (a network needs one order throughout).
 function orderFunctions(type, length, descending) {
     const float = type === "f32" || type === "f64";
     const [first, second] = descending ? ["kb", "ka"] : ["ka", "kb"];
+    const [unsigned, magnitude, sign] = type === "f64" ? ["u64", "0x7fffffffffffffff", "0x8000000000000000"] : ["u32", "0x7fffffffu", "0x80000000u"];
+    const key = float
+        ? [
+            `fn sortKey(a: ${type}) -> ${unsigned} {`,
+            `    let raw = bitcast<${unsigned}>(a);`,
+            `    let bits = select(raw, 0, (raw & ${magnitude}) == 0);`,
+            `    return select(bits | ${sign}, ~bits, (bits & ${sign}) != 0);`,
+            "}",
+            ""
+        ]
+        : [];
     return [
+        ...key,
         `fn sortLess(a: ${type}, b: ${type}) -> bool {`,
-        `    return ${float ? `!${isNaN("a", type)} && (${isNaN("b", type)} || a < b)` : "a < b"};`,
+        `    return ${float ? `!${isNaN("a", type)} && (${isNaN("b", type)} || sortKey(a) < sortKey(b))` : "a < b"};`,
         "}",
         "",
         `fn sortBefore(ka: ${type}, pa: u32, kb: ${type}, pb: u32) -> bool {`,
