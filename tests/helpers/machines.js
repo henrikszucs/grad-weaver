@@ -3,20 +3,47 @@
 // that speed would compute. Its real work takes next to no time beside that, and the waiting does
 // not hold the thread, so several such machines compute at the same time, as real ones do. The
 // answer says it was handled that much longer ("seconds", protocol 3), as a real machine's would.
+// What the library measures of them follows the computer's load, unless a test gives it their own
+// clock (machineClock()).
 
 import { setImmediate as yieldTurn, setTimeout as timer } from "node:timers/promises";
 import { decodeMessage } from "../../src/backend/remote/messages.js";
 import gw from "../../src/index.js";
 import { direction } from "./links.js";
 
+// The real clock, by which machines wait, also while the library has their own.
+const realNow = performance.now.bind(performance);
+// The machines' clock while a test gives it to the library: { ms }, or null.
+let machinesTime = null;
+
+/**
+ * Gives the library the machines' clock in place of performance.now(), until restore(): a clock
+ * that moves only when a machine answers a step, to the time that machine has it done, computing
+ * one step after another, each from when it was sent, for as long as `fixed` and `each` say. What
+ * the library measures of machines is then what the test gave them, however loaded the computer
+ * is (a busy thread made a share look twice as long); they still wait by the real clock, so that
+ * which one answers first is as before. A link's time (`network`) and this process's own work
+ * count nothing on it.
+ */
+export function machineClock() {
+    machinesTime = { "ms": realNow() };
+    Object.defineProperty(performance, "now", { "value": () => machinesTime.ms, "configurable": true, "writable": true });
+    return {
+        "restore": () => {
+            delete performance.now;
+            machinesTime = null;
+        }
+    };
+}
+
 // Waits `ms` milliseconds, exactly: timers are coarse (15.6 ms steps on Windows), so a timer waits
 // until shortly before, and the rest is yielding until it is time.
 async function wait(ms) {
-    const until = performance.now() + ms;
+    const until = realNow() + ms;
     if (ms > 20) {
         await timer(ms - 20);
     }
-    while (performance.now() < until) {
+    while (realNow() < until) {
         await yieldTurn();
     }
 }
@@ -45,8 +72,11 @@ function slower(bytes, extra) {
 export async function machine({ fixed = 0, each = 0, backend = "js", timeout = undefined, network = { "bandwidth": Infinity, "latency": 0 }, madds = 0 } = {}) {
     const ends = [];
     const steps = {};
-    // Request number -> the seconds its answer is held back.
+    // Request number -> the seconds its answer is held back, and the machines' time it was sent.
     const held = new Map();
+    const sent = new Map();
+    // The machines' time this one has its steps done.
+    let done = 0;
     let answers = Promise.resolve();
     const header = (bytes) => {
         const { "header": read, tensors } = decodeMessage(bytes);
@@ -61,14 +91,22 @@ export async function machine({ fixed = 0, each = 0, backend = "js", timeout = u
             steps[step] = (steps[step] ?? 0) + 1;
             const side = /^product(\d+)$/.exec(step)?.[1];
             held.set(id, step === "update" || step === "metrics" ? 0 : fixed + each * batch + (side === undefined ? 0 : Number(side) ** 3 * madds));
+            sent.set(id, machinesTime?.ms);
         }
         const copy = bytes.slice();
         setImmediate(() => toMachine(copy));
     } }));
     ends.push(new gw.backend.Channel({ "send": (bytes) => {
-        const seconds = held.get(header(bytes).re) ?? 0;
+        const { re } = header(bytes);
+        const seconds = held.get(re) ?? 0;
         const copy = seconds > 0 ? slower(bytes, seconds) : bytes.slice();
-        answers = answers.then(() => (seconds > 0 ? wait(1000 * seconds) : null)).then(() => toTrainer(copy));
+        answers = answers.then(() => (seconds > 0 ? wait(1000 * seconds) : null)).then(() => {
+            if (machinesTime !== null && seconds > 0) {
+                done = Math.max(done, sent.get(re) ?? machinesTime.ms) + 1000 * seconds;
+                machinesTime.ms = Math.max(machinesTime.ms, done);
+            }
+            toTrainer(copy);
+        });
     } }));
     const offered = await gw.backend.addResource({ backend });
     gw.backend.offerResources(ends[1], { "resources": [offered] });

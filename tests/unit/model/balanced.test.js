@@ -8,7 +8,22 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../../../src/index.js";
 import { arrayDataset, exportBytes, waveSamples } from "../../helpers/models.js";
-import { machine } from "../../helpers/machines.js";
+import { machine, machineClock } from "../../helpers/machines.js";
+
+// A test on machines alone, which the library measures by their own clock: each step takes what
+// the test gave that machine, whatever else the computer does. (By the real one, a busy thread made
+// a machine's share look longer than it was: under npm run test:all, the slow machine got 0.1875 of
+// a batch, and once 5 of 45 batches of an evaluation.) Steps still take tens of milliseconds, since
+// machines wait by the real clock: the trainer has sent all of a step's shares before the first
+// answer comes.
+const onMachines = (name, body) => test(name, async () => {
+    const clock = machineClock();
+    try {
+        await body();
+    } finally {
+        clock.restore();
+    }
+});
 
 // Replicas that divide every batch (balanced training): rounds are the default of "replicas".
 const BALANCED = { "mode": "replicas", "syncEvery": 1 };
@@ -30,10 +45,7 @@ async function modelOn(resources, distribution) {
 const close = (actual, expected, tolerance = 1e-5) => assert.ok(Math.abs(actual - expected) <= tolerance * Math.max(1, Math.abs(expected)), `${actual} is not ${expected}`);
 const shareOf = (model, id) => model.distribution().resources.find(({ resource }) => resource === id).share;
 
-test("a machine half as fast gets about a third of each batch, and the training is the same within float32", async () => {
-    // Delays long enough to stay above what a busy machine adds to timers (the test runner runs
-    // files side by side), and a share within a band around a third. At 3 and 6 ms a sample, a
-    // full run (npm run test:all, 2026-12-20) once gave the slow one nothing: twice those now.
+onMachines("a machine half as fast gets about a third of each batch, and the training is the same within float32", async () => {
     const machines = [await machine({ "each": 0.006 }), await machine({ "each": 0.012 })];
     const model = await modelOn(machines.map(({ id }) => id), BALANCED);
     assert.equal(model.distribution().resources[0].measuring, true);
@@ -41,7 +53,8 @@ test("a machine half as fast gets about a third of each batch, and the training 
     const { mode, resources } = model.distribution();
     assert.equal(mode, "replicas");
     assert.equal(resources[0].measuring, false);
-    assert.ok(resources[1].share >= 0.22 && resources[1].share <= 0.46, `the slow one's share is ${resources[1].share}`);
+    // A third, in the sixteenths a batch is divided in: 5 or 6 of them.
+    assert.ok(resources[1].share >= 0.3 && resources[1].share <= 0.38, `the slow one's share is ${resources[1].share}`);
     close(resources[0].share + resources[1].share, 1);
     const local = await gw.backend.addResource({ "backend": "js" });
     const alone = await modelOn([local]);
@@ -54,7 +67,7 @@ test("a machine half as fast gets about a third of each batch, and the training 
     await Promise.all(machines.map((each) => each.remove()));
 });
 
-test("a machine whose exchange takes longer than the whole batch elsewhere gets nothing, and no weights", async () => {
+onMachines("a machine whose exchange takes longer than the whole batch elsewhere gets nothing, and no weights", async () => {
     const machines = [await machine({ "each": 0.0003 }), await machine({ "fixed": 0.04, "each": 0.0003 })];
     const model = await modelOn(machines.map(({ id }) => id), BALANCED);
     await model.fit(datasetOf(14), { "epochs": 1 });
@@ -75,7 +88,7 @@ test("a machine whose exchange takes longer than the whole batch elsewhere gets 
     await Promise.all(machines.map((each) => each.remove()));
 });
 
-test("the batches of an evaluation go to whichever machine is free: the faster does more of them", async () => {
+onMachines("the batches of an evaluation go to whichever machine is free: the faster does more of them", async () => {
     const machines = [await machine({ "fixed": 0.01 }), await machine({ "fixed": 0.02 })];
     const ids = machines.map(({ id }) => id);
     const model = await modelOn(ids, BALANCED);
@@ -93,40 +106,31 @@ test("the batches of an evaluation go to whichever machine is free: the faster d
     await Promise.all(machines.map((each) => each.remove()));
 });
 
-test("two equal machines evaluate and predict nearly twice as fast as one", async () => {
-    // Steps of 40 ms, so that the machines' time outweighs this process's own work around them,
-    // which other test files beside this one lengthen (at 20 ms, under npm run test:all, one
-    // machine took 906 ms and two 569: 1.59 times, where alone it is nearer 2).
+onMachines("two equal machines evaluate and predict nearly twice as fast as one", async () => {
+    // By the machines' clock, where two steps count once only if both machines had them at once.
     const machines = [await machine({ "fixed": 0.04 }), await machine({ "fixed": 0.04 })];
     const ids = machines.map(({ id }) => id);
     const seconds = [];
     for (const resources of [[ids[0]], ids]) {
         const model = await modelOn(resources, BALANCED);
         using probe = new gw.data.Tensor(samples.slice(0, 4).flatMap(({ x }) => x), [4, 8]);
-        // The fastest of three: the other test files running beside this one load the CPU
-        // unevenly, and a run they slow down says nothing of the balance (under `npm run test:all`
-        // one run of two machines took 1.2 times one's, where alone it takes half).
-        let fastest = Infinity;
-        for (let run = 0; run < 3; run++) {
-            const start = performance.now();
-            await model.evaluate(datasetOf(20));
-            const outputs = await Promise.all(Array.from({ "length": 20 }, () => model.predict(probe)));
-            fastest = Math.min(fastest, performance.now() - start);
-            const [first] = await Promise.all(outputs.map((output) => output.data()));
-            for (const output of outputs) {
-                assert.deepEqual(await output.data(), first);
-                output.dispose();
-            }
+        const start = performance.now();
+        await model.evaluate(datasetOf(20));
+        const outputs = await Promise.all(Array.from({ "length": 20 }, () => model.predict(probe)));
+        seconds.push(performance.now() - start);
+        const [first] = await Promise.all(outputs.map((output) => output.data()));
+        for (const output of outputs) {
+            assert.deepEqual(await output.data(), first);
+            output.dispose();
         }
-        seconds.push(fastest);
         await model.dispose();
     }
-    assert.ok(seconds[0] / seconds[1] > 1.6, `${seconds[0]} ms on one, ${seconds[1]} ms on two`);
+    assert.ok(seconds[0] / seconds[1] > 1.8, `${seconds[0]} ms on one, ${seconds[1]} ms on two`);
     assert.ok(machines[1].steps.predict >= 8);
     await Promise.all(machines.map((each) => each.remove()));
 });
 
-test("predictions see the weights of the training before them, and training waits for them", async () => {
+onMachines("predictions see the weights of the training before them, and training waits for them", async () => {
     const machines = [await machine({ "fixed": 0.003 }), await machine({ "fixed": 0.003 })];
     const model = await modelOn(machines.map(({ id }) => id), BALANCED);
     using probe = new gw.data.Tensor(samples.slice(0, 4).flatMap(({ x }) => x), [4, 8]);
@@ -145,7 +149,7 @@ test("predictions see the weights of the training before them, and training wait
     await Promise.all(machines.map((each) => each.remove()));
 });
 
-test("a machine that is lost is done without: in training, an evaluation and a prediction", async () => {
+onMachines("a machine that is lost is done without: in training, an evaluation and a prediction", async () => {
     for (const when of ["training", "evaluation", "prediction"]) {
         const machines = [await machine({ "fixed": 0.004 }), await machine({ "fixed": 0.004 })];
         const ids = machines.map(({ id }) => id);

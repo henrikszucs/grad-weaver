@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../../../src/index.js";
-import { machine } from "../../helpers/machines.js";
+import { machine, machineClock } from "../../helpers/machines.js";
 import { arrayDataset, waveSamples } from "../../helpers/models.js";
 
 const L = gw.layers;
@@ -53,31 +53,35 @@ test("in parts, two sections train, evaluate and predict as one resource does bu
 });
 
 test("two sections in parts train at least 1.5 times as fast as one machine that does all the work", async () => {
+    // By the machines' clock (machineClock()): each run takes what the test gave its machine, and
+    // two count once only where both machines had them at once, whatever else the computer does.
+    // (By the real one, a busy thread made two sections look slower than one machine.)
+    const clock = machineClock();
     const seconds = async (resources, distribution) => {
         const model = await chain(resources, distribution);
         const data = arrayDataset(waveSamples(64), { "batch": 32 });
         await model.fit(data, { "epochs": 1 });
-        // The fastest of three epochs: the other test files running beside this one load the CPU
-        // unevenly, and an epoch they slow down says nothing of the parts.
-        let took = Infinity;
-        for (let epoch = 0; epoch < 3; epoch++) {
-            const start = performance.now();
-            await model.fit(data, { "epochs": 1 });
-            took = Math.min(took, performance.now() - start);
-        }
+        const start = performance.now();
+        await model.fit(data, { "epochs": 1 });
+        const took = performance.now() - start;
         await model.dispose();
         return took;
     };
     // A machine charges each run its time per sample (test machines hold answers by timers, coarse
-    // on Windows, so the times are tens of milliseconds, and long beside the real work, which this
-    // one thread does for every machine). The single machine runs the whole model in one run: 40 ms
-    // a sample. Of two sections, the first runs two stages a part (the forward and the backward pass
-    // of its half), a quarter of that work each, the last one stage of half.
+    // on Windows, so the times are tens of milliseconds). The single machine runs the whole model in
+    // one run: 40 ms a sample. Of two sections, the first runs two stages a part (the forward and the
+    // backward pass of its half), a quarter of that work each, the last one stage of half.
     const one = await machine({ "each": 0.04 });
-    const alone = await seconds([one.id]);
     const halvesOf = [await machine({ "each": 0.01 }), await machine({ "each": 0.02 })];
     const ids = halvesOf.map((each) => each.id);
-    const inParts = await seconds(ids, { "mode": "sections", "layers": halves(ids), "microbatches": 8 });
+    let alone;
+    let inParts;
+    try {
+        alone = await seconds([one.id]);
+        inParts = await seconds(ids, { "mode": "sections", "layers": halves(ids), "microbatches": 8 });
+    } finally {
+        clock.restore();
+    }
     assert.ok(alone / inParts >= 1.5, `one machine ${alone.toFixed(0)} ms an epoch, two sections in parts ${inParts.toFixed(0)} ms`);
     await Promise.all([one, ...halvesOf].map((each) => each.remove()));
 });

@@ -20,8 +20,12 @@ const COARSE = 0.02;
 // Runs `then` after the events that wait (a timer where there is no setImmediate).
 const yieldThen = globalThis.setImmediate ?? ((then) => setTimeout(then, 0));
 
+// The real clock, also where a test gives the library its machines' clock in its place
+// (machineClock() of helpers/machines.js): a link takes real time.
+const realNow = performance.now.bind(performance);
+
 /** The time now in seconds, the same in every thread of a process (a worker's `performance.now()` starts at its own origin). */
-export const clock = () => (performance.timeOrigin + performance.now()) / 1000;
+export const clock = () => (performance.timeOrigin + realNow()) / 1000;
 
 /**
  * One direction of a link, on the side that receives: a function that takes a message's bytes and
