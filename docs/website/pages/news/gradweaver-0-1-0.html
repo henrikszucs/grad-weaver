@@ -52,10 +52,12 @@
     a running average of the weights predicts and saves
     (<a class="link" href="#/docs/models/averages">Averaged weights</a>). A model created for
     generation writes text a token at a time, with a cache of keys and values
-    (<a class="link" href="#/docs/generation">Text generation</a>), and GPT-2's, CLIP's and BERT's
-    tokenizers are in the library. The repository's examples train a VAE, a GAN, a diffusion model
-    and a super-resolution network, run GPT-2 small with its published weights (the tokens PyTorch
-    writes), and Stable Diffusion 1.5 from its ONNX files on WebGPU.
+    (<a class="link" href="#/docs/generation">Text generation</a>); an encoder–decoder, a
+    translator say, writes one of its inputs given the others, its encoder run once per sequence
+    (<a class="link" href="#/docs/generation/held">Encoder–decoders</a>); and GPT-2's, CLIP's and
+    BERT's tokenizers are in the library. The repository's examples train a VAE, a GAN, a
+    diffusion model and a super-resolution network, run GPT-2 small with its published weights
+    (the tokens PyTorch writes), and Stable Diffusion 1.5 from its ONNX files on WebGPU.
 </p>
 
 <h2 class="h6" id="files">Other tools' files</h2>
@@ -64,6 +66,35 @@
     as GradWeaver's layers and exported; models are exported to PyTorch, and PyTorch's own files are
     read without Python; safetensors and NumPy's files are read and written
     (<a class="link" href="#/docs/formats">Formats</a>).
+</p>
+
+<h2 class="h6" id="porting">Porting from PyTorch</h2>
+<p>
+    A PyTorch model is written as GradWeaver's layers and takes its weights from PyTorch's file,
+    each converted from its module's layout (<a class="link" href="#/docs/import/pytorch">Import
+    from PyTorch</a>). Where Keras and PyTorch differ, an option gives PyTorch's way, so that a
+    port predicts and trains as the original does: convolutions and pooling pad by a number of
+    positions, with PyTorch's padding modes, its ceil mode and averages that count the padding;
+    batch normalization can keep PyTorch's running variance, and LSTMs and RNNs its two biases;
+    every optimizer takes torch.optim's rules and defaults with <code>"form": "pytorch"</code>; and
+    a model that calculates in float16 scales its loss as PyTorch's <code>GradScaler</code> does
+    (<a class="link" href="#/docs/import/pytorch/settings">Settings to match</a>,
+    <a class="link" href="#/docs/optimizers/pytorch">From PyTorch</a>,
+    <a class="link" href="#/docs/optimizers/loss-scaling">Loss scaling</a>).
+</p>
+<p>
+    ConvNeXt's layer scale, a vision transformer's class token and stochastic depth are layers
+    (<code>LayerScale</code>, <code>ClassToken</code>, <code>StochasticDepth</code>), read at the
+    keys of their parameters; a layer of your own names the keys of its weights
+    (<code>static pytorchLayout</code>, <a class="link" href="#/docs/custom/layers">Custom
+    layers</a>); and <a class="link" href="#/docs/import/pytorch/gpt2">GPT-2's file</a> loads as
+    OpenAI published it. An ONNX file exported with <code>optimize=False</code> keeps its batch
+    normalizations apart, and so fine-tunes at the PyTorch model's learning rates
+    (<a class="link" href="#/docs/import/onnx/fine-tuning">Fine-tuning</a>). PyTorch's
+    <code>gather</code>, <code>scatter_add_</code>, <code>sort</code>, <code>topk</code>,
+    <code>index_reduce_</code>'s amax and <code>einsum</code> are ops here too, and run on every
+    backend: <code>takeAlong</code>, <code>addAlong</code>, <code>sort</code>, <code>topK</code>,
+    <code>indexMax</code> and <code>einsum</code> (<a class="link" href="#/docs/ops">Ops</a>).
 </p>
 
 <h2 class="h6" id="smaller">Smaller models</h2>
