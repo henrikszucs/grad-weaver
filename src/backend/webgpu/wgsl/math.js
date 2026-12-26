@@ -6,8 +6,7 @@
 // NaN and infinities are made from bits that depend on the input, because a constant expression
 // may hold neither.
 
-import { ERF } from "../../../ops/reference/functions.js";
-import { horner, literal, MOD_STEPS, SERIES } from "../../gpu/math.js";
+import { ERF_F32, horner, hornerFma, literal, MOD_STEPS, SERIES } from "../../gpu/math.js";
 import { POW_F32 } from "./pow.js";
 import { TRIG_F32 } from "./trig.js";
 
@@ -61,33 +60,19 @@ export const MATH = {
     "powF32": POW_F32,
     // sin(x), or cos(x) where `cosine`: see trig.js.
     "trigF32": TRIG_F32,
-    // erf as the reference's (ops/reference/functions.js), in f32, of |x| with the sign of x;
-    // exp(-x^2) as exp(-z^2) exp((z - a)(z + a)), with z = |x| to 6 bits after the point, so that
-    // z^2 is exact.
+    // erf without branches, by the polynomials of ERF_F32 (gpu/math.js): x + x P(x^2) below 1, and
+    // from 1 on 1 - exp(Q(|x| - center)) with the sign of x, |x| from 4 on as 4 (erf rounds to 1
+    // there, an infinity's too); NaN kept. The magnitude is compared on the bits, as WGSL may
+    // assume that there is no NaN or infinity.
     "erfF32": [
         "fn erfF32(x: f32) -> f32 {",
         "    let bits = bitcast<u32>(x);",
-        `    if (${isNaN("bits")}) {`,
-        "        return x;",
-        "    }",
-        "    let a = bitcast<f32>(bits & 0x7fffffffu);",
-        "    var y = 1.0;",
-        "    if (a < 0.84375) {",
-        "        let z = a * a;",
-        `        y = a + a * (${horner(ERF.pp, "z")} / ${horner(ERF.qq, "z")});`,
-        "    } else if (a < 1.25) {",
-        "        let s = a - 1.0;",
-        `        y = ${literal(ERF.erx)} + ${horner(ERF.pa, "s")} / ${horner(ERF.qa, "s")};`,
-        "    } else if (a < 6.0) {",
-        "        let s = 1.0 / (a * a);",
-        `        var q = ${horner(ERF.ra, "s")} / ${horner(ERF.sa, "s")};`,
-        `        if (a >= ${literal(ERF.split)}) {`,
-        `            q = ${horner(ERF.rb, "s")} / ${horner(ERF.sb, "s")};`,
-        "        }",
-        "        let z = floor(a * 64.0) / 64.0;",
-        "        y = 1.0 - exp(-z * z - 0.5625) * exp((z - a) * (z + a) + q) / a;",
-        "    }",
-        "    return bitcast<f32>((bits & 0x80000000u) | bitcast<u32>(y));",
+        "    let magnitude = bits & 0x7fffffffu;",
+        "    let s = x * x;",
+        `    let small = fma(x, ${hornerFma(ERF_F32.small, "s")}, x);`,
+        `    let u = select(bitcast<f32>(magnitude), 4.0, magnitude >= 0x40800000u) - ${literal(ERF_F32.center)};`,
+        `    let large = bitcast<f32>((bits & 0x80000000u) | bitcast<u32>(1.0 - exp(${hornerFma(ERF_F32.large, "u")})));`,
+        `    return select(select(small, large, magnitude >= 0x3f800000u), x, ${isNaN("bits")});`,
         "}"
     ].join("\n"),
     // log(1 + x): near 0 by the series of SERIES (gpu/math.js), elsewhere as log(1 + x), whose

@@ -4,9 +4,14 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Random } from "../../../src/core/random.js";
+import { ERF_F32 } from "../../../src/backend/gpu/math.js";
 import { targetOf } from "../../../src/backend/cuda/device/target.js";
 import { writePtx } from "../../../src/backend/cuda/ptx/index.js";
 import { compileWgsl } from "../../../src/backend/vulkan/wgsl/index.js";
+import { offsetExpression } from "../../../src/backend/webgpu/wgsl/index.js";
+import { MATH } from "../../../src/backend/webgpu/wgsl/math.js";
+import { erf } from "../../../src/ops/reference/functions.js";
 import { conv2dKernelGradientTiledPasses, convTiledShader, normalizeGradPasses, reduceSplitPasses, variancePasses } from "../../../src/backend/webgpu/shaders/index.js";
 import { onePass } from "../../../src/backend/webgpu/shaders/last-workgroup.js";
 import { columnsOf } from "../../../src/backend/webgpu/shaders/groups.js";
@@ -28,6 +33,77 @@ test("normalizeGrad sums a group of more than 256 elements with workgroups, not 
     assert.ok(passes[0].workgroups[0] * passes[0].workgroups[1] >= 64, `${passes[0].workgroups} workgroups`);
     assert.match(passes[0].source, /workgroupBarrier\(\);/, "which add their invocations' sums up together");
     assert.doesNotMatch(passes[0].source, /for \(var e = 0u; e < 3136u; e\+\+\)/, "not one invocation over the whole group");
+});
+
+test("normalizeGrad of groups that one workgroup adds up takes one pass: a layer normalization's over its channels", () => {
+    // ConvNeXt-Tiny's layer normalizations, over 96 to 768 channels: a pass of one invocation a
+    // group, which read the group's elements one after another, then one of an invocation an
+    // element; 2.3 times as long on "cuda" as on "vulkan". Its bfloat16 step took 97.8 ms on
+    // "vulkan" and 126.9 on "cuda", 89.8 and 104.6 since (with the offsets of the next test).
+    for (const shape of [[64, 56, 56, 96], [64, 7, 7, 768]]) {
+        const kept = [...shape.slice(0, 3), 1];
+        const node = { "op": "normalizeGrad", "attrs": { "axes": [3], "epsilon": 1e-6 }, "inputs": [f32(shape), f32([shape[3]]), f32(shape), f32(kept), f32(kept)], "output": f32(shape) };
+        const { passes } = normalizeGradPasses(node, TARGET);
+        assert.equal(passes.length, 1, `${shape}: one pass`);
+        assert.match(passes[0].source, /@workgroup_size\(64\)/, `${shape}: a workgroup a group`);
+        assert.match(passes[0].source, /input3\[\(at \/ \d+u\)\]/, `${shape}: the group's mean read at (at / channels)`);
+        writePtx(compileWgsl(passes[0].source, TARGET).words, TARGET);
+    }
+});
+
+test("an offset takes neighbouring dimensions that the data walks as one as one, and is the same at every index", () => {
+    // A layer normalization's statistics were read at (i / 301056u) * 3136u + ((i / 5376u) % 56u)
+    // * 56u + ((i / 96u) % 56u), each element of its normalizeGrad's.
+    assert.equal(offsetExpression("i", [64, 56, 56, 96], [3136, 56, 1, 0]), "(i / 96u)");
+    assert.equal(offsetExpression("g", [64, 56, 56], [301056, 5376, 96]), "g * 96u");
+    assert.equal(offsetExpression("i", [8, 1, 16], [16, 5, 1]), "i");
+    assert.equal(offsetExpression("i", [4, 8], [1, 4]), "(i / 8u) + (i % 8u) * 4u");
+    assert.equal(offsetExpression("i", [3, 4, 5], [0, 0, 0]), "0u");
+    const random = new Random(11, "offsets");
+    const below = (n) => Math.floor(random.uniform() * n);
+    const evaluate = (expression, i) => Function("i", `return ${expression.replace(/(\d+)u/g, "$1").replace(/\(i \/ (\d+)\)/g, "Math.floor(i / $1)")};`)(i);
+    for (let trial = 0; trial < 400; trial++) {
+        const shape = Array.from({ "length": 1 + below(5) }, () => [1, 2, 3, 4][below(4)]);
+        const contiguous = shape.map((_, d) => shape.slice(d + 1).reduce((product, size) => product * size, 1));
+        const steps = shape.map((_, d) => [0, contiguous[d], below(7)][below(3)]);
+        const expression = offsetExpression("i", shape, steps);
+        for (let i = 0; i < contiguous[0] * shape[0]; i++) {
+            const want = shape.reduce((sum, size, d) => sum + (Math.floor(i / contiguous[d]) % size) * steps[d], 0);
+            assert.equal(evaluate(expression, i), want, `${shape} by ${steps} at ${i}: ${expression}`);
+        }
+    }
+});
+
+test("erf's shader takes no branch, and its polynomials keep within 2 ulp of the reference erf over float32's values", () => {
+    // ConvNeXt-Tiny's GELU, the work that finishes a product on the matrix units: fdlibm's
+    // rational functions in three ranges, which a subgroup runs one after another where its values
+    // differ, took 2.06 ms of a product of 0.32 on "vulkan" (0.58 since), its bfloat16 step 119 ms (98).
+    assert.doesNotMatch(MATH.erfF32, /\bif\b|\/ /, "no branch and no division");
+    const f = Math.fround;
+    const fma = (a, b, c) => f(a * b + c);
+    const horner = (coefficients, z) => coefficients.slice(0, -1).reduceRight((inner, c) => fma(inner, z, f(c)), f(coefficients.at(-1)));
+    // As the shader calculates it, each fused multiply-add and exp rounded once.
+    const erf32 = (x) => {
+        const t = Math.abs(x);
+        if (t < 1) {
+            return fma(x, horner(ERF_F32.small, f(x * x)), x);
+        }
+        const large = f(1 - f(Math.exp(horner(ERF_F32.large, f(Math.min(t, 4) - ERF_F32.center)))));
+        return x < 0 ? -large : large;
+    };
+    const ulp = (y) => 2 ** Math.max(Math.floor(Math.log2(Math.abs(f(y)))) - 23, -149);
+    const view = new Float32Array(1);
+    const bits = new Uint32Array(view.buffer);
+    let worst = 0;
+    for (let word = 0x33800000; word < 0x40900000; word += 997) {
+        bits[0] = word;
+        for (const x of [view[0], -view[0]]) {
+            worst = Math.max(worst, Math.abs(erf32(x) - erf(x)) / ulp(erf(x)));
+        }
+    }
+    assert.ok(worst <= 2, `${worst.toFixed(3)} ulp`);
+    assert.equal(erf32(4.5), 1);
+    assert.equal(erf32(-100), -1);
 });
 
 test("the variance of groups of no elements writes NaN, on a device whose sums take one pass too", () => {

@@ -76,6 +76,44 @@ function smallGroupPass(layout, inputCount, apply, maxWorkgroups, each = true, i
     ], grid.workgroups, layout.groups, input0);
 }
 
+// For groups that one workgroup adds up, as smallGroupPass(): one pass, a workgroup of GROUP_WIDTH
+// invocations per group, which add up `terms` (WGSL of the element at `at`, after the lines
+// `setup`) over the group together, each in a tree in workgroup memory, then run `apply` (lines,
+// with `at` and the sums `total0`, `total1`, ...) on the group's elements. normalizeGrad's sums
+// took a pass of one invocation a group, which read the group's elements one after another, and
+// then a pass of one an element: ConvNeXt-Tiny's layer normalizations' gradient (groups of 96 to
+// 768 channels) took 2.3 times as long on "cuda" as on "vulkan", whose compiler made more of it.
+function groupSumsPass(layout, inputCount, { setup, terms }, apply, maxWorkgroups) {
+    const grid = gridFor(layout.groups, 1, maxWorkgroups);
+    const over = (lines) => [
+        "if (valid) {",
+        `    for (var e = local.x; e < ${layout.size}u; e += ${GROUP_WIDTH}u) {`,
+        `        let at = base + ${layout.element};`,
+        ...lines.map((line) => `        ${line}`),
+        "    }",
+        "}"
+    ];
+    const partials = terms.map((_, t) => `partial${t}`);
+    const head = [`@compute @workgroup_size(${GROUP_WIDTH})`, "fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local: vec3u) {", ...usesOf(namesOf(inputCount))];
+    return groupPass(inputCount, partials.map((name) => `var<workgroup> ${name}: array<f32, ${GROUP_WIDTH}>;`), head, [
+        `let g = group.x + group.y * ${grid.stride}u;`,
+        `let valid = g < ${layout.groups}u;`,
+        `let base = ${layout.base};`,
+        ...terms.map((_, t) => `var sum${t} = 0.0;`),
+        ...over([...setup, ...terms.map((term, t) => `sum${t} += ${term};`)]),
+        ...partials.map((name, t) => `${name}[local.x] = sum${t};`),
+        "workgroupBarrier();",
+        `for (var half = ${GROUP_WIDTH / 2}u; half > 0u; half = half / 2u) {`,
+        "    if (local.x < half) {",
+        ...partials.map((name) => `        ${name}[local.x] += ${name}[local.x + half];`),
+        "    }",
+        "    workgroupBarrier();",
+        "}",
+        ...partials.map((name, t) => `let total${t} = ${name}[0];`),
+        ...over(apply)
+    ], grid.workgroups, layout.groups);
+}
+
 // Scratch memory of a group kernel, in bytes: `perGroup` sums of each group, and the partial
 // sums of `terms` terms per chunk.
 const scratchOf = (layout, perGroup, terms) => 4 * (perGroup * layout.groups + (layout.chunks > 1 ? terms * layout.groups * layout.chunks : 0));
@@ -140,7 +178,7 @@ export function normalizePasses(node, target) {
 
 // (h - mean(h) - y * mean(h * y)) / sqrt(variance + epsilon), with h = gradient * scale and y the
 // normalized x; the mean and variance of x come in (inputs 3 and 4). The sums of h and h * y of
-// each group, then one invocation per element.
+// each group, then one invocation per element; groups that one workgroup adds up in one pass.
 export function normalizeGradPasses(node, target) {
     const [x, scale, , mean, variance] = node.inputs;
     const layout = groupLayout(x, node.attrs.axes);
@@ -152,6 +190,10 @@ export function normalizeGradPasses(node, target) {
             `let normalized = (input0[${index}] - input3[${at(mean)}]) * reciprocal;`
         ];
     };
+    if (layout.chunks === 1 && layout.columns === null && layout.size > 0) {
+        const apply = [...element("at"), `output0[at] = reciprocal * (h - total0 / ${layout.size}.0 - normalized * total1 / ${layout.size}.0);`];
+        return { "passes": [groupSumsPass(layout, 5, { "setup": element("at"), "terms": ["h", "h * normalized"] }, apply, target.maxWorkgroups)], "scratch": 4 };
+    }
     return {
         "passes": [
             ...groupSums(layout, 5, { "terms": ["h", "h * normalized"], "setup": element("at"), "stats": 0, "partials": 2 * layout.groups }, target.maxWorkgroups),

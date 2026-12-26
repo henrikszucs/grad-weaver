@@ -1168,6 +1168,10 @@ add("composite ops agree with their decompositions on the GPU, and are lowered f
         // 70 channels of 512 elements: two blocks of columns, the second partly used.
         ops.variance(wide, [0, 1, 2]), ops.normalize(wide, wideScale, wideScale, [0, 1, 2]),
         ops.normalizeGrad(wide, wideScale, wideG, ops.reduceMean(wide, [0, 1, 2], true), ops.variance(wide, [0, 1, 2], true), [0, 1, 2]),
+        // A layer normalization's: groups of 70 channels, a workgroup each in one pass; and of
+        // 17,920 elements, in chunks.
+        ops.normalizeGrad(wide, wideScale, wideG, ops.reduceMean(wide, [3], true), ops.variance(wide, [3], true), [3]),
+        ops.normalizeGrad(wide, wideScale, wideG, ops.reduceMean(wide, [1, 2, 3], true), ops.variance(wide, [1, 2, 3], true), [1, 2, 3]),
         ops.variance(far, [1, 2]), ops.normalize(far, ops.constant(2, [], "float32"), ops.constant(1, [], "float32"), [1, 2]),
         // logSumExp: groups of 4,096 and 8,192 (a workgroup each), of 32 and 8 (an invocation each).
         ops.logSumExp(x, [1, 2, 3]), ops.logSumExp(x), ops.logSumExp(x, [2], true), ops.logSumExp(x, [0, 3])

@@ -12,19 +12,37 @@ export { broadcastSteps };
  * The offset that element `index` of a tensor of shape `shape` reads, when moving one step
  * along dimension d moves `steps[d]` elements in the data that is read. This one expression
  * serves broadcasting, transposing and reducing; only the steps differ (as in offsetMap()).
+ * Neighbouring dimensions that the data walks as one (a step along the outer passes the whole
+ * inner one, or neither moves) are taken as one, with a division and a remainder fewer: a layer
+ * normalization's statistics, read at (i / 301056u) * 3136u + ((i / 5376u) % 56u) * 56u +
+ * ((i / 96u) % 56u), are read at (i / 96u).
  */
 export function offsetExpression(index, shape, steps) {
-    const strides = stridesOf(shape);
-    const terms = [];
+    const merged = [];
     shape.forEach((size, dimension) => {
-        if (steps[dimension] === 0 || size === 1) {
+        const step = steps[dimension];
+        const outer = merged.at(-1);
+        if (size === 1) {
+            return;
+        }
+        if (outer !== undefined && outer.step === step * size) {
+            outer.size *= size;
+            outer.step = step;
+            return;
+        }
+        merged.push({ size, step });
+    });
+    const strides = stridesOf(merged.map(({ size }) => size));
+    const terms = [];
+    merged.forEach(({ size, step }, dimension) => {
+        if (step === 0) {
             return;
         }
         let coordinate = strides[dimension] === 1 ? index : `(${index} / ${strides[dimension]}u)`;
         if (dimension > 0) {
             coordinate = `(${coordinate} % ${size}u)`;
         }
-        terms.push(steps[dimension] === 1 ? coordinate : `${coordinate} * ${steps[dimension]}u`);
+        terms.push(step === 1 ? coordinate : `${coordinate} * ${step}u`);
     });
     return terms.length === 0 ? "0u" : terms.join(" + ");
 }

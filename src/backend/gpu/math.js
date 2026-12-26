@@ -1,7 +1,7 @@
 // What the shaders of both GPU backends share for the math functions that WGSL and GLSL lack, or
 // calculate too loosely (webgpu/wgsl/math.js, webgl/glsl/math.js): float32 literals, polynomials
-// as text, the constants of sin and cos, and the series of log1p and expm1 near 0. erf's constants
-// are the reference's (ops/reference/functions.js), which the shaders use in float32.
+// as text, the constants of sin and cos, the series of log1p and expm1 near 0, and the polynomials
+// of WGSL's erf (WebGL's takes the reference's constants, ops/reference/functions.js, in float32).
 
 // A number as a float32 literal that WGSL and GLSL both read: with a point or an exponent.
 export function literal(value) {
@@ -47,6 +47,29 @@ export const SERIES = Object.freeze({
     "expm1Below": 0.5,
     "expm1": [1, 1 / 2, 1 / 6, 1 / 24, 1 / 120, 1 / 720, 1 / 5040, 1 / 40320, 1 / 362880]
 });
+
+/**
+ * erf in float32 without branches (webgpu/wgsl/math.js): below 1, x + x P(x^2); from 1, 1 -
+ * exp(Q(|x| - `center`)) with x's sign, |x| from 4 on taken as 4, where erf rounds to 1. Each
+ * polynomial's coefficients lowest first (P's first less 1), fitted to the reference's erf
+ * (ops/reference/functions.js) toward the least largest error (weighted least squares by Lawson's
+ * iterations) and rounded to float32. By fused multiply-adds in float32 (and exp correctly
+ * rounded) it is within 1.71 ulp of it over float32's values, 1.0e-7 at most; fdlibm's formulas,
+ * which the shaders took before (as WebGL's still do), within 0.84, but by rational functions in
+ * three ranges, whose branches a GPU runs one after another where its invocations' values differ.
+ * As the work that finishes a product (vulkan/kernels/finished-products.js), GELU took 2.06 ms
+ * on the RTX 3090 where the product alone took 0.32 (ConvNeXt-Tiny's first stage, bfloat16).
+ */
+export const ERF_F32 = Object.freeze({
+    "small": [0.12837912142276764, -0.3761235475540161, 0.11280413717031479, -0.02671774849295616, 0.0049248309805989265, -0.0005660307360813022],
+    "large": [-7.806815147399902, -5.352680683135986, -0.9438923597335815, -0.010854246094822884, 0.002167089842259884, -0.00042821114766411483, 0.00006476842099800706, -0.000020285349819459952, 2.5178411533488543e-7],
+    "center": 2.5
+});
+
+// A polynomial in `z` (WGSL), its coefficients lowest first, by fused multiply-adds.
+export function hornerFma(coefficients, z) {
+    return coefficients.slice(0, -1).reduceRight((inner, coefficient) => `fma(${inner}, ${z}, ${literal(coefficient)})`, literal(coefficients.at(-1)));
+}
 
 /**
  * The truncated remainder of floats, exactly (as JavaScript's %), with nothing but exact steps,

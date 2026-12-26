@@ -70,6 +70,7 @@ const ENTRIES = [
     ["zoo/zoo", "the zoo's networks by the clock on every backend beside PyTorch's own, in float32 and bfloat16: a training step and a prediction", ["gpu", "python"], 35, ["--batches", "5", "--runs", "1", "--warm-up", "2"]],
     ["zoo/zoo-browser", "the zoo's networks on \"webgpu\" in Chromium (or the backends and engines named)", ["browsers"], 8, ["--batches", "5", "--runs", "1", "--warm-up", "2"]],
     ["zoo/zoo-kernels", "where a training step of the zoo's networks spends its GPU time, kernel by kernel (\"cuda\", \"vulkan\")", ["gpu"], 5, ["--precisions", "float32", "--top", "6"]],
+    ["zoo/zoo-kernels-clock", "the same with the GPU at its clocks: the steps of long fits, each dispatch timed by the device, a step's share of each kernel averaged, the SM clock read beside (\"cuda\", \"vulkan\")", ["gpu"], 4, ["resnet18", "--batches", "6", "--kept", "3", "--warm-up", "2", "--top", "6"]],
     ["zoo/zoo-beside", "a training step (or a prediction) of the zoo's networks on \"webgpu\" beside \"vulkan\": by the clock, then kernel by kernel", ["gpu"], 12, ["resnet18", "lstm", "--batches", "5", "--runs", "1", "--top", "6"]]
 ];
 
