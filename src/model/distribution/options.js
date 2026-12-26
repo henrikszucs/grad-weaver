@@ -90,7 +90,7 @@ const ROUNDS_BY_DEFAULT = Symbol("rounds by default");
  * The checked option for a model whose optimizer adds up the gradients of `accumulation` batches,
  * or scales its losses (`lossScaled`, model/build/loss-scale.js): rounds cannot (each replica
  * would accumulate alone; a scale per replica is open question 5 of
- * docs/plans/2026-12-25-porting-pytorch-models.md), so replicas in rounds by default divide every
+ * docs/plans/done/2026-12-25-porting-pytorch-models.md), so replicas in rounds by default divide every
  * batch instead; anything else as it is.
  */
 export function dividedWhereNeeded(distribution, { accumulation = 1, lossScaled = false }) {
