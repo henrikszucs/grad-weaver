@@ -90,6 +90,8 @@ add("products of every form, dtype and size, drawn from a seed and anchored at e
 const CONV_ANCHORS = [
     ["float32", 12, 16, 24, 3, 1, "same", 1, 1], ["float32", 9, 4, 6, 3, 1, "same", 2, 1], ["float32", 8, 4, 8, 3, 1, "same", 1, 2],
     ["float32", 9, 128, 16, 3, 1, "same", 1, 1], ["float32", 13, 8, 16, 3, 2, "same", 1, 1], ["float32", 11, 8, 8, 3, 3, "valid", 1, 1],
+    // Depthwise: groups of one input channel, of a stride of 1 (its transpose too), and of 2 with a multiplier of 2.
+    ["float32", 10, 6, 6, 3, 1, "same", 1, 6], ["bfloat16", 14, 8, 16, 5, 2, "same", 1, 8],
     ...["float16", "bfloat16"].flatMap((dtype) => [
         [dtype, 12, 16, 24, 3, 1, "same", 1, 1], [dtype, 15, 3, 16, 7, 2, "same", 1, 1], [dtype, 14, 16, 16, 3, 2, "same", 1, 1], [dtype, 7, 64, 72, 1, 1, "valid", 1, 1]
     ])
@@ -138,7 +140,7 @@ add("convolutions, their transposes and kernels' gradients, drawn from a seed an
     for (const shape of [...CONV_ANCHORS, ...drawn]) {
         await convCase(device, shape, random, reached);
     }
-    const expected = ["conv2d.tiled", "conv2d.split", "conv2d.direct", "conv2dBias.tiled", "conv2dTranspose.tiled", "conv2dTranspose.split", "conv2dTranspose.phases", "conv2dTranspose.direct", "conv2dKernelGradient.tiled", "conv2dKernelGradient.direct"];
+    const expected = ["conv2d.tiled", "conv2d.split", "conv2d.direct", "conv2d.depthwise", "conv2dBias.tiled", "conv2dBias.depthwise", "conv2dTranspose.tiled", "conv2dTranspose.split", "conv2dTranspose.phases", "conv2dTranspose.direct", "conv2dTranspose.depthwise", "conv2dKernelGradient.tiled", "conv2dKernelGradient.direct", "conv2dKernelGradient.depthwise"];
     for (const [dtype, feature] of Object.entries(MATRICES)) {
         if (device.target[feature]) {
             expected.push(...["conv2d", "conv2dTranspose", "conv2dKernelGradient"].map((op) => `${op}.${dtype}Matrices`), "matrices: an image of 3 channels", "matrices: a strided transpose by phases");

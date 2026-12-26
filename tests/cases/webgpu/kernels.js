@@ -701,12 +701,15 @@ add("convolutions with dilations, groups and pads: the direct kernels take all t
             };
             await compare(target, graph, { fetches }, feeds, { "tolerance": 1e-4, kernels });
             if (groups > 1) {
-                // A grouped convolution runs directly, conv2dBias too; but where no kernel is
-                // forced, a depthwise one's kernel gradient takes partial sums (shaders/depthwise.js).
-                const depthwise = inChannels === groups && Object.keys(kernels).length === 0;
+                // A grouped convolution runs directly; but a depthwise one, where no kernel is
+                // forced, takes runs of positions forward and, at a stride of 1, transposed
+                // (shaders/depthwise-conv.js), and partial sums for its kernel gradient
+                // (shaders/depthwise.js); its conv2dBias, which no case forces, runs of positions.
+                const depthwise = inChannels === groups;
+                const free = Object.keys(kernels).length === 0;
                 const plan = kernelsOf(target, graph, { fetches }, batch, kernels).nodes.map((node) => node.kernel).filter((name) => name.includes(".conv2d"));
-                const expected = (name) => (depthwise && name.includes(".conv2dKernelGradient.") ? ".depthwise" : ".direct");
-                check(plan.length === 4 && plan.every((name) => name.endsWith(expected(name))), `grouped: ${plan.join(", ")}`);
+                const runs = (name) => name.includes(".conv2dBias.") || (free && (!name.includes(".conv2dTranspose.") || settings[0].every((step) => step === 1)));
+                check(plan.length === 4 && plan.every((name) => name.endsWith(depthwise && runs(name) ? ".depthwise" : ".direct")), `grouped: ${plan.join(", ")}`);
             }
         }
     }
@@ -760,6 +763,83 @@ add("a depthwise convolution's kernel gradient as partial sums: strides, dilatio
     const gradient = ops.input("gradient", [BATCH, 12, 12, 4]);
     const plan = kernelsOf(device, graph, { "fetches": [ops.conv2dKernelGradient(x, gradient, [9, 9], [1, 1], "same", [1, 1], 4, null)] }, 2).nodes.map((node) => node.kernel);
     check(plan.some((name) => name.endsWith(".conv2dKernelGradient.direct")), `9 x 9 taps: ${plan.join(", ")}`);
+});
+
+add("a depthwise convolution forward and transposed, a run of positions an invocation: runs that divide the row and that do not, strides, dilations, pads, multipliers, taps up to 7 x 7, the bias and dtypes", async ({ device, plain }) => {
+    const random = new Random(21, "depthwise runs");
+    const values = (count) => Array.from({ "length": count }, () => random.normal());
+    const geometries = [
+        // height, width, kernel height and width, channels, their multiplier, then strides,
+        // padding, dilations and pads
+        // ConvNeXt's 7 x 7: rows of 56 (runs of 8) and of 14 (of 7), and one of 13 that no run divides.
+        [6, 56, 7, 7, 4, 1, [1, 1], "same", [1, 1], null],
+        [14, 14, 7, 7, 5, 1, [1, 1], "same", [1, 1], null],
+        [5, 13, 3, 3, 3, 1, [1, 1], "valid", [1, 1], null],
+        // MobileNet's: a stride of 2 with a multiplier of 2; dilations with pads by positions; a
+        // row shorter than a run.
+        [9, 12, 3, 3, 6, 2, [2, 2], "same", [1, 1], null],
+        [8, 10, 5, 3, 4, 1, [1, 1], "valid", [2, 2], [1, 2, 3, 0]],
+        [4, 3, 3, 3, 2, 1, [1, 1], "same", [1, 1], null]
+    ];
+    const depthwise = { "conv2d": gpuKernel("conv2d.depthwise"), "conv2dTranspose": gpuKernel("conv2dTranspose.depthwise") };
+    for (const [height, width, kernelHeight, kernelWidth, channels, multiplier, ...settings] of geometries) {
+        const outChannels = channels * multiplier;
+        const kernelShape = [kernelHeight, kernelWidth, 1, outChannels];
+        // The kernel takes the transposed convolution of one channel a group on both sides, at a stride of 1.
+        const transposes = multiplier === 1 && settings[0].every((step) => step === 1);
+        for (const [target, kernels] of [[device, depthwise], [device, {}], [plain, {}]]) {
+            const { graph, ops } = newGraph();
+            const x = ops.input("x", [BATCH, height, width, channels]);
+            const kernel = ops.input("kernel", kernelShape);
+            const result = ops.conv2d(x, kernel, settings[0], settings[1], settings[2], channels, settings[3]);
+            const gradient = ops.input("gradient", result.shape);
+            const ints = ops.input("ints", [BATCH, height, width, channels], "int32");
+            const intKernel = ops.input("intKernel", kernelShape, "int32");
+            const conv = (image, weights) => ops.conv2d(image, weights, settings[0], settings[1], settings[2], channels, settings[3]);
+            const transpose = (g, weights) => ops.conv2dTranspose(g, weights, [height, width], settings[0], settings[1], settings[2], channels, settings[3]);
+            const fetches = [
+                result,
+                // conv2dBias, of the rewrite, where no kernel is forced.
+                ops.relu(ops.add(conv(ops.mul(x, 0.5), kernel), ops.input("bias", [outChannels]))),
+                conv(ops.cast(x, "float16"), ops.cast(kernel, "float16")),
+                conv(ops.cast(x, "bfloat16"), ops.cast(kernel, "bfloat16")),
+                // int32 wraps as on the host.
+                conv(ints, intKernel),
+                ...(transposes ? [transpose(gradient, kernel), transpose(ops.cast(gradient, "bfloat16"), ops.cast(kernel, "bfloat16"))] : [])
+            ];
+            const batch = 2;
+            const resultShape = [batch, ...result.shape.slice(1)];
+            await compare(target, graph, { fetches }, {
+                "x": [values(batch * height * width * channels), [batch, height, width, channels]],
+                "kernel": [values(kernelHeight * kernelWidth * outChannels), kernelShape],
+                "bias": [values(outChannels), [outChannels]],
+                "gradient": [values(resultShape.reduce((a, b) => a * b, 1)), resultShape],
+                "ints": [Array.from({ "length": batch * height * width * channels }, () => random.below(2 ** 32) - 2 ** 31), [batch, height, width, channels], "int32"],
+                "intKernel": [Array.from({ "length": kernelHeight * kernelWidth * outChannels }, () => random.below(2001) - 1000), kernelShape, "int32"]
+            }, { "tolerance": (dtype) => (dtype === "float32" ? 1e-4 : 1e-2), kernels });
+            if (target === device && Object.keys(kernels).length === 0) {
+                const plan = kernelsOf(target, graph, { fetches }, batch).nodes.map((node) => node.kernel).filter((name) => /\.conv2d(Bias|Transpose)?\./.test(name));
+                check(plan.length === fetches.length && plan.every((name) => name.endsWith(".depthwise")), `chosen: ${plan.join(", ")}`);
+            }
+        }
+    }
+    // The padding adds nothing: an infinite weight gives NaN or an infinity only where a tap
+    // reads it in the image, as the interpreter has it, and not where it falls in the padding
+    // (0 times infinity), at the edges' runs and between them (rows of 20, runs of 5).
+    const kernelShape = [3, 3, 1, 2];
+    for (const [target, kernels] of [[device, depthwise], [plain, {}]]) {
+        const { graph, ops } = newGraph();
+        const x = ops.input("x", [BATCH, 4, 20, 2]);
+        const kernel = ops.input("kernel", kernelShape);
+        const fetches = [ops.conv2d(x, kernel, [1, 1], "same", [1, 1], 2, null), ops.conv2dTranspose(x, kernel, [4, 20], [1, 1], "same", [1, 1], 2, null)];
+        const weights = values(18);
+        weights[0] = Infinity;
+        weights[11] = -Infinity;
+        await compare(target, graph, { fetches }, {
+            "x": [values(160).map((value, k) => (k % 7 === 0 ? 0 : value)), [1, 4, 20, 2]],
+            "kernel": [weights, kernelShape]
+        }, { "tolerance": 1e-4, kernels });
+    }
 });
 
 add("tiled products with blocks of several results per invocation: matmul, dense, quantizedMatmul, the convolutions", async ({ device }) => {

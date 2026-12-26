@@ -22,6 +22,7 @@ export { attentionGradPasses } from "./attention-grad.js";
 export { attentionGradTilesPasses, attentionGradTilesTake } from "./attention-grad-tiles.js";
 export { attentionTilesPasses, attentionTilesTake } from "./attention-tiles.js";
 export { conv2dKernelGradientShader, conv2dShader, conv2dTransposeShader } from "./conv.js";
+export { depthwiseConvShader, depthwiseConvTakes } from "./depthwise-conv.js";
 export { depthwiseKernelGradientPasses, depthwiseTakes } from "./depthwise.js";
 export { classValueShader, gatherRowsShader, scatterAddListedPasses, scatterAddListsPay, scatterAddShader } from "./gather.js";
 export { matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays } from "./matmul.js";

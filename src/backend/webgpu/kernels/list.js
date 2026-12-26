@@ -5,7 +5,7 @@
 // and its name before theirs ("webgpu.matmul.tiled"). Their order is the order of registration.
 
 import { rowsCost } from "../../../ops/definitions/composite/attention.js";
-import { addAlongShader, argMaxPasses, argSortPasses, attentionGradPasses, attentionGradTilesPasses, attentionGradTilesTake, attentionPasses, attentionTilesPasses, attentionTilesTake, broadcastShader, classValueShader, concatPasses, conv2dKernelGradientShader, conv2dKernelGradientTiledPasses, conv2dShader, conv2dTransposeShader, convPhasesPasses, convPhasesTake, convSplitPasses, convSplitPays, convTiledShader, cumulativeSumPasses, depthwiseKernelGradientPasses, depthwiseTakes, gatherRowsShader, indexAddListedPasses, indexAddListsPay, indexAddShader, indexMaxListedPasses, indexMaxShader, indexSelectShader, logSumExpRowsShader, logSumExpSharedPays, logSumExpSharedShader, matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays, maxPoolGradPasses, maxPoolShader, normalizeGradPasses, normalizePasses, randomUniformShader, recurrentCost, recurrentGradPasses, recurrentPasses, reduceMaxGradShader, reducePasses, reduceSplitPasses, resampleShader, scatterAddListedPasses, scatterAddListsPay, scatterAddShader, sliceShader, softmaxRowsPasses, softmaxSharedPays, softmaxSharedShader, splitPays, takeAlongShader, transposeShader, variancePasses } from "../shaders/index.js";
+import { addAlongShader, argMaxPasses, argSortPasses, attentionGradPasses, attentionGradTilesPasses, attentionGradTilesTake, attentionPasses, attentionTilesPasses, attentionTilesTake, broadcastShader, classValueShader, concatPasses, conv2dKernelGradientShader, conv2dKernelGradientTiledPasses, conv2dShader, conv2dTransposeShader, convPhasesPasses, convPhasesTake, convSplitPasses, convSplitPays, convTiledShader, cumulativeSumPasses, depthwiseConvShader, depthwiseConvTakes, depthwiseKernelGradientPasses, depthwiseTakes, gatherRowsShader, indexAddListedPasses, indexAddListsPay, indexAddShader, indexMaxListedPasses, indexMaxShader, indexSelectShader, logSumExpRowsShader, logSumExpSharedPays, logSumExpSharedShader, matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays, maxPoolGradPasses, maxPoolShader, normalizeGradPasses, normalizePasses, randomUniformShader, recurrentCost, recurrentGradPasses, recurrentPasses, reduceMaxGradShader, reducePasses, reduceSplitPasses, resampleShader, scatterAddListedPasses, scatterAddListsPay, scatterAddShader, sliceShader, softmaxRowsPasses, softmaxSharedPays, softmaxSharedShader, splitPays, takeAlongShader, transposeShader, variancePasses } from "../shaders/index.js";
 
 // reduceWidened (ops/definitions/composite/reduce.js) as the reduction it widens, whose passes read
 // x in its own dtype: variance's groups, or the split or the generated sum.
@@ -70,6 +70,10 @@ export function shaderKernels({ backend, passesKernel, shaderKernel }) {
         ...passesKernel("conv2dTranspose", convPhasesPasses, { "cost": (node) => (node.output.shape[3] < FEW_CHANNELS ? 2 : 0.2) }),
         "supports": convPhasesTake
     });
+    // A depthwise convolution (each group one input channel), and its transpose at a stride of 1:
+    // an invocation a channel and a run of positions along a row (shaders/depthwise-conv.js).
+    add({ "name": `${backend}.conv2d.depthwise`, ...shaderKernel("conv2d", depthwiseConvShader), "supports": depthwiseConvTakes, "cost": () => 0.5 });
+    add({ "name": `${backend}.conv2dTranspose.depthwise`, ...shaderKernel("conv2dTranspose", depthwiseConvShader), "supports": depthwiseConvTakes, "cost": () => 0.5 });
     add({ "name": `${backend}.conv2d.direct`, ...shaderKernel("conv2d", conv2dShader) });
     add({ "name": `${backend}.conv2dTranspose.direct`, ...shaderKernel("conv2dTranspose", conv2dTransposeShader) });
     // A depthwise convolution's kernel gradient: partial sums of every tap over chunks of the
@@ -130,6 +134,7 @@ export function shaderKernels({ backend, passesKernel, shaderKernel }) {
     add({ "name": `${backend}.dense.tiled`, ...shaderKernel("dense", matmulShader), "dtypes": ["float32"] });
     add({ "name": `${backend}.conv2dBias.tiled`, ...shaderKernel("conv2dBias", convTiledShader), "dtypes": ["float32"], "supports": oneGroup, "cost": () => 0.5 });
     add({ "name": `${backend}.conv2dBias.direct`, ...shaderKernel("conv2dBias", conv2dShader), "dtypes": ["float32"] });
+    add({ "name": `${backend}.conv2dBias.depthwise`, ...shaderKernel("conv2dBias", depthwiseConvShader), "dtypes": ["float32"], "supports": depthwiseConvTakes, "cost": () => 0.5 });
     add({ "name": `${backend}.conv2dBias.split`, ...passesKernel("conv2dBias", convSplitPasses, { "cost": convSplitCost }), "dtypes": ["float32"], "supports": oneGroup });
 
     // The product of two quantized matrices: the tiled matmul on int32 sums of the codes, rescaled.
