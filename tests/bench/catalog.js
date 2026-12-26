@@ -36,6 +36,7 @@ const ENTRIES = [
     ["large/large-clock", "ResNet-50's and GPT-2's training step (a fit() of many batches) and prediction by the clock in bfloat16, as the plans compare them; a step's kernels (--kernels)", ["gpu"], 6, ["--batches", "10", "--runs", "1"]],
     ["large/large-profile", "where those networks' step, evaluation and prediction spend their GPU time, by kind and kernel (\"vulkan\", \"cuda\")", ["gpu"], 4, ["--runs", "1", "--top", "6"]],
     ["large/large-products", "those networks' products and convolutions one at a time, beside PyTorch's", ["gpu", "python"], 15, ["--runs", "3", "--top", "5"]],
+    ["large/large-products-clock", "the same, or a zoo network's (unet, ddpm, convnext-tiny, ...), by the clock with the GPU kept at its clocks (the SM's MHz read per case), beside PyTorch's", ["gpu", "python"], 5, ["--runs", "1", "--top", "5", "--cases", "768] [768, 768]"]],
     ["large/matrix-products", "square products of 1,024 to 8,192 in bfloat16, float16 and float32 beside torch.matmul", ["gpu", "python"], 5, ["--runs", "3", "--sizes", "1024,2048"]],
     ["large/int8-products", "GPT-2's products with 8-bit operands on the matrix units beside bfloat16, and quantizing their inputs (\"vulkan\", \"cuda\")", ["gpu"], 2, ["--shapes", "4096,768,768"]],
     ["large/large_reference.py", "the large networks in PyTorch (--precision, --guide, --compile)", ["gpu", "python"], 5, ["--runs", "1"]],

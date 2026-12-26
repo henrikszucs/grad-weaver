@@ -14,11 +14,12 @@ const OCCUPANCY = 2;
 
 /**
  * The WGSL of a tiled product C[m, n] = sum over k of A[m, k] * B[k, n], after the buffers that
- * the caller declares. Each workgroup computes a tile of C of (TILE * rows) x (TILE * columns),
- * each invocation rows x columns of its elements, which it keeps in registers: for each step of
- * TILE along k, the workgroup loads a tile of A and of B into workgroup memory, and every value
- * read from there is used `rows` or `columns` times. Loads are arranged so that neighbouring
- * invocations read neighbouring memory.
+ * the caller declares. A workgroup of across x down invocations (the blocks' `shape`, TILE x TILE
+ * unless blocks.js gives another: across along n, down along m) computes a tile of C of
+ * (down * rows) x (across * columns), each invocation rows x columns of its elements, which it
+ * keeps in registers: for each step of TILE along k, the workgroup loads a tile of A and of B into
+ * workgroup memory, and every value read from there is used `rows` or `columns` times. Loads are
+ * arranged so that neighbouring invocations read neighbouring memory.
  * - M, N, K:          the sizes
  * - type:             the WGSL type the product is calculated in
  * - loadA, loadB:     the body of `fn loadA(p: u32, m: u32, k: u32) -> type` and of
@@ -32,7 +33,8 @@ const OCCUPANCY = 2;
  * - products:         several products of the same sizes (a batch of matrices); default 1
  * - chunks, chunk:    k is cut into this many chunks of `chunk` (a multiple of TILE), which run
  *                     side by side; the store then writes each chunk's part (`part`)
- * - blocks:           { rows, columns } of each invocation; default blockingOf() (blocks.js)
+ * - blocks:           { rows, columns } of each invocation, and the workgroup's `shape` [across,
+ *                     down] where it is not TILE x TILE; default blockingOf() (blocks.js)
  * - store:            the lines that store `sum`, element (m, n) of product `p` (and `part`)
  * - maxWorkgroups, parallelWorkgroups: the device's (see Shader)
  * - smallBlockWorkgroups: the workgroups blocks of 4 x 4 make (blockingOf()), where the device
@@ -42,14 +44,16 @@ const OCCUPANCY = 2;
  */
 export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlongN, products = 1, chunks = 1, chunk = K, store, maxWorkgroups, parallelWorkgroups, smallBlockWorkgroups = parallelWorkgroups, largestBlock = 4, blocks = blockingOf(M, N, products * chunks, parallelWorkgroups, largestBlock, chunk, smallBlockWorkgroups) }) {
     const zero = ZERO[type];
-    const { rows, columns } = blocks;
+    const { rows, columns, shape = [TILE, TILE] } = blocks;
+    const [across, down] = shape;
+    const invocations = across * down;
     // Blocks of 4 or 8 a side (blocks.js): each invocation's rows and columns are neighbours, held
     // in workgroup memory as vec4s, so that a step reads a vec4 of A and one of B for 16
     // multiply-adds, not 8 values (the inference-speed plan, step 4); of 8 x 8, two of each for 64,
     // and of 8 x 4, two of A and one of B for 32.
     const vec = rows % 4 === 0 && columns % 4 === 0;
     const [vecsA, vecsB] = [rows / 4, columns / 4];
-    const [tileM, tileN] = [TILE * rows, TILE * columns];
+    const [tileM, tileN] = [down * rows, across * columns];
     const mTiles = Math.ceil(M / tileM);
     const nTiles = Math.ceil(N / tileN);
     const layers = products * chunks;
@@ -57,26 +61,31 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlon
     const indices = (count) => Array.from({ "length": count }, (_, index) => index);
 
     // Each step loads tileM x TILE values of A and TILE x tileN of B: `rows` and `columns` per
-    // invocation. Element e of a tile is (m, k) or (k, n), with the dimension that is contiguous
-    // in memory varying fastest. Workgroup memory holds [k][m] and [k][n], one longer than a tile
-    // row so that a column is not read from one memory bank.
+    // invocation in a workgroup of TILE x TILE, roundsA and roundsB in one of another shape.
+    // Element e of a tile is (m, k) or (k, n), with the dimension that is contiguous in memory
+    // varying fastest. Workgroup memory holds [k][m] and [k][n], one longer than a tile row so that
+    // a column is not read from one memory bank.
+    const roundsA = tileM * TILE / invocations;
+    const roundsB = TILE * tileN / invocations;
     // Element `invocation + offset` of a tile as its index along a dimension of `size` and across
     // it, [e / size, e % size], written without the offset where size divides it (it does: sizes
-    // are 16 to 128, offsets multiples of 256), so that an invocation's loads share what they
+    // are 16 to 256, offsets multiples of 256), so that an invocation's loads share what they
     // compute from the index along: a compiler that does not see (e + 256) % 64 as e % 64 (ptxas)
     // took ResNet-50's kernel gradients apart again for each.
     const split = (offset, size) => (offset % size === 0 ? [`invocation / ${size}u + ${offset / size}u`, `invocation % ${size}u`] : [`(invocation + ${offset}u) / ${size}u`, `(invocation + ${offset}u) % ${size}u`]);
-    // Along k (aAlongK), an invocation loads A at one k a step; across it, at `rows` of them, but
-    // with rowA at one, its rows TILE apart, so that what loadA works out of k (a convolution's
-    // position in the image, by divisions) is worked out once a step rather than once a row.
+    // Along k (aAlongK), an invocation loads A at one k a step; across it, at roundsA of them, but
+    // with rowA at one, its rows `invocations / TILE` apart, so that what loadA works out of k (a
+    // convolution's position in the image, by divisions) is worked out once a step rather than
+    // once a row.
+    const apart = invocations / TILE;
     const tileOfA = (r) => {
         if (aAlongK) {
-            return split(r * TILE * TILE, TILE);
+            return split(r * invocations, TILE);
         }
-        return rowA === undefined ? split(r * TILE * TILE, tileM).reverse() : [`invocation % ${TILE}u + ${r * TILE}u`, `invocation / ${TILE}u`];
+        return rowA === undefined ? split(r * invocations, tileM).reverse() : [`invocation % ${apart}u + ${r * apart}u`, `invocation / ${apart}u`];
     };
     // With rowA, the rows of A an invocation loads, each worked out once a tile (rowA0, ...).
-    const rowsOfA = rowA === undefined ? [] : [...new Set(indices(rows).map((r) => tileOfA(r)[0]))];
+    const rowsOfA = rowA === undefined ? [] : [...new Set(indices(roundsA).map((r) => tileOfA(r)[0]))];
     // What a load or a store checks: nothing where the tiles end where every dimension ends (no
     // tile passes M or N; no step of TILE passes the end of a chunk, multiples of TILE, where K is
     // one), as the shapes of most networks have it, and otherwise each its bounds. Without the
@@ -90,7 +99,7 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlon
     const kCheck = whole ? [] : ["k < kEnd"];
     const checked = (checks, value) => (checks.length === 0 ? [`    let value = ${value};`] : [`    var value = ${zero};`, `    if (${checks.join(" && ")}) {`, `        value = ${value};`, "    }"]);
     const loads = [
-        ...indices(rows).flatMap((r) => {
+        ...indices(roundsA).flatMap((r) => {
             const [m, k] = tileOfA(r);
             return [
                 "{",
@@ -103,8 +112,8 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlon
                 "}"
             ];
         }),
-        ...indices(columns).flatMap((c) => {
-            const [k, n] = bAlongN ? split(c * TILE * TILE, tileN) : split(c * TILE * TILE, TILE).reverse();
+        ...indices(roundsB).flatMap((c) => {
+            const [k, n] = bAlongN ? split(c * invocations, tileN) : split(c * invocations, TILE).reverse();
             return [
                 "{",
                 `    let kLocal = ${k};`,
@@ -117,10 +126,10 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlon
             ];
         })
     ];
-    // The invocation's results: rows local.y + TILE * i, columns local.x + TILE * j, so that
+    // The invocation's results: rows local.y + down * i, columns local.x + across * j, so that
     // neighbouring invocations read neighbouring values of B and store neighbouring results.
-    // With vec4s, the rows of vec4 local.y + TILE v (and the columns of vec4 local.x + TILE v), so
-    // that neighbouring invocations read neighbouring vec4s; summed in a vec4 for each row and
+    // With vec4s, the rows of vec4 local.y + down v (and the columns of vec4 local.x + across v),
+    // so that neighbouring invocations read neighbouring vec4s; summed in a vec4 for each row and
     // vec4 of columns.
     const cells = indices(rows).flatMap((i) => indices(columns).map((j) => [i, j]));
     // Floats multiply and add in one step, fma(): a compiler that keeps every float operation as
@@ -128,12 +137,12 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlon
     const float = type === "f32" || type === "f64";
     const multiplyAdd = (sum, a, b, vector) => (float ? `${sum} = fma(${a}, ${vector ? `vec4<${type}>(${b})` : b}, ${sum});` : `${sum} += ${a} * ${b};`);
     const multiply = vec ? [
-        ...indices(vecsA).map((v) => `let a${v} = tileA[kk][local.y + ${v * TILE}u];`),
-        ...indices(vecsB).map((v) => `let b${v} = tileB[kk][local.x + ${v * TILE}u];`),
+        ...indices(vecsA).map((v) => `let a${v} = tileA[kk][local.y + ${v * down}u];`),
+        ...indices(vecsB).map((v) => `let b${v} = tileB[kk][local.x + ${v * across}u];`),
         ...indices(rows).flatMap((i) => indices(vecsB).map((v) => multiplyAdd(`sum${i}_${v}`, `b${v}`, `a${Math.floor(i / 4)}[${i % 4}]`, true)))
     ] : [
-        ...indices(rows).map((i) => `let a${i} = tileA[kk][local.y + ${i * TILE}u];`),
-        ...indices(columns).map((j) => `let b${j} = tileB[kk][local.x + ${j * TILE}u];`),
+        ...indices(rows).map((i) => `let a${i} = tileA[kk][local.y + ${i * down}u];`),
+        ...indices(columns).map((j) => `let b${j} = tileB[kk][local.x + ${j * across}u];`),
         ...cells.map(([i, j]) => multiplyAdd(`sum${i}_${j}`, `a${i}`, `b${j}`, false))
     ];
     const storeChecks = [...mCheck, ...nCheck];
@@ -141,8 +150,8 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlon
         const lines = [vec ? `let sum = sum${i}_${Math.floor(j / 4)}[${j % 4}];` : `let sum = sum${i}_${j};`, ...store];
         return [
             "{",
-            vec ? `    let m = mTile * ${tileM}u + (local.y + ${Math.floor(i / 4) * TILE}u) * 4u + ${i % 4}u;` : `    let m = mTile * ${tileM}u + local.y + ${i * TILE}u;`,
-            vec ? `    let n = nTile * ${tileN}u + (local.x + ${Math.floor(j / 4) * TILE}u) * 4u + ${j % 4}u;` : `    let n = nTile * ${tileN}u + local.x + ${j * TILE}u;`,
+            vec ? `    let m = mTile * ${tileM}u + (local.y + ${Math.floor(i / 4) * down}u) * 4u + ${i % 4}u;` : `    let m = mTile * ${tileM}u + local.y + ${i * down}u;`,
+            vec ? `    let n = nTile * ${tileN}u + (local.x + ${Math.floor(j / 4) * across}u) * 4u + ${j % 4}u;` : `    let n = nTile * ${tileN}u + local.x + ${j * across}u;`,
             ...(storeChecks.length === 0 ? lines.map((line) => `    ${line}`) : [`    if (${storeChecks.join(" && ")}) {`, ...lines.map((line) => `        ${line}`), "    }"]),
             "}"
         ];
@@ -162,9 +171,9 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlon
             vec ? `var<workgroup> tileA: array<array<vec4<${type}>, ${tileM / 4 + 1}>, ${TILE}>;` : `var<workgroup> tileA: array<array<${type}, ${tileM + 1}>, ${TILE}>;`,
             vec ? `var<workgroup> tileB: array<array<vec4<${type}>, ${tileN / 4 + 1}>, ${TILE}>;` : `var<workgroup> tileB: array<array<${type}, ${tileN + 1}>, ${TILE}>;`,
             "",
-            `@compute @workgroup_size(${TILE}, ${TILE})`,
+            `@compute @workgroup_size(${across}, ${down})`,
             "fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local: vec3u) {",
-            `    let invocation = local.y * ${TILE}u + local.x;`,
+            `    let invocation = local.y * ${across}u + local.x;`,
             `    for (var layer = group.z; layer < ${layers}u; layer += ${grid[2]}u) {`,
             `        let p = layer / ${chunks}u;`,
             `        let part = layer % ${chunks}u;`,

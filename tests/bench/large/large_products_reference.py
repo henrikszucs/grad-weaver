@@ -31,9 +31,16 @@ def nchw(shape):
 def settings(attrs, kernel):
     """PyTorch's stride, padding, dilation and groups for GradWeaver's convolution settings.
     "same" pads half the kernel on each side, as torchvision's networks do (the results' sizes
-    are those of GradWeaver's, which may pad one more on one side)."""
+    are those of GradWeaver's, which may pad one more on one side); pads given by positions
+    ([top, bottom, left, right], PyTorch's padding as layers take it) pad the top's and the left's
+    on both sides."""
     dilation = attrs["dilations"] or [1, 1]
-    padding = [dilation[axis] * (kernel[axis] - 1) // 2 for axis in range(2)] if attrs["padding"] == "same" else [0, 0]
+    if attrs.get("pads"):
+        padding = [attrs["pads"][0], attrs["pads"][2]]
+    elif attrs["padding"] == "same":
+        padding = [dilation[axis] * (kernel[axis] - 1) // 2 for axis in range(2)]
+    else:
+        padding = [0, 0]
     return {"stride": attrs["strides"], "padding": padding, "dilation": dilation, "groups": attrs["groups"]}
 
 

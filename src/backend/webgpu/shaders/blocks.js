@@ -13,10 +13,20 @@ function blocking(size) {
     return size >= 32 ? 2 : 1;
 }
 
-// The tiles of an M x N product with blocks of rows x columns.
-export function tileCount(M, N, { rows, columns }) {
-    return Math.ceil(M / (TILE * rows)) * Math.ceil(N / (TILE * columns));
+// The tiles of an M x N product with blocks of rows x columns, in workgroups of TILE x TILE or of
+// the blocks' shape, [across, down] (tiled.js).
+export function tileCount(M, N, { rows, columns, shape = [TILE, TILE] }) {
+    return Math.ceil(M / (shape[1] * rows)) * Math.ceil(N / (shape[0] * columns));
 }
+
+// A product of FEW_COLUMNS or fewer columns (but more than half as many), of at least FEW_ROWS rows,
+// takes blocks of 4 x 4 in workgroups of 8 x 32 invocations: tiles of 128 x 32, whose blocks hold
+// vec4s, where TILE x TILE invocations make blocks of 4 x 2 that hold none (the U-Net's 3 x 3
+// convolutions of 32 filters on images of 128 x 128 ran at 5 to 6 TFLOPS on "cuda", its others at
+// 13 to 18; docs/plans/2026-12-26-desktop-gaps-left.md, Part 2).
+const FEW_COLUMNS = 32;
+const FEW_ROWS = 128;
+const FEW_SHAPE = [8, 32];
 
 // The blocks an M x N product can take, { rows, columns }, largest first: each halves the larger
 // side of the one before, down to single results. Where the device allows blocks of 8 a side
@@ -29,7 +39,8 @@ export function blockSizes(M, N, largest = 4) {
         sizes.push(last.rows >= last.columns && last.rows > 1 ? { ...last, "rows": last.rows / 2 } : { ...last, "columns": last.columns / 2 });
     }
     const large = largest >= 8 && M >= 128 && N >= 64 ? [...(N >= 128 ? [{ "rows": 8, "columns": 8 }] : []), { "rows": 8, "columns": 4 }] : [];
-    return [...large, ...sizes];
+    const few = N > FEW_COLUMNS / 2 && N <= FEW_COLUMNS && M >= FEW_ROWS ? [{ "rows": 4, "columns": 4, "shape": FEW_SHAPE }] : [];
+    return [...large, ...few, ...sizes];
 }
 
 // From this many terms a product's sums are long enough that blocks of 8 rows pay with as few
