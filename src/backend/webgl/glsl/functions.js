@@ -72,6 +72,20 @@ export const FUNCTIONS = {
         ].join("\n"),
         "1": "float minF32(float a, float b) {\n    return b < a ? b : a;\n}"
     },
+    // 1 where x is no smaller than the largest of its group, as reduceMaxGrad's decomposition's
+    // 1 - (largest > x): ties count, and NaN on either side. A compiler that assumes there is no NaN
+    // may turn the comparison round (Mesa's llvmpipe 26.2 did, in a loop of sums: no element counted).
+    "tieF32": {
+        "2": [
+            "float tieF32(float largest, float x) {",
+            "    if ((floatBitsToUint(largest) & 0x7fffffffu) > 0x7f800000u || (floatBitsToUint(x) & 0x7fffffffu) > 0x7f800000u) {",
+            "        return 1.0;",
+            "    }",
+            "    return largest > x ? 0.0 : 1.0;",
+            "}"
+        ].join("\n"),
+        "1": "float tieF32(float largest, float x) {\n    return largest > x ? 0.0 : 1.0;\n}"
+    },
     // relu as the host's, NaN and -0 kept, decided on the bits as the WGSL one (RELU_F32 in
     // webgpu/wgsl/functions.js); GLSL ES 3.00 only (values.js's reluOf()).
     "reluF32": {

@@ -2,8 +2,9 @@
 // records name) or a dtype (torch.uint16, which _rebuild_tensor_v3 records name beside an untyped
 // storage) as the code of a safetensors file (../safetensors/dtypes.js), whose reading they share:
 // int64 and uint64 read as int32 and uint32 where every value fits, bfloat16 and fp8 decoded as
-// there. A dtype GradWeaver lacks (complex, float8_e8m0fnu, the "fnuz" fp8s, quantized ones) has
-// no code, or one GradWeaver reads as nothing, and is refused where a tensor of it is read.
+// there. A dtype GradWeaver lacks (complex, float8_e8m0fnu, float8_e5m3fnu, the "fnuz" fp8s,
+// quantized ones) has no code, or one GradWeaver reads as nothing, and is refused where a tensor
+// of it is read.
 
 const STORAGES = {
     "torch.FloatStorage": "F32",

@@ -50,7 +50,10 @@ export function runPyTorch(spec, arrays) {
         const env = { ...process.env, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8", "HF_HUB_OFFLINE": "1" };
         const run = spawnSync(PYTORCH.python, [SCRIPT, folder], { "encoding": "utf8", "timeout": 900000, "windowsHide": true, "maxBuffer": 64 * 1024 * 1024, env });
         if (run.status !== 0) {
-            throw new Error(`PyTorch's side failed (${run.error?.message ?? `status ${run.status}`}):\n${run.stderr}`);
+            // The exception, the last line Python writes, first: a report cut short (CI's
+            // annotations keep 4 KB) still says what went wrong.
+            const exception = (run.stderr ?? "").trim().split("\n").at(-1);
+            throw new Error(`PyTorch's side failed (${run.error?.message ?? `status ${run.status}`}): ${exception}\n${run.stderr}`);
         }
         const results = JSON.parse(readFileSync(join(folder, "results.json"), "utf8"));
         for (const run of results.runs) {

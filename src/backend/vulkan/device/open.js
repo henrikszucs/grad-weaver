@@ -33,7 +33,10 @@ export function openDevice(driver, physical, wanted) {
         "timelineSemaphore": 1,
         "storageBuffer8BitAccess": has("int8"),
         "shaderInt8": has("int8"),
-        "shaderFloat16": has("float16") | has("cooperativeMatrix")
+        "shaderFloat16": has("float16") | has("cooperativeMatrix"),
+        // Vulkan's memory model, which the kernels of matrices are compiled in (wgsl/index.js).
+        "vulkanMemoryModel": matrices,
+        "vulkanMemoryModelDeviceScope": matrices
     });
     const v11 = structure("VkPhysicalDeviceVulkan11Features", { "pNext": v12, "storageBuffer16BitAccess": has("float16") | has("int16") | matrices | has("bfloat16") });
     const enabled = structure("VkPhysicalDeviceFeatures2", {

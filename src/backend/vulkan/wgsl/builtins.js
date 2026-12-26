@@ -7,7 +7,7 @@
 
 import { Glsl, MemorySemantics, Op, Scope } from "../spirv/enums.js";
 import { ATOMICS } from "./atomics.js";
-import { coerce, materialize, meet, typeOf, valueOf } from "./builder.js";
+import { barrierSemantics, coerce, materialize, meet, typeOf, valueOf } from "./builder.js";
 import { WgslError } from "./lexer.js";
 import { boolsLike, splat } from "./operators.js";
 import { BOOL, concrete, I32, isBool, isFloat, scalarOf, U32, withScalar } from "./types.js";
@@ -180,7 +180,7 @@ function integerOp(context, args, opcode) {
 function barrier(context, memory, scope = Scope.Workgroup) {
     const { m } = context.module;
     const uint = typeOf(context, U32);
-    context.f.emit(Op.ControlBarrier, m.constant(uint, scope), m.constant(uint, scope), m.constant(uint, MemorySemantics.AcquireRelease | memory));
+    context.f.emit(Op.ControlBarrier, m.constant(uint, scope), m.constant(uint, scope), m.constant(uint, barrierSemantics(context, memory)));
     return { "type": null };
 }
 

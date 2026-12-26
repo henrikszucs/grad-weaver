@@ -86,6 +86,10 @@ function featuresOf({ vk, structure }, handle, subgroups) {
     vk.vkGetPhysicalDeviceFeatures2(handle, features.bytes);
     const has = (struct, name) => struct.get(name) === 1;
     const storage16 = has(v11, "storageBuffer16BitAccess");
+    // Vulkan's memory model, which SPV_KHR_cooperative_matrix asks of a module of matrices
+    // (wgsl/index.js); Vulkan 1.3 has it.
+    const memoryModel = has(v12, "vulkanMemoryModel") && has(v12, "vulkanMemoryModelDeviceScope");
+    const units = matrix !== null && memoryModel && has(matrix, "cooperativeMatrix");
     const found = {
         "int64": has(features, "features.shaderInt64"),
         "bufferDeviceAddress": has(v12, "bufferDeviceAddress"),
@@ -95,12 +99,12 @@ function featuresOf({ vk, structure }, handle, subgroups) {
         "int16": storage16 && has(features, "features.shaderInt16"),
         "int8": has(v12, "storageBuffer8BitAccess") && has(v12, "shaderInt8"),
         // Matrices of 16-bit floats, which the products take (their buffers held as 16 bits).
-        "cooperativeMatrix": storage16 && has(v12, "shaderFloat16") && matrix !== null && has(matrix, "cooperativeMatrix"),
+        "cooperativeMatrix": storage16 && has(v12, "shaderFloat16") && units,
         "bfloat16": storage16 && bfloat16 !== null && has(bfloat16, "shaderBFloat16Type"),
-        "bfloat16Matrix": storage16 && matrix !== null && bfloat16 !== null && has(matrix, "cooperativeMatrix") && has(bfloat16, "shaderBFloat16Type") && has(bfloat16, "shaderBFloat16CooperativeMatrix"),
+        "bfloat16Matrix": storage16 && units && bfloat16 !== null && has(bfloat16, "shaderBFloat16Type") && has(bfloat16, "shaderBFloat16CooperativeMatrix"),
         // A function of each element of a matrix, its row and its column; sums converted to an
         // operand; rows of sums reduced.
-        "matrixElements": matrix2 !== null && has(matrix, "cooperativeMatrix") && ["cooperativeMatrixPerElementOperations", "cooperativeMatrixConversions", "cooperativeMatrixReductions"].every((name) => has(matrix2, name))
+        "matrixElements": matrix2 !== null && units && ["cooperativeMatrixPerElementOperations", "cooperativeMatrixConversions", "cooperativeMatrixReductions"].every((name) => has(matrix2, name))
     };
     return Object.freeze({ ...found, "missing": REQUIRED.filter((name) => !found[name]) });
 }

@@ -7,9 +7,11 @@
 // Not WGSL's bindings: a storage buffer `@binding(n)` is reached by the address that the kernel's
 // push constants hold at byte 8n, so a kernel binds as many buffers as the push constants hold
 // (the device's maxBindings) and a buffer may pass 4 GiB. A device's float controls are asked
-// for where it has them: NaN, the infinities and -0 kept, and subnormal numbers kept.
+// for where it has them: NaN, the infinities and -0 kept, and subnormal numbers kept. A module of
+// subgroup matrices is in Vulkan's memory model, which SPV_KHR_cooperative_matrix asks for there;
+// any other in GLSL450's.
 
-import { Capability, ExecutionMode, ExecutionModel } from "../spirv/enums.js";
+import { Capability, ExecutionMode, ExecutionModel, MemoryModel } from "../spirv/enums.js";
 import { SpirvModule } from "../spirv/module.js";
 import { valueOf } from "./builder.js";
 import { evaluate } from "./evaluate.js";
@@ -43,6 +45,9 @@ const FEATURES = {
 };
 const USES = { "matrix": "multiplies subgroup matrices", "bf16-matrix": "multiplies subgroup matrices of bf16", "matrix-elements": "works on each element of a subgroup matrix" };
 
+// What a module of subgroup matrices uses: it is compiled in Vulkan's memory model.
+const MATRICES = Object.keys(USES);
+
 // The float controls, by the target's properties: [its name there, capability, execution mode].
 // Not RoundingModeRTE, which GPUs round by anyway, and which made NVIDIA's driver (621.01) take a
 // slow path: a loop with a division and a square root took 8 times as long.
@@ -56,9 +61,17 @@ const FLOAT_CONTROLS = [
  * signedZeroInfNanPreserve, denormPreserve }: the last two by width).
  * Returns { words, pushBytes, workgroupSize }: the SPIR-V, the bytes of addresses its push
  * constants take, and its workgroup's size. Throws a WgslError where the source is not one it
- * compiles, or needs what the device lacks.
+ * compiles, or needs what the device lacks. A module of subgroup matrices is compiled twice: once
+ * to tell (by the types it makes), then in Vulkan's memory model (the target's `vulkanMemory`:
+ * builder.js memoryOperands() and barrierSemantics()).
  */
 export function compileWgsl(source, target) {
+    const { compiled, matrices } = compileModule(source, target);
+    return matrices && target.vulkanMemory !== true ? compileModule(source, { ...target, "vulkanMemory": true }).compiled : compiled;
+}
+
+// The module of a source for a target: { compiled, matrices } (whether it has subgroup matrices).
+function compileModule(source, target) {
     const declarations = parse(source);
     const entry = declarations.find((declaration) => declaration.kind === "fn" && declaration.attributes.compute !== undefined);
     if (entry === undefined) {
@@ -73,6 +86,9 @@ export function compileWgsl(source, target) {
         workgroupSize.push(1);
     }
     m.capability(Capability.Shader, Capability.Int64, Capability.PhysicalStorageBufferAddresses);
+    if (target.vulkanMemory === true) {
+        m.capability(Capability.VulkanMemoryModel, Capability.VulkanMemoryModelDeviceScope);
+    }
     for (const name of program.used) {
         if (Object.hasOwn(FEATURES, name) && !target[FEATURES[name]]) {
             throw new WgslError(`The kernel ${USES[name] ?? `calculates in ${name}`}, which this device was not opened with (its feature "${FEATURES[name]}").`);
@@ -89,5 +105,6 @@ export function compileWgsl(source, target) {
             m.executionMode(main, mode, width);
         }
     }
-    return { "words": m.words(), "pushBytes": program.pushBytes, workgroupSize };
+    const words = m.words(target.vulkanMemory === true ? MemoryModel.Vulkan : MemoryModel.GLSL450);
+    return { "compiled": { words, "pushBytes": program.pushBytes, workgroupSize }, "matrices": MATRICES.some((name) => program.used.has(name)) };
 }

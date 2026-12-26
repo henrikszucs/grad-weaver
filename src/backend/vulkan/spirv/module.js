@@ -200,13 +200,13 @@ export class SpirvModule {
         this.#code.push(...words);
     }
 
-    /** The module, as the words a shader module is made of. */
-    words() {
+    /** The module, as the words a shader module is made of, in a memory model (GLSL450, or Vulkan). */
+    words(memoryModel = MemoryModel.GLSL450) {
         const header = [MAGIC, VERSION_1_6, 0, this.#bound, 0];
         const capabilities = [...this.#capabilities].flatMap((capability) => instruction(Op.Capability, [capability]));
         const extensions = [...this.#extensions].flatMap((name) => instruction(Op.Extension, stringWords(name)));
-        const memoryModel = instruction(Op.MemoryModel, [AddressingModel.PhysicalStorageBuffer64, MemoryModel.GLSL450]);
-        return Uint32Array.from([...header, ...capabilities, ...extensions, ...this.#imports, ...memoryModel, ...this.#entryPoints,
+        const model = instruction(Op.MemoryModel, [AddressingModel.PhysicalStorageBuffer64, memoryModel]);
+        return Uint32Array.from([...header, ...capabilities, ...extensions, ...this.#imports, ...model, ...this.#entryPoints,
             ...this.#modes, ...this.#names, ...this.#decorations, ...this.#globals, ...this.#code]);
     }
 

@@ -48,4 +48,8 @@ class Translator(torch.nn.Module):
 
 
 def translator(options):
+    # PyTorch's fast path of inference off (torch._transformer_encoder_layer_fwd, nested tensors):
+    # PyTorch 2.16 takes it under the CPU's autocast too, where it fails ("expected scalar type
+    # Float but found BFloat16"), and the port is compared with the layers' own operations.
+    torch.backends.mha.set_fastpath_enabled(False)
     return Translator(options)

@@ -17,6 +17,10 @@
 //   also agrees where it is ±0 for a subnormal one or a subnormal one for ±0 (which a GPU
 //   compares as equal: its maximum may pick either), or agrees with the reference run on the
 //   inputs with their subnormal numbers flushed to zero;
+// - so may float64's, where the device does not promise to keep them (Vulkan's
+//   shaderDenormPreserveFloat64, which lavapipe lacks: Mesa 25.0 kept them, Mesa 26.2 flushes
+//   them): a value also agrees with the reference run on the inputs with float64's subnormal
+//   numbers flushed to zero (flushedWide(); gpu.js asks the device's target);
 // - an element-wise op that calculates in floats rounds a 32-bit integer operand to float32 first
 //   (docs/architecture/webgpu.md): a value also agrees with the reference run on such operands
 //   fed as float32 (gpu.js makes both references).
@@ -29,6 +33,7 @@ import { stepOf } from "../webgpu/checks.js";
 
 const TOLERANCE = 1e-5;
 const SMALLEST_NORMAL = 2 ** -126;
+const SMALLEST_NORMAL_64 = 2 ** -1022;
 const LARGEST = 3.4028234663852886e38;
 
 // The ops whose float results are the values of their inputs, moved or picked.
@@ -65,6 +70,12 @@ export const PROMISES = {
 const subnormal = (value) => value !== 0 && Math.abs(value) < SMALLEST_NORMAL;
 // Values that a GPU may take for one another: a subnormal number and another or ±0.
 const tiny = (value) => Math.abs(value) < SMALLEST_NORMAL;
+
+// Values with float64's subnormal numbers flushed to zero, keeping their signs (no value of a
+// narrower float is so small).
+export function flushedWide(values) {
+    return values.map((value) => (value !== 0 && Math.abs(value) < SMALLEST_NORMAL_64 ? (value < 0 ? -0 : 0) : value));
+}
 
 // Values with float32's subnormal numbers flushed to zero, keeping their signs.
 export function flushed(values) {

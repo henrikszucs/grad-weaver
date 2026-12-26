@@ -8,7 +8,8 @@ import { groupLayout, pass, scratchInput } from "./groups.js";
 /**
  * reduceMaxGrad, the gradient of reduceMax (max pooling's among them): first how many elements of
  * each group no other is larger than (y is the largest), then each element's share of its group's
- * gradient, as the decomposition's 1 - (y > x): NaN and ties count.
+ * gradient, as the decomposition's 1 - (y > x): NaN and ties count (tieF32(), on the bits in GLSL ES
+ * 3.00).
  */
 export function reduceMaxGradPasses(node, target) {
     const [x, y, gradient] = inputsOf(node);
@@ -22,7 +23,7 @@ export function reduceMaxGradPasses(node, target) {
             "float largest = input1_at(i);",
             "float count = 0.0;",
             `${ties.loop("e", groups.size)} {`,
-            `    count += largest > input0_at(base + ${groups.element("e")}) ? 0.0 : 1.0;`,
+            `    count += ${ties.use("tieF32")}(largest, input0_at(base + ${groups.element("e")}));`,
             "}"
         ],
         "value": "count",
@@ -35,7 +36,7 @@ export function reduceMaxGradPasses(node, target) {
         "count": x.count,
         "body": [
             `${shares.index} g = ${layout.groupOf("i")};`,
-            "float largest = input1_at(g) > input0_at(i) ? 0.0 : 1.0;"
+            `float largest = ${shares.use("tieF32")}(input1_at(g), input0_at(i));`
         ],
         "value": "input2_at(g) * largest / input3_at(g)",
         "output": "result"

@@ -4,7 +4,7 @@
 // pointer, storageClass, align }), read with load() and written with store(). Memory reached by
 // a physical address is read and written with its alignment, as SPIR-V asks.
 
-import { MemoryAccess, Op, StorageClass } from "../spirv/enums.js";
+import { MemoryAccess, MemorySemantics, Op, StorageClass } from "../spirv/enums.js";
 import { instruction } from "../spirv/module.js";
 import { convertConstant } from "./constants.js";
 import { WgslError } from "./lexer.js";
@@ -104,17 +104,34 @@ export function constantId(context, { type, constant }) {
     return m.constant(typeOf(context, type), constant);
 }
 
+/**
+ * The memory operands of a load or store through a pointer ({ storageClass, align }): Aligned, with
+ * the alignment, through a storage buffer's address; and in a module of Vulkan's memory model (one of
+ * subgroup matrices: index.js), NonPrivatePointer for the memory that invocations share, storage
+ * buffers and workgroup variables, which its barriers make available and visible.
+ */
+export function memoryOperands(context, { storageClass, align }) {
+    const physical = storageClass === StorageClass.PhysicalStorageBuffer;
+    const shared = context.module.target.vulkanMemory === true && (physical || storageClass === StorageClass.Workgroup);
+    const mask = (physical ? MemoryAccess.Aligned : 0) | (shared ? MemoryAccess.NonPrivatePointer : 0);
+    return mask === 0 ? [] : [mask, ...(physical ? [align] : [])];
+}
+
+/** The semantics of a barrier of `memory` (its storage's bits), as the module's memory model has them. */
+export function barrierSemantics(context, memory) {
+    const made = context.module.target.vulkanMemory === true ? MemorySemantics.MakeAvailable | MemorySemantics.MakeVisible : 0;
+    return MemorySemantics.AcquireRelease | memory | made;
+}
+
 /** Reads a reference: a value of its type. */
 export function load(context, reference) {
-    const access = reference.storageClass === StorageClass.PhysicalStorageBuffer ? [MemoryAccess.Aligned, reference.align] : [];
-    return { "type": reference.type, "id": context.f.result(Op.Load, typeOf(context, reference.type), reference.pointer, ...access) };
+    return { "type": reference.type, "id": context.f.result(Op.Load, typeOf(context, reference.type), reference.pointer, ...memoryOperands(context, reference)) };
 }
 
 /** Writes a value (of the reference's type, or an abstract one) to a reference. */
 export function store(context, reference, value) {
     const id = materialize(context, coerce(context, value, reference.type));
-    const access = reference.storageClass === StorageClass.PhysicalStorageBuffer ? [MemoryAccess.Aligned, reference.align] : [];
-    context.f.emit(Op.Store, reference.pointer, id, ...access);
+    context.f.emit(Op.Store, reference.pointer, id, ...memoryOperands(context, reference));
 }
 
 /** A value as itself: a reference read, a constant of an abstract type given its concrete one. */

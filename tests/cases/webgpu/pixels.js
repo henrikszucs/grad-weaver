@@ -207,8 +207,15 @@ if (typeof createImageBitmap === "function") {
         }
     });
 
+    // Chromium's SwiftShader on Linux (headless, Chromium 160) destroys the devices of its GPU process
+    // where a canvas's current texture is written, a render pass's clear as well, which would lose
+    // those of the cases after this one too.
     add("a tensor on the GPU draws into a canvas's current texture as the host draws into an ImageData", async () => {
-        await onApplicationDevice(async (device, resource) => {
+        const adapter = await (await findGPU()).requestAdapter();
+        if (adapter.info?.architecture === "swiftshader" && /Linux/.test(navigator.userAgent)) {
+            return { "skipped": "Chromium's SwiftShader on Linux loses its devices where a canvas's current texture is written" };
+        }
+        return onApplicationDevice(async (device, resource) => {
             const canvas = typeof document === "object" ? document.createElement("canvas") : new OffscreenCanvas(WIDTH, HEIGHT);
             [canvas.width, canvas.height] = [WIDTH, HEIGHT];
             const context = canvas.getContext("webgpu");

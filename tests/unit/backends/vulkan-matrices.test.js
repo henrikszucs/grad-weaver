@@ -3,13 +3,15 @@
 // by use and shape, bf16's encoding, loads and stores with their layouts and strides, Aligned
 // through a buffer's address and not in workgroup memory, the multiply-add), the capabilities and
 // extensions asked for, and the errors of a source that misuses them or of a device without them;
-// and the compiler's own work on each element and conversion (SPV_NV_cooperative_matrix2).
+// Vulkan's memory model, which a module of matrices is in (shared memory NonPrivatePointer, its
+// barriers making it available and visible), and GLSL450's for any other; and the compiler's own
+// work on each element and conversion (SPV_NV_cooperative_matrix2).
 // spirv-val checks the float16 kernels where it is on the PATH (bfloat16 needs a newer spirv-tools
 // than 2025.1's). The GPU runs them in tests/cases/vulkan/matrices.js and matrix-elements.js.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Capability, CooperativeMatrixLayout, CooperativeMatrixUse, FPEncoding, MemoryAccess, Op } from "../../../src/backend/vulkan/spirv/enums.js";
+import { Capability, CooperativeMatrixLayout, CooperativeMatrixUse, FPEncoding, MemoryAccess, MemoryModel, MemorySemantics, Op } from "../../../src/backend/vulkan/spirv/enums.js";
 import { compileWgsl } from "../../../src/backend/vulkan/wgsl/index.js";
 import { invalidModules, spirvValSkip } from "./spirv-val.js";
 
@@ -58,7 +60,8 @@ test("each builtin is a cooperative matrix instruction: types by use and shape, 
     // Subgroup scope (3); A 16 x 16, B 16 x 16, the accumulator 16 x 16.
     assert.deepEqual(types.sort(), [[3, 16, 16, CooperativeMatrixUse.MatrixAKHR], [3, 16, 16, CooperativeMatrixUse.MatrixBKHR], [3, 16, 16, CooperativeMatrixUse.MatrixAccumulatorKHR]].sort());
     const loads = found.filter(([opcode]) => opcode === Op.CooperativeMatrixLoadKHR).map(([, [, , , layout, stride, ...memory]]) => [values.get(layout), values.get(stride), memory[0]]);
-    assert.deepEqual(loads, [[CooperativeMatrixLayout.RowMajorKHR, 16, MemoryAccess.Aligned], [CooperativeMatrixLayout.ColumnMajorKHR, 16, MemoryAccess.Aligned]], "through buffer addresses, Aligned");
+    const aligned = MemoryAccess.Aligned | MemoryAccess.NonPrivatePointer;
+    assert.deepEqual(loads, [[CooperativeMatrixLayout.RowMajorKHR, 16, aligned], [CooperativeMatrixLayout.ColumnMajorKHR, 16, aligned]], "through buffer addresses, Aligned (and NonPrivatePointer)");
     const stores = found.filter(([opcode]) => opcode === Op.CooperativeMatrixStoreKHR).map(([, [, , layout]]) => values.get(layout));
     assert.deepEqual(stores, [CooperativeMatrixLayout.RowMajorKHR, CooperativeMatrixLayout.ColumnMajorKHR]);
     assert.equal(found.filter(([opcode]) => opcode === Op.CooperativeMatrixMulAddKHR).length, 2);
@@ -79,7 +82,7 @@ test("bfloat16 matrices: a float of 16 bits encoded BFloat16KHR, read from u16 w
     assert.ok(extensions.includes("SPV_KHR_bfloat16"));
 });
 
-test("matrices loaded from workgroup memory are not Aligned (the operand is for buffers' addresses)", () => {
+test("matrices loaded from workgroup memory are not Aligned (the operand is for buffers' addresses), but NonPrivatePointer", () => {
     const helpers = "var<workgroup> tile: array<f16, 256>;";
     const body = [
         "    tile[lane] = a[lane];",
@@ -90,7 +93,38 @@ test("matrices loaded from workgroup memory are not Aligned (the operand is for 
     ].join("\n");
     const found = instructions(compileWgsl(kernel("f16", body, helpers), TARGET).words);
     const loads = found.filter(([opcode]) => opcode === Op.CooperativeMatrixLoadKHR);
-    assert.deepEqual(loads.map(([, operands]) => operands.length), [5, 5], "no memory operands");
+    assert.deepEqual(loads.map(([, operands]) => operands.slice(5)), [[MemoryAccess.NonPrivatePointer], [MemoryAccess.NonPrivatePointer]], "NonPrivatePointer alone");
+});
+
+// The memory model, capabilities, memory operands of loads and stores, and barriers' semantics of a module.
+function memoryOf(words) {
+    const found = instructions(words);
+    const values = constants(found);
+    const [[, [, model]]] = found.filter(([opcode]) => opcode === Op.MemoryModel);
+    const capabilities = found.filter(([opcode]) => opcode === Op.Capability).map(([, [capability]]) => capability);
+    const accesses = found.filter(([opcode]) => opcode === Op.Load || opcode === Op.Store).map(([opcode, operands]) => operands[opcode === Op.Load ? 3 : 2] ?? 0);
+    const barriers = found.filter(([opcode]) => opcode === Op.ControlBarrier).map(([, [, , semantics]]) => values.get(semantics));
+    return { model, capabilities, accesses, barriers };
+}
+
+test("a module of matrices is in Vulkan's memory model, which SPV_KHR_cooperative_matrix asks for: shared memory NonPrivatePointer, barriers that make it available and visible; one without matrices in GLSL450's", () => {
+    const helpers = "var<workgroup> tile: array<f16, 256>;";
+    const staged = ["    tile[lane] = a[lane];", "    workgroupBarrier();", "    c[lane] = f32(tile[lane]);"];
+    const matrices = memoryOf(compileWgsl(kernel("f16", [...staged, "    let left = subgroupMatrixLoad<subgroup_matrix_left<f16, 16, 16> >(&tile, 0u, false, 16u);", "    let right = subgroupMatrixLoad<subgroup_matrix_right<f16, 16, 16> >(&tile, 0u, false, 16u);", "    subgroupMatrixStore(&c, 0u, subgroupMatrixMultiply<subgroup_matrix_result<f32, 16, 16> >(left, right), false, 16u);"].join("\n"), helpers), TARGET).words);
+    assert.equal(matrices.model, MemoryModel.Vulkan);
+    assert.ok([Capability.VulkanMemoryModel, Capability.VulkanMemoryModelDeviceScope].every((capability) => matrices.capabilities.includes(capability)));
+    // A buffer's accesses are Aligned, the tile's have no other operand, and the push constants'
+    // and the built-ins' none (they are no invocation's to share).
+    const buffers = matrices.accesses.filter((mask) => (mask & MemoryAccess.Aligned) !== 0);
+    assert.ok(buffers.length === 2 && buffers.every((mask) => (mask & MemoryAccess.NonPrivatePointer) !== 0), `a buffer's load and store NonPrivatePointer: ${matrices.accesses}`);
+    assert.equal(matrices.accesses.filter((mask) => mask === MemoryAccess.NonPrivatePointer).length, 2, `the tile's store and load NonPrivatePointer: ${matrices.accesses}`);
+    const made = MemorySemantics.MakeAvailable | MemorySemantics.MakeVisible;
+    assert.deepEqual(matrices.barriers, [MemorySemantics.AcquireRelease | MemorySemantics.WorkgroupMemory | made]);
+    const plain = memoryOf(compileWgsl(kernel("f16", staged.join("\n"), helpers), TARGET).words);
+    assert.equal(plain.model, MemoryModel.GLSL450);
+    assert.ok(!plain.capabilities.includes(Capability.VulkanMemoryModel));
+    assert.ok(plain.accesses.every((mask) => (mask & MemoryAccess.NonPrivatePointer) === 0), `${plain.accesses}`);
+    assert.deepEqual(plain.barriers, [MemorySemantics.AcquireRelease | MemorySemantics.WorkgroupMemory]);
 });
 
 test("a source that misuses subgroup matrices, or a device without them, gets WgslErrors", () => {

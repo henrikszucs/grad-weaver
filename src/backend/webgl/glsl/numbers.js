@@ -116,9 +116,13 @@ export const NUMBERS = {
     },
     // GLSL ES 1.00: whether x is NaN, where the GPU keeps it (no bits to see). Not x != x, which a
     // compiler that assumes there is no NaN can make false (ANGLE's on Direct3D 11 does, for the
-    // result of a function): x plus a 0 that it cannot know, unequal to x.
+    // result of a function): x times a 1 that it cannot know (twice the fraction of the pixel's
+    // centre, or 1 if more), unequal to x. Not x plus a 0 that it cannot know, which Mesa's
+    // compiler made that 0 unequal to 0 (its x + b != x is b != 0), so that Firefox on Linux
+    // (llvmpipe) lost NaN; and not x times twice the fraction alone, which Direct3D's compiler took
+    // for (x times the fraction) times 2, whose x / 2 its GPU flushes to 0 below 2^-125.
     "isNaNF": {
-        "1": "bool isNaNF(float x) {\n    return x + min(gl_FragCoord.x, 0.0) != x;\n}"
+        "1": "bool isNaNF(float x) {\n    return x * max(2.0 * fract(gl_FragCoord.x), 1.0) != x;\n}"
     },
     // GLSL ES 1.00: as clampToInt(), in floats.
     "clampToWhole": {

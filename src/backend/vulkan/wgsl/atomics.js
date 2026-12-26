@@ -8,7 +8,7 @@
 // says `deviceFence`; WebGPU's have none, and their kernels keep two passes.
 
 import { MemorySemantics, Op, Scope, StorageClass } from "../spirv/enums.js";
-import { coerce, materialize, typeOf } from "./builder.js";
+import { barrierSemantics, coerce, materialize, typeOf } from "./builder.js";
 import { WgslError } from "./lexer.js";
 import { U32 } from "./types.js";
 
@@ -52,7 +52,7 @@ export const ATOMICS = {
         }
         const { m } = context.module;
         const uint = typeOf(context, U32);
-        context.f.emit(Op.MemoryBarrier, m.constant(uint, Scope.Device), m.constant(uint, MemorySemantics.AcquireRelease | MemorySemantics.UniformMemory));
+        context.f.emit(Op.MemoryBarrier, m.constant(uint, Scope.Device), m.constant(uint, barrierSemantics(context, MemorySemantics.UniformMemory)));
         return { "type": null };
     }
 };

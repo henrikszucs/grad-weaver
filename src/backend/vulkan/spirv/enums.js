@@ -42,7 +42,8 @@ export const Capability = Object.freeze({
     "GroupNonUniformShuffle": 65, "StorageBuffer16BitAccess": 4433,
     "StorageBuffer8BitAccess": 4448, "DenormPreserve": 4464, "SignedZeroInfNanPreserve": 4466, "RoundingModeRTE": 4467,
     "PhysicalStorageBufferAddresses": 5347, "BFloat16TypeKHR": 5116, "BFloat16CooperativeMatrixKHR": 5118,
-    "CooperativeMatrixKHR": 6022, "CooperativeMatrixReductionsNV": 5430, "CooperativeMatrixConversionsNV": 5431, "CooperativeMatrixPerElementOperationsNV": 5432
+    "CooperativeMatrixKHR": 6022, "CooperativeMatrixReductionsNV": 5430, "CooperativeMatrixConversionsNV": 5431, "CooperativeMatrixPerElementOperationsNV": 5432,
+    "VulkanMemoryModel": 5345, "VulkanMemoryModelDeviceScope": 5346
 });
 
 // SPV_KHR_bfloat16: the encoding of OpTypeFloat's 16 bits as bfloat16.
@@ -57,15 +58,16 @@ export const ExecutionMode = Object.freeze({
 });
 export const ExecutionModel = Object.freeze({ "GLCompute": 5 });
 export const AddressingModel = Object.freeze({ "PhysicalStorageBuffer64": 5348 });
-export const MemoryModel = Object.freeze({ "GLSL450": 1 });
+export const MemoryModel = Object.freeze({ "GLSL450": 1, "Vulkan": 3 });
 
 export const StorageClass = Object.freeze({ "Input": 1, "Workgroup": 4, "Private": 6, "Function": 7, "PushConstant": 9, "PhysicalStorageBuffer": 5349 });
 
 export const Decoration = Object.freeze({ "Block": 2, "ArrayStride": 6, "BuiltIn": 11, "Offset": 35, "NoContraction": 42 });
 export const BuiltIn = Object.freeze({ "NumWorkgroups": 24, "WorkgroupId": 26, "LocalInvocationId": 27, "GlobalInvocationId": 28, "LocalInvocationIndex": 29 });
 
-// Memory operands of a load or store: through a physical address, Aligned, with the alignment.
-export const MemoryAccess = Object.freeze({ "Aligned": 0x2 });
+// Memory operands of a load or store: through a physical address, Aligned, with the alignment;
+// in Vulkan's memory model, NonPrivatePointer for memory that invocations share.
+export const MemoryAccess = Object.freeze({ "Aligned": 0x2, "NonPrivatePointer": 0x20 });
 
 export const FunctionControl = Object.freeze({ "None": 0 });
 export const SelectionControl = Object.freeze({ "None": 0 });
@@ -73,7 +75,7 @@ export const LoopControl = Object.freeze({ "None": 0 });
 
 // The scopes and memory semantics of barriers and atomics.
 export const Scope = Object.freeze({ "Device": 1, "Workgroup": 2, "Subgroup": 3, "Invocation": 4 });
-export const MemorySemantics = Object.freeze({ "None": 0, "AcquireRelease": 0x8, "UniformMemory": 0x40, "WorkgroupMemory": 0x100 });
+export const MemorySemantics = Object.freeze({ "None": 0, "AcquireRelease": 0x8, "UniformMemory": 0x40, "WorkgroupMemory": 0x100, "MakeAvailable": 0x2000, "MakeVisible": 0x4000 });
 
 // The instructions of GLSL.std.450, by their numbers.
 export const Glsl = Object.freeze({

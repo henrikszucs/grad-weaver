@@ -1,7 +1,8 @@
 // The globals that PyTorch's own safe loader, torch.load(weights_only=True), allows a pickle to
 // name: copied from torch/_weights_only_unpickler.py (_get_allowed_globals()) of PyTorch 2.14.1,
-// with which the tests run (tests/reference/pytorch-files.test.js fails where the installed PyTorch
-// allows one this copy lacks). The reader runs nothing whatever a file names; a file that names
+// with which the tests run here, and torch.float8_e5m3fnu, which 2.16 added (CI installs the
+// newest: tests/reference/pytorch-files.test.js fails where the installed PyTorch allows one this
+// copy lacks). The reader runs nothing whatever a file names; a file that names
 // others (a whole module's class, TorchScript's) is one torch.load(weights_only=True) refuses, since
 // there its classes would be built: their names are listed in what is read (`skipped`), so that a
 // user knows. Python 2's module names, which pickles of protocol 2 keep (`__builtin__`), are
@@ -39,7 +40,7 @@ export const ALLOWED = new Set([
     "torch.cuda.sparse.LongTensor", "torch.cuda.sparse.ShortTensor", "torch.device",
     "torch.float16", "torch.float32", "torch.float4_e2m1fn_x2", "torch.float64",
     "torch.float8_e4m3fn", "torch.float8_e4m3fnuz", "torch.float8_e5m2", "torch.float8_e5m2fnuz",
-    "torch.float8_e8m0fnu", "torch.int1", "torch.int16", "torch.int2", "torch.int3", "torch.int32",
+    "torch.float8_e5m3fnu", "torch.float8_e8m0fnu", "torch.int1", "torch.int16", "torch.int2", "torch.int3", "torch.int32",
     "torch.int4", "torch.int5", "torch.int6", "torch.int64", "torch.int7", "torch.int8",
     "torch.nn.parameter.Parameter", "torch.per_channel_affine",
     "torch.per_channel_affine_float_qparams", "torch.per_channel_symmetric",

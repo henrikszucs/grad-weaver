@@ -12,7 +12,7 @@ import { run } from "../../../src/core/runtime/interpreter.js";
 import { DeviceVariableStore } from "../../../src/core/runtime/variables/index.js";
 import { Tensor, VALUES } from "../../../src/core/tensor/index.js";
 import { listOps } from "../../../src/ops/registry.js";
-import { firstDisagreement, flushed, PROMISES, SUMS } from "./agreement.js";
+import { firstDisagreement, flushed, flushedWide, PROMISES, SUMS } from "./agreement.js";
 import { buildCase, dtypePairs } from "./build.js";
 import { casesOf } from "./cases.js";
 import { failureReport, sweepOp } from "./sweep.js";
@@ -131,6 +131,9 @@ async function check(device, backend, op, given, placed) {
     const expected = interpret(built, built.feeds);
     const flushedFeeds = changedFeeds(built.feeds, flushed);
     const alike = flushedFeeds === null ? null : interpret(built, flushedFeeds);
+    // Where the device does not promise to keep float64's subnormal numbers (agreement.js).
+    const wideFeeds = device.target?.denormPreserve?.[64] === false ? changedFeeds(built.feeds, flushedWide) : null;
+    const wide = wideFeeds === null ? null : interpret(built, wideFeeds);
     const rounded = roundedOperands(op, built);
     const sum = SUMS.has(name);
     const magnitudes = sum ? interpret(built, changedFeeds(built.feeds, (values) => values.map((value) => (Number.isFinite(value) ? Math.abs(value) : 0)), true)) : null;
@@ -141,7 +144,7 @@ async function check(device, backend, op, given, placed) {
             const { results, onDevice } = await runOnDevice(device, backend, built, variant);
             placed.push(onDevice);
             results.forEach(({ dtype, values }, fetch) => {
-                const references = [alike, rounded].filter((each) => each !== null).map((each) => each[fetch]);
+                const references = [alike, wide, rounded].filter((each) => each !== null).map((each) => each[fetch]);
                 const at = firstDisagreement(name, dtype, values, expected[fetch], { references, "magnitudes": magnitudes?.[fetch] ?? null, largest, promise, "values": built.x });
                 if (at >= 0) {
                     const others = references.map((reference) => ` or ${shown(reference[at])}`).join("");

@@ -22,9 +22,9 @@
 // The whole subgroup takes part in each, as SPIR-V asks; `colMajor` is a constant. A matrix's
 // components are floats here (f16, bf16, f32); the GPU backends multiply 16-bit floats into f32.
 
-import { CooperativeMatrixLayout, MemoryAccess, Op, StorageClass } from "../spirv/enums.js";
+import { CooperativeMatrixLayout, Op } from "../spirv/enums.js";
 import { index } from "./access.js";
-import { coerce, materialize, typeOf, valueOf } from "./builder.js";
+import { coerce, materialize, memoryOperands, typeOf, valueOf } from "./builder.js";
 import { WgslError } from "./lexer.js";
 import { U32 } from "./types.js";
 
@@ -40,14 +40,13 @@ export function fillMatrix(context, type, args) {
 }
 
 // The pointer to the element at `offset` of the array that `reference` is, and the memory operands
-// of a load or store through it (a storage buffer's, by its address, Aligned).
+// of a load or store through it (builder.js memoryOperands()).
 function elementAt(context, reference, offset) {
     if (!reference?.reference || reference.type.kind !== "array") {
         throw new WgslError("A subgroup matrix is loaded from and stored into an array: &buffer or &workgroupArray.");
     }
     const element = index(context, reference, offset);
-    const memory = element.storageClass === StorageClass.PhysicalStorageBuffer ? [MemoryAccess.Aligned, element.align] : [];
-    return { "pointer": element.pointer, memory };
+    return { "pointer": element.pointer, "memory": memoryOperands(context, element) };
 }
 
 // A constant bool, whether the matrix lies column-major in memory, as its layout's constant.

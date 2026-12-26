@@ -108,11 +108,17 @@ jobs:
                       python: true
                       minutes: 90
                     # The zoo's networks whose data is among the usual datasets; those of published
-                    # weights skip (onRequest).
+                    # weights skip (onRequest). On the CPU alone (`cpu`: no Mesa, so WebGPU finds no
+                    # adapter): the zoo measures a GPU's float32 by PyTorch's own runs on a GPU, and here
+                    # PyTorch has only its CPU's, one sample of float32's rounding, too few for a run's
+                    # losses, which part from float64 within a few steps (ResNet-18's on lavapipe by 3e-3
+                    # at step 2, where the runner's PyTorch kept within 7e-7, and PyTorch's on another
+                    # CPU parts by 3e-3 too).
                     - name: zoo
                       tests: zoo --test-timeout=1800000
                       python: true
                       datasets: true
+                      cpu: true
                       minutes: 240
                     - name: datasets
                       tests: datasets
@@ -159,8 +165,9 @@ jobs:
             # "vulkan" backend on these runners without a GPU (Firefox's WebGPU and Deno's may find it
             # too). spirv-tools has spirv-val, which checks the SPIR-V of the "vulkan" backend's compiler
             # in the unit tests (tests/unit/backends/spirv-val.js); vulkan-tools has vulkaninfo, for the
-            # report below.
-            - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers spirv-tools vulkan-tools
+            # report below; xvfb, the virtual display of the browsers' tests (below).
+            - if: ${{ !matrix.cpu }}
+              run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers spirv-tools vulkan-tools xvfb
             # The other runtimes: the "vulkan" category's runs in them, and the platform example.
             - uses: denoland/setup-deno@v2
               with:
@@ -171,19 +178,26 @@ jobs:
             - if: matrix.python
               run: npm run dependency -- pytorch --cpu
             # What the runner has, as the tests will find it: each dependency with its version (the
-            # WebGPU adapter's name), and what each test category would skip; spirv-val's version, and
-            # the Vulkan driver's with the float controls it has (whether it keeps subnormal numbers and
-            # -0, by width), which the "vulkan" backend's compiler asks for where they are. Posted as a
-            # notice, which the API gives without a login. Only a report: GRADWEAVER_STRICT fails the
-            # tests for what is missing.
+            # WebGPU adapter's name), and what each test category would skip; then spirv-val's version,
+            # and the Vulkan driver's with the float controls it has (whether it keeps subnormal numbers
+            # and -0, by width), which the "vulkan" backend's compiler asks for where they are. Posted as
+            # notices, which the API gives without a login (each cut at about 4 KB, hence two). Only a
+            # report: GRADWEAVER_STRICT fails the tests for what is missing.
             - env:
                   ANNOTATE_NOTICE: What the runner has
+              run: npm run dependency -- --check
+            - if: ${{ !matrix.cpu }}
+              env:
+                  ANNOTATE_NOTICE: The runner's Vulkan driver
               run: |
-                  npm run dependency -- --check
                   spirv-val --version | head -n 1
                   vulkaninfo --summary 2>/dev/null | grep -E "apiVersion|driverName|driverInfo|deviceName" || true
-                  vulkaninfo 2>/dev/null | grep -E "shader(DenormPreserve|DenormFlushToZero|SignedZeroInfNanPreserve)Float|denormBehaviorIndependence|vulkanMemoryModel" | sort -u || true
-            - run: node tests/run.js ${{ matrix.tests }}
+                  vulkaninfo 2>/dev/null | grep -E "shader(DenormPreserve|DenormFlushToZero|SignedZeroInfNanPreserve)Float|denormBehaviorIndependence|vulkanMemoryModel" | sed -E "s/ +/ /g" | sort -u || true
+            # The browsers' tests on a virtual X display (Xvfb): without a display, headless Firefox on
+            # Linux opens no WebGL context ("AllowWebgl2:false restricts context creation on this
+            # system"; with webgl.force-enabled, "Exhausted GL driver options"), where with one it draws
+            # on Mesa's llvmpipe. Chromium and WebKit draw without one.
+            - run: ${{ matrix.browsers && 'xvfb-run -a ' || '' }}node tests/run.js ${{ matrix.tests }}
 
     # The examples that are meant to run, against the bundles. Left out: image/mnist, image/cifar10,
     # image/vae, image/diffusion, image/gan, image/super-resolution and nlp/shakespeare, which download
