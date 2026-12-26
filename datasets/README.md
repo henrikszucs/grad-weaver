@@ -10,7 +10,7 @@ npm run dependency -- mnist iris           # only these
 npm run dependency -- --datasets --check   # checks the hash of every downloaded file
 ```
 
-Every file is checked against the SHA-256 hash in [sources.mjs](sources.mjs) when it is downloaded and whenever it is read. Large files are downloaded in 8 pieces at once, because the server of CIFAR limits each connection to about 100 KB/s.
+Every file is checked against the SHA-256 hash in [sources.mjs](sources.mjs) when it is downloaded and whenever it is read. Large files are downloaded in 8 pieces at once, because the server of CIFAR limits each connection to about 100 KB/s. A server whose certificate chain leaves out its certificate's issuer, which Node refuses where a browser fetches that issuer itself (Cora's, since 2026), is downloaded as a browser would ([issuers.mjs](issuers.mjs)): the issuer is fetched from the address the certificate names, and kept only where it signed the certificate and one of Node's roots signed it, so the connection is still checked up to a root; this needs Node 24.5 or later (`tls.setDefaultCACertificates()`).
 
 ## The datasets
 

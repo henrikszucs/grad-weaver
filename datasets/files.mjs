@@ -4,6 +4,7 @@
 
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { completeChain, missesIssuer } from "./issuers.mjs";
 import { DATASETS } from "./sources.mjs";
 
 // The folder the files are saved in, one folder per dataset. Git ignores it.
@@ -129,6 +130,40 @@ async function fetchRange(url, bytes, start, end, { ranged, progress, signal }) 
 // A file size for people: 4 KB, 1.6 MB, 25 MB.
 const sizeText = (bytes) => (bytes < 1048576 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1048576).toFixed(bytes < 10485760 ? 1 : 0)} MB`);
 
+// Downloads one address, and checks the file against its hash.
+async function checkedBytes(url, file, log) {
+    log(`Downloading ${url} (${sizeText(file.bytes)})`);
+    let received = 0;
+    let reported = 0;
+    const progress = (count) => {
+        received += count;
+        if (file.bytes >= LARGE && received - reported >= file.bytes / 10) {
+            reported = received;
+            log(`  ${Math.floor(received / file.bytes * 100)}%`);
+        }
+    };
+    const bytes = await fetchBytes(url, file, progress);
+    if (sha256(bytes) !== file.sha256) {
+        throw new Error("the file is not the expected one (its SHA-256 differs)");
+    }
+    return bytes;
+}
+
+// The checked bytes of one address. Where its server leaves the issuer of its certificate out
+// of its chain, that issuer is fetched from the address the certificate names (issuers.mjs),
+// and the address tried again.
+async function addressBytes(url, file, log) {
+    try {
+        return await checkedBytes(url, file, log);
+    } catch (error) {
+        if (!missesIssuer(error) || !(await completeChain(url).catch(() => false))) {
+            throw error;
+        }
+        log("  its server leaves out the issuer of its certificate: fetched from the address the certificate names");
+        return checkedBytes(url, file, log);
+    }
+}
+
 /**
  * Downloads one file of a dataset, checks it and saves it. Tries the addresses in order.
  * `log` gets a line for each step (a tenth of a large file, a failed address, ...).
@@ -137,21 +172,8 @@ export async function downloadFile(name, fileName, log = console.log) {
     const file = fileOf(name, fileName);
     const errors = [];
     for (const url of file.urls) {
-        log(`Downloading ${url} (${sizeText(file.bytes)})`);
-        let received = 0;
-        let reported = 0;
-        const progress = (count) => {
-            received += count;
-            if (file.bytes >= LARGE && received - reported >= file.bytes / 10) {
-                reported = received;
-                log(`  ${Math.floor(received / file.bytes * 100)}%`);
-            }
-        };
         try {
-            const bytes = await fetchBytes(url, file, progress);
-            if (sha256(bytes) !== file.sha256) {
-                throw new Error("the file is not the expected one (its SHA-256 differs)");
-            }
+            const bytes = await addressBytes(url, file, log);
             await mkdir(new URL(`${name}/`, DOWNLOADS), { "recursive": true });
             // Saved under another name first, so that an interrupted write leaves no file that
             // looks complete.

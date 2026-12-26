@@ -102,7 +102,10 @@ class Net(torch.nn.Module):
 net = Net()
 sd = net.state_dict()
 torch.save(net, folder + "/whole.pt")
-torch.jit.save(torch.jit.script(net), folder + "/scripted.pt")
+# PyTorch 2.16 removed TorchScript's frontend (torch.jit.script and save): its files are read, not written.
+scripted = hasattr(torch.jit, "save")
+if scripted:
+    torch.jit.save(torch.jit.script(net), folder + "/scripted.pt")
 torch.save(sd, folder + "/legacy.pt", _use_new_zipfile_serialization=False)
 keys = list(sd.keys())
 save_file({key: sd[key].contiguous() for key in keys[:2]}, folder + "/model-00001-of-00002.safetensors")
@@ -110,21 +113,26 @@ torch.save({key: sd[key] for key in keys[2:]}, folder + "/model-00002-of-00002.b
 index = {"metadata": {"total_size": 0}, "weight_map": {key: "model-00001-of-00002.safetensors" if i < 2 else "model-00002-of-00002.bin" for i, key in enumerate(keys)}}
 json.dump(index, open(folder + "/model.index.json", "w"))
 from torch import _weights_only_unpickler as w
-print(json.dumps({"sd": {key: value.double().flatten().tolist() for key, value in sd.items()}, "allowed": sorted(w._get_allowed_globals().keys())}))
+print(json.dumps({"sd": {key: value.double().flatten().tolist() for key, value in sd.items()}, "allowed": sorted(w._get_allowed_globals().keys()), "scripted": scripted, "version": torch.__version__}))
 `;
 
-test("a whole module, TorchScript, the format before 1.6 and a sharded checkpoint read as PyTorch's state_dict()", { skip }, async () => {
+test("a whole module, TorchScript, the format before 1.6 and a sharded checkpoint read as PyTorch's state_dict()", { skip }, async (t) => {
     const folder = mkdtempSync(join(tmpdir(), "gradweaver-pt-"));
     try {
         writeFileSync(join(folder, "modules.py"), MODULES);
         const run = spawnSync(PYTHON, [join(folder, "modules.py"), folder], { "encoding": "utf8", "timeout": 300000 });
         assert.equal(run.status, 0, run.stderr);
-        const { sd, allowed } = JSON.parse(run.stdout);
+        const { sd, allowed, scripted, version } = JSON.parse(run.stdout);
         assert.deepEqual(allowed.filter((name) => !ALLOWED.has(name)), [], "the installed PyTorch allows no global the copy lacks");
         const file = (name) => new Uint8Array(readFileSync(join(folder, name)));
         // TorchScript keeps which buffers persist in its code, which is never read: its tensor
         // attributes all come, the non-persistent buffer `cache` too.
-        const cases = [["whole.pt", {}, ["__main__.Net"], []], ["scripted.pt", {}, ["__torch__.Net"], ["cache"]], ["legacy.pt", {}, [], []], ["model.index.json", { "files": async (name) => file(name) }, [], []]];
+        const cases = [["whole.pt", {}, ["__main__.Net"], []], ["scripted.pt", {}, ["__torch__.Net"], ["cache"]], ["legacy.pt", {}, [], []], ["model.index.json", { "files": async (name) => file(name) }, [], []]]
+            .filter(([name]) => scripted || name !== "scripted.pt");
+        if (!scripted) {
+            // TorchScript's files stay read from archives made here (tests/unit/model/torch-modules.test.js).
+            t.diagnostic(`PyTorch ${version} writes no TorchScript (2.16 removed it): scripted.pt left out`);
+        }
         for (const [name, options, skipped, extra] of cases) {
             const read = await gw.data.readTensors(file(name), options);
             assert.deepEqual(Object.keys(read.tensors).sort(), [...Object.keys(sd), ...extra].sort(), name);

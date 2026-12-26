@@ -158,8 +158,9 @@ jobs:
             # Mesa's software Vulkan driver (lavapipe): the adapter of WebGPU in Node and the device of the
             # "vulkan" backend on these runners without a GPU (Firefox's WebGPU and Deno's may find it
             # too). spirv-tools has spirv-val, which checks the SPIR-V of the "vulkan" backend's compiler
-            # in the unit tests (tests/unit/backends/spirv-val.js).
-            - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers spirv-tools
+            # in the unit tests (tests/unit/backends/spirv-val.js); vulkan-tools has vulkaninfo, for the
+            # report below.
+            - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers spirv-tools vulkan-tools
             # The other runtimes: the "vulkan" category's runs in them, and the platform example.
             - uses: denoland/setup-deno@v2
               with:
@@ -170,9 +171,18 @@ jobs:
             - if: matrix.python
               run: npm run dependency -- pytorch --cpu
             # What the runner has, as the tests will find it: each dependency with its version (the
-            # WebGPU adapter's name), and what each test category would skip, for the log. Only a
-            # report: GRADWEAVER_STRICT fails the tests for what is missing.
-            - run: npm run dependency -- --check
+            # WebGPU adapter's name), and what each test category would skip; spirv-val's version, and
+            # the Vulkan driver's with the float controls it has (whether it keeps subnormal numbers and
+            # -0, by width), which the "vulkan" backend's compiler asks for where they are. Posted as a
+            # notice, which the API gives without a login. Only a report: GRADWEAVER_STRICT fails the
+            # tests for what is missing.
+            - env:
+                  ANNOTATE_NOTICE: What the runner has
+              run: |
+                  npm run dependency -- --check
+                  spirv-val --version | head -n 1
+                  vulkaninfo --summary 2>/dev/null | grep -E "apiVersion|driverName|driverInfo|deviceName" || true
+                  vulkaninfo 2>/dev/null | grep -E "shader(DenormPreserve|DenormFlushToZero|SignedZeroInfNanPreserve)Float|denormBehaviorIndependence|vulkanMemoryModel" | sort -u || true
             - run: node tests/run.js ${{ matrix.tests }}
 
     # The examples that are meant to run, against the bundles. Left out: image/mnist, image/cifar10,

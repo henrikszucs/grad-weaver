@@ -199,7 +199,7 @@ export const COVERS = [
     { "prefix": "docs/", "run": [], "note": "documents" },
     { "prefix": "examples/nlp/gpt2/", "run": ["reference/gpt2.test.js"], "note": "and run it: node examples/nlp/gpt2/main.mjs" },
     { "prefix": "examples/", "run": [], "note": "examples: CI runs those that train in seconds" },
-    { "prefix": "datasets/", "run": ["datasets", "unit/tools/dataset-readers.test.js"] },
+    { "prefix": "datasets/", "run": ["datasets", "unit/tools/dataset-readers.test.js", "unit/tools/dataset-downloads.test.js"] },
     { "prefix": "dist/", "run": ["package", "website", "browser"] },
     { "prefix": "package.json", "run": ["unit", "package"] },
     { "prefix": "eslint.config.mjs", "run": [], "note": "npm run lint" },

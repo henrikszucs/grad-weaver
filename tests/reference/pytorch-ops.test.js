@@ -4,11 +4,13 @@
 // (PyTorch's CPU adds in the order of the indices, as ours does), float32's within float32's
 // rounding, which ours does once; argSort and sort as torch.argsort and torch.sort with
 // stable=True, argTopK as argsort's first k, and topK as torch.topk's values, bit for bit, with
-// ties, NaN, infinities and -0 beside +0; indexMax as index_reduce_ with "amax" into the dtype's
-// smallest, on such values too, bit for bit but its zeros (of -0 and +0 PyTorch's CPU keeps the
-// first, ours +0); einsum as torch.einsum on the equations that the ONNX import reads and more ("...",
-// none of "->", one operand), int32's bit for bit, the floats' within their rounding (PyTorch sums in
-// an order of its own, float32's in float32). One Python run computes every case. PyTorch is
+// ties, NaN, infinities and -0 beside +0, but its zeros (where a -0 and a +0 tie, torch.topk promises
+// neither: the PyTorch of CI's runners gave +0 where ours, and 2.14's here, give the first);
+// indexMax as index_reduce_ with "amax" into the dtype's smallest, on such values too, bit for bit
+// but its zeros (of -0 and +0 PyTorch's CPU keeps the first, ours +0); einsum as torch.einsum on
+// the equations that the ONNX import reads and more ("...", none of "->", one operand), int32's bit
+// for bit, the floats' within their rounding (PyTorch sums in an order of its own, float32's in
+// float32). One Python run computes every case. PyTorch is
 // optional: where no Python has torch the test is skipped (under GRADWEAVER_STRICT it fails:
 // strict.js).
 
@@ -182,6 +184,9 @@ const EINSUMS = ["float32", "float64", "int32"].flatMap((dtype) => [
 let computed = null;
 const inPyTorchOnce = () => (computed ??= inPyTorch([...CASES, ...SORTS, ...MAXIMA, ...EINSUMS]));
 
+// -0 and +0 as one value, where PyTorch's choice of the two is not ours (the comment at the top).
+const zeros = (values) => values.map((value) => (value === 0 ? 0 : value));
+
 test("takeAlong and addAlong agree with torch.gather and scatter_add_, along every axis, in float32, float64 and int32", { "skip": problem ?? false }, async () => {
     const results = inPyTorchOnce();
     for (const [index, item] of CASES.entries()) {
@@ -199,14 +204,13 @@ test("argSort, sort, argTopK and topK agree with torch.argsort and torch.sort (s
     const results = inPyTorchOnce().slice(CASES.length);
     for (const [index, item] of SORTS.entries()) {
         const how = item.k === undefined ? (item.descending ? "descending" : "ascending") : `k ${item.k}, ${item.largest ? "largest" : "smallest"}`;
-        assertSameValues(await ours(item), results[index], `${item.op} along axis ${item.axis} of ${item.shape.join("x")} in ${item.dtype}, ${how}`);
+        const same = item.op === "topK" ? zeros : (values) => values;
+        assertSameValues(same(await ours(item)), same(results[index]), `${item.op} along axis ${item.axis} of ${item.shape.join("x")} in ${item.dtype}, ${how}`);
     }
 });
 
 test("indexMax agrees with index_reduce_ (\"amax\", include_self=False) into the dtype's smallest, along every axis", { "skip": problem ?? false }, async () => {
     const results = inPyTorchOnce().slice(CASES.length + SORTS.length);
-    // -0 and +0 are one value here: PyTorch's CPU keeps the first of the two, ours +0.
-    const zeros = (values) => values.map((value) => (value === 0 ? 0 : value));
     for (const [index, item] of MAXIMA.entries()) {
         assertSameValues(zeros(await ours(item)), zeros(results[index]), `indexMax along axis ${item.axis} in ${item.dtype}`);
     }
