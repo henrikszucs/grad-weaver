@@ -278,7 +278,9 @@ src/
                            tasks.js (nextTask(): yielding to the event loop without a timer's delay)
         remote/            index.js (the "remote" backend: a device that stands for another instance's
                            resource), channel.js (Channel), create-channel.js (createChannel), messages.js
-                           (the wire format), connection.js (the handshake, requests and their answers)
+                           (the wire format), parts.js (a message in parts, for a transport that limits
+                           its size), connection.js (the handshake, requests and their answers), link.js
+                           (the link's bandwidth and latency, from the times the answers carry)
     model/                 index.js (create, load), model.js (Model), fit.js (fit()'s epochs), monitor.js
                            (early stopping, reduceOnPlateau), queue.js (the order of calls), runner.js (passes, counters), steps.js (starting a step or a
                            prediction), sharing.js (how the resources share the work), replicas.js (making a model's

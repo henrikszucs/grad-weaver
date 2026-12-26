@@ -6,7 +6,9 @@
 // a transfer look longer than it was, so the latency is the shortest of the last small requests,
 // and the bandwidth the median of the last large ones. The first request, the handshake, can
 // also have waited for the other instance to start, which it cannot tell: the connection pings
-// after it, and now and then (connection.js), so that small requests keep coming.
+// after it, and now and then (connection.js), so that small requests keep coming. A large request
+// back sooner than a round trip of the latency shows the latency too long (pings that a busy
+// thread held, or a link that became faster), and the connection pings again.
 
 // Requests of fewer bytes (both ways) tell the latency; of more, the bandwidth.
 const SMALL = 16 * 1024;
@@ -24,22 +26,27 @@ export class LinkEstimate {
         return this.#small.length === 0 ? Infinity : Math.min(...this.#small);
     }
 
-    /** A request of `bytes` both ways whose transfer took `seconds`. */
+    /**
+     * A request of `bytes` both ways whose transfer took `seconds`. True where it shows the latency
+     * too long, so that a small request may measure it again.
+     */
     observe(bytes, seconds) {
         if (!Number.isFinite(seconds) || seconds < 0) {
-            return;
+            return false;
         }
         if (bytes <= SMALL) {
             this.#small.push(seconds / 2);
             this.#small.splice(0, this.#small.length - SMALL_KEPT);
         } else if (bytes >= LARGE && this.#latency < Infinity) {
-            // Faster than no time at all is not measured: such a request says little.
+            // Faster than no time at all gives no bandwidth: the latency is too long.
             const sending = seconds - 2 * this.#latency;
-            if (sending > 0) {
-                this.#rates.push(bytes / sending);
-                this.#rates.splice(0, this.#rates.length - KEPT);
+            if (sending <= 0) {
+                return true;
             }
+            this.#rates.push(bytes / sending);
+            this.#rates.splice(0, this.#rates.length - KEPT);
         }
+        return false;
     }
 
     /** { bytesPerSecond, latency } (latency one way, in seconds), or null before both are known. */

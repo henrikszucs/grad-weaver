@@ -41,6 +41,8 @@ export class Connection {
     #link = new LinkEstimate();
     // Requests made so far, for the pings among them (see ping()).
     #requests = 0;
+    // Pings without their answer yet.
+    #pings = 0;
     #next = 0;
     // Why the connection cannot be used any more, once it cannot: a string.
     #ended = null;
@@ -123,7 +125,10 @@ export class Connection {
 
     // A small request that the other instance answers at once: a latency for the link (link.js).
     #ping() {
-        this.request({ "type": "ping" }).then(({ tensors }) => tensors.forEach((tensor) => tensor.dispose()), () => {});
+        this.#pings++;
+        this.request({ "type": "ping" }).then(({ tensors }) => tensors.forEach((tensor) => tensor.dispose()), () => {}).finally(() => {
+            this.#pings--;
+        });
     }
 
     // Sends a message that needs no answer (as request()).
@@ -194,7 +199,11 @@ export class Connection {
         this.#pending.delete(header.re);
         const there = [header.waited, header.seconds];
         if (pending.left !== null && there.every((seconds) => Number.isFinite(seconds) && seconds >= 0)) {
-            this.#link.observe(pending.bytes + size, (arrived - pending.left) / 1000 - there[0] - there[1]);
+            const doubtful = this.#link.observe(pending.bytes + size, (arrived - pending.left) / 1000 - there[0] - there[1]);
+            // A latency that this answer shows too long is measured again, by one ping at a time.
+            if (doubtful && this.#pings === 0) {
+                this.#ping();
+            }
         }
         if (failure) {
             tensors.forEach((tensor) => tensor.dispose());
