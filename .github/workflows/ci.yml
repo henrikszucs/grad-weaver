@@ -1,10 +1,11 @@
 name: CI
 
-# Started by hand: the Actions tab's "Run workflow" (or `gh workflow run ci.yml --ref main`), or a push
-# to the branch ci (`git push origin main:ci`), which needs neither the GitHub CLI nor a token. Not on
-# every push to main or on pull requests: run it where a change needs it, before a release, say. The
-# repository is public, so GitHub's runners cost nothing; while it was private they were paid for, and
-# the account's spending limit stopped its runs from 2026-12-08 on.
+# Started by hand: the Actions tab's "Run workflow" (or `gh workflow run ci.yml --ref dev`), or a push
+# to the branch ci (`git push origin dev:ci`), which needs neither the GitHub CLI nor a token. Not on
+# every push to dev or main or on pull requests: run it where a change needs it, before dev is merged
+# into main (AGENTS.md, "Branches") or a release, say. The repository is public, so GitHub's runners
+# cost nothing; while it was private they were paid for, and the account's spending limit stopped its
+# runs from 2026-12-08 on.
 on:
     workflow_dispatch:
     push:
