@@ -138,7 +138,8 @@ const PAGES = {
     },
     "webgpu": {
         "name": "the WebGPU cases in a browser",
-        "describe": (outcome) => `adapter: ${outcome.adapter || "unknown"}; float16 stored in 16 bits: ${outcome.f16}`
+        "describe": (outcome) => `adapter: ${outcome.adapter || "unknown"}; float16 stored in 16 bits: ${outcome.f16}`,
+        "minutes": 60
     },
     "webgl": {
         "name": "the WebGL cases in a browser, on \"webgl2\" and \"webgl\"",

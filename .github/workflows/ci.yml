@@ -38,8 +38,8 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 30
         steps:
-            - uses: actions/checkout@v4
-            - uses: actions/setup-node@v4
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
               with:
                   node-version: 24
             # package-lock.json is not committed, so "npm ci" cannot be used.
@@ -82,7 +82,7 @@ jobs:
                     - name: gpu on wasm
                       tests: gpu --wasm --test-timeout=1800000
                       minutes: 180
-                    # The browser category in three parts. The runner has no GPU: Chromium's software GPU
+                    # The browser category in four parts. The runner has no GPU: Chromium's software GPU
                     # (SwiftShader) runs the WebGPU cases there; Firefox and WebKit run the CPU pages and
                     # the WebGL cases, drawn in software too.
                     - name: browser, the conformance sweeps
@@ -93,8 +93,14 @@ jobs:
                       tests: browser/browser-engines.test.js --test-timeout=1800000
                       browsers: true
                       minutes: 300
+                    # The WebGPU cases on SwiftShader take 7 minutes on 20 cores, and more than 15 on the
+                    # runner's 4 beside the other pages: a job of their own.
+                    - name: browser, the WebGPU cases
+                      tests: browser/browser-webgpu.test.js --test-timeout=3600000
+                      browsers: true
+                      minutes: 300
                     - name: browser, the other pages
-                      tests: browser/browser.test.js browser/browser-webgl.test.js browser/browser-webgpu.test.js browser/browser-website.test.js browser/browser-website-tools.test.js --test-timeout=1800000
+                      tests: browser/browser.test.js browser/browser-webgl.test.js browser/browser-website.test.js browser/browser-website-tools.test.js --test-timeout=1800000
                       browsers: true
                       minutes: 300
                     # Exported models run in PyTorch. TensorFlow is left out (only the speed comparison
@@ -143,14 +149,14 @@ jobs:
                       node: 26
                       minutes: 180
         steps:
-            - uses: actions/checkout@v4
-            - uses: actions/setup-node@v4
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
               with:
                   node-version: ${{ matrix.node || 24 }}
             # The datasets that npm run dependency downloads into datasets/downloads/ (about 370 MB, see
             # datasets/README.md), kept between runs. The key changes with datasets/sources.mjs.
             - if: matrix.datasets
-              uses: actions/cache@v4
+              uses: actions/cache@v6
               with:
                   path: datasets/downloads
                   key: datasets-${{ hashFiles('datasets/sources.mjs') }}
@@ -211,8 +217,8 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 60
         steps:
-            - uses: actions/checkout@v4
-            - uses: actions/setup-node@v4
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
               with:
                   node-version: 24
             - run: npm install
