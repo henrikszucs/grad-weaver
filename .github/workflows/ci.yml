@@ -1,88 +1,203 @@
 name: CI
 
-# Started by hand only (the Actions tab's "Run workflow", or `gh workflow run ci.yml --ref main`), not on
-# every push or pull request: run it where a change needs it, before a release, say.
+# Started by hand: the Actions tab's "Run workflow" (or `gh workflow run ci.yml --ref main`), or a push
+# to the branch ci (`git push origin main:ci`), which needs neither the GitHub CLI nor a token. Not on
+# every push to main or on pull requests: run it where a change needs it, before a release, say. The
+# repository is public, so GitHub's runners cost nothing; while it was private they were paid for, and
+# the account's spending limit stopped its runs from 2026-12-08 on.
 on:
     workflow_dispatch:
+    push:
+        branches: [ci]
+
+permissions:
+    contents: read
+
+# A newer run of the same branch stops the one still running.
+concurrency:
+    group: ci-${{ github.ref }}
+    cancel-in-progress: true
+
+env:
+    # Strict tests (tests/helpers/strict.js): what skips itself on a developer's machine for a missing
+    # browser, WebGPU on SwiftShader, WebGL, built dist/, PyTorch or a Vulkan device fails here, where
+    # each job installs what its tests need. What these runners lack still skips: a GPU, and the
+    # datasets marked onRequest in datasets/sources.mjs (the zoo's published weights among them).
+    GRADWEAVER_STRICT: "1"
+
+defaults:
+    run:
+        # Each run step as GitHub's bash runs it, but where one fails, what failed is posted as an error
+        # annotation too (.github/scripts/annotate.sh): the run's page lists it, and GitHub's API gives
+        # annotations to anyone, where a job's log needs a login.
+        shell: bash .github/scripts/annotate.sh {0}
 
 jobs:
-    check:
+    checks:
+        name: lint, declarations, features, dist/
         runs-on: ubuntu-latest
-        # A test that hangs (a worker kept alive, say) fails the run instead of using the default 6 hours.
-        # The WebGPU cases in Node run on a software Vulkan driver, in both test runs.
-        timeout-minutes: 90
-        env:
-            # Strict tests (tests/helpers/strict.js): what skips itself on a developer's machine for a missing
-            # browser, WebGPU on SwiftShader, WebGL, built dist/ or PyTorch fails here, where all of
-            # them are installed below. What this runner lacks too still skips: a GPU.
-            GRADWEAVER_STRICT: "1"
+        timeout-minutes: 30
         steps:
             - uses: actions/checkout@v4
             - uses: actions/setup-node@v4
               with:
                   node-version: 24
-            # The datasets that npm run dependency downloads into datasets/downloads/ (about
-            # 370 MB, see datasets/README.md), kept between runs. The key changes with
-            # datasets/sources.mjs.
-            - uses: actions/cache@v4
+            # package-lock.json is not committed, so "npm ci" cannot be used.
+            - run: npm install
+            - run: npm run lint
+            # The declarations are the spec of the public API; they must at least be valid.
+            - run: npx -p typescript tsc --noEmit src/index.d.ts
+            # The tables of docs/architecture/backend-features.md, which the registries generate.
+            - run: npm run features -- --check
+            # dist/ is committed, and must be what the sources build to: the build is the same on every
+            # platform (src/build/ reads the sources with LF line ends), so any difference, in a bundle,
+            # a map or the built website (dist/website/), fails the run. So must the website's copy of
+            # the ES module (docs/website/lib/), which the build writes too. Without a lockfile a newer
+            # Rollup or UglifyJS can change the output too: then rebuild with it and commit both.
+            - run: npm run build
+            - run: git diff --stat --exit-code -- dist/ docs/website/lib/ || { echo "::error::dist/ or docs/website/lib/ differs from a fresh build of the sources. Run npm run build and commit both."; exit 1; }
+
+    # The categories of tests/ (tests/categories.js), a job each or a part of one, side by side; those
+    # whose results the CPU backend changes again with "wasm" as it (--wasm, tests/helpers/on-wasm.js),
+    # which must give the "js" results bit for bit. Where the runner draws in software (gpu, browser,
+    # zoo, vulkan), a test may take 30 minutes; elsewhere the runner's 10.
+    tests:
+        name: ${{ matrix.name }}
+        runs-on: ubuntu-latest
+        timeout-minutes: ${{ matrix.minutes }}
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - name: unit, conformance
+                      tests: unit conformance
+                      minutes: 60
+                    - name: unit, conformance on wasm
+                      tests: unit conformance --wasm
+                      minutes: 60
+                    # The WebGPU cases in Node (the webgpu package, Dawn), on lavapipe.
+                    - name: gpu
+                      tests: gpu --test-timeout=1800000
+                      minutes: 180
+                    - name: gpu on wasm
+                      tests: gpu --wasm --test-timeout=1800000
+                      minutes: 180
+                    # The browser category in three parts. The runner has no GPU: Chromium's software GPU
+                    # (SwiftShader) runs the WebGPU cases there; Firefox and WebKit run the CPU pages and
+                    # the WebGL cases, drawn in software too.
+                    - name: browser, the conformance sweeps
+                      tests: browser/browser-conformance.test.js browser/browser-engines-conformance.test.js --test-timeout=1800000
+                      browsers: true
+                      minutes: 300
+                    - name: browser, every page in each engine
+                      tests: browser/browser-engines.test.js --test-timeout=1800000
+                      browsers: true
+                      minutes: 300
+                    - name: browser, the other pages
+                      tests: browser/browser.test.js browser/browser-webgl.test.js browser/browser-webgpu.test.js browser/browser-website.test.js browser/browser-website-tools.test.js --test-timeout=1800000
+                      browsers: true
+                      minutes: 300
+                    # Exported models run in PyTorch. TensorFlow is left out (only the speed comparison
+                    # needs it), so the comparisons with Keras skip.
+                    - name: reference
+                      tests: reference
+                      python: true
+                      minutes: 90
+                    - name: reference on wasm
+                      tests: reference --wasm
+                      python: true
+                      minutes: 90
+                    # The zoo's networks whose data is among the usual datasets; those of published
+                    # weights skip (onRequest).
+                    - name: zoo
+                      tests: zoo --test-timeout=1800000
+                      python: true
+                      datasets: true
+                      minutes: 240
+                    - name: datasets
+                      tests: datasets
+                      python: true
+                      datasets: true
+                      minutes: 90
+                    - name: datasets on wasm
+                      tests: datasets --wasm
+                      python: true
+                      datasets: true
+                      minutes: 90
+                    - name: package, website
+                      tests: package website
+                      minutes: 60
+                    - name: website on wasm
+                      tests: website --wasm
+                      minutes: 60
+                    # The "vulkan" backend needs node:ffi, from Node 26.9 on: its category on lavapipe,
+                    # its groups in Deno and Bun too; it fails without a Vulkan device.
+                    - name: vulkan
+                      tests: vulkan --test-timeout=1800000
+                      node: 26
+                      minutes: 180
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: ${{ matrix.node || 24 }}
+            # The datasets that npm run dependency downloads into datasets/downloads/ (about 370 MB, see
+            # datasets/README.md), kept between runs. The key changes with datasets/sources.mjs.
+            - if: matrix.datasets
+              uses: actions/cache@v4
               with:
                   path: datasets/downloads
                   key: datasets-${{ hashFiles('datasets/sources.mjs') }}
-            # package-lock.json is not committed, so "npm ci" cannot be used.
             - run: npm install
-            # Downloads the datasets that the cache did not have, and fails if one cannot be
-            # downloaded, rather than letting its tests be skipped.
-            - run: npm run dependency -- --datasets
-            # The browsers of tests/browser/. The runner has no GPU, but Chromium's software
-            # GPU (SwiftShader) runs the WebGPU cases there; Firefox and WebKit run the CPU pages
-            # and the WebGL cases, drawn in software too.
-            - run: npx playwright install --with-deps chromium firefox webkit
-            # Mesa's software Vulkan driver (lavapipe), the adapter of WebGPU in Node (the "webgpu"
-            # package, Dawn) on this runner without a GPU: the WebGPU cases in Node
-            # (tests/gpu/) run on it, and fail without it (GRADWEAVER_STRICT). Firefox's
-            # WebGPU and Deno's may find it too, and the "vulkan" backend's cases run on it
-            # (last). spirv-tools has spirv-val, which checks the SPIR-V of the "vulkan"
-            # backend's compiler in the unit tests (tests/unit/backends/spirv-val.js).
+            # Downloads the datasets that the cache did not have, and fails if one cannot be downloaded,
+            # rather than letting its tests be skipped.
+            - if: matrix.datasets
+              run: npm run dependency -- --datasets
+            - if: matrix.browsers
+              run: npx playwright install --with-deps chromium firefox webkit
+            # Mesa's software Vulkan driver (lavapipe): the adapter of WebGPU in Node and the device of the
+            # "vulkan" backend on these runners without a GPU (Firefox's WebGPU and Deno's may find it
+            # too). spirv-tools has spirv-val, which checks the SPIR-V of the "vulkan" backend's compiler
+            # in the unit tests (tests/unit/backends/spirv-val.js).
             - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers spirv-tools
-            # The other runtimes of the platform examples (examples/getting-started/06-platforms/).
+            # The other runtimes: the "vulkan" category's runs in them, and the platform example.
             - uses: denoland/setup-deno@v2
               with:
                   deno-version: v2.x
             - uses: oven-sh/setup-bun@v2
-            - run: npm run lint
-            # PyTorch (CPU; the runner has no GPU) and safetensors for tests/reference/pytorch.test.js, which
-            # runs exported models in PyTorch: npm run dependency installs them into .venvs/pytorch/,
-            # where the tests find them. TensorFlow is left out: only the speed comparison needs
-            # it. It fails the run where they could not be installed, as their tests would (GRADWEAVER_STRICT).
-            - run: npm run dependency -- pytorch --cpu
-            # What the runner has after the steps above, as the tests will find it: each dependency
-            # with its version (the WebGPU adapter's name), and what each test category would skip,
-            # for the log. Only a report: GRADWEAVER_STRICT fails the tests for what is missing.
+            # PyTorch (CPU), torchvision, transformers and safetensors, in .venvs/pytorch/, where the
+            # tests find them. It fails the job where they could not be installed, as their tests would.
+            - if: matrix.python
+              run: npm run dependency -- pytorch --cpu
+            # What the runner has, as the tests will find it: each dependency with its version (the
+            # WebGPU adapter's name), and what each test category would skip, for the log. Only a
+            # report: GRADWEAVER_STRICT fails the tests for what is missing.
             - run: npm run dependency -- --check
-            # Every category of tests/ (tests/categories.js), after a build, since tests/package/,
-            # tests/website/ and tests/browser/ test the bundles and the built website.
-            - run: npm run test:all
-            # Every category again with "wasm" as the CPU backend (tests/helpers/on-wasm.js), which must
-            # give the "js" results bit for bit; but those where the CPU backend changes nothing
-            # (tests/browser/, tests/package/, most of tests/website/), which the runner leaves out.
-            - run: npm run test:wasm
-            # dist/ is committed, and must be what the sources build to: "npm run test:all" has just rebuilt
-            # it, and the build is the same on every platform (src/build/ reads the sources with
-            # LF line ends), so any difference, in a bundle, a map or the built website
-            # (dist/website/), fails the run. So must the website's copy of the ES module
-            # (docs/website/lib/), which the build writes too.
-            # Without a lockfile a newer Rollup or UglifyJS can change the output too: then
-            # rebuild with it and commit both.
-            - run: git diff --stat --exit-code -- dist/ docs/website/lib/ || { echo "::error::dist/ or docs/website/lib/ differs from a fresh build of the sources. Run npm run build and commit both."; exit 1; }
-            # The declarations are the spec of the public API; they must at least be valid.
-            - run: npx -p typescript tsc --noEmit src/index.d.ts
-            # The examples that are meant to run, against the bundles. Left out: image/mnist,
-            # image/cifar10, image/vae, image/diffusion, image/gan, image/super-resolution and nlp/shakespeare, which download a dataset or take minutes on a CPU (the dataset tests train
-            # on MNIST and Tiny Shakespeare, briefly), and nlp/gpt2, which downloads 548 MB of weights
-            # (not among the datasets fetched above: datasets/sources.mjs marks them onRequest), and
-            # image/stable-diffusion, which needs the model's files (4.2 GB, not fetched) and a GPU.
-            # The benchmark (npm run bench) does not run here: the runner has no GPU, and shared
-            # machines time unevenly.
+            - run: node tests/run.js ${{ matrix.tests }}
+
+    # The examples that are meant to run, against the bundles. Left out: image/mnist, image/cifar10,
+    # image/vae, image/diffusion, image/gan, image/super-resolution and nlp/shakespeare, which download
+    # a dataset or take minutes on a CPU (the dataset tests train on MNIST and Tiny Shakespeare,
+    # briefly), and nlp/gpt2, which downloads 548 MB of weights (datasets/sources.mjs marks them
+    # onRequest), and image/stable-diffusion, which needs the model's files (4.2 GB, not fetched) and a
+    # GPU. The benchmark (npm run bench) does not run here: the runner has no GPU, and shared machines
+    # time unevenly.
+    examples:
+        name: examples
+        runs-on: ubuntu-latest
+        timeout-minutes: 60
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24
+            - run: npm install
+            # The two datasets of these examples (classification/iris and classification/penguins).
+            - run: npm run dependency -- iris penguins
+            - uses: denoland/setup-deno@v2
+              with:
+                  deno-version: v2.x
+            - uses: oven-sh/setup-bun@v2
             - run: node examples/getting-started/01-first-model.mjs
             - run: node examples/getting-started/02-custom-layers.mjs
             - run: node examples/getting-started/03-save-load-finetune.mjs
@@ -97,8 +212,9 @@ jobs:
             - run: node examples/getting-started/06-platforms/node/main.mjs
             - run: node examples/getting-started/06-platforms/node/main.cjs
             - run: bun examples/getting-started/06-platforms/node/main.mjs
-            - run: deno run main.mjs
-              working-directory: examples/getting-started/06-platforms/deno
+            # In its folder, for its deno.json (a working-directory would leave the shell's script,
+            # .github/scripts/annotate.sh, out of reach).
+            - run: cd examples/getting-started/06-platforms/deno && deno run main.mjs
             - run: node examples/classification/iris/main.mjs
             - run: node examples/classification/penguins/main.mjs
             - run: node examples/classification/rare-faults/main.mjs
@@ -111,12 +227,3 @@ jobs:
             - run: node examples/video/live-filter/main.mjs
             - run: node examples/nlp/sentiment/main.mjs
             - run: node examples/nlp/text-generation/main.mjs
-            # The "vulkan" backend (docs/plans/2026-12-15-linux-native-backends.md, part A) needs
-            # node:ffi, from Node 26.9 on, so its category skipped in the runs above. Here, on the
-            # lavapipe installed above, it runs whole, its groups in Deno and Bun too (installed
-            # above), and fails without a Vulkan device (GRADWEAVER_STRICT). Last, so that
-            # everything above stays on Node 24.
-            - uses: actions/setup-node@v4
-              with:
-                  node-version: 26
-            - run: node tests/run.js vulkan
