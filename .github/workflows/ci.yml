@@ -82,11 +82,17 @@ jobs:
                     - name: gpu on wasm
                       tests: gpu --wasm --test-timeout=1800000
                       minutes: 180
-                    # The browser category in four parts. The runner has no GPU: Chromium's software GPU
+                    # The browser category in five parts. The runner has no GPU: Chromium's software GPU
                     # (SwiftShader) runs the WebGPU cases there; Firefox and WebKit run the CPU pages and
-                    # the WebGL cases, drawn in software too.
-                    - name: browser, the conformance sweeps
-                      tests: browser/browser-conformance.test.js browser/browser-engines-conformance.test.js --test-timeout=1800000
+                    # the WebGL cases, drawn in software too. The conformance sweeps, Chromium's and those
+                    # of Firefox and WebKit, took 33 minutes side by side on the runner's 4 cores: a job
+                    # each.
+                    - name: browser, the conformance sweeps in Chromium
+                      tests: browser/browser-conformance.test.js --test-timeout=3600000
+                      browsers: true
+                      minutes: 300
+                    - name: browser, the conformance sweeps in Firefox and WebKit
+                      tests: browser/browser-engines-conformance.test.js --test-timeout=3600000
                       browsers: true
                       minutes: 300
                     - name: browser, every page in each engine

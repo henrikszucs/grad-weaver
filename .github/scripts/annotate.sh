@@ -5,7 +5,9 @@
 # to anyone, where a job's log needs a login. What it posts: the failures node --test lists at the
 # end of a run ("✖ failing tests:"), their stack frames left out, or else the output's last lines.
 # A step with ANNOTATE_NOTICE in its environment posts its output's last lines where it succeeds
-# too, as a notice titled with that variable's value: a report, such as what the runner has.
+# too, as a notice titled with that variable's value: a report, such as what the runner has. And
+# the tests that passed after 5 minutes or more are posted with their times, as a notice: how near
+# each came to its limit.
 
 log="$(mktemp)"
 bash --noprofile --norc -eo pipefail "$1" 2>&1 | tee "$log"
@@ -27,5 +29,14 @@ if [ "$status" -ne 0 ]; then
     post error "Failed with exit code ${status}" "$lines"
 elif [ -n "${ANNOTATE_NOTICE:-}" ]; then
     post notice "$ANNOTATE_NOTICE" "$(tail -n 100 "$log")"
+fi
+
+# node --test's lines of the tests that passed ("✔ name (1234.5ms)"), those of 5 minutes or more.
+slow="$(awk 'match($0, /\(([0-9.]+)ms\)$/) && $0 ~ /^[[:space:]]*✔ / {
+    ms = substr($0, RSTART + 1, RLENGTH - 4) + 0
+    if (ms >= 300000) { sub(/^[[:space:]]+/, ""); printf "%.1f min  %s\n", ms / 60000, $0 }
+}' "$log")"
+if [ -n "$slow" ]; then
+    post notice "Tests of 5 minutes or more" "$slow"
 fi
 exit "$status"

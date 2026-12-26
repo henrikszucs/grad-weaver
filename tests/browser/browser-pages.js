@@ -149,13 +149,13 @@ const PAGES = {
         "name": "the conformance sweep on \"webgpu\" in a browser",
         "file": "conformance.html?on=webgpu",
         "describe": ranOn,
-        "minutes": 30
+        "minutes": 60
     },
     "conformance-webgl": {
         "name": "the conformance sweep on \"webgl2\" and \"webgl\" in a browser",
         "file": "conformance.html?on=webgl2,webgl,webgl%20bytes",
         "describe": ranOn,
-        "minutes": 30
+        "minutes": 60
     }
 };
 
