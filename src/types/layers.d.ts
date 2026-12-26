@@ -69,17 +69,18 @@ export namespace layers {
          */
         randomNormal(shape: ops.Dimension[], options?: { seed?: number }): ops.SymbolicTensor;
         /**
-         * In the inference pass of a model created with `generation: true`: says that the
-         * layer's decoding state `name` starts from `value` after this pass, [batch, steps, ...]
-         * as `DecodeContext.state` declares it, so that a prompt runs as one pass (attention's
-         * keys and values). Absent in the other passes.
+         * In the inference pass of a model created with `generation`: says that the layer's
+         * decoding state `name` starts from `value` after this pass, [batch, steps, ...] as
+         * `DecodeContext.state` declares it, so that a prompt runs as one pass (attention's keys
+         * and values); or gives the value that `DecodeContext.held` holds as `name`. Absent in
+         * the other passes.
          */
         readonly prefill?: (name: string, value: ops.SymbolicTensor) => void;
     }
 
     /**
      * What a layer's `decode` receives: one step of a sequence, at `position`, in a model
-     * created with `generation: true`.
+     * created with `generation`.
      */
     export interface DecodeContext extends CallContext {
         /** The step's position in the sequence, from 0: an int32 scalar. Reading it gives the model a context of `length` steps. */
@@ -93,6 +94,19 @@ export namespace layers {
         state(name: string, shape: ops.Dimension[], dtype: DTypeLike): ops.SymbolicTensor;
         /** What the state `name` is after this step, of its shape and dtype. */
         setState(name: string, value: ops.SymbolicTensor): void;
+        /**
+         * True for an input of `decode` that does not depend on the input written, in a model
+         * created with `generation: { input }`: what a layer that runs once per sequence gave
+         * (an encoder's output, a source's padding mask), whole, [batch, ...], as in `call`.
+         */
+        isHeld(value: ops.SymbolicTensor): boolean;
+        /**
+         * The value that the layer's `call` gave `CallContext.prefill` as `name` in the
+         * inference pass, held: made once per sequence, the same at every step (an attention's
+         * keys and values projected from a held sequence). It must not depend on the input
+         * written.
+         */
+        held(name: string): ops.SymbolicTensor;
     }
 
     export interface LayerVariableOptions extends ops.VariableOptions {

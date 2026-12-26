@@ -4,13 +4,15 @@
 // a layer with dropout attentionDropout (attention-dropout.js), which drops weights as the
 // Dropout layer does. Where the key and the value have fewer heads than the query
 // (GroupQueryAttention), each of theirs serves several query heads in a row, repeated before the
-// op. With `rotary`, the queries and keys are rotated by their positions first (rotary.js).
+// op. With `rotary`, the queries and keys are rotated by their positions first (rotary.js). One
+// step of a decoding pass is steps.js's.
 
 import { GlorotUniform, Zeros } from "../../initializers/index.js";
 import { Layer, RANDOM_STREAM, requireInitializer, requireRegularizer } from "../layer.js";
-import { notStepwise, requireBoolean } from "../options.js";
+import { requireBoolean } from "../options.js";
 import { attentionOptions, sequenceInputs, sequenceShapes } from "./inputs.js";
-import { rotated, rotatedAt, rotaryOption } from "./rotary.js";
+import { rotated, rotaryOption } from "./rotary.js";
+import { attentionStep } from "./steps.js";
 
 /**
  * [batch, steps, heads, valueDim]: attention of queries, keys and values [batch, length, heads,
@@ -87,9 +89,14 @@ export class AttentionHeads extends Layer {
         const keyHeads = repeated(keys);
         const values = perHead(project(value, projections.value), keyValueHeads, valueDim);
         const valueHeads = repeated(values);
-        // Of a causal self-attention, the keys and values are what its decoding starts from.
+        // Of a causal self-attention, the keys, the values and a mask per position are what its
+        // decoding starts from; of an attention to sequences given once per sequence, the keys
+        // and values are what its decoding holds (steps.js).
         context.prefill?.("key", keys);
         context.prefill?.("value", values);
+        if (mask?.shape.length === 2) {
+            context.prefill?.("mask", mask);
+        }
 
         // [batch, steps, heads, valueDim]: each step's mix of the values, weighed by how well its
         // query fits each position's key.
@@ -98,36 +105,11 @@ export class AttentionHeads extends Layer {
     }
 
     /**
-     * One step of a causal self-attention (see Layer.decode()): the step's key and value go into
-     * the caches, [batch, positions, keyValueHeads, size], at context.position, and its query
-     * attends to the positions up to it. With rotary positions, the step's query and key are
-     * rotated by that position: the cache holds keys rotated already, as call() prefills it.
+     * One step (see Layer.decode()) of a causal self-attention, or of an attention of the steps to
+     * sequences given once per sequence (an encoder's output): steps.js.
      */
     decode(inputs, ops, context) {
-        if (!this.causal || this.mask || inputs.some((input) => input !== inputs[0])) {
-            throw notStepwise(this, "is not a causal self-attention without a mask, the only kind that works one step at a time");
-        }
-        const { "query": x } = sequenceInputs(this, inputs, ops);
-        const { heads, keyValueHeads, keyDim, valueDim, projections } = this;
-        const { project, perHead, repeated } = helpersOf(this, ops);
-        const { position, length } = context;
-        // [1, positions, 1, 1]: each position's number, and the one of this step.
-        const numbers = ops.constant(Int32Array.from({ length }, (_, index) => index), [1, length, 1, 1], "int32");
-        const here = ops.equal(numbers, position);
-        const turn = (step) => (this.rotary ? rotatedAt(ops, step, position, length, this.rotary) : step);
-        const cached = (name, size, projection, placed = (step) => step) => {
-            const step = placed(perHead(project(x, projection), keyValueHeads, size));
-            const cache = ops.select(here, step, context.state(name, [length, keyValueHeads, size], step.dtype));
-            context.setState(name, cache);
-            return cache;
-        };
-        const queries = turn(perHead(ops.mul(project(x, projections.query), 1 / Math.sqrt(keyDim)), heads, keyDim));
-        const keys = cached("key", keyDim, projections.key, turn);
-        const values = cached("value", valueDim, projections.value);
-        // The positions up to this step's: [1, 1, 1, positions].
-        const allowed = ops.logicalNot(ops.greater(ops.reshape(numbers, [1, 1, 1, length]), position));
-        const mixed = ops.attention(queries, repeated(keys), repeated(values), allowed, false);
-        return project(ops.reshape(mixed, [mixed.shape[0], 1, heads * valueDim]), projections.output);
+        return attentionStep(this, inputs, ops, context, helpersOf(this, ops));
     }
 }
 

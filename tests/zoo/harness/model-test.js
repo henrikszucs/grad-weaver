@@ -21,9 +21,10 @@ import { runOn } from "./runs.js";
  * Defines the test `title` of a model: `needs`, the datasets and weights it reads (names of
  * datasets/sources.mjs); `spec`, the PyTorch side's (python/zoo.py); `data()`, the batches, {
  * predict: { x }, step: { x, y }, run: { x, y } } of { values, shape } (an async function: it reads
- * the datasets), and for a language model generate: { x }, a prompt [1, steps], whose tokens
- * written it compares (`spec.generate.length` of them); `make(options, { dtype })`, the port as a
- * model (runs.js), with `generation: true` for a language model; `loss()`, its loss;
+ * the datasets), and for a language model generate: { x }, a prompt [1, steps] (or a list of the
+ * model's inputs, the prompt at `spec.generate.input`, the others held), whose tokens written it
+ * compares (`spec.generate.length` of them); `make(options, { dtype })`, the port as a model
+ * (runs.js), with `generation` for a language model; `loss()`, its loss;
  * `onnx`, whether the model also comes in through PyTorch's ONNX export; `known`, the cases
  * recorded in the zoo's plan, [{ backend (all where not given), precision, what, factor, reason }]
  * (withKnown() of agreement.js), whose rows are reported each time; and `float64` false for a

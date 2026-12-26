@@ -300,7 +300,8 @@ console.log(logs.at(-1).metrics.train);              // [how often a real image 
     the sample's <code>weight</code>, and the objective's mean is the sum of those over the sum of
     the weights. With <code>generation: true</code> the model
     <a class="link" href="#/docs/generation">generates</a>: the decoding pass goes through the
-    layers its outputs depend on, which must read one input, and not through the objectives'
+    layers its outputs depend on, which must read one input (or several, of which
+    <code>generation: { input }</code> names the one written), and not through the objectives'
     layers. In <a class="link" href="#/docs/backends/sections">sections</a> the phases also train
     on the parts of a batch (<code>microbatches</code>).
 </p>

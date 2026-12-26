@@ -96,7 +96,7 @@ export async function resourcesOf(given, what) {
  * phases "train:0", "train:1", ..., one per phase), gradients
  * update and divisors (its split training step, on several resources), apply (with gradient
  * accumulation), evaluate, predict and metrics, with master weights evaluateMaster and
- * predictMaster, and with generation decode and prefill. `target` is where they run:
+ * predictMaster, and with generation decode, prefill and held. `target` is where they run:
  * { resource (its id), backend, device }. Returns step name -> Executable.
  */
 export function compileSteps(built, { resource, backend, device }, compile, names) {
@@ -152,6 +152,9 @@ export function stepsOf(built, names) {
     }
     if (built.prefill) {
         all.prefill = built.prefill;
+    }
+    if (built.held) {
+        all.held = built.held;
     }
     if (built.master) {
         // With master weights: the same evaluation and prediction with the masters themselves.

@@ -25,21 +25,24 @@ const model = await gw.model.create({
     "generation": true
 });</code></pre>
 <p>
-The model takes one input, sequences [batch, steps, ...]: its steps are the context. Every
-layer must work one step at a time:
+The model takes one input, sequences [batch, steps, ...]: its steps are the context. (A model
+of several inputs writes one of them, as a translator writes its target given its source: see
+Encoder–decoders below.) Every layer must work one step at a time:
 </p>
 <ul>
 <li>layers that treat each step on its own: Dense, Embedding, activations, Dropout and noise (which do nothing when predicting), Add and the other merging layers, LayerNormalization, RMSNormalization and the others over the features, TimeDistributed;</li>
-<li>PositionEmbedding, which adds the vector of the step's position;</li>
-<li>MultiHeadAttention and GroupQueryAttention with <code>causal: true</code>, of a sequence with itself and without a mask, with <code>rotary</code> positions or without;</li>
+<li>PositionEmbedding, which adds the vector of the step's position; PaddingMask;</li>
+<li>MultiHeadAttention and GroupQueryAttention with <code>causal: true</code>, of a sequence with itself, with <code>rotary</code> positions or without, with a mask of the sequence ([batch, steps], as PaddingMask makes) or without;</li>
+<li>in a model that writes one of several inputs, MultiHeadAttention and GroupQueryAttention of the steps to a held sequence (an encoder's output), not causal, with a mask of that sequence or without;</li>
 <li>SimpleRNN, LSTM and GRU with <code>returnSequences</code>, reading forwards, without a mask.</li>
 </ul>
 <p>
-Any other layer (Flatten, a convolution over the steps, attention that is not causal, a
-normalization over the steps) makes <code>model.create()</code> refuse the model and name the
+Any other layer (Flatten, a convolution over the steps, a self-attention that is not causal,
+a normalization over the steps) makes <code>model.create()</code> refuse the model and name the
 layer. A layer of your own works one step at a time with <code>decode()</code>
 (<a class="link" href="#/docs/custom/decoding">Layers that generate</a>). A model in sections
-(<code>distribution: "sections"</code>) does not generate.
+(<code>distribution: "sections"</code>) generates too, each section keeping the caches of its
+layers.
 </p>
 <h2 class="h6" id="generate">Writing</h2>
 <p>
@@ -63,6 +66,7 @@ first output gives the scores of the next token, [batch, steps, tokens].
 <tr><td><code>scores</code></td><td><code>"logits"</code> (the default), or <code>"probabilities"</code> for a model whose last layer is a softmax.</td></tr>
 <tr><td><code>onToken</code></td><td>Called with each token as it is written, and its index; awaited.</td></tr>
 <tr><td><code>weights</code></td><td><code>"average"</code> writes with the <a class="link" href="#/docs/models/averages">averaged weights</a> of a model whose optimizer keeps them (<code>ema</code>). Default: <code>"declared"</code>, the weights themselves.</td></tr>
+<tr><td><code>inputs</code></td><td>The held inputs of a model that writes one of several (Encoder–decoders, below): one entry per model input, <code>null</code> in the place of the one written.</td></tr>
 </tbody>
 </table>
 </div>
@@ -75,6 +79,43 @@ decoder turns each token into text as it is written.
 Several prompts of one length write side by side, in one batch: pass an array of them, and
 get one array of tokens per prompt (<code>onToken</code> then gets one token per prompt, null
 for those that have stopped). Generation runs on the model's primary resource.
+</p>
+<h2 class="h6" id="held">Encoder–decoders</h2>
+<p>
+A model of several inputs writes the one that <code>generation: { input }</code> names, a layer
+of <code>inputs</code> or its name. The others are held: given once per sequence, with the
+option <code>inputs</code>. The layers that depend on held inputs alone (an encoder) run once,
+at the start, not at every step, and attention of the steps to their output keeps its keys
+and values from that run. So a translator writes its target given its source:
+</p>
+<pre><code class="language-js">const source = new gw.layers.Input({ "shape": [32], "dtype": "int32" });
+const target = new gw.layers.Input({ "shape": [32], "dtype": "int32" });
+const sourceMask = new gw.layers.PaddingMask().connect(source);   // 0 is padding
+const embedded = (x) =&gt; new gw.layers.PositionEmbedding().connect(
+    new gw.layers.Embedding({ "inputDim": 1000, "outputDim": 64 }).connect(x));
+let memory = embedded(source);   // the encoder
+memory = new gw.layers.Add().connect(memory,
+    new gw.layers.MultiHeadAttention({ "heads": 4, "keyDim": 16, "mask": true }).connect(memory, sourceMask));
+let y = embedded(target);   // the decoder
+y = new gw.layers.Add().connect(y,
+    new gw.layers.MultiHeadAttention({ "heads": 4, "keyDim": 16, "causal": true }).connect(y));
+y = new gw.layers.Add().connect(y,   // the steps attend to the source
+    new gw.layers.MultiHeadAttention({ "heads": 4, "keyDim": 16, "mask": true }).connect(y, memory, sourceMask));
+const scores = new gw.layers.Dense({ "units": 1000 }).connect(y);
+
+const model = await gw.model.create({
+    "inputs": [source, target], "outputs": [scores],
+    "losses": [new gw.losses.SparseSoftmaxCrossEntropy()], "optimizer": new gw.optimizers.Adam(),
+    "generation": { "input": target }
+});
+const translation = await model.generate([START], { "length": 32, "temperature": 0, "stop": END,
+    "inputs": [padded(encode(sentence), 32), null] });</code></pre>
+<p>
+Each held input has the shape of its input (here a sentence padded with 0 to 32 tokens): a
+tensor [batch, ...], or an array of numbers for one prompt, or one array per prompt. The
+model's outputs must all depend on the input written. Once the context
+is full, the model starts again from the last half of its text with the same held inputs,
+without running the encoder again.
 </p>
 <h2 class="h6" id="context">The prompt and the context</h2>
 <p>
@@ -91,7 +132,9 @@ context: its recurrent layers read on for as long as it writes.
 search, or output held to a grammar. <code>feed()</code> takes tokens (or a tensor [batch,
 steps, ...] for other inputs) at the next positions and resolves to the scores after the last,
 [batch, tokens], on the host; <code>reset()</code> starts again at position 0;
-<code>dispose()</code> frees the caches.
+<code>dispose()</code> frees the caches. Of a model that holds inputs, the first
+<code>feed()</code>, and the first after <code>reset()</code>, takes them too:
+<code>feed(tokens, { "inputs": [source, null] })</code>.
 </p>
 <pre><code class="language-js">const decoder = model.decoder();
 let scores = await decoder.feed(encode("ROMEO:"));

@@ -164,7 +164,10 @@ export const COVERS = [
     { "prefix": "src/model/pytorch/", "run": ["unit/model", "unit/api", "reference/pytorch.test.js", "reference/pytorch-recurrent.test.js", "reference/pytorch-import.test.js"] },
     { "prefix": "src/model/safetensors/", "run": ["unit/model", "unit/api", "reference/pytorch.test.js", "reference/pytorch-import.test.js", "reference/keras-import.test.js"] },
     { "prefix": "src/model/import/", "run": ["unit/model", "reference/pytorch-import.test.js", "reference/pytorch-training.test.js", "reference/keras-import.test.js", "zoo"] },
-    { "prefix": "src/model/generation/", "run": ["unit/model", "gpu/webgpu-training.test.js", "browser/browser-webgl.test.js", "zoo/gpt2.test.js", "zoo/smollm.test.js"] },
+    { "prefix": "src/model/generation/", "run": ["unit/model", "gpu/webgpu-training.test.js", "browser/browser-webgl.test.js", "zoo/gpt2.test.js", "zoo/smollm.test.js", "zoo/translation.test.js"] },
+    // The decoding pass, of one input and of one of several (generation: { input }).
+    { "prefix": "src/model/build/decoding.js", "run": ["unit/model", "gpu/webgpu-training.test.js", "browser/browser-webgl.test.js", "zoo/gpt2.test.js", "zoo/translation.test.js"] },
+    { "prefix": "src/model/build/held.js", "run": ["unit/model", "gpu/webgpu-training.test.js", "browser/browser-webgl.test.js", "zoo/translation.test.js"] },
     { "prefix": "src/precision/", "run": ["unit/model", "unit/compiler", "gpu/webgpu-precision.test.js"] },
     { "prefix": "src/data/", "run": ["unit/model", "unit/core", "gpu/webgpu-tensor-datasets.test.js"] },
     { "prefix": "src/data/tokenizers/", "run": ["unit/model/tokenizers.test.js", "unit/model/tokenizers-wordpiece.test.js", "unit/model/tokenizer-fixtures.test.js", "unit/api", "datasets/tokenizers.test.js", "reference/tokenizers.test.js"] },

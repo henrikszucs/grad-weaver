@@ -1,5 +1,6 @@
 // model.generate(): writes tokens after a prompt, one at a time, with a Stepper (stepper.js) and
-// the sampling of sampling.js, for one prompt or several of one length.
+// the sampling of sampling.js, for one prompt or several of one length, and of a model that writes
+// one of several inputs, with the held inputs (`inputs`, held.js).
 
 import { requireOptions } from "../../core/options.js";
 import { Random } from "../../core/random.js";
@@ -23,7 +24,7 @@ function promptsOf(prompt) {
  * prompt. A sequence ends at `length` tokens or at a stop token, which it leaves out.
  */
 export async function generate(stepper, prompt, options = {}) {
-    requireOptions(options, ["length", "temperature", "topK", "topP", "seed", "stop", "onToken", "scores", "weights"], "The options of generate()");
+    requireOptions(options, ["length", "temperature", "topK", "topP", "seed", "stop", "onToken", "scores", "weights", "inputs"], "The options of generate()");
     const { length, stop = [], onToken } = options;
     if (!Number.isInteger(length) || length < 1) {
         throw new TypeError("generate(): \"length\" must be the number of tokens to write, an integer from 1 up.");
@@ -42,7 +43,7 @@ export async function generate(stepper, prompt, options = {}) {
     }
     const random = new Random(sampling.seed, "generate");
     stepper.reset();
-    let [scores] = await stepper.feed(sequences.flat(), sequences[0].length);
+    let [scores] = await stepper.feed(sequences.flat(), sequences[0].length, options.inputs, "generate()");
     if (scores.shape.length !== 2) {
         throw new TypeError(`generate() needs scores of the tokens: the model's first output must be [batch, steps, tokens], but a step of it is [${scores.shape.slice(1).join(", ")}].`);
     }

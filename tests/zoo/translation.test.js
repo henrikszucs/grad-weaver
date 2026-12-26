@@ -4,8 +4,11 @@
 // (harness/translation.js), two inputs with padding masks on both sides: the scores of every
 // target step of 16 pairs, one training step of SGD, and 30 steps of AdamW, with cross-entropy and
 // label smoothing of 0.1, the padding counting no loss, in float32 and bfloat16
-// (harness/model-test.js; not float64, which a model of token ids does not calculate in). Its
-// writing waits for decoding of two inputs (the zoo's plan, open question 3). Dropout at 0. The
+// (harness/model-test.js; not float64, which a model of token ids does not calculate in). It also
+// writes, created with `generation: { input: target }` (step 13 of the porting plan): ten tokens
+// after BOS for the first pair's source, the best each time, beside PyTorch's greedy decoding
+// (python/translation.py), and the decoding pass's scores along the text float64 writes. The source
+// is held: encoded once, the attentions to it projecting their keys and values once. Dropout at 0. The
 // pairs start at the 7,000th short one: on those from the 5,000th, a decision within rounding at
 // step 18 of the run went otherwise on "vulkan" in float32 than in float64 (a near-tie, the plan's
 // step 7), and on those from the 7,000th and 9,000th none did.
@@ -33,13 +36,14 @@ await modelTest("A translator (torch.nn.Transformer) scores, takes a training st
         "ignoreClass": PAD,
         "labelSmoothing": 0.1,
         "predict": {},
+        "generate": { "length": 10, "input": 1 },
         "step": { "learningRate": 0.1 },
         "run": { "batch": BATCH, "optimizer": { "name": "adamw", "learningRate": 0.001, "weightDecay": 0.0001 } }
     },
     "data": async () => batches,
     "make": (options) => {
         const { inputs, output } = translator(gw, SIZES);
-        return gw.model.create({ inputs, "outputs": [output], "losses": [loss()], ...options });
+        return gw.model.create({ inputs, "outputs": [output], "losses": [loss()], "generation": { "input": "target" }, ...options });
     },
     loss,
     "float64": false

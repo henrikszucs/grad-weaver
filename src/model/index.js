@@ -30,7 +30,8 @@ export { Model };
  * - sampleWeights: true for a model whose losses weigh each sample by the `weight` its dataset's
  *                loader returns. Default false.
  * - generation:  true for a model that writes, one token at a time: generate() and decoder()
- *                (build/decoding.js, generation/). Default false.
+ *                (build/decoding.js, generation/); { input } for one that writes one of several
+ *                inputs, given the others (build/held.js). Default false.
  * - resources:   resource ids. Default: a "js" resource, added if needed.
  * - compile:     { kernels, fusion, rewrites, fallback, precision, accumulate }: force a kernel for an op
  *                by name, or turn element-wise fusion or the rewrite rules off (for debugging);

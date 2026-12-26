@@ -1,7 +1,9 @@
 // model.decoder(): the steps of generation without the choice of tokens, for the caller's own
 // (beam search, constrained output). A Decoder feeds steps and gives the model outputs after the
-// last; its calls run in the model's call queue, in order with the model's others.
+// last, and of a model that writes one of several inputs takes the held inputs with the first
+// steps (held.js); its calls run in the model's call queue, in order with the model's others.
 
+import { requireOptions } from "../../core/options.js";
 import { Tensor } from "../../core/tensor/index.js";
 import { isTokens } from "./sampling.js";
 import { Stepper } from "./stepper.js";
@@ -23,15 +25,17 @@ export class Decoder {
     }
 
     /**
-     * Feeds steps of the model input: a tensor [batch, steps, ...], an array of tokens (one
-     * sequence) or an array of such arrays of one length. Resolves to the model outputs after
-     * the last step, without the steps dimension, on the host: a tensor where the model has one
-     * output, else an array. The caller owns them.
+     * Feeds steps of the input written: a tensor [batch, steps, ...], an array of tokens (one
+     * sequence) or an array of such arrays of one length; with the first steps, options.inputs,
+     * the held inputs of a model that holds some. Resolves to the model outputs after the last
+     * step, without the steps dimension, on the host: a tensor where the model has one output,
+     * else an array. The caller owns them.
      */
-    feed(steps) {
+    feed(steps, options = {}) {
         return this.#enqueue(async () => {
+            requireOptions(options, ["inputs"], "The options of feed()");
             const { values, count } = await valuesOf(steps, this.#stepper.step.shape);
-            const outputs = (await this.#stepper.feed(values, count)).map(({ data, shape, dtype }) => new Tensor(data, shape, { dtype }));
+            const outputs = (await this.#stepper.feed(values, count, options.inputs, "feed()")).map(({ data, shape, dtype }) => new Tensor(data, shape, { dtype }));
             return outputs.length === 1 ? outputs[0] : outputs;
         });
     }

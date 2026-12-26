@@ -21,6 +21,9 @@ function checkHeader(header) {
     }
     const fits = formatFor(header);
     if (header.format !== fits) {
+        if (header.format === 5 || fits === 5) {
+            throw damaged(`it is of format ${header.format}, ${header.format === 5 ? "but its decoding pass holds no inputs, which only it holds" : "which holds no decoding pass of held inputs, but has one"}`);
+        }
         if (header.format >= 3 && fits >= 3) {
             throw damaged(`it is of format ${header.format}, ${fits === 4 ? "which holds no phase's \"every\", but has one" : "but has no phase's \"every\", which only it holds"}`);
         }

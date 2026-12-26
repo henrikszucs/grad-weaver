@@ -2,11 +2,12 @@
 // losses, metrics, loss weights and optimizer), and the training options of model.import(),
 // which replace what the file holds.
 
+import { requireOptions } from "../../core/options.js";
 import { Layer, layerState, sourceReference } from "../../layers/layer.js";
 import { Loss } from "../../losses/index.js";
 import { Metric } from "../../metrics/index.js";
 import { Optimizer } from "../../optimizers/index.js";
-import { generationLength } from "./decoding.js";
+import { writtenInput } from "./decoding.js";
 import { checkPhases } from "./phases.js";
 
 // Loss weights, as model.create() and import() (`method`) take them: one finite number per loss.
@@ -41,6 +42,26 @@ function requireArray(value, name, { allowEmpty = false } = {}) {
         throw new TypeError(`model.create(): "${name}" must be ${allowEmpty ? "an" : "a non-empty"} array.`);
     }
     return value;
+}
+
+// The option "generation": false, true (the model writes its one input), or { input }, the input
+// it writes, a layer of `inputs` or its name. Returns null without generation, else { input }: the
+// layer written, or null for true (build() finds it: of a model with phases, the one input its
+// outputs depend on).
+function generationOption(generation, inputs) {
+    if (typeof generation === "boolean") {
+        return generation ? { "input": null } : null;
+    }
+    if (generation === null || typeof generation !== "object" || Array.isArray(generation)) {
+        throw new TypeError("model.create(): \"generation\" must be true or false, or { input }: the model input it writes, a layer of \"inputs\" or its name.");
+    }
+    requireOptions(generation, ["input"], "The options of \"generation\"");
+    const { input } = generation;
+    const layer = typeof input === "string" ? inputs.find((each) => each.name === input) : input;
+    if (!inputs.includes(layer)) {
+        throw new TypeError(`model.create(): "generation": { input } is the model input written, a layer of "inputs" or its name, but ${typeof input === "string" ? `no input is named "${input}"` : "it is not one of them"}.`);
+    }
+    return { "input": layer };
 }
 
 // An output given as a layer or as layer.output(index).
@@ -88,7 +109,7 @@ export function checkOptions(options, { predictsOnly = false } = {}) {
     // (A model with phases keeps its metrics: `predictsOnly` above only stands for "no losses".)
     const metrics = options.metrics ?? [];
     const lossWeights = options.lossWeights ?? losses.map(() => 1);
-    const { sampleWeights = false, generation = false } = options;
+    const { sampleWeights = false } = options;
 
     if (!inputs.every((input) => input instanceof Layer)) {
         throw new TypeError("model.create(): every input must be a layer.");
@@ -112,12 +133,10 @@ export function checkOptions(options, { predictsOnly = false } = {}) {
     if (typeof sampleWeights !== "boolean") {
         throw new TypeError("model.create(): \"sampleWeights\" must be true or false. The weights themselves come with the samples: the dataset's loader returns { x, y, weight }.");
     }
-    if (typeof generation !== "boolean") {
-        throw new TypeError("model.create(): \"generation\" must be true or false.");
-    }
-    // Of a model with phases, the decoding pass is of its outputs' layers: build() checks their input.
-    if (generation && phases === null) {
-        generationLength(inputs);
+    const generation = generationOption(options.generation ?? false, inputs);
+    // Of a model with phases, the decoding pass is of its outputs' layers: build() checks their inputs.
+    if (generation !== null && phases === null) {
+        writtenInput(inputs, generation.input);
     }
     if (!predictsOnly || options.optimizer !== undefined) {
         requireOptimizer(options.optimizer, "model.create()");

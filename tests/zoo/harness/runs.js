@@ -90,14 +90,14 @@ async function weightsOf(model, chosen) {
 }
 
 // The scores that the decoding pass gives along `text` (token ids) after its first `prompt`, one
-// step at a time: fed the prompt, then each token after it but the last, a row of scores after
-// each, one after another in float64.
-async function decodedAlong(model, text, prompt) {
+// step at a time: fed the prompt (with the held inputs `inputs` of a model that holds some), then
+// each token after it but the last, a row of scores after each, one after another in float64.
+async function decodedAlong(model, text, prompt, inputs) {
     const decoder = model.decoder();
     const rows = [];
     try {
         for (let at = prompt; at < text.length; at++) {
-            const scores = await decoder.feed(at === prompt ? text.slice(0, prompt) : [text[at - 1]]);
+            const scores = await decoder.feed(at === prompt ? text.slice(0, prompt) : [text[at - 1]], at === prompt && inputs ? { inputs } : {});
             rows.push(await scores.data());
             scores.dispose();
         }
@@ -140,9 +140,10 @@ async function lossesOf(model, data, batch, epochs = 1) {
  * learning rate, its run's batch, epochs (1 by default) and optimizer, the weights whose changes it writes, and a
  * language model's: the length of what it writes, and `text`, the reference's prompt and tokens
  * written). Gives { predictions, written, decoded, loss, changes, types, state, losses, skipped }:
- * `written` the tokens written after `data.generate.x`, a prompt [1, steps], taking the best
- * each time, and `decoded` the decoding pass's scores along `spec.generate.text` after the
- * prompt (only with that prompt); `changes` each chosen weight's { shape, values, before }, its
+ * `written` the tokens written after `data.generate.x`, a prompt [1, steps] (or a list of the
+ * model's inputs, the prompt at `spec.generate.input` and the others held), taking the best each
+ * time, and `decoded` the decoding pass's scores along `spec.generate.text` after the prompt
+ * (only with that prompt); `changes` each chosen weight's { shape, values, before }, its
  * change in the step and its values before it; `types` each layer's type; `state` the weights
  * that are not trained (batch normalization's averages, which a model keeps in float32 in any
  * precision); `skipped` { step, run }, the steps that loss scaling skipped in each (null where the
@@ -166,8 +167,12 @@ export async function runOn(resource, { make, initial, data: given, spec, precis
         result.predictions = Float64Array.from(await outputs[0].data());
         [input, outputs].flat().forEach((tensor) => tensor.dispose());
         if (data.generate) {
-            result.written = await model.generate(Array.from(data.generate.x.values), { "length": spec.generate.length, "temperature": 0 });
-            result.decoded = await decodedAlong(model, spec.generate.text, data.generate.x.values.length);
+            // The prompt, and of a model of several inputs the others, held, as arrays of one sequence.
+            const given = [data.generate.x].flat();
+            const at = spec.generate.input ?? 0;
+            const inputs = given.length > 1 ? given.map((x, index) => (index === at ? null : Array.from(x.values))) : undefined;
+            result.written = await model.generate(Array.from(given[at].values), { "length": spec.generate.length, "temperature": 0, ...(inputs ? { inputs } : {}) });
+            result.decoded = await decodedAlong(model, spec.generate.text, given[at].values.length, inputs);
         }
         const before = await weightsOf(model, chosen);
         [result.loss] = await lossesOf(model, data.step, countOf(data.step.y));

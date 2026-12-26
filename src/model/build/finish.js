@@ -31,8 +31,8 @@ function divisorOf(graph, ops, { name, weight }) {
  * Emits the part of a model that follows from `parts` and an optimizer (see the parts of a
  * model in index.js), and returns what the model runs: { graph, parts, optimizer, inputNames,
  * targetNames, sampleWeight, lossDivisors, train, phases, split, apply, accumulation, evaluate, predict, master, decoding, decode, prefill,
- * masterVariables, manyOps, metricResults, metricVariables }. `decoding` is the part of a model
- * that generates (decoding.js), `decode` and `prefill` its steps; else all three are null. Without an optimizer the model has no training step: `train` and `split`
+ * held, masterVariables, manyOps, metricResults, metricVariables }. `decoding` is the part of a model
+ * that generates (decoding.js), `decode`, `prefill` and `held` its steps; else all four are null. Without an optimizer the model has no training step: `train` and `split`
  * are null (a model with phases, phases.js, has `phases`, a training step each, split each on several resources, and is given its optimizers as an array); without losses (an import that predicts: decision 15 of the model formats plan) it
  * has no objective, so neither, and no evaluation step: `evaluate` and `master.evaluate` are null. With `parallel` (a model on several resources), its training step is `split` (see
  * split.js), and `train` is null; otherwise `split` is. With `accumulation`, the optimizer's
@@ -129,8 +129,11 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
     const replicated = parallel ? replicatedVariables([...splits.map((each) => each.gradients), evaluate, master?.evaluate].filter(Boolean), [...metrics.variables, ...residuals]) : null;
     const masterVariables = [...graph.variables.values()].filter((variable) => variable.masterDType !== variable.dtype);
     // With generation: a step of the decoding pass, the model outputs and then the states it
-    // leaves; and a prompt's inference pass with what the states start from, where it gives that.
+    // leaves; a prompt's inference pass with what the states start from, where it gives that, and
+    // then the values held (held.js); and where values are held without a prompt's pass, those
+    // values alone, of the held inputs.
     const { decoding = null } = parts;
+    const heldValues = decoding?.held?.values.map((each) => each.value) ?? [];
     // Where a phase has `every` (phase-cycle.js), a phase's losses of an epoch are means over the
     // samples it ran on: counted by the host, after the step's other sums, unless the samples'
     // weights are summed anyway.
@@ -138,7 +141,8 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
     const lossDivisors = losses.map((loss) => (loss.weight === null ? null : losses.length + weighted.indexOf(loss)));
     const counted = cycle > 1 && weighted.length === 0;
     const decode = decoding === null ? null : { "fetches": [...decoding.outputs, ...decoding.states.map((state) => state.output)] };
-    const prefill = decoding?.prefill ? { "fetches": [...outputs.inference, ...decoding.prefill] } : null;
+    const prefill = decoding?.prefill ? { "fetches": [...outputs.inference, ...decoding.prefill, ...heldValues] } : null;
+    const held = heldValues.length > 0 ? { "fetches": heldValues } : null;
     return {
         graph,
         parts,
@@ -170,6 +174,7 @@ export function finishModel(graph, ops, parts, optimizer, { parallel = false } =
         decoding,
         decode,
         prefill,
+        held,
         masterVariables,
         // Layers of many ops, for a "many-ops" warning in model.diagnostics().
         "manyOps": layersOfManyOps(predictedOf(parts, "inference")),

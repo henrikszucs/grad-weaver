@@ -110,7 +110,8 @@ function regularizerTerm(ops, { variable, regularizer }) {
 /**
  * Emits the ops of every layer, in order: one pass through the layers, for training or not.
  * Returns the model outputs, the extra loss terms that layers added, the calls that assigned a
- * variable (`calls`), and each layer's output shapes. The layers are what
+ * variable (`calls`), each layer's output shapes, and each layer's outputs (`results`: layer ->
+ * values). The layers are what
  * build() (index.js) knows of them:
  * - order:        the layer nodes, each after the nodes that feed it (orderLayers())
  * - placeholders: model input layer -> its graph input
@@ -175,5 +176,5 @@ export function emitPass(graph, ops, { order, placeholders, outputs, predictions
     const values = outputsOf(outputs, results);
     // Each output's prediction, where it has one (an importer's: see buildModel()).
     const predicted = predictions?.map((prediction) => (prediction === null ? null : outputsOf([prediction], results)[0])) ?? null;
-    return { values, predicted, extraLosses, calls, "shapes": order.map((layer) => results.get(layer).map((value) => value.shape)) };
+    return { values, predicted, extraLosses, calls, "shapes": order.map((layer) => results.get(layer).map((value) => value.shape)), results };
 }

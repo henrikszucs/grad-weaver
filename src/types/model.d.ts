@@ -179,13 +179,13 @@ export namespace model {
          */
         sampleWeights?: boolean;
         /**
-         * true: as `ModelOptions.generation`, for `generate` and `decoder`. The decoding pass
-         * goes through the layers that the model's `outputs` depend on, and not through those
-         * that only objectives read (a discriminator, a loss's layer), which need not work a
-         * step at a time. The outputs must depend on one model input, sequences
+         * As `ModelOptions.generation`, for `generate` and `decoder`. The decoding pass goes
+         * through the layers that the model's `outputs` depend on, and not through those that
+         * only objectives read (a discriminator, a loss's layer), which need not work a step at a
+         * time. With true, the outputs must depend on one model input, sequences
          * [batch, steps, ...]; the other inputs are the objectives' alone. Default: false.
          */
-        generation?: boolean;
+        generation?: boolean | GenerationOptions;
         /** Resource ids; the first is the primary. Default: a "js" resource, added if needed. */
         resources?: string[];
         compile?: CompileOptions;
@@ -209,14 +209,16 @@ export namespace model {
          * sequences [batch, steps, ...], and every layer must work one step at a time
          * (`layers.Layer.stepwise`, or a `decode` of its own): layers that treat each step on
          * its own; Embedding and PositionEmbedding; MultiHeadAttention and GroupQueryAttention
-         * with `causal: true`, of one sequence with itself and without a mask; SimpleRNN, LSTM
-         * and GRU with `returnSequences`, reading forwards, without a mask. Anything else
-         * (Flatten, a convolution over the steps, attention that is not causal) is refused by
-         * name. A saved model keeps it. With `distribution: "sections"`, the decoding pass runs
-         * stage by stage on the sections, each layer's states staying on the section that holds
-         * it between tokens. Default: false.
+         * with `causal: true` of one sequence with itself, with a mask per position or without
+         * one; SimpleRNN, LSTM and GRU with `returnSequences`, reading forwards, without a mask.
+         * Anything else (Flatten, a convolution over the steps, attention that is not causal) is
+         * refused by name. `{ input }`: the same for a model of several inputs that writes one
+         * of them (an encoder–decoder: `GenerationOptions`). A saved model keeps it. With
+         * `distribution: "sections"`, the decoding pass runs stage by stage on the sections,
+         * each layer's states staying on the section that holds it between tokens. Default:
+         * false.
          */
-        generation?: boolean;
+        generation?: boolean | GenerationOptions;
         /**
          * Resource ids; the first is the primary. Default: a "js" resource, added if needed.
          * Several resources share the work (data parallelism): each batch is split into shares,
@@ -844,10 +846,11 @@ export namespace model {
         predict(input: data.Tensor, options?: WeightsOptions): Promise<data.Tensor>;
         predict(inputs: (data.Tensor | null)[], options?: WeightsOptions): Promise<data.Tensor[]>;
         /**
-         * Writes tokens after a prompt, one at a time, with a model created with `generation:
-         * true` whose input is tokens [batch, steps] and whose first output is their scores
+         * Writes tokens after a prompt, one at a time, with a model created with `generation`
+         * whose input written is tokens [batch, steps] and whose first output is their scores
          * [batch, steps, tokens]. A token costs one step of the decoding pass: attention looks at
-         * the keys and values of the earlier ones, kept on the primary resource. The prompt runs
+         * the keys and values of the earlier ones, kept on the primary resource. Of a model that
+         * writes one of several inputs, `options.inputs` are the others, held. The prompt runs
          * as one inference pass where every state can start from it (a model without recurrent
          * layers). Once the context (the input's steps) is full, it starts again from the last
          * half of the text, so text longer than the context differs from what a window moved by
@@ -860,7 +863,7 @@ export namespace model {
         /**
          * The steps of generation without the choice of tokens, for one's own (beam search,
          * output held to a grammar): a `Decoder` of this model, which must have been created with
-         * `generation: true`. Free it with `dispose()`.
+         * `generation`. Free it with `dispose()`.
          */
         decoder(): Decoder;
         /**
@@ -947,6 +950,23 @@ export namespace model {
         [Symbol.asyncDispose](): Promise<void>;
     }
 
+    /**
+     * `ModelOptions.generation` of a model that writes one of several inputs: a translator writes
+     * its target, given its source. The model's other inputs are held: given once per sequence,
+     * whole (`GenerateOptions.inputs`, `Decoder.feed`), as `Model.predict` takes them. What
+     * depends on them alone (an encoder, a source's padding mask) runs once per sequence, and not
+     * in the decoding pass, which reads what it gives as it is. MultiHeadAttention and
+     * GroupQueryAttention then also work one step at a time as an attention of the steps to held
+     * sequences (an encoder's output), not causal, with a held mask per position or without one:
+     * their keys and values are projected once per sequence. Every output must depend on the
+     * input written. A saved model keeps which input is written, in a file that versions before
+     * it do not read.
+     */
+    export interface GenerationOptions {
+        /** The input written, step by step: a layer of `inputs`, or its name. */
+        input: layers.Layer | string;
+    }
+
     /** The options of `Model.generate`; `Written` is what `onToken` is given. */
     export interface GenerateOptions<Written = number> {
         /** How many tokens to write, at most. */
@@ -983,7 +1003,18 @@ export namespace model {
          * Default: "declared".
          */
         weights?: "declared" | "average";
+        /**
+         * Of a model created with `generation: { input }`: the held inputs, one entry per model
+         * input in the model's order, and null in the place of the input written, as
+         * `Model.predict` takes a list (null too for an input that the outputs do not depend
+         * on): a tensor [batch, ...], or the values of one sequence as an array (with one
+         * prompt), or one array per prompt.
+         */
+        inputs?: HeldInputs;
     }
+
+    /** The held inputs of a model that writes one of several (`GenerateOptions.inputs`). */
+    export type HeldInputs = (data.Tensor | ArrayLike<number> | ArrayLike<number>[] | null)[];
 
     /**
      * What `Model.decoder` gives: the model's decoding pass, step by step, with the states it
@@ -999,10 +1030,12 @@ export namespace model {
          * host: a tensor where the model has one output ([batch, tokens] for one of scores), else
          * one per output. The caller frees them. The batch stays as first fed, until `reset`.
          * Several steps at the start run as one inference pass where the model allows; once the
-         * context is full, it starts again from the last half of what it was fed.
+         * context is full, it starts again from the last half of what it was fed. With the first
+         * steps (after `reset`), `options.inputs` are the held inputs of a model created with
+         * `generation: { input }`, as `GenerateOptions.inputs`; they are held until `reset`.
          */
-        feed(steps: data.Tensor | ArrayLike<number> | ArrayLike<number>[]): Promise<data.Tensor | data.Tensor[]>;
-        /** Forgets what was fed: the next step is at position 0. */
+        feed(steps: data.Tensor | ArrayLike<number> | ArrayLike<number>[], options?: { inputs?: HeldInputs }): Promise<data.Tensor | data.Tensor[]>;
+        /** Forgets what was fed, and the held inputs: the next step is at position 0. */
         reset(): Promise<void>;
         /** Frees the states it keeps. */
         dispose(): Promise<void>;

@@ -3,7 +3,9 @@ and decoder's last LayerNorm), the source's and the target's tokens through embe
 own ("source_embedding", "target_embedding") with learned positions added ("source_positions",
 "target_positions", nn.Embedding of the steps), and the scores of the next target token ("head"):
 padding masks on both sides (token 0), the decoder causal. Called on the source's tokens and the
-target's input [batch, steps] each. Dropout at 0."""
+target's input [batch, steps] each. Dropout at 0. It also writes: write(source, prompt, length),
+the target's tokens after a prompt, the best each time, as the greedy decoding of PyTorch's
+translation tutorial over torch.nn.Transformer (the encoder once, the decoder on what was written)."""
 
 import torch
 
@@ -29,6 +31,20 @@ class Translator(torch.nn.Module):
         decoded = self.transformer(sources, targets, tgt_mask=causal, src_key_padding_mask=source == 0, tgt_key_padding_mask=target == 0,
                                    memory_key_padding_mask=source == 0, tgt_is_causal=True)
         return self.head(decoded)
+
+    def write(self, source, prompt, length):
+        """The `length` tokens written after `prompt` [1, steps] for `source` [1, steps], the best
+        each time, as a tensor: the source encoded once, and the decoder run on the target so far,
+        causal and masked by the padding of both, as forward() runs it."""
+        source, target = source.long(), prompt.long()
+        memory = self.transformer.encoder(self.source_embedding(source) + self.source_positions.weight[:source.shape[1]], src_key_padding_mask=source == 0)
+        for _ in range(length):
+            steps = target.shape[1]
+            targets = self.target_embedding(target) + self.target_positions.weight[:steps]
+            causal = torch.nn.Transformer.generate_square_subsequent_mask(steps, device=target.device, dtype=targets.dtype)
+            decoded = self.transformer.decoder(targets, memory, tgt_mask=causal, tgt_key_padding_mask=target == 0, memory_key_padding_mask=source == 0, tgt_is_causal=True)
+            target = torch.cat([target, self.head(decoded[:, -1]).argmax(-1, keepdim=True)], dim=1)
+        return target[0, prompt.shape[1]:]
 
 
 def translator(options):

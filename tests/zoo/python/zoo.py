@@ -34,11 +34,13 @@ the values y holds),
 ignoreClass (a class that counts no loss, as PyTorch's ignore_index), labelSmoothing (of the
 cross-entropy), onnx (false, or the ONNX path's fine-tuning: { learningRate, rounds }), precisions (those the test compares in: the runs of others are left out), changes (the
 step's changes written: { keys, a regular expression of the keys, and rows, { key: the first rows
-written of that tensor } }; all by default), generate ({ x, the prompt [1, steps], and length }: a
-language model's `written`, the tokens its write() gives after the prompt; `text`, the prompt and
-the reference's tokens written; and `decoded`, the scores of a forward pass along that text after
-the prompt, a row per token, in decoded-<run>.bin as the predictions, which the decoding pass
-gives a step at a time) }.
+written of that tensor } }; all by default), generate ({ x, the prompt [1, steps], or a list of
+the model's inputs of which the prompt is the one at `input` (a translator's source and target),
+and length }: a language model's `written`, the tokens its write() gives after the prompt, given
+the other inputs before the prompt and the length after; `text`, the prompt and the reference's
+tokens written; and `decoded`, the scores of a forward pass along that text after the prompt, a
+row per token, in decoded-<run>.bin as the predictions, which the decoding pass gives a step at a
+time) }.
 
 A batch normalization's running_var is compared as PyTorch keeps it: the ports' take the batch's
 unbiased variance too (movingVariance "unbiased").
@@ -195,10 +197,13 @@ def compare(folder, spec, start, name, dtype, cast, device, text):
         # The loss of the step's batch in inference mode: what a model imported from ONNX trains from.
         inference_loss = loss_of(spec, model(*x), y).item()
         if spec.get("generate"):
-            [prompt] = inputs_of(folder, spec, spec["generate"]["x"], dtype, device)
-            written = model.write(prompt, spec["generate"]["length"]).cpu().tolist()
+            given = inputs_of(folder, spec, spec["generate"]["x"], dtype, device)
+            at = spec["generate"].get("input", 0)
+            prompt = given[at]
+            written = model.write(*given, spec["generate"]["length"]).cpu().tolist()
             text = text if text is not None else prompt[0].tolist() + written
-            decoded = model(torch.tensor([text], device=device))[0, prompt.shape[1] - 1:len(text) - 1]
+            along = [torch.tensor([text], device=device) if index == at else each for index, each in enumerate(given)]
+            decoded = model(*along)[0, prompt.shape[1] - 1:len(text) - 1]
     file = "predictions-" + name + ".bin"
     predictions.double().cpu().contiguous().numpy().tofile(os.path.join(folder, file))
     predictions = file

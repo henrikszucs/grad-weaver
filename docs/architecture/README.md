@@ -297,8 +297,9 @@ src/
                            quantize.js, weights.js (getWeights, setWeights), summary.js (the layers and parameters),
                            notes.js (what diagnostics() lists)
         generation/        text generation: index.js (generate()), stepper.js (the decoding pass token by
-                           token, the prompt at once, a full context), decoder.js (model.decoder()),
-                           generate.js, sampling.js (temperature, topK, topP)
+                           token, the prompt at once, a full context), steps.js (the steps it runs, prompts
+                           and states as tensors), held.js (the held inputs given), decoder.js
+                           (model.decoder()), generate.js, sampling.js (temperature, topK, topP)
         remote/            remote peers: remote-replica.js (a replica whose steps run on another instance),
                            peer.js (offerResources: answering that instance), peer-replica.js (its replica here),
                            remote-store.js (its variables, and values its stages keep there)
@@ -307,12 +308,14 @@ src/
                            speed), router.js and jobs.js (evaluation and predictions to who is free);
             sections/      place.js (a section for every node), stages.js, cut.js (a graph per section), costs.js,
                            partition.js (where to cut), plan.js (deciding and compiling), stage.js and
-                           sections.js (running them), store.js (the variables of all sections)
+                           sections.js (running them), kept.js (the states and held values of generation,
+                           kept on their sections), store.js (the variables of all sections)
         build/             the model's graph: index.js (buildModel), layers.js, forward.js (the passes through
                            the layers), losses-metrics.js, finish.js (objective, gradients, optimizer update),
                            split.js (the training step of several resources), accumulate.js (gradient
                            accumulation), loss-scale.js (loss scaling: the objective scaled, the update
-                           checked and skipped), decoding.js (the decoding pass of generation), saved.js (saveParts,
+                           checked and skipped), decoding.js (the decoding pass of generation), held.js (what
+                           it holds of a model that writes one of several inputs), saved.js (saveParts,
                            rebuildModel), description.js (a saved model's description: its passes, moving and
                            checking it), upgrade.js (nodes of older op versions upgraded), updates.js (a shared
                            layer's state updates, one assignment per variable), options.js,
@@ -372,7 +375,8 @@ src/
         attention/         inputs.js (what the attention layers are connected to, their shared options),
                            heads.js (AttentionHeads: projections into heads, attend()), multi-head.js
                            (MultiHeadAttention), grouped.js (GroupQueryAttention), scored.js (Attention,
-                           AdditiveAttention), rotary.js (rotary positions: the rotation of queries and keys)
+                           AdditiveAttention), rotary.js (rotary positions: the rotation of queries and keys),
+                           steps.js (a step of attention in the decoding pass: causal, or to held sequences)
         recurrent/         recurrent.js (Recurrent: the variables, the op of a whole sequence or the steps unrolled, masks), cells.js
                            (SimpleRNN, LSTM, GRU: one step each), bidirectional.js (Bidirectional)
     metrics/               metric.js (Metric), accuracy.js, top-k.js, class-counts.js (ClassCounts: the counts

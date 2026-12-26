@@ -92,7 +92,7 @@ export function checkDescription(data, model) {
     list(savedMetrics.variables, (name) => typeof name === "string", "the metric variables");
     list(savedMetrics.results, isRef, "the metric results");
     PASSES.forEach((pass) => list(savedMetrics.updates?.[pass], isIndex, "the metric updates"));
-    if (!checkDecoding(model.decoding, outputCount, isRef)) {
+    if (!checkDecoding(model.decoding, outputCount, inputNames, isRef)) {
         throw damaged("the decoding pass");
     }
     // A prediction per output of each pass that predicts, or null where it predicts the output.

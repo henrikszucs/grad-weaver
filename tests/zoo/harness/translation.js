@@ -3,6 +3,7 @@
 // numbered by their order of first appearance in the pairs used (after PAD 0, BOS 1, EOS 2): the
 // source the English tokens and EOS, the target's input BOS and the French tokens, its classes
 // the French tokens and EOS, each padded with PAD to its steps (PAD a class that counts no loss).
+// What the translator writes from: the first pair's source, and BOS.
 
 import { load } from "../../../datasets/index.mjs";
 
@@ -15,8 +16,9 @@ const tokensOf = (sentence) => sentence.toLowerCase().match(/[\p{L}\p{N}'-]+|[^\
 
 /**
  * The batches (modelTest()'s data) of the pairs `from` the list's `start`-th short one: predict,
- * `predict` pairs; step, `batch`; run, `run` batches; and the vocabularies' sizes and the steps:
- * { batches, sourceVocabulary, targetVocabulary, sourceSteps, targetSteps }.
+ * `predict` pairs; step, `batch`; run, `run` batches; generate, the first pair's source and a
+ * prompt of BOS; and the vocabularies' sizes and the steps: { batches, sourceVocabulary,
+ * targetVocabulary, sourceSteps, targetSteps }.
  */
 export async function translationBatches({ steps = 12, start, predict, batch, run }) {
     const short = (await load("eng-fra", { "download": false })).pairs
@@ -45,7 +47,12 @@ export async function translationBatches({ steps = 12, start, predict, batch, ru
         "y": { "values": classes.slice(from * steps, to * steps), "shape": [to - from, steps] }
     });
     return {
-        "batches": { "predict": { "x": part(0, predict).x }, "step": part(predict, predict + batch), "run": part(predict + batch, pairs.length) },
+        "batches": {
+            "predict": { "x": part(0, predict).x },
+            "step": part(predict, predict + batch),
+            "run": part(predict + batch, pairs.length),
+            "generate": { "x": [{ "values": sources.slice(0, steps), "shape": [1, steps] }, { "values": Int32Array.of(BOS), "shape": [1, 1] }] }
+        },
         "sourceVocabulary": 3 + vocabularies[0].size,
         "targetVocabulary": 3 + vocabularies[1].size,
         "sourceSteps": steps,

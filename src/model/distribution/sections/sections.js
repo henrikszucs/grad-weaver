@@ -12,6 +12,7 @@ import { batchFeeds, valuesOf } from "../../feeds.js";
 import { trainPhases } from "../../phase-steps.js";
 import { withRandomStep } from "../../replica.js";
 import { runTogether } from "../../together.js";
+import { KeptValues } from "./kept.js";
 import { evaluateInParts, predictInParts, trainInParts } from "./microbatches.js";
 import { makeSections } from "./plan.js";
 import { runStage } from "./stage.js";
@@ -47,10 +48,8 @@ export class Sections {
     // The steps whose sums of gradients a batch in parts that failed left (microbatches.js).
     #stale = new Set();
     #owners = new Map();
-    // Generation's states kept on their sections: the generator's stand-in tensor -> { section,
-    // kept }, and the latest of each state input.
-    #kept = new WeakMap();
-    #current = new Map();
+    // What generation keeps on the sections (kept.js), of a model that generates.
+    #kept;
     variables = null;
 
     /** `replicas` is filled by ready(); `options`: { layers, batch } (distribution/options.js). */
@@ -60,6 +59,7 @@ export class Sections {
         this.#resources = resources;
         this.#compile = compile;
         this.#options = options;
+        this.#kept = built.decoding ? new KeptValues(built.decoding) : null;
     }
 
     get batchesOn() {
@@ -147,42 +147,13 @@ export class Sections {
     }
 
     /**
-     * A step of generation ("decode" or "prefill", model/generation/), stage by stage. The states
-     * each layer leaves stay on the section that holds it: the generator is given an empty tensor
-     * for each, which, fed back, stands for it there; a state is freed once a step has taken it, or
-     * once another replaces it untaken. The model outputs come to the host.
+     * A step of generation ("decode", "prefill" or "held", model/generation/), stage by stage: the
+     * states and the values held stay on their sections where they can (kept.js), and the model
+     * outputs come to the host.
      */
-    async decode(name, feeds, stores = null) {
-        const { decoding } = this.#built;
+    decode(name, feeds, stores = null) {
         const [first] = Object.values(feeds).filter((tensor) => tensor.shape.length > 0);
-        const held = new Map(decoding.states.map(({ input }) => [input, this.#kept.get(feeds[input])]).filter(([, state]) => state !== undefined));
-        const count = decoding.outputs.length;
-        const keep = new Set(this.#steps[name].fetches.slice(count));
-        let results;
-        try {
-            results = await this.#run(name, feeds, stores ?? this.#replicas.map((replica) => replica.variables), first?.shape[0], 0, { keep, held });
-        } finally {
-            held.forEach((state) => this.#forget(state));
-        }
-        return results.map((result, index) => {
-            if (index < count) {
-                return result;
-            }
-            const { input } = decoding.states[index - count];
-            const standIn = new Tensor(new Float32Array(0), [0]);
-            this.#forget(this.#current.get(input));
-            this.#current.set(input, result);
-            this.#kept.set(standIn, result);
-            return standIn;
-        });
-    }
-
-    // Frees a state kept on its section (decode()), once.
-    #forget(state) {
-        if (state !== undefined && !state.freed) {
-            state.freed = true;
-            state.kept.dispose();
-        }
+        return this.#kept.step(name, feeds, this.#steps, (kept) => this.#run(name, feeds, stores ?? this.#replicas.map((replica) => replica.variables), first?.shape[0], 0, kept));
     }
 
     /**

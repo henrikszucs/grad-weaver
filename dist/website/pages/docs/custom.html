@@ -86,6 +86,8 @@ context has besides <code>call()</code>'s:
 <ul>
 <li><code>context.state(name, shape, dtype)</code>: a state the step before left, [batch, ...shape], zeros at first; and <code>context.setState(name, value)</code>, what it is after this step.</li>
 <li><code>context.position</code>: the step's position, an int32 scalar from 0. Reading it gives the model a context of <code>context.length</code> steps, from whose last half a full one starts again.</li>
+<li><code>context.isHeld(value)</code>: whether an input does not depend on the input written, in a model created with <code>generation: { input }</code>: what a layer that runs once per sequence gave (an encoder's output, a source's padding mask), whole, [batch, ...], as in <code>call()</code>.</li>
+<li><code>context.held(name)</code>: the value that <code>call()</code> gave <code>context.prefill(name, value)</code>, made once per sequence and the same at every step, as attention keeps the keys and values it projected from a held sequence. It must not depend on the input written.</li>
 </ul>
 <pre><code class="language-js">// Each step plus the one before it.
 class WithPrevious extends gw.layers.Layer {

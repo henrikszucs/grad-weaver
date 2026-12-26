@@ -203,9 +203,9 @@ export class Layer {
     }
 
     /**
-     * The decoding pass of a model with `generation: true` (model/build/decoding.js): the outputs
-     * of one step, from inputs [batch, 1, ...]. A layer that is not stepwise and has no decode()
-     * of its own (attention, the recurrent layers) cannot generate.
+     * The decoding pass of a model with `generation` (model/build/decoding.js): one step's outputs
+     * from inputs [batch, 1, ...], held ones whole (context.isHeld(), model/build/held.js). A layer
+     * neither stepwise nor with a decode() of its own (attention, recurrent layers) cannot generate.
      */
     decode(inputs, ops, context) {
         if (!this.stepwise) {
