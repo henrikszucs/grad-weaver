@@ -3,8 +3,8 @@
 // after transposes (batches, sums, "...", one operand), Trilu, Attention
 // (causal, with a mask, a scale, three dimensions with its heads named), shapes computed at run
 // time from the batch; LSTM, GRU and RNN against their equations, forward and reverse;
-// GatherElements and ScatterElements' "add" against the same picks and sums in JavaScript; and
-// what is refused by name.
+// GatherElements and ScatterElements' "add" against the same picks and sums in JavaScript, TopK
+// against a sort in JavaScript; and what is refused by name.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -82,6 +82,39 @@ test("GatherElements and ScatterElements' \"add\": takeAlong and addAlong, indic
             "build": (graph) => graph.node("ScatterElements", ["x", indicesOf(graph), "x"], { "axis": attribute.int(2), ...attributes }, { "named": "y" })
         });
         await assert.rejects(gw.model.import(files["model.onnx"]), refusal);
+    }
+});
+
+test("TopK: the k largest or smallest along an axis, their values and positions, and a k not known when imported refused", async () => {
+    // Whole sixteenths, so that some tie: the earlier position comes first.
+    const x = Float32Array.from(values(2 * 3 * 5, 0.53), (value) => Math.round(value * 16) / 16);
+    // The k best of each row of five, values then positions, as floats.
+    const bestOf = (k, largest) => Array.from({ "length": 6 }, (_, row) => {
+        const own = Array.from(x.subarray(5 * row, 5 * row + 5));
+        const order = own.map((_, position) => position).sort((a, b) => (largest ? own[b] - own[a] : own[a] - own[b]) || a - b).slice(0, k);
+        return [...order.map((position) => own[position]), ...order];
+    }).flat();
+    // The values and positions of a TopK node, joined into one output "y".
+    const joined = (graph, inputs, attributes) => {
+        const [top, positions] = graph.node("TopK", inputs, attributes, { "outputs": 2 });
+        return graph.node("Concat", [top, graph.node("Cast", [positions], { "to": attribute.int(1) })], { "axis": attribute.int(-1) }, { "named": "y" });
+    };
+    const inputs = { "x": [x, [2, 3, 5]] };
+    close(await predicted((graph) => joined(graph, ["x", graph.int64([2])], {}), inputs, ["batch", 3, 4]), bestOf(2, true), "the 2 largest");
+    close(await predicted((graph) => joined(graph, ["x", graph.int64([5])], { "largest": attribute.int(0), "sorted": attribute.int(0) }), inputs, ["batch", 3, 10]), bestOf(5, false), "all, the smallest");
+    close(await predicted((graph) => joined(graph, ["x", graph.int64([3])], { "axis": attribute.int(2) }), inputs, ["batch", 3, 6]), bestOf(3, true), "along axis 2");
+    // A k computed from the values, or the batch's size: known only when the model runs.
+    const kOf = {
+        "the values": (graph) => graph.node("Reshape", [graph.node("Cast", [graph.node("ReduceMax", ["x"], { "keepdims": attribute.int(0) })], { "to": attribute.int(7) }), graph.int64([1])]),
+        "the batch": (graph) => graph.node("Shape", ["x"], { "start": attribute.int(0), "end": attribute.int(1) })
+    };
+    for (const [what, refusal] of [["the values", /needs its k known when the model is imported/], ["the batch", /takes the batch's size for its k/]]) {
+        const files = await onnxFile({
+            "inputs": [{ "name": "x", "dtype": "float32", "dims": ["batch", 3, 5] }],
+            "outputs": [{ "name": "y", "dtype": "float32", "dims": ["batch", 3, 2] }],
+            "build": (graph) => joined(graph, ["x", kOf[what](graph)], {})
+        });
+        await assert.rejects(gw.model.import(files["model.onnx"]), refusal, what);
     }
 });
 

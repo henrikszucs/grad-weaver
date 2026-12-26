@@ -368,10 +368,11 @@ function everyOp() {
         ops.tile(x, [1, 2, 1]), ops.repeat(x, 2, 1), ops.stack([x, x], 3), ops.oneHot(ops.cast(x, "int8"), 3),
         ops.classValue(x, ops.cast(ops.reduceMax(x, [2]), "int32")), ops.reduceWidened(ops.cast(x, "bfloat16"), "variance", [1], false, "float32")
     ].map((value) => ops.reduceSum(value)).reduce((a, b) => ops.add(a, b), ops.add(ops.reduceSum(slices), ops.reduceSum(elements)));
-    // The other reductions, a scan, and normal random numbers.
+    // The other reductions, a scan, normal random numbers, sorts and top k's.
     const scanned = [
         ops.argMax(x, 2), ops.argMin(x, 1, true), ops.reduceMin(x, [1]), ops.logSumExp(x, [2], true), ops.reduceAny(x, [1]), ops.reduceAll(x),
-        ops.cumulativeSum(x, 2, true, true), ops.randomNormal(step, [BATCH, 2], 4, "every op")
+        ops.cumulativeSum(x, 2, true, true), ops.randomNormal(step, [BATCH, 2], 4, "every op"),
+        ops.argSort(x, 2, true), ops.sort(x, 1), ops.argTopK(x, 2, 2, false), ops.topK(x, 1, 1)
     ].map((value) => ops.reduceSum(value.dtype === "bool" ? ops.cast(value, "float32") : value)).reduce((a, b) => ops.add(ops.cast(a, "float32"), ops.cast(b, "float32")));
     // The composite ops.
     const one = ops.constant(1, [], "float32");

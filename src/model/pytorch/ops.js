@@ -115,6 +115,13 @@ export const OPS = {
         const values = x.dtype === "bool" ? ctx.tensor(x, "uint8") : ctx.ref(x);
         return `torch.argmax(${values}, dim=${axisOf(node, node.attrs.axis)}, keepdim=${node.attrs.keepDims ? "True" : "False"}).to(torch.int32)`;
     },
+    // stable=True: ties by position as argSort orders them; PyTorch's sort puts NaN above every
+    // number, and -0 beside +0 by position, as argSort does.
+    "argSort": (node, ctx) => {
+        const x = node.inputs[0];
+        const values = x.dtype === "bool" ? ctx.tensor(x, "uint8") : ctx.ref(x);
+        return `torch.argsort(${values}, dim=${axisOf(node, node.attrs.axis)}, descending=${node.attrs.descending ? "True" : "False"}, stable=True).to(torch.int32)`;
+    },
     "cumulativeSum": (node, ctx) => {
         const { axis, exclusive, reverse } = node.attrs;
         const flag = (value) => (value ? "True" : "False");

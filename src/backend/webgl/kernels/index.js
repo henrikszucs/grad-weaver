@@ -11,7 +11,7 @@ import { groupOfOne } from "../../gpu/elementwise.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
 import { computeDTypeOf } from "../dtypes.js";
 import { canEmit, elementwiseOps, elementwiseShaders } from "../glsl/index.js";
-import { addAlongShader, argMaxShader, attentionGradPasses, attentionPasses, blockedConvPays, blockedGradientPays, blockedProductPays, broadcastShader, concatPasses, conv2dKernelGradientBlockedPasses, conv2dKernelGradientPackedPasses, conv2dBlockedPasses, conv2dKernelGradientShader, conv2dKernelGradientSplitPasses, conv2dPackedPasses, conv2dShader, conv2dTransposeBlockedPasses, conv2dTransposePackedPasses, conv2dTransposeShader, cumulativeSumShader, gatherShader, indexAddShader, indexSelectShader, logSumExpPasses, matmulBlockedPasses, matmulPackedPasses, matmulPackedPays, matmulShader, normalizeGradPasses, normalizeGradSplitPasses, normalizePasses, normalizeSplitPasses, normalizeSplitPays, packedGradientPays, packedPays, randomUniformShader, reduceMaxGradPasses, reduceShader, reduceSplitPasses, reduceSplitPays, resampleShader, scatterAddShader, sliceShader, softmaxPasses, takeAlongShader, splitPays, transposeShader, variancePasses, varianceSplitPasses } from "../shaders/index.js";
+import { addAlongShader, argMaxShader, argSortPasses, attentionGradPasses, attentionPasses, blockedConvPays, blockedGradientPays, blockedProductPays, broadcastShader, concatPasses, conv2dKernelGradientBlockedPasses, conv2dKernelGradientPackedPasses, conv2dBlockedPasses, conv2dKernelGradientShader, conv2dKernelGradientSplitPasses, conv2dPackedPasses, conv2dShader, conv2dTransposeBlockedPasses, conv2dTransposePackedPasses, conv2dTransposeShader, cumulativeSumShader, gatherShader, indexAddShader, indexSelectShader, logSumExpPasses, matmulBlockedPasses, matmulPackedPasses, matmulPackedPays, matmulShader, normalizeGradPasses, normalizeGradSplitPasses, normalizePasses, normalizeSplitPasses, normalizeSplitPays, packedGradientPays, packedPays, randomUniformShader, reduceMaxGradPasses, reduceShader, reduceSplitPasses, reduceSplitPays, resampleShader, scatterAddShader, sliceShader, softmaxPasses, takeAlongShader, splitPays, transposeShader, variancePasses, varianceSplitPasses } from "../shaders/index.js";
 import { emitElementwise, passesKernel, shaderKernel, VERSIONS } from "./helpers.js";
 
 // Where a kernel's texels hold four values (the packed kernels': not bytes, which hold one), and
@@ -84,6 +84,8 @@ for (const [backend, version] of Object.entries(VERSIONS)) {
     }
     // concat in passes of as many inputs as a draw reads (shaders/shape.js).
     registerKernel({ "name": `${backend}.concat.direct`, ...passesKernel(backend, "concat", concatPasses) });
+    // A bitonic network, a draw per stage (shaders/sort.js).
+    registerKernel({ "name": `${backend}.argSort.bitonic`, ...passesKernel(backend, "argSort", argSortPasses) });
     for (const [op, [kind, build]] of Object.entries(COMPOSITE)) {
         registerKernel({ "name": `${backend}.${op}.${kind}`, ...passesKernel(backend, op, build, { "dtypes": ["float32"] }) });
     }

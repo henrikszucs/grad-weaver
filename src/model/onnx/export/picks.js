@@ -1,7 +1,8 @@
 // The ops that pick and count in ONNX: gather, indexSelect and takeAlong (an index that names no
 // row picks zeros, as ours does, where ONNX's Gather and GatherElements leave it undefined: a Where
-// around them), addAlong (ScatterElements with the reduction "add", into zeros), argMax
-// (ONNX's gives int64, cast to our int32), dim (Shape of one axis), cumulativeSum (CumSum), and
+// around them), addAlong (ScatterElements with the reduction "add", into zeros), argMax and
+// argSort (ArgMax, and TopK of the whole axis, whose int64 indices are cast to our int32), dim
+// (Shape of one axis), cumulativeSum (CumSum), and
 // resample, which ONNX's Resize cannot do with every filter: a MatMul by its table of taps along
 // the axis, the table every backend builds (resample-taps.js), so the weights are the same.
 
@@ -103,6 +104,16 @@ export const PICKS = {
     addAlong,
     resample,
     "argMax": (node, ctx) => ctx.as64(ctx.node("ArgMax", [ctx.ref(node.inputs[0])], { "axis": attribute.int(node.attrs.axis), "keepdims": attribute.int(node.attrs.keepDims ? 1 : 0) }), node.outputs[0].dtype),
+    // TopK puts the lower index first of equal values, as argSort does; where it puts NaN is the
+    // runtime's. It takes no bools: those are sorted as uint8.
+    "argSort": (node, ctx) => {
+        const [x] = node.inputs;
+        const axis = node.attrs.axis < 0 ? node.attrs.axis + x.shape.length : node.attrs.axis;
+        const values = x.dtype === "bool" ? ctx.as(x, "uint8") : ctx.ref(x);
+        const order = { "axis": attribute.int(axis), "largest": attribute.int(node.attrs.descending ? 1 : 0), "sorted": attribute.int(1) };
+        const [, indices] = ctx.node("TopK", [values, ctx.int64([x.shape[axis]])], order, { "outputs": 2 });
+        return ctx.as64(indices, node.outputs[0].dtype);
+    },
     "dim": (node, ctx) => {
         const axis = node.attrs.axis < 0 ? node.attrs.axis + node.inputs[0].shape.length : node.attrs.axis;
         const size = ctx.node("Shape", [ctx.ref(node.inputs[0])], { "start": attribute.int(axis), "end": attribute.int(axis + 1) });

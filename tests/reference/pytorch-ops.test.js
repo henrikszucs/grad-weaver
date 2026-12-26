@@ -1,11 +1,13 @@
-// The ops that PyTorch code reaches for, against PyTorch's own: takeAlong as torch.gather and
-// addAlong as scatter_add_ into zeros, along every axis (one counted from the end), in float32,
-// float64 and int32, from a seed. The picks agree bit for bit, and so do the sums of float64 and
-// int32 (PyTorch's CPU adds in the order of the indices, as ours does); float32's sums within
-// float32's rounding, which ours does once. Steps 10 to 12 of the porting plan
-// (docs/plans/2026-12-25-porting-pytorch-models.md) add the sort, the top k, index_reduce_'s
-// largest and einsum. One Python run computes every case. PyTorch is optional: where no Python
-// has torch the test is skipped (under GRADWEAVER_STRICT it fails: strict.js).
+// The ops that PyTorch code reaches for, against PyTorch's own, along every axis (one counted from
+// the end), in float32, float64 and int32, from a seed: takeAlong as torch.gather and addAlong as
+// scatter_add_ into zeros, whose picks agree bit for bit, and so do the sums of float64 and int32
+// (PyTorch's CPU adds in the order of the indices, as ours does), float32's within float32's
+// rounding, which ours does once; argSort and sort as torch.argsort and torch.sort with
+// stable=True, argTopK as argsort's first k, and topK as torch.topk's values, bit for bit, with
+// ties, NaN, infinities and -0 beside +0. Steps 11 and 12 of the porting plan
+// (docs/plans/2026-12-25-porting-pytorch-models.md) add index_reduce_'s largest and einsum. One
+// Python run computes every case. PyTorch is optional: where no Python has torch the test is
+// skipped (under GRADWEAVER_STRICT it fails: strict.js).
 
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -21,45 +23,72 @@ import { requireOnStrict } from "../helpers/strict.js";
 const { "python": PYTHON, problem } = findPython(["torch"], "pytorch");
 requireOnStrict("a Python with PyTorch is here", problem);
 
-const SCRIPT = `import json, sys
+// Numbers JSON does not hold (NaN, the infinities, -0) go as strings, both ways.
+const SPECIALS = { "nan": NaN, "inf": Infinity, "-inf": -Infinity, "-0": -0 };
+const sent = (value) => (Number.isNaN(value) ? "nan" : value === Infinity ? "inf" : value === -Infinity ? "-inf" : Object.is(value, -0) ? "-0" : value);
+const received = (value) => (typeof value === "string" ? SPECIALS[value] : value);
+
+const SCRIPT = `import json, math, sys
 import torch
 DTYPES = {"float32": torch.float32, "float64": torch.float64, "int32": torch.int32}
+def sent(v):
+    if isinstance(v, float) and (v != v or math.isinf(v) or (v == 0 and math.copysign(1, v) < 0)):
+        return "nan" if v != v else ("inf" if v > 0 else ("-inf" if v < 0 else "-0"))
+    return v
 results = []
 for case in json.load(open(sys.argv[1])):
-    x = torch.tensor(case["x"], dtype=DTYPES[case["dtype"]]).reshape(case["shape"])
-    index = torch.tensor(case["indices"], dtype=torch.int64).reshape(case["indexShape"])
-    if case["op"] == "takeAlong":
-        y = torch.gather(x, case["axis"], index)
-    else:
+    given = [float(v) if isinstance(v, str) else v for v in case["x"]]
+    x = torch.tensor(given, dtype=DTYPES[case["dtype"]]).reshape(case["shape"])
+    op, axis = case["op"], case["axis"]
+    if op in ("takeAlong", "addAlong"):
+        index = torch.tensor(case["indices"], dtype=torch.int64).reshape(case["indexShape"])
+    if op == "takeAlong":
+        y = torch.gather(x, axis, index)
+    elif op == "addAlong":
         shape = list(case["shape"])
-        shape[case["axis"]] = case["size"]
-        y = torch.zeros(shape, dtype=x.dtype).scatter_add_(case["axis"], index, x)
-    results.append(y.flatten().tolist())
+        shape[axis] = case["size"]
+        y = torch.zeros(shape, dtype=x.dtype).scatter_add_(axis, index, x)
+    elif op == "argSort":
+        y = torch.argsort(x, dim=axis, descending=case["descending"], stable=True)
+    elif op == "sort":
+        y = torch.sort(x, dim=axis, descending=case["descending"], stable=True).values
+    elif op == "argTopK":
+        y = torch.argsort(x, dim=axis, descending=case["largest"], stable=True).narrow(axis, 0, case["k"])
+    else:
+        y = torch.topk(x, case["k"], dim=axis, largest=case["largest"], sorted=True).values
+    results.append([sent(v) for v in y.flatten().tolist()])
 print(json.dumps(results))
 `;
 
 function inPyTorch(cases) {
     const folder = mkdtempSync(join(tmpdir(), "gradweaver-ops-"));
     try {
-        writeFileSync(join(folder, "cases.json"), JSON.stringify(cases));
+        writeFileSync(join(folder, "cases.json"), JSON.stringify(cases.map((item) => ({ ...item, "x": item.x.map(sent) }))));
         writeFileSync(join(folder, "run.py"), SCRIPT);
         const run = spawnSync(PYTHON, [join(folder, "run.py"), join(folder, "cases.json")], { "encoding": "utf8", "timeout": 300000, "maxBuffer": 1 << 26 });
         if (run.status !== 0) {
             throw new Error(`PyTorch failed:\n${run.stderr}`);
         }
-        return JSON.parse(run.stdout.trim().split("\n").at(-1));
+        return JSON.parse(run.stdout.trim().split("\n").at(-1)).map((values) => values.map(received));
     } finally {
         rmSync(folder, { "recursive": true, "force": true });
     }
 }
 
 // A case's result in the interpreter, the reference.
-async function ours({ op, x, shape, dtype, indices, indexShape, axis, size }) {
+async function ours({ op, x, shape, dtype, indices, indexShape, axis, size, descending, k, largest }) {
     const { graph, ops } = newGraph();
     const value = ops.input("x", shape, dtype);
-    const at = ops.input("indices", indexShape, "int32");
-    const result = op === "takeAlong" ? ops.takeAlong(value, at, axis) : ops.addAlong(value, at, axis, size);
-    const [{ values }] = await evaluate(graph, [result], { "feeds": { "x": [x, shape, dtype], "indices": [indices, indexShape, "int32"] } });
+    const feeds = { "x": [x, shape, dtype] };
+    let result;
+    if (op === "takeAlong" || op === "addAlong") {
+        const at = ops.input("indices", indexShape, "int32");
+        feeds.indices = [indices, indexShape, "int32"];
+        result = op === "takeAlong" ? ops.takeAlong(value, at, axis) : ops.addAlong(value, at, axis, size);
+    } else {
+        result = op === "argSort" || op === "sort" ? ops[op](value, axis, descending) : ops[op](value, k, axis, largest);
+    }
+    const [{ values }] = await evaluate(graph, [result], { feeds });
     return values;
 }
 
@@ -80,8 +109,26 @@ const CASES = ["float32", "float64", "int32"].flatMap((dtype) => [0, 1, 2, -1].f
     ];
 }));
 
+// Values that tie, and for floats NaN, the infinities and -0 beside +0, which every sort orders
+// alike; and a long row of many ties.
+const SORT_VALUES = { "float32": [-2, -1, -0, 0, 1.5, 2, NaN, Infinity, -Infinity], "float64": [-2, -1, -0, 0, 1.5, 2, NaN, Infinity, -Infinity], "int32": [-3, -1, 0, 2, 7] };
+const tied = (count, dtype) => Array.from({ "length": count }, () => SORT_VALUES[dtype][random.below(SORT_VALUES[dtype].length)]);
+const SORTS = ["float32", "float64", "int32"].flatMap((dtype) => [0, 1, 2, -1].flatMap((axis) => [false, true].flatMap((flag) => {
+    const x = tied(sizeOf(SHAPE), dtype);
+    return [
+        { "op": "argSort", x, "shape": SHAPE, dtype, axis, "descending": flag },
+        { "op": "sort", x, "shape": SHAPE, dtype, axis, "descending": flag },
+        { "op": "argTopK", x, "shape": SHAPE, dtype, axis, "k": 2, "largest": flag },
+        { "op": "topK", x, "shape": SHAPE, dtype, axis, "k": 2, "largest": flag }
+    ];
+}))).concat(["argSort", "sort"].map((op) => ({ op, "x": tied(2 * 3000, "float32"), "shape": [2, 3000], "dtype": "float32", "axis": 1, "descending": true })));
+
+// Every case in one run of Python, made by the first test that needs it.
+let computed = null;
+const inPyTorchOnce = () => (computed ??= inPyTorch([...CASES, ...SORTS]));
+
 test("takeAlong and addAlong agree with torch.gather and scatter_add_, along every axis, in float32, float64 and int32", { "skip": problem ?? false }, async () => {
-    const results = inPyTorch(CASES);
+    const results = inPyTorchOnce();
     for (const [index, item] of CASES.entries()) {
         const values = await ours(item);
         const what = `${item.op} along axis ${item.axis} in ${item.dtype}`;
@@ -90,5 +137,13 @@ test("takeAlong and addAlong agree with torch.gather and scatter_add_, along eve
         } else {
             assertSameValues(values, results[index], what);
         }
+    }
+});
+
+test("argSort, sort, argTopK and topK agree with torch.argsort and torch.sort (stable=True) and torch.topk, bit for bit", { "skip": problem ?? false }, async () => {
+    const results = inPyTorchOnce().slice(CASES.length);
+    for (const [index, item] of SORTS.entries()) {
+        const how = item.k === undefined ? (item.descending ? "descending" : "ascending") : `k ${item.k}, ${item.largest ? "largest" : "smallest"}`;
+        assertSameValues(await ours(item), results[index], `${item.op} along axis ${item.axis} of ${item.shape.join("x")} in ${item.dtype}, ${how}`);
     }
 });

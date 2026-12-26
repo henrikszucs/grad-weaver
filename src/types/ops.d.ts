@@ -317,6 +317,32 @@ export namespace ops {
         /** The index of the smallest element along `axis`, as argMax finds the largest. Composite. */
         argMin(x: SymbolicTensor, axis?: number, keepDims?: boolean): SymbolicTensor;
         /**
+         * The order of the elements along `axis` (default: the last), as int32 positions: from the
+         * smallest to the largest, or the other way with `descending`. PyTorch's `argsort` with
+         * `stable=True`. The order is argMax's: NaN above every number, -0 and +0 equal, and of
+         * elements that tie, the earlier first, in both directions, so it is the same on every
+         * backend. The axis cannot be the batch dimension. No gradient flows through it.
+         */
+        argSort(x: SymbolicTensor, axis?: number, descending?: boolean): SymbolicTensor;
+        /**
+         * The elements along `axis` in argSort's order: takeAlong(x, argSort(x, axis, descending)).
+         * PyTorch's `sort` with `stable=True`. Each element's gradient goes back to its place.
+         * Composite.
+         */
+        sort(x: SymbolicTensor, axis?: number, descending?: boolean): SymbolicTensor;
+        /**
+         * The positions of the `k` largest elements along `axis` (default: the last), or of the k
+         * smallest where `largest` is false, the best first, as int32: argSort's first k. PyTorch's
+         * `topk` with `sorted=True`, whose indices this gives with ties by position. k runs from 0
+         * to the axis's size. Composite.
+         */
+        argTopK(x: SymbolicTensor, k: number, axis?: number, largest?: boolean): SymbolicTensor;
+        /**
+         * The `k` largest elements along `axis` (or the k smallest), the best first: the values at
+         * argTopK's positions. A model that takes both computes the order once. Composite.
+         */
+        topK(x: SymbolicTensor, k: number, axis?: number, largest?: boolean): SymbolicTensor;
+        /**
          * log(sum(exp(x))) over the axes, without overflow: the largest value plus the log of the
          * sum of exp(x - largest). Of nothing, -Infinity. Its gradient is softmax. Integers and
          * bools give float32. Composite.

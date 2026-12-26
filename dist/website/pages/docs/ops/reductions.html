@@ -1,6 +1,6 @@
 <h1 class="h4">Reductions and normalization</h1>
 <p class="lead">
-These combine elements into one, such as a sum, over <code>axes</code> (all by default); <code>keepDims</code> true keeps those axes, as size 1. Others find where the largest element is along one axis, or add up running sums. A label marks a backend that runs an op differently (<a class="link" href="#/docs/ops/labels">the labels</a>).
+These combine elements into one, such as a sum, over <code>axes</code> (all by default); <code>keepDims</code> true keeps those axes, as size 1. Others find where the largest element is along one axis, sort along it, pick its k largest, or add up running sums. A label marks a backend that runs an op differently (<a class="link" href="#/docs/ops/labels">the labels</a>).
 </p>
 <h2 class="h6" id="reducing">Reductions</h2>
 <div class="scroll">
@@ -25,6 +25,10 @@ These combine elements into one, such as a sum, over <code>axes</code> (all by d
 <tbody>
 <tr><td><code>argMax(x, axis, keepDims)</code></td><td>The index of the largest element along <code>axis</code> (the last by default), as int32: which class a model picked. Of elements that tie, the first; NaN counts as the largest</td></tr>
 <tr><td><code>argMin(x, axis, keepDims)</code> <span class="op-kind">composite</span></td><td>The index of the smallest element along <code>axis</code>, as int32</td></tr>
+<tr><td><code>argSort(x, axis, descending)</code></td><td>The order of the elements along <code>axis</code> (the last by default), as int32 positions, from the smallest, or from the largest with <code>descending</code>: PyTorch's <code>argsort</code> with <code>stable=True</code>. NaN counts as the largest, −0 and +0 as equal, and elements that tie keep their order, in both directions, so every backend gives the same order</td></tr>
+<tr><td><code>sort(x, axis, descending)</code> <span class="op-kind">composite</span></td><td>The elements in argSort's order: PyTorch's <code>sort</code>. Each element's gradient goes back to where it came from</td></tr>
+<tr><td><code>argTopK(x, k, axis, largest)</code> <span class="op-kind">composite</span></td><td>The positions of the <code>k</code> largest elements along <code>axis</code>, or of the k smallest, the best first: argSort's first k, PyTorch's <code>topk</code> indices, ties by position</td></tr>
+<tr><td><code>topK(x, k, axis, largest)</code> <span class="op-kind">composite</span></td><td>The <code>k</code> largest (or smallest) elements along <code>axis</code>, the best first: the routing of a mixture of experts, or the choices of a decoder. A model that takes argTopK too sorts once</td></tr>
 <tr><td><code>cumulativeSum(x, axis, exclusive, reverse)</code></td><td>Running sums: each element becomes the sum of the elements before it along <code>axis</code>, itself included. <code>exclusive</code> leaves itself out, so the first is 0; <code>reverse</code> adds from the end</td></tr>
 </tbody>
 </table>

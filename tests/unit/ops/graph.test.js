@@ -606,6 +606,34 @@ test("takeAlong and addAlong: shapes, dtypes, and what they refuse", () => {
     assert.throws(() => ops.addAlong(picked, indices, 0, 5), /addAlong cannot add along the batch dimension/);
 });
 
+test("argSort, sort, argTopK and topK: shapes, dtypes, and what they refuse", () => {
+    const { ops } = newGraph();
+    const x = ops.input("x", [BATCH, 5, 3], "float16");
+    const order = ops.argSort(x, 1, true);
+    assert.deepEqual(order.shape, [BATCH, 5, 3]);
+    assert.equal(order.dtype, "int32");
+    assert.equal(ops.argSort(ops.input("flags", [4], "bool")).dtype, "int32");
+    assert.deepEqual(ops.sort(x).shape, [BATCH, 5, 3]);
+    assert.equal(ops.sort(x, -2).dtype, "float16");
+    assert.deepEqual(ops.argTopK(x, 2, 1).shape, [BATCH, 2, 3]);
+    assert.equal(ops.argTopK(x, 2, 1).dtype, "int32");
+    assert.deepEqual(ops.topK(x, 3).shape, [BATCH, 5, 3]);
+    assert.deepEqual(ops.topK(x, 0, -1, false).shape, [BATCH, 5, 0]);
+    assert.equal(ops.topK(ops.input("bytes", [2, 6], "uint8"), 4).dtype, "uint8");
+    // The defaults: the last axis, from the smallest; the k largest.
+    assert.deepEqual(order.node.attrs, { "axis": 1, "descending": true });
+    assert.deepEqual(ops.argSort(x).node.attrs, { "axis": -1, "descending": false });
+    assert.deepEqual(ops.argTopK(x, 2).node.attrs, { "k": 2, "axis": -1, "largest": true });
+
+    assert.throws(() => ops.argSort(x, 0), /argSort cannot sort along the batch dimension \(axis 0 of \[batch, 5, 3\]\)/);
+    assert.throws(() => ops.sort(x, 0), /sort cannot sort along the batch dimension/);
+    assert.throws(() => ops.argSort(x, 3), /Axis 3 is out of range/);
+    assert.throws(() => ops.topK(x, 4), /topK needs a k from 0 to 3, the size of axis -1 of \[batch, 5, 3\], not 4/);
+    assert.throws(() => ops.argTopK(x, -1, 1), /argTopK needs a k from 0 to 5, the size of axis 1 of \[batch, 5, 3\], not -1/);
+    assert.throws(() => ops.argTopK(x, 1.5), /attribute "k" must be of type int/);
+    assert.throws(() => ops.topK(x, 1, 0), /topK cannot pick the best along the batch dimension/);
+});
+
 test("flip, roll, pad, tile, repeat, stack, split, oneHot and classValue: shapes, dtypes, and what they refuse", () => {
     const { ops } = newGraph();
     const x = ops.input("x", [BATCH, 2, 3], "int8");

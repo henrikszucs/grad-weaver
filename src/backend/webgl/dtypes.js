@@ -14,7 +14,8 @@
 // 2^24, so supports() leaves on the host what can pass that before it is wrapped: products of
 // 16-bit integers, and long sums of integers. uint32 stays on the host there, and so does int32,
 // but as indices (indices.js): the GPU holds them as float32 values for the instructions whose
-// results are exact from them (a layout with `indices`), and gives them as argMax's result only.
+// results are exact from them (a layout with `indices`), and gives them as argMax's and argSort's
+// results only.
 // Everything else (float64, wider packed dtypes) runs on the host on both. How a dtype is
 // rounded, and which work overflows int, the GPU backends share (../gpu/dtypes.js).
 
@@ -109,8 +110,8 @@ export function supports(op, dtype, version) {
     }
     const { rounding, kind } = found;
     if (found.indices) {
-        // Indices, which no op but argMax gives on the GPU (indices.js).
-        return op === "argMax" ? { "storage": dtype, "compute": "float32", "accumulate": "float32" } : null;
+        // Indices, which no ops but argMax and argSort give on the GPU (indices.js).
+        return op === "argMax" || op === "argSort" ? { "storage": dtype, "compute": "float32", "accumulate": "float32" } : null;
     }
     if (version === 2) {
         // Saturating integers: a sum of many can wrap in int, and so can a product of wide ones.

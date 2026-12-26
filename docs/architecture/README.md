@@ -80,7 +80,7 @@ src/
         registry.js, attributes.js, rewrites.js; define.js (gw.ops.define: ops of the user's own)
         definitions/       one file per family of ops (math.js: pow, sin, rounding, erf, ...; logical.js:
                            equal, the logical ops, isNaN; pick.js: indexSelect, indexAdd; along.js: takeAlong,
-                           addAlong; reduce.js: the reductions, argMax; scan.js: cumulativeSum; conv.js with
+                           addAlong; sort.js: argSort; reduce.js: the reductions, argMax; scan.js: cumulativeSum; conv.js with
                            conv-shapes.js, the attributes and shape rules of 2 and 3 spatial axes;
                            resample.js with resample-taps.js, the tables of taps every kernel shares);
                            rules.js (the shared shape and dtype rules, checks, and helpers of gradients and
@@ -97,7 +97,7 @@ src/
                            conv3d.js: conv3d, its transpose and kernel gradient, with conv3d-taps.js;
                            pool.js: maxPool, avgPool, with pool-windows.js: windows of slices and reshapes;
                            pool-grad.js: maxPoolGrad, max pooling's gradient as one op;
-                           resize.js; space-depth.js: spaceToDepth, depthToSpace)
+                           resize.js; space-depth.js: spaceToDepth, depthToSpace; sort.js: sort, argTopK, topK)
         reference/         the reference kernels, one file per family, named as its definitions file;
                            registry.js, util.js (unary, binary, broadcasting, around(): a value around an
                            axis, pickSlices and addSlices: the loops of indexSelect and gather, indexAdd
@@ -165,7 +165,8 @@ src/
                            recurrent.js, with recurrent-parts.js: lstm's and gru's whole sequence in one
                            dispatch, a workgroup a sample; recurrent-grad.js, with recurrent-gates.js:
                            their gradients, every step's gates recomputed, then the steps walked back;
-                           recurrent-activations.js: the activations of both, as their ops calculate them);
+                           recurrent-activations.js: the activations of both, as their ops calculate them;
+                           sort.js: argSort's bitonic network, rows in workgroup memory, longer ones in passes);
                            kernels/ (index.js registers every kernel, list.js: those of the ops that are not
                            element-wise, which "vulkan" registers too, helpers.js: kernels of one shader or
                            several, batch-sizes.js: shaders that serve any batch size, statistics.js: the
@@ -185,7 +186,7 @@ src/
                            last-workgroup.js: split sums in one pass, where the device has a fence of its scope,
                            shape.js, conv.js, conv-packed.js, conv-blocked.js, kernel-gradient.js,
                            kernel-gradient-packed.js, kernel-gradient-blocked.js, packing.js: what the packed, blocked
-                           and split kernels share, gather.js, pick.js, along.js, random.js, scan.js: argMax and cumulativeSum,
+                           and split kernels share, gather.js, pick.js, along.js, sort.js: argSort, a draw per stage, random.js, scan.js: argMax and cumulativeSum,
                            groups.js with softmax.js, max-grad.js and normalize.js: composite ops, attention.js and
                            attention-grad.js; copies.js and pixels.js with sampling.js: the device's own shaders);
                            kernels/ (index.js registers every kernel, helpers.js: kernels of one draw or several)
@@ -323,13 +324,13 @@ src/
         safetensors/       safetensors files: index.js, reader.js (the header
                            checked before anything is read), writer.js (for the PyTorch export), dtypes.js
         onnx/              ONNX: schema.js (its messages' field numbers); export/ (index.js: writeOnnx, emit.js:
-                           the walk, ops.js, spatial.js: convolutions and pools, picks.js: gathers, sums along an axis, resampling,
+                           the walk, ops.js, spatial.js: convolutions and pools, picks.js: gathers, sums along an axis, argSort as TopK, resampling,
                            graph.js: nodes, initializers); import/ (index.js: importOnnx, read.js: the
                            ModelProto, tensors.js: a tensor's values, context.js: a pass's translation, fold.js:
                            what is known at import, layout.js: the layout pass, weights.js: variables and sources, tensor-file.js: the
                            initializers for readTensors(); ops/: the table, a file per family, attention.js:
                            attention written out read as the op, resize.js:
-                           Resize by tables, picks.js: GatherElements and ScatterElements)
+                           Resize by tables, picks.js: GatherElements, ScatterElements and TopK)
         keras/             Keras 3's .keras files: index.js (openKeras, readKeras), config.js (the dialects,
                            options), structure.js (the layers made and connected), weights.js (the vars of
                            model.weights.h5), import-weights.js (importWeights, readTensors), compile.js,

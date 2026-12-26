@@ -528,6 +528,17 @@ test("takeAlong and addAlong", async () => {
     await checkGradients([x], (ops, v) => weighed(ops, ops.takeAlong(ops.addAlong(v, indices(ops), 1, 4), indices(ops), 1)));
 });
 
+test("sort and topK: each value's gradient goes back to the place it came from", async () => {
+    // Distinct values in shuffled order, so that a small change keeps the order.
+    const x = [[0.3, -1.2, 2.5, 0.7, -0.4, 1.9, -2.2, 1.1, 0.05, -0.9, 2.1, -1.6], [2, 3, 2]];
+    await checkGradients([x], (ops, v) => weighed(ops, ops.sort(v, 1)));
+    await checkGradients([x], (ops, v) => weighed(ops, ops.sort(v, -1, true)));
+    await checkGradients([x], (ops, v) => weighed(ops, ops.topK(v, 2, 1)));
+    await checkGradients([x], (ops, v) => weighed(ops, ops.topK(v, 1, 0, false)));
+    // Through two of them: a sort of a top k.
+    await checkGradients([x], (ops, v) => weighed(ops, ops.sort(ops.topK(v, 2, 1), 1, true)));
+});
+
 test("cumulativeSum, logSumExp and reduceMin", async () => {
     const x = [spread(12, 3), [2, 3, 2]];
     for (const [exclusive, reverse] of [[false, false], [true, false], [false, true], [true, true]]) {

@@ -1,5 +1,6 @@
 // The ONNX ops that pick along an axis with an index for every position: GatherElements
-// (takeAlong) and ScatterElements with the reduction "add" (data plus addAlong's sums). An index
+// (takeAlong), ScatterElements with the reduction "add" (data plus addAlong's sums), and TopK
+// (topK's values and argTopK's positions, int32 where the file's are int64). An index
 // ONNX counts from the end gets the axis's size added, as Gather's does (shape.js), so that the
 // values are ONNX's wherever ONNX defines them. Indices smaller than the data in an axis but the
 // picked one take the part of the data they reach: GatherElements reads only it, and
@@ -69,7 +70,26 @@ function scatterElements(ctx) {
     return ops.add(data, sums);
 }
 
+// k, an input, must be known when the model is imported. With sorted=0 the file takes the k best
+// in any order, and ours are sorted. Of equal values the lower index comes first, as ONNX's TopK
+// has it.
+function topK(ctx) {
+    const { ops } = ctx;
+    const x = ctx.tensor(0);
+    const axis = positive(ctx.attr("axis", -1), x.shape.length);
+    if (isBatch(x.shape[axis])) {
+        throw ctx.fail("picks the best along the batch");
+    }
+    const [k] = ctx.known(1, "k");
+    if (isBatch(k)) {
+        throw ctx.fail("takes the batch's size for its k, which is known only when the model runs");
+    }
+    const indices = ops.argTopK(x, Number(k), axis, ctx.attr("largest", 1) === 1);
+    return [ops.takeAlong(x, indices, axis), indices];
+}
+
 export const PICKS = {
     "GatherElements": gatherElements,
-    "ScatterElements": scatterElements
+    "ScatterElements": scatterElements,
+    "TopK": topK
 };

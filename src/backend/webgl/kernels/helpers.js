@@ -30,7 +30,8 @@ function scratchOf(parts) {
  * textures, which the plan allocates, none by default: [{ count, packed }, ...], each of `count`
  * float32 values, or with `packed: true` of `count` texels of four (scratchLayout { packed: true }).
  * A kernel whose draws write a texture of their own and read it in the next has several, since a
- * draw cannot read the texture it writes.
+ * draw cannot read the texture it writes. A pass's `uniforms` ({ name: value }, none by default)
+ * are set for its draw, so that passes that differ only in them draw one program.
  * - dtypes:   the dtypes it handles (default: every dtype whose result the backend calculates
  *             exactly, supports() in dtypes.js)
  * - cost:     its cost estimate for a node, for kernel selection
@@ -69,8 +70,8 @@ export function passesKernel(backend, op, build, { dtypes = (dtype) => supports(
                         // One of its own: the plan's memory of the one, or of each of several.
                         return parts.length === 1 ? own : own.parts[Number(name.slice(7))];
                     };
-                    for (const { program, inputs: read, output: written } of prepared) {
-                        device.draw(program, read.map(textureOf), (Array.isArray(written) ? written : [written]).map(textureOf));
+                    for (const { program, inputs: read, output: written, uniforms = null } of prepared) {
+                        device.draw(program, read.map(textureOf), (Array.isArray(written) ? written : [written]).map(textureOf), { uniforms });
                     }
                 },
                 constants,

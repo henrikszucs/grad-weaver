@@ -5,7 +5,7 @@
 // and its name before theirs ("webgpu.matmul.tiled"). Their order is the order of registration.
 
 import { rowsCost } from "../../../ops/definitions/composite/attention.js";
-import { addAlongShader, argMaxPasses, attentionGradPasses, attentionGradTilesPasses, attentionGradTilesTake, attentionPasses, attentionTilesPasses, attentionTilesTake, broadcastShader, classValueShader, concatPasses, conv2dKernelGradientShader, conv2dKernelGradientTiledPasses, conv2dShader, conv2dTransposeShader, convPhasesPasses, convPhasesTake, convSplitPasses, convSplitPays, convTiledShader, cumulativeSumPasses, depthwiseKernelGradientPasses, depthwiseTakes, gatherRowsShader, indexAddListedPasses, indexAddListsPay, indexAddShader, indexSelectShader, logSumExpRowsShader, logSumExpSharedPays, logSumExpSharedShader, matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays, maxPoolGradPasses, maxPoolShader, normalizeGradPasses, normalizePasses, randomUniformShader, recurrentCost, recurrentGradPasses, recurrentPasses, reduceMaxGradShader, reducePasses, reduceSplitPasses, resampleShader, scatterAddListedPasses, scatterAddListsPay, scatterAddShader, sliceShader, softmaxRowsPasses, softmaxSharedPays, softmaxSharedShader, splitPays, takeAlongShader, transposeShader, variancePasses } from "../shaders/index.js";
+import { addAlongShader, argMaxPasses, argSortPasses, attentionGradPasses, attentionGradTilesPasses, attentionGradTilesTake, attentionPasses, attentionTilesPasses, attentionTilesTake, broadcastShader, classValueShader, concatPasses, conv2dKernelGradientShader, conv2dKernelGradientTiledPasses, conv2dShader, conv2dTransposeShader, convPhasesPasses, convPhasesTake, convSplitPasses, convSplitPays, convTiledShader, cumulativeSumPasses, depthwiseKernelGradientPasses, depthwiseTakes, gatherRowsShader, indexAddListedPasses, indexAddListsPay, indexAddShader, indexSelectShader, logSumExpRowsShader, logSumExpSharedPays, logSumExpSharedShader, matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays, maxPoolGradPasses, maxPoolShader, normalizeGradPasses, normalizePasses, randomUniformShader, recurrentCost, recurrentGradPasses, recurrentPasses, reduceMaxGradShader, reducePasses, reduceSplitPasses, resampleShader, scatterAddListedPasses, scatterAddListsPay, scatterAddShader, sliceShader, softmaxRowsPasses, softmaxSharedPays, softmaxSharedShader, splitPays, takeAlongShader, transposeShader, variancePasses } from "../shaders/index.js";
 
 // reduceWidened (ops/definitions/composite/reduce.js) as the reduction it widens, whose passes read
 // x in its own dtype: variance's groups, or the split or the generated sum.
@@ -29,6 +29,8 @@ export function shaderKernels({ backend, passesKernel, shaderKernel }) {
     add({ "name": `${backend}.reduceMax.generated`, ...passesKernel("reduceMax", reducePasses) });
     add({ "name": `${backend}.argMax.rows`, ...passesKernel("argMax", argMaxPasses) });
     add({ "name": `${backend}.cumulativeSum.rows`, ...passesKernel("cumulativeSum", cumulativeSumPasses) });
+    // A bitonic network over each row's positions, in workgroup memory and passes (shaders/sort.js).
+    add({ "name": `${backend}.argSort.bitonic`, ...passesKernel("argSort", argSortPasses) });
     // resample: a table of taps, which the plan puts on the GPU once (shaders/resample.js).
     add({ "name": `${backend}.resample.taps`, ...shaderKernel("resample", resampleShader) });
     // The convolutions as tiled products (shaders/conv-tiled.js) or directly (shaders/conv.js), the

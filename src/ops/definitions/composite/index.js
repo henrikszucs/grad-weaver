@@ -29,3 +29,4 @@ import "./pool.js";
 import "./pool-grad.js";
 import "./resize.js";
 import "./space-depth.js";
+import "./sort.js";

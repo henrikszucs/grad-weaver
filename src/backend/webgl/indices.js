@@ -12,10 +12,10 @@
 // - greater and equal, where the other operand is known to be below 2^24 in magnitude;
 // - a cast to bool: a value is held as 0 only if it is 0;
 // - every op, int32 values known to be below 2^24 in magnitude, which it holds exactly;
-// - argMax, its result, an index along an axis of at most 2^24 elements: the one op that gives
-//   int32 values on the GPU (supports() in dtypes.js), which the host reads back exactly.
-// Known below 2^24: a constant whose values all are, argMax's result, and what shares the memory
-// of one (reshape).
+// - argMax and argSort, their results, indices along an axis of at most 2^24 elements: the ops
+//   that give int32 values on the GPU (supports() in dtypes.js), which the host reads back exactly.
+// Known below 2^24: a constant whose values all are, argMax's and argSort's results, and what
+// shares the memory of one (reshape).
 
 const LIMIT = 2 ** 24;
 
@@ -28,8 +28,8 @@ const short = (length) => typeof length === "number" && length <= LIMIT;
 // The length of the axis an instruction's `axis` attribute names in a shape.
 const axisOf = (shape, axis) => shape[axis < 0 ? axis + shape.length : axis];
 
-function argMaxGivesIndices(instruction, values) {
-    return instruction.op === "argMax" && short(axisOf(values[instruction.inputs[0]].shape, instruction.attrs.axis));
+function givesIndices(instruction, values) {
+    return (instruction.op === "argMax" || instruction.op === "argSort") && short(axisOf(values[instruction.inputs[0]].shape, instruction.attrs.axis));
 }
 
 /** The values of a program known to be int32 below 2^24 in magnitude, a Set of their indices. */
@@ -44,7 +44,7 @@ function smallIndices(program) {
             }
         });
         for (const instruction of instructions) {
-            if (argMaxGivesIndices(instruction, values) || (instruction.passthrough && small.has(instruction.inputs[0]) && values[instruction.output].dtype === "int32")) {
+            if (givesIndices(instruction, values) || (instruction.passthrough && small.has(instruction.inputs[0]) && values[instruction.output].dtype === "int32")) {
                 small.add(instruction.output);
             }
         }
@@ -92,7 +92,7 @@ export function holdsIndicesFor(instruction, program, stores) {
     if (![output, ...inputs].filter(unstored).every((index) => values[index].dtype === "int32")) {
         return false;
     }
-    if (unstored(output) && !argMaxGivesIndices(instruction, values)) {
+    if (unstored(output) && !givesIndices(instruction, values)) {
         return false;
     }
     return inputs.every((index, position) => !unstored(index) || small.has(index) || takesHeld(instruction, position, values, small));

@@ -881,6 +881,28 @@ add("gathering and joining: gather, scatterAdd, concat and slice, over dtypes an
     check(kernelsOf(device, graph, { "fetches": [ops.concat(many, 1)] }).nodes.some((node) => node.kernel === gpuKernel("concat.copy")), "the concat runs on the GPU");
 });
 
+add("argSort: a bitonic network on the GPU, rows in workgroup memory, several to a workgroup, and longer ones in passes", async ({ device, plain }) => {
+    const random = new Random(12, "argSort");
+    // Rows of three (many to a workgroup), of 300 along an inner axis, longer than any workgroup's
+    // memory (9,000 and 5,000 positions), and the batch dimension: whole quarters, so that many tie.
+    const shapes = [[[BATCH, 3], [37, 3], 1, false], [[3, 300, 2], [3, 300, 2], 1, true], [[2, 9000], [2, 9000], -1, false], [[5000], [5000], 0, true]];
+    for (const target of [device, plain]) {
+        // float64 where the device holds it ("vulkan" with the feature, "cuda"), in workgroup memory too.
+        for (const dtype of ["float32", "int32", "float16", "uint8", ...(target.target.float64 === true ? ["float64"] : [])]) {
+            for (const [shape, feed, axis, descending] of shapes) {
+                const { graph, ops } = newGraph();
+                const x = ops.input("x", shape, dtype);
+                const fetches = [ops.argSort(x, axis, descending), ops.topK(x, 3, axis, false)];
+                const kernels = kernelsOf(target, graph, { fetches }, feed[0]).nodes.filter((node) => node.op === "argSort").map((node) => node.kernel);
+                // One node where the two sorts go the same way: the program merges them.
+                check(kernels.length === (descending ? 2 : 1) && kernels.every((kernel) => kernel === gpuKernel("argSort.bitonic")), `argSort of ${dtype} runs on the GPU, not ${kernels}`);
+                const size = feed.reduce((product, each) => product * each, 1);
+                await compare(target, graph, { fetches }, { "x": [Array.from({ "length": size }, () => random.below(40) / 4 - 3), feed, dtype] }, { "exact": true });
+            }
+        }
+    }
+});
+
 add("scatterAdd along lists of each row's indices: the direct kernel's results, over dtypes, bad indices and rows named often", async ({ device, plain }) => {
     const random = new Random(101, "listed");
     const listed = { "scatterAdd": gpuKernel("scatterAdd.listed") };

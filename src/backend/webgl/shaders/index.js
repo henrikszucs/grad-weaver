@@ -5,6 +5,7 @@
 // from device/.
 
 export { addAlongShader, takeAlongShader } from "./along.js";
+export { argSortPasses } from "./sort.js";
 export { attentionPasses } from "./attention.js";
 export { attentionGradPasses } from "./attention-grad.js";
 export { conv2dShader, conv2dTransposeShader } from "./conv.js";

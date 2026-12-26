@@ -970,6 +970,48 @@ test("takeAlong and addAlong are adjoint: <takeAlong(x, i), y> = <x, addAlong(y,
     assert.ok(Math.abs(left - right) < 1e-5 * Math.max(1, Math.abs(left)), `${left} != ${right}`);
 });
 
+test("argSort: positions in argMax's order, NaN above every number, -0 and +0 equal, ties by position both ways", async () => {
+    const x = [[3, NaN, -0, 1, 0, -2, NaN, 1, -Infinity, Infinity], [10], "float64"];
+    assert.deepEqual((await compute([x], (ops, v) => ops.argSort(v))).values, [8, 5, 2, 4, 3, 7, 0, 9, 1, 6]);
+    assert.deepEqual((await compute([x], (ops, v) => ops.argSort(v, 0, true))).values, [1, 6, 9, 0, 3, 7, 2, 4, 5, 8]);
+    // Along the first of three axes: each column of [3, 2, 2] on its own.
+    const columns = [[2, 0, 1, 1, 0, 0, 2, 1, 1, 0, 2, 1], [3, 2, 2], "int8"];
+    assert.deepEqual((await compute([columns], (ops, v) => ops.argSort(v, 0))).values, [1, 0, 0, 0, 2, 1, 1, 1, 0, 2, 2, 2]);
+    // Every dtype: unsigned integers, bools, packed and narrow floats, a row of one and of none.
+    assert.deepEqual((await compute([[[300, 7, 65535, 7], [4], "uint16"]], (ops, v) => ops.argSort(v, -1, true))).values, [2, 0, 1, 3]);
+    assert.deepEqual((await compute([[[1, 0, 1, 0], [2, 2], "bool"]], (ops, v) => ops.argSort(v))).values, [1, 0, 1, 0]);
+    assert.deepEqual((await compute([[[-3, 5, -8, 5], [4], "int4"]], (ops, v) => ops.argSort(v))).values, [2, 0, 1, 3]);
+    assert.deepEqual((await compute([[[0.3, -1e9, 448, 0.31], [4], "fp8_e4m3"]], (ops, v) => ops.argSort(v))).values, [1, 0, 3, 2]);
+    assert.deepEqual((await compute([[[4], [1, 1], "uint32"]], (ops, v) => ops.argSort(v))).values, [0]);
+    assert.deepEqual((await compute([[[], [2, 0]]], (ops, v) => ops.argSort(v))).values, []);
+});
+
+test("argSort: a stable sort of long rows with many ties, as Array's sort gives it", async () => {
+    const random = new Random(8, "argSort");
+    const values = Array.from({ "length": 3 * 2000 }, () => random.below(30) - 15);
+    const sorted = await compute([[values, [3, 2000], "int32"]], (ops, v) => ops.argSort(v, 1, true));
+    for (let row = 0; row < 3; row++) {
+        const own = values.slice(2000 * row, 2000 * (row + 1));
+        const expected = own.map((_, position) => position).sort((a, b) => own[b] - own[a] || a - b);
+        assert.deepEqual(sorted.values.slice(2000 * row, 2000 * (row + 1)), expected);
+    }
+});
+
+test("sort, argTopK and topK: argSort's values, and its first k, the largest or the smallest", async () => {
+    const x = [[0.5, -0, 2, NaN, 0, 2, -1, 0.5], [2, 4]];
+    assertSameValues((await compute([x], (ops, v) => ops.sort(v))).values, [-0, 0.5, 2, NaN, -1, 0, 0.5, 2]);
+    assertSameValues((await compute([x], (ops, v) => ops.sort(v, 1, true))).values, [NaN, 2, 0.5, -0, 2, 0.5, 0, -1]);
+    assert.deepEqual((await compute([x], (ops, v) => ops.argTopK(v, 2))).values, [3, 2, 1, 3]);
+    assertSameValues((await compute([x], (ops, v) => ops.topK(v, 2))).values, [NaN, 2, 2, 0.5]);
+    assert.deepEqual((await compute([x], (ops, v) => ops.argTopK(v, 3, -1, false))).values, [1, 0, 2, 2, 0, 3]);
+    assertSameValues((await compute([x], (ops, v) => ops.topK(v, 1, 0, false))).values, [0, -0, -1, 0.5]);
+    assert.deepEqual((await compute([x], (ops, v) => ops.topK(v, 0))).values, []);
+    // Ties keep the earlier position first, whichever the direction.
+    const ties = [[1, 1, 0, 1], [4], "uint8"];
+    assert.deepEqual((await compute([ties], (ops, v) => ops.argTopK(v, 2))).values, [0, 1]);
+    assert.deepEqual((await compute([ties], (ops, v) => ops.argTopK(v, 2, 0, false))).values, [2, 0]);
+});
+
 test("flip and roll: the elements reversed, and moved around, as a direct loop gives them", async () => {
     const random = new Random(5, "rearranged");
     const x = [Array.from({ "length": 24 }, () => random.normal()), [2, 3, 4], "float64"];

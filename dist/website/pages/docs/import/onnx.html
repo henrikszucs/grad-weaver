@@ -92,7 +92,8 @@ normalizations (batch, layer, instance and group normalization; a
 is one normalization without a transpose), the activations, <code>Resize</code> in every mode PyTorch
 writes (nearest, bilinear, bicubic, with <code>align_corners</code> or not, as a product by a
 table of weights per axis), <code>gather</code> and <code>scatter_add</code> along an axis
-(<code>GatherElements</code>, and <code>ScatterElements</code> that adds), files of a fixed batch.
+(<code>GatherElements</code>, and <code>ScatterElements</code> that adds), the top k (<code>TopK</code>,
+its k known when the model is imported), files of a fixed batch.
 An older one is refused, with its opset named;
 <code>onnx.version_converter</code> brings it to 11. Constants and shape computations
 (<code>Shape</code>, <code>Gather</code>, <code>Concat</code> feeding a <code>Reshape</code>)

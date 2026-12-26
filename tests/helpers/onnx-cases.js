@@ -1,6 +1,7 @@
 // The models the ONNX export is tested on, and the import with it: a Dense layer with every
 // built-in activation, the convolutions, pools, normalizations, dropout, resizing, padding, the
-// recurrent layers, attention, an embedding, picks and sums with an index each, a small CNN.
+// recurrent layers, attention, an embedding, picks and sums with an index each, sorts and top k's,
+// a small CNN.
 // name -> [input shape, the layers on the input, the input's dtype (float32 where not given)].
 // Free of Node.
 
@@ -13,6 +14,15 @@ class Along extends L.Layer {
     call([tokens], ops) {
         const values = ops.sin(ops.cast(tokens, "float32"));
         return ops.concat([ops.takeAlong(values, tokens, 1), ops.addAlong(values, tokens, 1, 4)], 1);
+    }
+}
+
+// Sorts along each axis behind the batch, both ways, the top 2 and the smallest 3, their values
+// and positions (as floats), side by side.
+class Sorted extends L.Layer {
+    call([x], ops) {
+        const sorts = [ops.sort(x, -1), ops.sort(x, 1, true), ops.argSort(x, 1), ops.topK(x, 2), ops.argTopK(x, 2), ops.topK(x, 3, 1, false), ops.argTopK(x, 3, 1, false)];
+        return ops.concat(sorts.map((value) => ops.reshape(ops.cast(value, "float32"), [value.shape[0], -1])), 1);
     }
 }
 
@@ -51,6 +61,7 @@ export const ONNX_CASES = {
     "rnn-bidirectional": [[5, 3], (x) => new L.Bidirectional({ "layer": new L.SimpleRNN({ "units": 2 }) }).connect(x)],
     "attention": [[6, 8], (x) => new L.MultiHeadAttention({ "heads": 2, "keyDim": 4, "causal": true }).connect(x)],
     "along": [[6], (x) => new Along().connect(x), "int32"],
+    "sorted": [[4, 5], (x) => new Sorted().connect(x)],
     "embedding": [[5], (x) => new L.Dense({ "units": 3 }).connect(new L.Embedding({ "inputDim": 7, "outputDim": 4 }).connect(x)), "int32"],
     "cnn": [[8, 8, 2], (x) => new L.Dense({ "units": 3, "activation": "softmax" }).connect(new L.Flatten().connect(new L.MaxPooling2D().connect(new L.Conv2D({ "filters": 4, "kernelSize": 3, "padding": "same", "activation": "relu" }).connect(x))))]
 };

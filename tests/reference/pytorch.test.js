@@ -345,18 +345,19 @@ test("in PyTorch: picking along an axis, by a list and by an index each, padding
     await model.dispose();
 });
 
-test("in PyTorch: argMax, cumulativeSum and the reductions made of reduceMax, on floats with NaN and on integers with ties", { skip }, async () => {
+test("in PyTorch: argMax, argSort, the top k, cumulativeSum and the reductions made of reduceMax, on floats with NaN and on integers with ties", { skip }, async () => {
     class Scanned extends gw.layers.Layer {
         call([y, ints], ops) {
             const sequence = ops.reshape(y, [-1, 2, 3]);
-            // NaN where the value is above 1, which argMax and argMin find first.
+            // NaN where the value is above 1, which argMax and argMin find first, and the sorts put
+            // above every number, by position.
             const holed = ops.select(ops.greater(sequence, 1), ops.constant(NaN, []), sequence);
             const whole = ops.reshape(ints, [-1, 2, 3]);
-            const indices = (x) => [ops.argMax(x), ops.argMax(x, 1, true), ops.argMin(x, 2), ops.argMin(x, 1)];
+            const indices = (x) => [ops.argMax(x), ops.argMax(x, 1, true), ops.argMin(x, 2), ops.argMin(x, 1), ops.argSort(x, 2), ops.argSort(x, 1, true), ops.argTopK(x, 2, 2), ops.argTopK(x, 1, 1, false)];
             const sums = (x) => [...[[false, false], [true, false], [false, true], [true, true]].map(([exclusive, reverse]) => ops.cumulativeSum(x, 2, exclusive, reverse)), ops.cumulativeSum(x, 1)];
             const flat = (values, dtype) => ops.concat(values.map((value) => ops.cast(ops.reshape(value, [value.shape[0], -1]), dtype)), 1);
             return [
-                flat([...sums(sequence), ops.reduceMin(sequence, [2]), ops.reduceMin(sequence, [1, 2], true), ops.logSumExp(sequence, [2]), ops.logSumExp(sequence, [1, 2], true)], "float32"),
+                flat([...sums(sequence), ops.reduceMin(sequence, [2]), ops.reduceMin(sequence, [1, 2], true), ops.logSumExp(sequence, [2]), ops.logSumExp(sequence, [1, 2], true), ops.sort(sequence, 2, true), ops.topK(sequence, 2, 2, false)], "float32"),
                 flat([...indices(holed), ...indices(whole), ...sums(whole), ops.reduceMin(whole, [2]), ops.reduceAny(whole, [2]), ops.reduceAll(whole, [1]), ops.reduceAll(ops.greater(sequence, 0), [2])], "int32")
             ];
         }

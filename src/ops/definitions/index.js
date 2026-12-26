@@ -14,6 +14,7 @@ import "./conv.js";
 import "./gather.js";
 import "./pick.js";
 import "./along.js";
+import "./sort.js";
 import "./resample.js";
 import "./random.js";
 import "./composite/index.js";

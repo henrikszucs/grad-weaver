@@ -77,7 +77,7 @@ What a device holds a tensor of each dtype in: as it is, in a wider dtype (each 
 | `float64` | as it is | as it is | host | host | host | host | as it is | as it is |
 | `int8` | as it is | as it is | in float32 | in int32 | in int32 | in int32 | as it is | as it is |
 | `int16` | as it is | as it is | in float32 | in int32 | in int32 | in int32 | as it is | as it is |
-| `int32` | as it is | as it is | host (the GPU gives it as the result of `argMax`) | as it is | as it is | as it is | as it is | as it is |
+| `int32` | as it is | as it is | host (the GPU gives it as the result of `argMax`, `argSort`) | as it is | as it is | as it is | as it is | as it is |
 | `uint8` | as it is | as it is | in float32 | in uint32 | in uint32 | in uint32 | as it is | as it is |
 | `uint16` | as it is | as it is | in float32 | in uint32 | in uint32 | in uint32 | as it is | as it is |
 | `uint32` | as it is | as it is | host | as it is | as it is | as it is | as it is | as it is |
@@ -95,7 +95,7 @@ What a device holds a tensor of each dtype in: as it is, in a wider dtype (each 
 
 ### Ops by backend
 
-The 131 ops of the registry, in its order; ops that every backend runs alike share a row. ° marks a composite op (69 of them). A cell says:
+The 135 ops of the registry, in its order; ops that every backend runs alike share a row. ° marks a composite op (72 of them). A cell says:
 
 - `—`: a value of the graph (an input, a constant, a variable read or assigned): no work of its own.
 - `shares memory`: the result is its input's memory; nothing runs.
@@ -129,11 +129,12 @@ The 131 ops of the registry, in its order; ops that every backend runs alike sha
 | `scatterAdd`, `indexAdd` | kernel | `"js"` kernel | kernel: direct; for the floats, else host | kernel: direct; host for the packed integers | kernel: direct, listed; host for the packed integers | kernel: direct, listed; host for int4, uint4, int24, int30, float24_e8m15 | kernel: direct, listed; host for int4, uint4, int24, int30, float24_e8m15 |
 | `indexSelect`, `takeAlong` | kernel | `"js"` kernel | kernel: direct | kernel: direct | kernel: direct | kernel: direct; host for float24_e8m15 | kernel: direct; host for float24_e8m15 |
 | `addAlong` | kernel | `"js"` kernel | kernel: direct; for the floats, else host | kernel: direct; host for the packed integers | kernel: direct; host for the packed integers | kernel: direct; host for int4, uint4, int24, int30, float24_e8m15 | kernel: direct; host for int4, uint4, int24, int30, float24_e8m15 |
+| `argSort` | kernel | `"js"` kernel | kernel: bitonic | kernel: bitonic | kernel: bitonic | kernel: bitonic; host for float24_e8m15 | kernel: bitonic; host for float24_e8m15 |
 | `resample` | kernel: reference, rows | `"js"` kernel | kernel: direct; for the floats, else host | kernel: direct; host for the packed integers | kernel: taps; host for the packed integers | kernel: taps; host for int4, uint4, int24, int30, float24_e8m15 | kernel: taps; host for int4, uint4, int24, int30, float24_e8m15 |
 | `randomUniform` | kernel | `"js"` kernel | host | kernel: philox | kernel: philox | kernel: philox; host for float24_e8m15 | kernel: philox; host for float24_e8m15 |
 | `softmax`°, `logSoftmax`° | kernel: rows; for float32, float64, else parts | `"js"` kernel; for float32, float64, else parts | kernel: rows; for float32, else parts | kernel: rows; for float32, else parts | kernel: rows, shared; for float32, else parts | kernel: rows, shared; for float32, else parts | kernel: rows, shared; for float32, else parts |
 | `sigmoid`°, `normalizeWith`° | fused; for the native dtypes, else parts | fused; for the native dtypes, else parts | fused | fused | fused | fused; parts for float24_e8m15 | fused; parts for float24_e8m15 |
-| `less`°, `lessEqual`°, `greaterEqual`°, `notEqual`°, `logicalXor`°, `trunc`°, `square`°, `reciprocal`°, `rsqrt`°, `clip`°, `softplus`°, `softsign`°, `elu`°, `selu`°, `hardSigmoid`°, `hardSilu`°, `gelu`°, `geluExact`°, `silu`°, `mish`°, `logSigmoid`°, `flip`°, `roll`°, `tile`°, `repeat`°, `stack`°, `pad`°, `oneHot`°, `reduceMin`°, `argMin`°, `reduceAny`°, `reduceAll`°, `randomNormal`°, `conv3d`°, `conv3dTranspose`°, `conv3dKernelGradient`°, `avgPool`°, `resize`°, `spaceToDepth`°, `depthToSpace`°, `fakeQuantize`°, `dequantize`° | parts | parts | parts | parts | parts | parts | parts |
+| `less`°, `lessEqual`°, `greaterEqual`°, `notEqual`°, `logicalXor`°, `trunc`°, `square`°, `reciprocal`°, `rsqrt`°, `clip`°, `softplus`°, `softsign`°, `elu`°, `selu`°, `hardSigmoid`°, `hardSilu`°, `gelu`°, `geluExact`°, `silu`°, `mish`°, `logSigmoid`°, `flip`°, `roll`°, `tile`°, `repeat`°, `stack`°, `pad`°, `oneHot`°, `reduceMin`°, `argMin`°, `reduceAny`°, `reduceAll`°, `randomNormal`°, `conv3d`°, `conv3dTranspose`°, `conv3dKernelGradient`°, `avgPool`°, `resize`°, `spaceToDepth`°, `depthToSpace`°, `sort`°, `argTopK`°, `topK`°, `fakeQuantize`°, `dequantize`° | parts | parts | parts | parts | parts | parts | parts |
 | `variance`°, `normalize`°, `normalizeGrad`° | kernel: groups; for float32, float64, else parts | kernel: simd*; for float32, float64, else parts | kernel: groups, split; for float32, else parts | kernel: groups, split; for float32, else parts | kernel: groups; for float32, else parts | kernel: groups; for float32, else parts | kernel: groups; for float32, else parts |
 | `dense`° | kernel: rows; for float32, float64, else parts | kernel: simd*; for float32, float64, else parts | kernel: direct, packed*, blocked*; for float32, else parts | kernel: direct, packed*, blocked*; for float32, else parts | kernel: tiled, split, rows*; for float32, else parts | kernel: tiled, split, rows*; for float32, else parts | kernel: tiled, split, rows*; for float32, else parts |
 | `conv2dBias`° | kernel: rows; for float32, float64, else parts | kernel: simd*; for float32, float64, else parts | kernel: packed*, blocked*, direct; for float32, else parts | kernel: packed*, blocked*, direct; for float32, else parts | kernel: tiled*, direct, split*; for float32, else parts | kernel: tiled*, direct, split*; for float32, else parts | kernel: tiled*, direct, split*; for float32, else parts |

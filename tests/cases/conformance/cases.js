@@ -8,6 +8,7 @@ import { PRODUCT_CASES } from "./products.js";
 import { REDUCTION_CASES } from "./reductions.js";
 import { SEQUENCE_CASES } from "./sequences.js";
 import { SHAPE_CASES } from "./shapes.js";
+import { SORTING_CASES } from "./sorting.js";
 
 // Ops the sweep does not run alone, and why.
 export const EXEMPT = Object.freeze({
@@ -24,7 +25,8 @@ const WRITTEN = new Map([
     ...REDUCTION_CASES,
     ...PRODUCT_CASES,
     ...SEQUENCE_CASES,
-    ...INDEXING_CASES
+    ...INDEXING_CASES,
+    ...SORTING_CASES
 ]);
 
 /**
