@@ -925,6 +925,41 @@ test("indexSelect and indexAdd are adjoint: <indexSelect(x, i), y> = <x, indexAd
     assert.ok(Math.abs(left - right) < 1e-5 * Math.max(1, Math.abs(left)), `${left} != ${right}`);
 });
 
+test("indexMax: the largest of the slices an index names, the dtype's smallest where none does", async () => {
+    const values = [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [2, 3, 2]];
+    const largest = await compute([values, [[2, 0, 2], [3], "int32"]], (ops, x, indices) => ops.indexMax(x, indices, 1, 4));
+    assert.deepEqual(largest, { "shape": [2, 4, 2], "dtype": "float32", "values": [3, 4, -Infinity, -Infinity, 5, 6, -Infinity, -Infinity, 9, 10, -Infinity, -Infinity, 11, 12, -Infinity, -Infinity] });
+    // The smallest is reduceMax's of nothing: fp8_e4m3 has no infinity, and saturates.
+    for (const [dtype, smallest] of [["int32", -(2 ** 31)], ["int8", -128], ["int4", -8], ["uint8", 0], ["uint32", 0], ["bool", 0], ["float16", -Infinity], ["fp8_e4m3", -448]]) {
+        const found = await compute([[[1, 0, 1, 1], [4], dtype], [[0, 0, 1, -1], [4], "int8"]], (ops, x, indices) => ops.indexMax(x, indices, 0, 3));
+        assert.deepEqual(found, { "shape": [3], "dtype": dtype, "values": [1, 1, smallest] }, dtype);
+    }
+    // NaN wins wherever it comes, +0 is larger than -0, and -0 alone stays.
+    const special = await compute([[[1, NaN, -0, 0, 0, -0, -0, -Infinity], [8]], [[0, 0, 1, 1, 2, 2, 3, 4], [8], "uint32"]], (ops, x, indices) => ops.indexMax(x, indices, 0, 6));
+    assertSameValues(special.values, [NaN, 0, 0, -0, -Infinity, -Infinity], "special values");
+    const none = await compute([[[], [2, 0], "int16"], [[], [0], "int32"]], (ops, x, indices) => ops.indexMax(x, indices, 1, 2));
+    assert.deepEqual(none, { "shape": [2, 2], "dtype": "int16", "values": [-32768, -32768, -32768, -32768] });
+    const nowhere = await compute([values, [[0, 1, 2], [3], "int32"]], (ops, x, indices) => ops.indexMax(x, indices, 1, 0));
+    assert.deepEqual(nowhere, { "shape": [2, 0, 2], "dtype": "float32", "values": [] });
+});
+
+test("indexMaxGrad: the values that are their slice's largest share its gradient, whatever its dtype", async () => {
+    // Index 9 names no slice of 2: its value gets nothing.
+    const [x, indices] = [[[3, 7, 7, 1, 5, 2], [6]], [[0, 0, 0, 1, 1, 9], [6], "int32"]];
+    const shares = (dtype, g = [6, 3]) => compute([x, indices, [g, [2], dtype]], (ops, values, positions, gradient) => ops.indexMaxGrad(values, positions, ops.indexMax(values, positions, 0, 2), gradient, 0));
+    for (const [dtype, result] of [["float32", "float32"], ["float64", "float64"], ["int32", "float32"], ["uint8", "float32"], ["fp8_e4m3", "fp8_e4m3"]]) {
+        const { values, dtype: found } = await shares(dtype);
+        assert.equal(found, result, dtype);
+        assert.deepEqual(values, [0, 3, 3, 0, 3, 0], dtype);
+    }
+    assert.deepEqual((await shares("bool", [1, 0])).values, [0, 0.5, 0.5, 0, 0, 0]);
+    // A slice whose largest is NaN shares its gradient among all its values; -0 ties with +0.
+    const nan = await compute([[[NaN, 2, 1, -0, 0], [5]], [[0, 0, 1, 2, 2], [5], "int32"], [[6, 3, 4], [3]]], (ops, values, positions, gradient) => ops.indexMaxGrad(values, positions, ops.indexMax(values, positions, 0, 3), gradient, 0));
+    assert.deepEqual(nan.values, [3, 3, 3, 2, 2]);
+    const flags = await compute([[[0, 1, 1], [3], "bool"], [[0, 0, 0], [3], "int8"], [[4], [1], "float16"]], (ops, values, positions, gradient) => ops.indexMaxGrad(values, positions, ops.indexMax(values, positions, 0, 1), gradient, 0));
+    assert.deepEqual(flags, { "shape": [3], "dtype": "float16", "values": [0, 2, 2] });
+});
+
 test("takeAlong: an element along an axis for every index, zeros for an index that names none, any dtype", async () => {
     const x = [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [2, 3, 2]];
     const middle = await compute([x, [[2, 0, 1, 1, 0, -1, 3, 2], [2, 2, 2], "int32"]], (ops, value, indices) => ops.takeAlong(value, indices, 1));

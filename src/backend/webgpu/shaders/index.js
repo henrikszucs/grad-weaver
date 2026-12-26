@@ -27,7 +27,7 @@ export { classValueShader, gatherRowsShader, scatterAddListedPasses, scatterAddL
 export { matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays } from "./matmul.js";
 export { reduceMaxGradShader } from "./max-grad.js";
 export { normalizeGradPasses, normalizePasses, variancePasses } from "./normalize.js";
-export { indexAddListedPasses, indexAddListsPay, indexAddShader, indexSelectShader } from "./pick.js";
+export { indexAddListedPasses, indexAddListsPay, indexAddShader, indexMaxListedPasses, indexMaxShader, indexSelectShader } from "./pick.js";
 export { maxPoolGradPasses, maxPoolShader } from "./pool.js";
 export { randomUniformShader } from "./random.js";
 export { reduceSplitPasses, splitPays } from "./reduce-split.js";

@@ -360,13 +360,17 @@ function everyOp() {
     // Picking along an axis, and the ops that rearrange.
     const along = ops.constant([2, 0, -1, 2], [4], "int16");
     const slices = ops.indexAdd(ops.indexSelect(x, along, 2), along, -1, 3);
+    // The largest of the 3 slices in 2 places, each named (-1 names none), and its gradient.
+    const toward = ops.constant([1, -1, 0], [3], "int16");
+    const byIndex = ops.indexMax(x, toward, 2, 2);
+    const byIndexShares = ops.indexMaxGrad(x, toward, byIndex, byIndex, 2);
     // And with an index for every position, the input's own as integers: some name none of the 3.
     const own = ops.cast(ops.mul(x, 4), "int8");
     const elements = ops.addAlong(ops.takeAlong(x, own, 2), own, 2, 3);
     const arranged = [
         ops.flip(x, [1, 2]), ops.roll(x, -1, 2), ops.pad(x, [0, 0, 1, 0, 2, 2], "reflect"), ops.pad(x, [0, 0, 1, 1, 0, 0], "constant", 2),
         ops.tile(x, [1, 2, 1]), ops.repeat(x, 2, 1), ops.stack([x, x], 3), ops.oneHot(ops.cast(x, "int8"), 3),
-        ops.classValue(x, ops.cast(ops.reduceMax(x, [2]), "int32")), ops.reduceWidened(ops.cast(x, "bfloat16"), "variance", [1], false, "float32")
+        ops.classValue(x, ops.cast(ops.reduceMax(x, [2]), "int32")), ops.reduceWidened(ops.cast(x, "bfloat16"), "variance", [1], false, "float32"), byIndex, byIndexShares
     ].map((value) => ops.reduceSum(value)).reduce((a, b) => ops.add(a, b), ops.add(ops.reduceSum(slices), ops.reduceSum(elements)));
     // The other reductions, a scan, normal random numbers, sorts and top k's.
     const scanned = [

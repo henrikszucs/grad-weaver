@@ -59,7 +59,7 @@ A buffer is a texture with one value per texel, `{ texture, width, height, count
 
 - The GPU holds an int32 value as the float32 nearest to it, exact below 2^24 in magnitude. Rounding is monotonic, so a larger value stays at least 2^24 in magnitude, of its sign, and equal to no value below.
 - The device stores no int32 value (`canStore()`: a variable, a tensor or a kept result holds every value as it is, and `layoutOf()` marks int32 `indices`). But an instruction takes int32 values on the GPU where its result is exact from them as held, which the device tells placement through `holdsFor(instruction, program)` (`holdsOnDevice()` of `core/runtime/executable/sides.js` asks it for placement, the coverage check and the notes):
-    - `gather`, `indexSelect`, `scatterAdd` and `indexAdd`, their indices, along an axis of at most 2^24 elements (an index out of range stays out of range and names no element);
+    - `gather`, `indexSelect`, `scatterAdd`, `indexAdd` and `indexMax`, their indices, along an axis of at most 2^24 elements (an index out of range stays out of range and names no element);
     - `greater` and `equal`, where the other operand is known to be below 2^24; a `cast` to bool;
     - any op, on values known to be below 2^24: constants whose values all are, `argMax`'s results along such an axis (the one op that gives int32 on `"webgl"`, written as a float), and what shares their memory.
 - So `Embedding`, its gradient, the sparse losses and their accuracy stay on the GPU: a `shakespeare` step on `"webgl"` took 13.3 ms instead of 35.7.
@@ -179,7 +179,7 @@ Each has a case that fails without it ([the review](../plans/done/2026-12-15-web
 | `concat` | `shape.js` | reads the input whose range holds it; in passes of `maxBindings` inputs where there are more, each discarding the others' pixels |
 | `conv2d`, `conv2dTranspose`, `conv2dKernelGradient` | `conv.js`, `kernel-gradient.js` | direct, of any dilations, `pads` and groups (`convolutionGeometry()` in `../gpu/geometry.js`), sums by `productSum()` in the result's compute type |
 | `gather`, `indexSelect` | `gather.js`, `pick.js` | reads the one index its row names |
-| `scatterAdd`, `indexAdd` | `gather.js`, `pick.js` | loops over every index, adding the values of those that name its row: work of rows times indices |
+| `scatterAdd`, `indexAdd`, `indexMax` | `gather.js`, `pick.js` | loops over every index, adding the values of those that name its row (`indexMax` keeping their largest): work of rows times indices |
 | `cumulativeSum` | `scan.js` | adds up its row up to itself, in the host's order: work that grows with the square of a row's length |
 | `argMax` | `scan.js` | its row; NaN tested on the bits on `"webgl2"`, the index a float on `"webgl"` |
 | `resample` | `resample.js` | loops over its row of the table of taps, a constant the plan writes once into a texture (`constant0`) |

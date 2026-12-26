@@ -41,6 +41,24 @@ export const HELPERS = {
     kept = torch.where(known, values, torch.zeros((), dtype=values.dtype, device=values.device))
     return result.scatter_add_(dim, indices.clamp(0, size - 1).long(), kept)`,
 
+    "_index_max": `def _index_max(values, indices, dim, size):
+    """\`size\` slices along \`dim\`, each element the largest of those of the slices of values whose index names it (NaN if one is), the dtype's smallest where none does; an index that names no slice adds nothing."""
+    dtype = values.dtype
+    lowest = float("-inf") if dtype.is_floating_point else (0 if dtype == torch.bool else torch.iinfo(dtype).min)
+    # scatter_reduce_ takes no unsigned integers of 16 or 32 bits and no float8: those are taken wider, where their largest is the same.
+    wide = {torch.uint16: torch.int32, torch.uint32: torch.int64, torch.float8_e4m3fn: torch.float32, torch.float8_e5m2: torch.float32}.get(dtype, dtype)
+    shape = list(values.shape)
+    shape[dim] = size
+    result = torch.full(shape, lowest, dtype=wide, device=values.device)
+    if size == 0 or values.shape[dim] == 0:
+        return result.to(dtype)
+    view = [1] * values.dim()
+    view[dim] = -1
+    known = ((indices >= 0) & (indices < size)).reshape(view)
+    kept = torch.where(known, values.to(wide), torch.full((), lowest, dtype=wide, device=values.device))
+    places = indices.clamp(0, size - 1).long().reshape(view).expand(values.shape)
+    return result.scatter_reduce_(dim, places, kept, "amax", include_self=False).to(dtype)`,
+
     "_cumulative_sum": `def _cumulative_sum(x, dim, exclusive, reverse, dtype):
     """Running sums along \`dim\`, from the end if \`reverse\`; \`exclusive\` leaves each element out."""
     if reverse:

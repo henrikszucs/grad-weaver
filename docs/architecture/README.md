@@ -79,14 +79,14 @@ src/
     ops/
         registry.js, attributes.js, rewrites.js; define.js (gw.ops.define: ops of the user's own)
         definitions/       one file per family of ops (math.js: pow, sin, rounding, erf, ...; logical.js:
-                           equal, the logical ops, isNaN; pick.js: indexSelect, indexAdd; along.js: takeAlong,
+                           equal, the logical ops, isNaN; pick.js: indexSelect, indexAdd, indexMax; along.js: takeAlong,
                            addAlong; sort.js: argSort; reduce.js: the reductions, argMax; scan.js: cumulativeSum; conv.js with
                            conv-shapes.js, the attributes and shape rules of 2 and 3 spatial axes;
                            resample.js with resample-taps.js, the tables of taps every kernel shares);
                            rules.js (the shared shape and dtype rules, checks, and helpers of gradients and
                            decompositions); composite/:
                            the ops defined by a decomposition (softmax.js, normalize.js, layer-ops.js,
-                           matmul-transposed.js, max-grad.js, attention.js, attention-grad.js,
+                           matmul-transposed.js, max-grad.js, index-max-grad.js, attention.js, attention-grad.js,
                            attention-dropout.js: attention with dropout and its gradient,
                            recurrent.js, recurrent-grad.js: lstm and gru, a recurrent layer's whole
                            sequence, and their gradients, with recurrent-cells.js: the cells and the loop
@@ -101,7 +101,7 @@ src/
         reference/         the reference kernels, one file per family, named as its definitions file;
                            registry.js, util.js (unary, binary, broadcasting, around(): a value around an
                            axis, pickSlices and addSlices: the loops of indexSelect and gather, indexAdd
-                           and scatterAdd), functions.js (erf, round half to even, the floored remainder); index.js
+                           and scatterAdd, smallestOf(): where a largest starts), functions.js (erf, round half to even, the floored remainder); index.js
                            registers them all
     backend/
         registry.js        gw.backend: backends and resources; resources.js: the resources, by id;

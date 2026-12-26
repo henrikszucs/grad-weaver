@@ -30,7 +30,9 @@ scores = session.run(None, {"image": np.zeros((1, 28, 28, 1), np.float32)})[0]</
 <h2 class="h6" id="opset">Opset</h2>
 <p>
     The file is of ONNX opset 18 by default, which ONNX Runtime has run since version 1.14;
-    <code>"opset"</code> chooses another, from 17 to 23.
+    <code>"opset"</code> chooses another, from 17 to 23. A model that takes the largest by index
+    (<code>indexMax</code>, written as <code>ScatterElements</code> that keeps the largest) needs 18
+    or later, and is refused at 17, saying so.
 </p>
 
 <h2 class="h6" id="what">What it writes</h2>
@@ -41,8 +43,9 @@ scores = session.run(None, {"image": np.zeros((1, 28, 28, 1), np.float32)})[0]</
     table of weights GradWeaver uses), padding and cropping, embeddings, attention and the
     recurrent layers, each written as ONNX's own op or as its parts. Where ONNX means something
     else than GradWeaver, the file says what GradWeaver means: the remainder has the divisor's sign,
-    an index that names no row picks zeros. A model that keeps a weight in a dtype ONNX lacks is
-    refused, saying which.
+    an index that names no row picks zeros. Which of NaN, −0 and +0 the largest by index keeps,
+    ONNX leaves to the runtime. A model that keeps a weight in a dtype ONNX lacks is refused, saying
+    which.
 </p>
 
 <h2 class="h6" id="quantized">Quantized weights and large models</h2>

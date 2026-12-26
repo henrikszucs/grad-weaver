@@ -13,6 +13,7 @@ import "./normalize.js";
 import "./layer-ops.js";
 import "./matmul-transposed.js";
 import "./max-grad.js";
+import "./index-max-grad.js";
 import "./attention.js";
 import "./attention-grad.js";
 import "./attention-dropout.js";

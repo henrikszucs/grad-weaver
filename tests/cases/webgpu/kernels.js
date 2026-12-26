@@ -1024,6 +1024,52 @@ add("indexAdd along lists of each slice's indices: the direct kernel's results, 
     await compare(device, graph, { "fetches": [empty] }, { "indices": [[], [0], "int32"], "values": [[], [2, 0, 3]] }, { "exact": true, "kernels": listed });
 });
 
+add("indexMax along lists of each place's indices and directly: the reference's bits, over dtypes, with NaN, -0, ties, places no index names and bad indices", async ({ device, plain }) => {
+    const random = new Random(104, "listed largest");
+    const listed = { "indexMax": gpuKernel("indexMax.listed") };
+    const direct = { "indexMax": gpuKernel("indexMax.direct") };
+    const [size, count, inner] = [90, 400, 3];
+    // Places named many times, some never (which keep the dtype's smallest value), and indices that
+    // name no place (-1, -2, size, size + 1).
+    const indices = Array.from({ "length": count }, (_, p) => (p % 9 === 0 ? 7 : random.below(size + 4) - 2));
+    const small = indices.map((index) => Math.max(index, 0));
+    // Quarters, so that many tie, with NaN and -0 among them (an integer dtype holds them as 0).
+    const valuesOf = (length) => Array.from({ "length": length }, (_, n) => (n % 37 === 5 ? NaN : n % 11 === 3 ? -0 : random.below(40) / 4 - 5));
+    for (const target of [device, plain]) {
+        // float64 where the device holds it ("vulkan" with the feature, "cuda").
+        for (const dtype of ["float32", "int32", "uint8", "int8", "int16", "float16", "bfloat16", "fp8_e4m3", "int4", "bool", ...(target.target.float64 === true ? ["float64"] : [])]) {
+            const { graph, ops } = newGraph();
+            const middle = ops.input("middle", [BATCH, count, inner], dtype);
+            const last = ops.input("last", [BATCH, inner, count], dtype);
+            const fetches = [
+                ops.indexMax(middle, ops.input("indices", [count], "int32"), 1, size),
+                ops.indexMax(last, ops.input("small", [count], "uint16"), -1, size)
+            ];
+            const feeds = {
+                "indices": [indices, [count], "int32"],
+                "small": [small, [count], "uint16"],
+                "middle": [valuesOf(2 * count * inner), [2, count, inner], dtype],
+                "last": [valuesOf(2 * count * inner), [2, inner, count], dtype]
+            };
+            // A largest is one of the values, or the smallest: the reference's bits, NaN and -0 too.
+            const along = await compare(target, graph, { fetches }, feeds, { "exact": true, "kernels": listed });
+            const directly = await compare(target, graph, { fetches }, feeds, { "exact": true, "kernels": direct });
+            same(along, directly, `${dtype}: the listed kernel's results are the direct kernel's`);
+        }
+    }
+    // Kernel selection takes the lists where the direct kernel would look at many indices, as indexAdd's.
+    for (const [slices, positions, name] of [[size, 4096, gpuKernel("indexMax.listed")], [6, 4, gpuKernel("indexMax.direct")]]) {
+        const { graph, ops } = newGraph();
+        const result = ops.indexMax(ops.input("values", [BATCH, positions, inner]), ops.input("indices", [positions], "int32"), 1, slices);
+        const kernels = kernelsOf(device, graph, { "fetches": [result] }).nodes.map((node) => node.kernel);
+        check(kernels.includes(name), `${slices} slices of ${positions} indices: ${kernels.join(", ")}`);
+    }
+    // No indices at all: the smallest value everywhere.
+    const { graph, ops } = newGraph();
+    const empty = ops.indexMax(ops.input("values", [BATCH, 0, 3]), ops.input("indices", [0], "int32"), 1, 4);
+    await compare(device, graph, { "fetches": [empty] }, { "indices": [[], [0], "int32"], "values": [[], [2, 0, 3]] }, { "exact": true, "kernels": listed });
+});
+
 add("argMax, cumulativeSum, the reductions made of reduceMax and normal random numbers, over dtypes, with NaN, -0, infinities and ties", async ({ device, plain }) => {
     const random = new Random(12, "scans");
     const special = [NaN, -0, 0, Infinity, -Infinity];

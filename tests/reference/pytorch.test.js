@@ -320,7 +320,7 @@ test("in PyTorch: the math ops, comparisons and logical ops, on floats and integ
     await model.dispose();
 });
 
-test("in PyTorch: picking along an axis, by a list and by an index each, padding and rearranging, on floats and integers", { skip }, async () => {
+test("in PyTorch: picking along an axis, by a list and by an index each, the largest by a list, padding and rearranging, on floats and integers", { skip }, async () => {
     class Arranged extends gw.layers.Layer {
         call([y, ints], ops) {
             const sequence = ops.reshape(y, [-1, 2, 3]);
@@ -333,8 +333,11 @@ test("in PyTorch: picking along an axis, by a list and by an index each, padding
             ];
             // An index for every position, the integers' own: some name no position.
             const along = (x) => [ops.takeAlong(x, ints, 1), ops.addAlong(x, ints, 1, 4)];
+            // The largest of the slices each index names, where -1 and 5 name none: the floats'
+            // every place is named, the integers' third keeps their smallest.
+            const largest = (x, size) => ops.indexMax(x, ops.constant([1, 0, 1, -1, 0, 5].slice(0, x.shape.at(-1)), [x.shape.at(-1)], "int32"), -1, size);
             const flat = (values, dtype) => ops.concat(values.map((value) => ops.cast(ops.reshape(value, [value.shape[0], -1]), dtype)), 1);
-            return [flat([...rearranged(sequence), ...along(y)], "float32"), flat([...rearranged(ints), ops.oneHot(ints, 5, "int32"), ...along(ints)], "int32")];
+            return [flat([...rearranged(sequence), ...along(y), largest(sequence, 2)], "float32"), flat([...rearranged(ints), ops.oneHot(ints, 5, "int32"), ...along(ints), largest(ints, 3)], "int32")];
         }
     }
     const x = new Input({ "shape": [6] });

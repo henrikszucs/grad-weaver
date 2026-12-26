@@ -34,7 +34,7 @@ const LARGEST = 3.4028234663852886e38;
 // The ops whose float results are the values of their inputs, moved or picked.
 export const EXACT = new Set([
     "reshape", "transpose", "broadcastTo", "concat", "slice", "flip", "roll", "tile", "repeat", "stack",
-    "pad", "spaceToDepth", "depthToSpace", "stopGradient", "gather", "indexSelect", "takeAlong", "sort", "topK", "oneHot", "select",
+    "pad", "spaceToDepth", "depthToSpace", "stopGradient", "gather", "indexSelect", "indexMax", "takeAlong", "sort", "topK", "oneHot", "select",
     "maximum", "minimum", "neg", "abs", "relu", "reduceMax", "reduceMin", "maxPool", "floor", "ceil", "round"
 ]);
 

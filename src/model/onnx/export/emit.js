@@ -71,6 +71,8 @@ function contextOf(node, values, onnx, opset, batch) {
             return onnx.node("Concat", parts, { "axis": { "type": "int", "value": 0 } }, { scope });
         },
         "node": (op, inputs, attributes = {}, options = {}) => onnx.node(op, inputs, attributes, { scope, ...options }),
+        // The error of what the node cannot be written as, for an entry to throw.
+        "refuse": (what) => cannotExport(what, node),
         "int64": (list, scalar = false) => onnx.int64(list, scalar),
         "dtypeOf": (tensor) => (typeof values.get(tensor) === "string" ? tensor.dtype : values.get(tensor).dtype),
         "ref": (tensor) => ctx.as(tensor, tensor.dtype),

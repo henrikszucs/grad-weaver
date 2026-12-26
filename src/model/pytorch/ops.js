@@ -144,6 +144,7 @@ export const OPS = {
     "indexSelect": (node, ctx) => `${ctx.helper("_index_select")}(${ctx.tensor(node.inputs[0], result(node))}, ${ctx.tensor(node.inputs[1], node.inputs[1].dtype)}, ${axisOf(node, node.attrs.axis)})`,
     "takeAlong": (node, ctx) => `${ctx.helper("_take_along")}(${ctx.tensor(node.inputs[0], result(node))}, ${ctx.tensor(node.inputs[1], node.inputs[1].dtype)}, ${axisOf(node, node.attrs.axis)})`,
     "addAlong": (node, ctx) => `${ctx.helper("_add_along")}(${ctx.tensor(node.inputs[0], result(node))}, ${ctx.tensor(node.inputs[1], node.inputs[1].dtype)}, ${axisOf(node, node.attrs.axis)}, ${node.attrs.size})`,
+    "indexMax": (node, ctx) => `${ctx.helper("_index_max")}(${ctx.ref(node.inputs[0])}, ${ctx.tensor(node.inputs[1], node.inputs[1].dtype)}, ${axisOf(node, node.attrs.axis)}, ${node.attrs.size})`,
     // Composite ops that PyTorch has as they are: written as one call, not as their decompositions.
     "flip": (node, ctx) => `torch.flip(${ctx.tensor(node.inputs[0], result(node))}, ${tuple(node.attrs.axes.map((axis) => axisOf(node, axis)))})`,
     "roll": (node, ctx) => `torch.roll(${ctx.tensor(node.inputs[0], result(node))}, ${node.attrs.shift}, ${axisOf(node, node.attrs.axis)})`,

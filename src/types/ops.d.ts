@@ -103,14 +103,14 @@ export namespace ops {
      * (faster, and keeping no values of the decomposition for the backward pass); elsewhere the
      * compiler runs the decomposition instead. Their kernels give the decomposition's results:
      * bit for bit on "js", within float32 precision on a GPU. They are softmax, logSoftmax,
-     * sigmoid, variance, normalize, normalizeWith, normalizeGrad, reduceMaxGrad, attention, attentionGrad,
+     * sigmoid, variance, normalize, normalizeWith, normalizeGrad, reduceMaxGrad, indexMaxGrad, attention, attentionGrad,
      * attentionDropout, attentionDropoutGrad, lstm, gru, lstmGrad, gruGrad, dense, conv2dBias, matmulTransposed, dequantize,
      * quantizedMatmul, dequantizedMatmul, dequantizedDense and fakeQuantize; the comparisons less, lessEqual,
      * greaterEqual and notEqual, logicalXor, trunc, square, reciprocal, rsqrt and clip; the
      * activations softplus, softsign, elu, selu, hardSigmoid, hardSilu, mish, logSigmoid, gelu,
      * geluExact and silu; flip,
      * roll, pad, tile, repeat, stack, oneHot, classValue and reduceWidened;
-     * reduceMin, argMin, logSumExp, reduceAny and reduceAll; randomNormal; conv3d,
+     * reduceMin, argMin, logSumExp, reduceAny and reduceAll; sort, argTopK and topK; randomNormal; conv3d,
      * conv3dTranspose and conv3dKernelGradient; maxPool, maxPoolGrad and avgPool; and resize, spaceToDepth
      * and depthToSpace.
      */
@@ -366,6 +366,14 @@ export namespace ops {
          * The dtype is g's if that is a float, "float32" for integers and bools. Composite.
          */
         reduceMaxGrad(x: SymbolicTensor, y: SymbolicTensor, g: SymbolicTensor, axes?: number[], keepDims?: boolean): SymbolicTensor;
+        /**
+         * The gradient of indexMax with respect to values, as one op: `y` is indexMax(values,
+         * indices, axis, size) and `g` its gradient, both of y's shape; the result has the shape of
+         * values. The values that are their slice's largest share its gradient (all of a slice's
+         * values where its largest is NaN), the others get 0, and so does a value whose index names
+         * no slice. The dtype is g's if that is a float, "float32" for integers and bools. Composite.
+         */
+        indexMaxGrad(values: SymbolicTensor, indices: SymbolicTensor, y: SymbolicTensor, g: SymbolicTensor, axis: number): SymbolicTensor;
         /** Passes the value through and blocks the gradient. */
         stopGradient(x: SymbolicTensor): SymbolicTensor;
         /**
@@ -542,6 +550,16 @@ export namespace ops {
          * that names no slice adds nothing. The gradient of indexSelect, and the other way around.
          */
         indexAdd(values: SymbolicTensor, indices: SymbolicTensor, axis: number, size: number): SymbolicTensor;
+        /**
+         * `size` slices along `axis`, each element the largest of those of the slices of `values`
+         * whose index names it: NaN where one of them is, +0 over -0, as reduceMax finds them. A
+         * slice that no index names holds the dtype's smallest value (-Infinity, an integer's
+         * smallest, false), and an index that names no slice adds nothing. The dtype is the
+         * values'. PyTorch's `index_reduce_(axis, indices, values, "amax", include_self=False)`
+         * on a tensor of the smallest value; a graph attention takes each node's largest score so.
+         * The gradient goes to the values that are their slice's largest (indexMaxGrad).
+         */
+        indexMax(values: SymbolicTensor, indices: SymbolicTensor, axis: number, size: number): SymbolicTensor;
         /**
          * For every position of `indices` (integers, of x's shape but along `axis`), x's element
          * at its index along the axis: the result has the indices' shape. PyTorch's `gather`,

@@ -18,7 +18,7 @@ export { blockedGradientPays, conv2dKernelGradientBlockedPasses } from "./kernel
 export { reduceMaxGradPasses } from "./max-grad.js";
 export { normalizeGradPasses, normalizePasses, variancePasses } from "./normalize.js";
 export { normalizeGradSplitPasses, normalizeSplitPasses, normalizeSplitPays, varianceSplitPasses } from "./normalize-split.js";
-export { indexAddShader, indexSelectShader } from "./pick.js";
+export { indexAddShader, indexMaxShader, indexSelectShader } from "./pick.js";
 export { matmulShader } from "./products.js";
 export { matmulPackedPasses, matmulPackedPays } from "./products-packed.js";
 export { blockedProductPays, matmulBlockedPasses } from "./products-blocked.js";

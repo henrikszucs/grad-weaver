@@ -579,6 +579,37 @@ test("indexSelect and indexAdd: shapes, dtypes, and what they refuse", () => {
     assert.throws(() => ops.indexAdd(ops.input("batchFirst", [4, BATCH]), indices, 1, 5), /indexAdd cannot pick along the batch dimension/);
 });
 
+test("indexMax and indexMaxGrad: shapes, dtypes, and what they refuse", () => {
+    const { ops } = newGraph();
+    const values = ops.input("values", [BATCH, 4, 3]);
+    const indices = ops.input("indices", [4], "int32");
+    const largest = ops.indexMax(values, indices, 1, 5);
+    assert.deepEqual(largest.shape, [BATCH, 5, 3]);
+    assert.equal(largest.dtype, "float32");
+    assert.deepEqual(ops.indexMax(values, indices, -2, 0).shape, [BATCH, 0, 3]);
+    // The values' dtype, bools and packed ones too: no sum widens them.
+    for (const dtype of ["bool", "uint8", "int4", "bfloat16", "fp8_e4m3"]) {
+        assert.equal(ops.indexMax(ops.input(`of ${dtype}`, [BATCH, 4], dtype), indices, 1, 2).dtype, dtype);
+    }
+    assert.deepEqual(ops.indexMax(ops.input("front", [4, BATCH]), ops.input("short", [4], "uint8"), 0, 2).shape, [2, BATCH]);
+    assert.throws(() => ops.indexMax(largest, indices, 1, 5), /indexMax needs a slice of values per index: 4 along axis 1, but \[batch, 5, 3\] has 5/);
+    assert.throws(() => ops.indexMax(values, indices, 1, -1), /indexMax needs a size of at least 0, not -1/);
+    assert.throws(() => ops.indexMax(values, ops.input("floats", [4]), 1, 5), /indexMax needs integer indices, not float32/);
+    assert.throws(() => ops.indexMax(values, ops.input("table", [2, 2], "int32"), 1, 5), /indexMax needs a 1-D list of indices of a known length, but got \[2, 2\]/);
+    assert.throws(() => ops.indexMax(ops.input("batchFirst", [4, BATCH]), indices, 1, 5), /indexMax cannot pick along the batch dimension/);
+
+    const shares = ops.indexMaxGrad(values, indices, largest, largest, 1);
+    assert.deepEqual(shares.shape, [BATCH, 4, 3]);
+    assert.equal(shares.dtype, "float32");
+    assert.equal(ops.indexMaxGrad(values, indices, largest, ops.cast(largest, "float64"), 1).dtype, "float64");
+    assert.equal(ops.indexMaxGrad(values, indices, largest, ops.cast(largest, "int32"), 1).dtype, "float32");
+    assert.equal(ops.indexMaxGrad(values, indices, largest, ops.cast(largest, "bfloat16"), 1).dtype, "bfloat16");
+    assert.throws(() => ops.indexMaxGrad(values, ops.input("more", [5], "int32"), largest, largest, 1), /indexMaxGrad needs an index per slice of values along axis 1: \[batch, 4, 3\] has 4, the indices are \[5\]/);
+    assert.throws(() => ops.indexMaxGrad(values, indices, ops.input("wide", [BATCH, 5, 2]), largest, 1), /y must have the shape of values but along axis 1/);
+    assert.throws(() => ops.indexMaxGrad(values, indices, largest, ops.input("fewer", [BATCH, 2, 3]), 1), /y and g must have one shape, but have \[batch, 5, 3\] and \[batch, 2, 3\]/);
+    assert.throws(() => ops.indexMaxGrad(values, ops.input("bools", [4], "bool"), largest, largest, 1), /indexMaxGrad needs integer indices, not bool/);
+});
+
 test("takeAlong and addAlong: shapes, dtypes, and what they refuse", () => {
     const { ops } = newGraph();
     const x = ops.input("x", [BATCH, 5, 3]);

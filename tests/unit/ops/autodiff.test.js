@@ -528,6 +528,20 @@ test("takeAlong and addAlong", async () => {
     await checkGradients([x], (ops, v) => weighed(ops, ops.takeAlong(ops.addAlong(v, indices(ops), 1, 4), indices(ops), 1)));
 });
 
+test("indexMax: each slice's gradient goes to its largest value", async () => {
+    // Distinct values, so that a small change keeps each largest; index 2 names two slices of the
+    // five, -1 none, and every one of the three places is named.
+    const indices = (ops) => ops.constant([2, 0, 2, -1, 1], [5], "int32");
+    const x = [[0.3, -1.2, 2.5, 0.7, -0.4, 1.9, -2.2, 1.1, 0.05, -0.9, 2.1, -1.6, 0.6, 1.3, -0.15, 0.95, -1.4, 2.3, 0.45, -0.7], [2, 5, 2]];
+    await checkGradients([x], (ops, v) => weighed(ops, ops.indexMax(v, indices(ops), 1, 3)));
+    await checkGradients([x], (ops, v) => weighed(ops, ops.indexMax(ops.reshape(v, [4, 5]), ops.constant([1, 1, 0, 1, 0], [5], "uint8"), -1, 2)));
+    // A graph attention's softmax: each target's largest score subtracted before the exponentials.
+    await checkGradients([x], (ops, v) => {
+        const largest = ops.indexSelect(ops.indexMax(v, indices(ops), 1, 3), indices(ops), 1);
+        return weighed(ops, ops.exp(ops.sub(v, largest)));
+    });
+});
+
 test("sort and topK: each value's gradient goes back to the place it came from", async () => {
     // Distinct values in shuffled order, so that a small change keeps the order.
     const x = [[0.3, -1.2, 2.5, 0.7, -0.4, 1.9, -2.2, 1.1, 0.05, -0.9, 2.1, -1.6], [2, 3, 2]];
@@ -766,13 +780,20 @@ test("a composite op differentiated through its decomposition counts a repeated 
 });
 
 // The ops that gradient rules emit, differentiated again (through their decompositions).
-test("reduceMaxGrad, maxPoolGrad, attentionGrad and attentionDropoutGrad, the gradients of gradients", async () => {
+test("reduceMaxGrad, indexMaxGrad, maxPoolGrad, attentionGrad and attentionDropoutGrad, the gradients of gradients", async () => {
     // reduceMaxGrad is linear in g; x only chooses, so nothing flows to it.
     const x = [0.5, 2, 2, 0.7, -0.3, 1.5];
     await checkGradients([[[1.5, -0.5], [2]]], (ops, g) => {
         const values = ops.constant(x, [2, 3], "float64");
         const shares = ops.reduceMaxGrad(values, ops.reduceMax(values, [1]), g, [1]);
         return ops.reduceSum(ops.mul(ops.mul(shares, shares), ops.constant(spread(6, 21), [2, 3], "float64")));
+    });
+    // So is indexMaxGrad: a tie, and an index (9) that names no place.
+    await checkGradients([[[1.5, -0.5, 0.75], [3]]], (ops, g) => {
+        const values = ops.constant(x, [6], "float64");
+        const at = ops.constant([0, 0, 0, 1, 2, 9], [6], "int32");
+        const shares = ops.indexMaxGrad(values, at, ops.indexMax(values, at, 0, 3), g, 0);
+        return ops.reduceSum(ops.mul(ops.mul(shares, shares), ops.constant(spread(6, 21), [6], "float64")));
     });
     // So is maxPoolGrad, through maxPool's decomposition: windows that overlap, ties, padding.
     const image = [0.5, 2, 2, 0.7, -0.3, 1.5, 2, -1, 0.25, 0.5, 2, 1.25];

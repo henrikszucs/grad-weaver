@@ -53,10 +53,11 @@ function classesOf(gw) {
          * A graph attention layer's propagation (Veličković et al., 2018) of `heads` heads: of
          * features [batch, nodes, heads · size] (the projection's), each edge scores LeakyReLU
          * (slope 0.2) of its source's features times "att_src" plus its target's times "att_dst"
-         * ([heads, size] each); the scores of each node's incoming edges are made a softmax (its
-         * exponentials over their sum: no op takes the largest of each node's to subtract); each
-         * node becomes the sum of its sources' features times their weights, its heads side by
-         * side, plus a trained "bias". `edges`: { sources, targets } (the self-loops among them).
+         * ([heads, size] each); the scores of each node's incoming edges are made a softmax (less
+         * their largest, indexMax's, as PyTorch's side calculates it, then their exponentials over
+         * their sum); each node becomes the sum of its sources' features times their weights, its
+         * heads side by side, plus a trained "bias". `edges`: { sources, targets } (the
+         * self-loops among them, so that every node has a largest).
          */
         "GraphAttention": class GraphAttention extends L.Layer {
             static typeName = "graphAttention";
@@ -83,7 +84,9 @@ function classesOf(gw) {
                 const split = ops.reshape(h, [-1, nodes, this.heads, size]);
                 const scoreOf = (attention) => ops.reduceSum(ops.mul(split, ops.cast(ops.read(attention), h.dtype)), [3]);
                 const scores = ops.add(ops.indexSelect(scoreOf(this.attSrc), sources, 1), ops.indexSelect(scoreOf(this.attDst), targets, 1));
-                const exponentials = ops.exp(ops.select(ops.greater(scores, 0), scores, ops.mul(scores, 0.2)));
+                const activated = ops.select(ops.greater(scores, 0), scores, ops.mul(scores, 0.2));
+                const largest = ops.indexSelect(ops.indexMax(activated, targets, 1, nodes), targets, 1);
+                const exponentials = ops.exp(ops.sub(activated, largest));
                 const sums = ops.indexAdd(exponentials, targets, 1, nodes);
                 const weights = ops.div(exponentials, ops.indexSelect(sums, targets, 1));
                 const messages = ops.mul(ops.indexSelect(split, sources, 1), ops.reshape(weights, [-1, sources.shape[0], this.heads, 1]));

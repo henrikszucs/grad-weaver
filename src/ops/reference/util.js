@@ -1,7 +1,8 @@
 // Index helpers for the reference kernels, the loops of the element-wise ones, and those of
 // picking slices by indices and adding them up into place (indexSelect and gather, indexAdd and
-// scatterAdd). Written for clarity, not speed.
+// scatterAdd), and where a largest starts. Written for clarity, not speed.
 
+import { getDType, integerRange } from "../../core/dtype/index.js";
 import { normalizeAxis, sameShape, sizeOf } from "../../core/graph/shape.js";
 import { allocate } from "./registry.js";
 
@@ -10,6 +11,13 @@ import { allocate } from "./registry.js";
 // exact result modulo 2^32, as integer hardware does.
 export function wrapsAt32Bits(dtype) {
     return dtype === "int32" || dtype === "uint32";
+}
+
+// The smallest value of a dtype, where a largest starts (reduceMax, indexMax), and what is left
+// where there was nothing to take it from: -Infinity, an integer's smallest, false (0).
+export function smallestOf(dtype) {
+    const { kind } = getDType(dtype);
+    return kind === "float" ? -Infinity : (kind === "int" ? integerRange(dtype).smallest : 0);
 }
 
 // The sizes of [outer, along, inner] of a shape around an axis: the dimensions before it, the

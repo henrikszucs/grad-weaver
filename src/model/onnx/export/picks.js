@@ -1,13 +1,15 @@
 // The ops that pick and count in ONNX: gather, indexSelect and takeAlong (an index that names no
 // row picks zeros, as ours does, where ONNX's Gather and GatherElements leave it undefined: a Where
-// around them), addAlong (ScatterElements with the reduction "add", into zeros), argMax and
+// around them), addAlong (ScatterElements with the reduction "add", into zeros), indexMax (with
+// the reduction "max", into the dtype's smallest), argMax and
 // argSort (ArgMax, and TopK of the whole axis, whose int64 indices are cast to our int32), dim
 // (Shape of one axis), cumulativeSum (CumSum), and
 // resample, which ONNX's Resize cannot do with every filter: a MatMul by its table of taps along
 // the axis, the table every backend builds (resample-taps.js), so the weights are the same.
 
 import { tapsOfNode } from "../../../ops/definitions/resample-taps.js";
-import { attribute } from "./graph.js";
+import { smallestOf } from "../../../ops/reference/util.js";
+import { attribute, onnxDType } from "./graph.js";
 
 // The indices as int64, and where each names a row of `size`: { safe, valid }, safe 0 where not.
 function checkedIndices(ctx, indices, size) {
@@ -66,6 +68,30 @@ function addAlong(node, ctx) {
     return ctx.node("ScatterElements", [zerosOf(node, ctx), safe, kept], { "axis": attribute.int(axis), "reduction": attribute.string("add") });
 }
 
+// The largest of the slices put into place along `axis`: ScatterElements with the reduction "max"
+// (from opset 18) into the dtype's smallest, the list of indices reshaped and expanded to the
+// values' shape, a value whose index names no place becoming the smallest put at place 0. Which of
+// NaN, -0 and +0 a place keeps is the runtime's. Bools are taken as uint8.
+function indexMax(node, ctx) {
+    const [values, indices] = node.inputs;
+    const dtype = node.outputs[0].dtype;
+    const within = dtype === "bool" ? "uint8" : dtype;
+    const axis = node.attrs.axis < 0 ? node.attrs.axis + values.shape.length : node.attrs.axis;
+    const smallest = ctx.scalar(smallestOf(within), within);
+    let result = ctx.node("Expand", [smallest, ctx.shapeOf(node.outputs[0].shape)]);
+    if (node.attrs.size > 0 && values.shape[axis] > 0) {
+        if (ctx.opset < 18) {
+            throw ctx.refuse(`op "indexMax" needs opset 18 or later, whose ScatterElements takes the reduction "max", not opset ${ctx.opset}`);
+        }
+        const { safe, valid } = checkedIndices(ctx, indices, node.attrs.size);
+        const view = ctx.int64(values.shape.map((_, each) => (each === axis ? indices.shape[0] : 1)));
+        const places = ctx.node("Expand", [ctx.node("Reshape", [safe, view]), ctx.shapeOf(values.shape)]);
+        const kept = ctx.node("Where", [ctx.node("Reshape", [valid, view]), ctx.as(values, within), smallest]);
+        result = ctx.node("ScatterElements", [result, places, kept], { "axis": attribute.int(axis), "reduction": attribute.string("max") });
+    }
+    return within === dtype ? result : ctx.node("Cast", [result], { "to": attribute.int(onnxDType(dtype)) });
+}
+
 // The weights of a resample node as a matrix [input positions, result positions], from its taps.
 function tapsMatrix(node) {
     const [x] = node.inputs;
@@ -102,6 +128,7 @@ export const PICKS = {
     indexSelect,
     takeAlong,
     addAlong,
+    indexMax,
     resample,
     "argMax": (node, ctx) => ctx.as64(ctx.node("ArgMax", [ctx.ref(node.inputs[0])], { "axis": attribute.int(node.attrs.axis), "keepdims": attribute.int(node.attrs.keepDims ? 1 : 0) }), node.outputs[0].dtype),
     // TopK puts the lower index first of equal values, as argSort does; where it puts NaN is the

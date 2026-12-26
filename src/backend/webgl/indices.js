@@ -6,7 +6,7 @@
 // an instruction takes int32 values on the GPU where its result is exact from them as held, so
 // that Embedding, the sparse losses and argMax stay on the GPU (step 9 of
 // docs/plans/done/2026-12-08-solid-backends.md):
-// - gather, indexSelect and takeAlong, and scatterAdd, indexAdd and addAlong, their indices,
+// - gather, indexSelect and takeAlong, and scatterAdd, indexAdd, indexMax and addAlong, their indices,
 //   where the axis they index has at most 2^24 elements: an index out of range stays out of
 //   range, and names none;
 // - greater and equal, where the other operand is known to be below 2^24 in magnitude;
@@ -64,6 +64,7 @@ function takesHeld(instruction, position, values, small) {
         case "scatterAdd":
             return position === 0 && short(attrs.rows);
         case "indexAdd":
+        case "indexMax":
             return position === 1 && short(attrs.size);
         case "takeAlong":
             return position === 1 && short(axisOf(values[inputs[0]].shape, attrs.axis));

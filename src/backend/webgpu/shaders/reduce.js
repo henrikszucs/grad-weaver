@@ -7,13 +7,14 @@ import { reductionAxes } from "../../gpu/geometry.js";
 import { offsetExpression, perElement, rowBands, shaderFor, treeCombine, WORKGROUP, ZERO } from "../wgsl/index.js";
 
 // The smallest value of a dtype, as a WGSL expression of its compute type: where reduceMax
-// starts for an axis of size 0, as on the host. WGSL refuses an infinite constant, so
-// -Infinity is made from bits and a value the shader computes (o & 0u is 0); f64's for the
-// "vulkan" backend, whose compiler takes the constant.
-export function smallestOf(dtype, type) {
+// starts for an axis of size 0, as on the host (and indexMax for a slice no index names). WGSL
+// refuses an infinite constant, so -Infinity is made from bits and a value the shader computes
+// (`variable` & 0u is 0: a u32 of the shader's); f64's for the "vulkan" backend, whose compiler
+// takes the constant.
+export function smallestOf(dtype, type, variable = "o") {
     const { kind, bits, signed } = getDType(dtype);
     if (kind === "float") {
-        return type === "f64" ? "bitcast<f64>(0xfff0000000000000)" : "bitcast<f32>(0xff800000u | (o & 0u))";
+        return type === "f64" ? "bitcast<f64>(0xfff0000000000000)" : `bitcast<f32>(0xff800000u | (${variable} & 0u))`;
     }
     if (kind === "int" && signed) {
         return bits === 32 ? "bitcast<i32>(0x80000000u)" : `${-(2 ** (bits - 1))}i`;

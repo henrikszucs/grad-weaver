@@ -1,8 +1,9 @@
 // Picking slices along one axis by integer indices (indexSelect), and slices added up into place
-// along it (indexAdd). Each is the other's gradient, so gradients of any order stay among the
-// two, as with gather and scatterAdd (gather.js), which pick rows of a table without the batch
-// dimension. These work on any axis of a value but the batch, with one list of indices for every
-// sample: flip, roll and pad are made of them (composite/arrange.js, composite/pad.js).
+// along it (indexAdd), or their largest kept (indexMax). indexSelect and indexAdd are each the
+// other's gradient, so gradients of any order stay among the two, as with gather and scatterAdd
+// (gather.js), which pick rows of a table without the batch dimension. These work on any axis of
+// a value but the batch, with one list of indices for every sample: flip, roll and pad are made of
+// them (composite/arrange.js, composite/pad.js).
 //
 // An index that names no slice (negative, or not below the axis's size) picks zeros and adds
 // nothing, as with gather: a GPU cannot report it.
@@ -18,6 +19,21 @@ function requireIndexList(shape, op) {
         throw new RangeError(`${op} needs a 1-D list of indices of a known length, but got ${formatShape(shape)}.`);
     }
     return shape[0];
+}
+
+// The shape of slices of values put into `size` places along `axis` (indexAdd, indexMax).
+function placedShape(values, indices, axis, size, op) {
+    const along = ownAxis(values, axis, op, "pick along");
+    const count = requireIndexList(indices, op);
+    if (values[along] !== count) {
+        throw new RangeError(`${op} needs a slice of values per index: ${count} along axis ${axis}, but ${formatShape(values)} has ${values[along]}.`);
+    }
+    if (size < 0) {
+        throw new RangeError(`${op} needs a size of at least 0, not ${size}.`);
+    }
+    const result = [...values];
+    result[along] = size;
+    return result;
 }
 
 /**
@@ -53,24 +69,34 @@ defineOp({
     "inputs": ["values", "indices"],
     "attrs": { "axis": { "type": "int" }, "size": { "type": "int" } },
     "args": ["axis", "size"],
-    "shape": ([values, indices], { axis, size }) => {
-        const along = ownAxis(values, axis, "indexAdd", "pick along");
-        const count = requireIndexList(indices, "indexAdd");
-        if (values[along] !== count) {
-            throw new RangeError(`indexAdd needs a slice of values per index: ${count} along axis ${axis}, but ${formatShape(values)} has ${values[along]}.`);
-        }
-        if (size < 0) {
-            throw new RangeError(`indexAdd needs a size of at least 0, not ${size}.`);
-        }
-        const result = [...values];
-        result[along] = size;
-        return result;
-    },
+    "shape": ([values, indices], { axis, size }) => placedShape(values, indices, axis, size, "indexAdd"),
     "dtype": ([values, indices]) => {
         requireIndices(indices, "indexAdd");
         return arithmetic(values, values);
     },
     "grad": (ops, [values, indices], outputs, [g], { axis }) => [ops.indexSelect(g, indices, axis), null]
+});
+
+/**
+ * A value of `size` slices along `axis`, each element the largest of those of the slices of
+ * `values` whose index names it: NaN where one of them is, +0 over -0, as reduceMax finds them. A
+ * slice that no index names holds the dtype's smallest value (-Infinity, an integer's smallest,
+ * false), as reduceMax of nothing does; an index that names no slice adds nothing. PyTorch's
+ * index_reduce_(axis, indices, values, "amax", include_self=False) on a tensor of the smallest
+ * value. The result keeps the values' dtype. Its gradient goes to the values that are their
+ * slice's largest, those that tie sharing it (indexMaxGrad, composite/index-max-grad.js).
+ */
+defineOp({
+    "name": "indexMax",
+    "inputs": ["values", "indices"],
+    "attrs": { "axis": { "type": "int" }, "size": { "type": "int" } },
+    "args": ["axis", "size"],
+    "shape": ([values, indices], { axis, size }) => placedShape(values, indices, axis, size, "indexMax"),
+    "dtype": ([values, indices]) => {
+        requireIndices(indices, "indexMax");
+        return values;
+    },
+    "grad": (ops, [values, indices], [y], [g], { axis }) => [ops.indexMaxGrad(values, indices, y, g, axis), null]
 });
 
 /**

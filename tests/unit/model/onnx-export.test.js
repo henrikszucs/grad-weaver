@@ -2,8 +2,8 @@
 // ModelProto's opset, IR version and producer, the inputs channels last with the batch the symbolic
 // dimension "batch", the variables as initializers, one Identity per output; what predict() gives
 // (a prediction where a model has one); the table of ops complete; and what is refused: an opset
-// outside 17 to 23, a dtype ONNX has none for. tests/reference/onnx-export.test.js runs exported
-// models in ONNX Runtime.
+// outside 17 to 23, a dtype ONNX has none for, an op whose counterpart the opset lacks.
+// tests/reference/onnx-export.test.js runs exported models in ONNX Runtime.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -99,6 +99,19 @@ test("a dtype ONNX has none for is refused by name", async () => {
     const narrow = await gw.precision.apply(model, { "weights": { "scores/kernel": "float12_e5m6" } });
     await assert.rejects(exported(narrow), /Exporting to ONNX: ONNX has no dtype float12_e5m6, which variable "scores\/kernel" is kept in/);
     await Promise.all([model.dispose(), narrow.dispose()]);
+});
+
+test("an op whose counterpart the opset lacks is refused by name: indexMax below opset 18", async () => {
+    class Largest extends L.Layer {
+        call([x], ops) {
+            return ops.indexMax(x, ops.constant([1, 0, 1], [3], "int32"), 1, 2);
+        }
+    }
+    const input = new L.Input({ "shape": [3] });
+    const model = await gw.model.create({ "inputs": [input], "outputs": [new Largest({ "name": "largest" }).connect(input)], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.SGD() });
+    assert.ok(described(await exported(model)).ops.includes("ScatterElements"));
+    await assert.rejects(exported(model, { "opset": 17 }), /Exporting to ONNX: op "indexMax" needs opset 18 or later, whose ScatterElements takes the reduction "max", not opset 17 \(layer "largest"\)/);
+    await model.dispose();
 });
 
 test("quantized weights are their codes and scales, int4 raising the opset to 21 or widened to int8, each noted", async () => {

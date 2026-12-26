@@ -1,8 +1,8 @@
 // The lists of each row's positions along which scatterAdd's and indexAdd's listed kernels add
-// (gather.js, pick.js), and the row an index names. For each of `rows` rows, the positions whose
-// index names it are linked in their order in scratch memory: scratch[row] the first,
-// scratch[rows + p] the one after position p, NONE where there is none; an invocation per result
-// element then adds along its row's list (sumAlongList()). The lists are made by a stable radix
+// (gather.js, pick.js), and indexMax's keeps the largest, and the row an index names. For each of
+// `rows` rows, the positions whose index names it are linked in their order in scratch memory:
+// scratch[row] the first, scratch[rows + p] the one after position p, NONE where there is none; an
+// invocation per result element then goes along its row's list (foldAlongList()). The lists are made by a stable radix
 // sort of the positions by their row, a digit of 8 bits at a time, then a pass that links the
 // neighbours of each row: work that grows with the indices. A pass that gave each row an
 // invocation reading every index made them before, work of the rows times the indices (Cora's
@@ -189,21 +189,30 @@ export function indexListsPasses(target, indices, rows, input) {
 }
 
 /**
- * The lines of a shader that add up `sum` along the list of row `row` (a WGSL expression):
- * `value(p)` gives the expression of the stored value at position `p`, of dtype `from`, widened
- * to `type`. A list is at most as long as the indices: the bound keeps the loop finite whatever
- * the memory holds.
+ * The lines of a shader that take the values along the list of row `row` (a WGSL expression) into
+ * a variable: `kept` is { name, start, take(value) }, the variable, its first value, and the
+ * statement that takes in a value; `value(p)` gives the expression of the stored value at position
+ * `p`, of dtype `from`, widened to `type`. A list is at most as long as the indices: the bound
+ * keeps the loop finite whatever the memory holds.
  */
-export function sumAlongList(shader, row, rows, positions, value, from, type) {
+export function foldAlongList(shader, kept, row, rows, positions, value, from, type) {
     return [
-        `    var sum = ${ZERO[type]};`,
+        `    var ${kept.name} = ${kept.start};`,
         `    var p = scratch[${row}];`,
         `    for (var n = 0u; n < ${positions}u && p != ${NONE}; n++) {`,
         `        let v = ${shader.load(value("p"), from)};`,
-        `        sum += ${shader.widen("v", from, type)};`,
+        `        ${kept.take(shader.widen("v", from, type))}`,
         `        p = scratch[${rows}u + p];`,
         "    }"
     ];
+}
+
+/** The sum along a list into `sum`, as foldAlongList() takes values. */
+export const summed = (type) => ({ "name": "sum", "start": ZERO[type], "take": (value) => `sum += ${value};` });
+
+/** The lines of a shader that add up `sum` along the list of row `row` (foldAlongList()). */
+export function sumAlongList(shader, row, rows, positions, value, from, type) {
+    return foldAlongList(shader, summed(type), row, rows, positions, value, from, type);
 }
 
 /** The bindings of a pass that adds along lists: the values, the lists, the result. */

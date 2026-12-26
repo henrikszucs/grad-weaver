@@ -4,9 +4,10 @@
 // (PyTorch's CPU adds in the order of the indices, as ours does), float32's within float32's
 // rounding, which ours does once; argSort and sort as torch.argsort and torch.sort with
 // stable=True, argTopK as argsort's first k, and topK as torch.topk's values, bit for bit, with
-// ties, NaN, infinities and -0 beside +0. Steps 11 and 12 of the porting plan
-// (docs/plans/2026-12-25-porting-pytorch-models.md) add index_reduce_'s largest and einsum. One
-// Python run computes every case. PyTorch is optional: where no Python has torch the test is
+// ties, NaN, infinities and -0 beside +0; indexMax as index_reduce_ with "amax" into the dtype's
+// smallest, on such values too, bit for bit but its zeros (of -0 and +0 PyTorch's CPU keeps the
+// first, ours +0). Step 12 of the porting plan (docs/plans/2026-12-25-porting-pytorch-models.md)
+// adds einsum. One Python run computes every case. PyTorch is optional: where no Python has torch the test is
 // skipped (under GRADWEAVER_STRICT it fails: strict.js).
 
 import { spawnSync } from "node:child_process";
@@ -42,12 +43,19 @@ for case in json.load(open(sys.argv[1])):
     op, axis = case["op"], case["axis"]
     if op in ("takeAlong", "addAlong"):
         index = torch.tensor(case["indices"], dtype=torch.int64).reshape(case["indexShape"])
+    elif op == "indexMax":
+        index = torch.tensor(case["indices"], dtype=torch.int64)
     if op == "takeAlong":
         y = torch.gather(x, axis, index)
     elif op == "addAlong":
         shape = list(case["shape"])
         shape[axis] = case["size"]
         y = torch.zeros(shape, dtype=x.dtype).scatter_add_(axis, index, x)
+    elif op == "indexMax":
+        shape = list(case["shape"])
+        shape[axis] = case["size"]
+        lowest = float("-inf") if x.is_floating_point() else torch.iinfo(x.dtype).min
+        y = torch.full(shape, lowest, dtype=x.dtype).index_reduce_(axis, index, x, "amax", include_self=False)
     elif op == "argSort":
         y = torch.argsort(x, dim=axis, descending=case["descending"], stable=True)
     elif op == "sort":
@@ -85,6 +93,10 @@ async function ours({ op, x, shape, dtype, indices, indexShape, axis, size, desc
         const at = ops.input("indices", indexShape, "int32");
         feeds.indices = [indices, indexShape, "int32"];
         result = op === "takeAlong" ? ops.takeAlong(value, at, axis) : ops.addAlong(value, at, axis, size);
+    } else if (op === "indexMax") {
+        const at = ops.input("indices", [indices.length], "int32");
+        feeds.indices = [indices, [indices.length], "int32"];
+        result = ops.indexMax(value, at, axis, size);
     } else {
         result = op === "argSort" || op === "sort" ? ops[op](value, axis, descending) : ops[op](value, k, axis, largest);
     }
@@ -123,9 +135,16 @@ const SORTS = ["float32", "float64", "int32"].flatMap((dtype) => [0, 1, 2, -1].f
     ];
 }))).concat(["argSort", "sort"].map((op) => ({ op, "x": tied(2 * 3000, "float32"), "shape": [2, 3000], "dtype": "float32", "axis": 1, "descending": true })));
 
+// The slices along every axis put into 4 places by a list of indices, so that places take several
+// slices or none (which keep the smallest value).
+const MAXIMA = ["float32", "float64", "int32"].flatMap((dtype) => [0, 1, 2, -1].map((axis) => {
+    const along = axis < 0 ? axis + SHAPE.length : axis;
+    return { "op": "indexMax", "x": tied(sizeOf(SHAPE), dtype), "shape": SHAPE, dtype, "indices": below(SHAPE[along], 4), axis, "size": 4 };
+}));
+
 // Every case in one run of Python, made by the first test that needs it.
 let computed = null;
-const inPyTorchOnce = () => (computed ??= inPyTorch([...CASES, ...SORTS]));
+const inPyTorchOnce = () => (computed ??= inPyTorch([...CASES, ...SORTS, ...MAXIMA]));
 
 test("takeAlong and addAlong agree with torch.gather and scatter_add_, along every axis, in float32, float64 and int32", { "skip": problem ?? false }, async () => {
     const results = inPyTorchOnce();
@@ -145,5 +164,14 @@ test("argSort, sort, argTopK and topK agree with torch.argsort and torch.sort (s
     for (const [index, item] of SORTS.entries()) {
         const how = item.k === undefined ? (item.descending ? "descending" : "ascending") : `k ${item.k}, ${item.largest ? "largest" : "smallest"}`;
         assertSameValues(await ours(item), results[index], `${item.op} along axis ${item.axis} of ${item.shape.join("x")} in ${item.dtype}, ${how}`);
+    }
+});
+
+test("indexMax agrees with index_reduce_ (\"amax\", include_self=False) into the dtype's smallest, along every axis", { "skip": problem ?? false }, async () => {
+    const results = inPyTorchOnce().slice(CASES.length + SORTS.length);
+    // -0 and +0 are one value here: PyTorch's CPU keeps the first of the two, ours +0.
+    const zeros = (values) => values.map((value) => (value === 0 ? 0 : value));
+    for (const [index, item] of MAXIMA.entries()) {
+        assertSameValues(zeros(await ours(item)), zeros(results[index]), `indexMax along axis ${item.axis} in ${item.dtype}`);
     }
 });

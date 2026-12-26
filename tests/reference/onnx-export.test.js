@@ -2,7 +2,8 @@
 // check, and ONNX Runtime computes what predict() does, within float32 precision: a Dense layer with
 // every built-in activation, the convolutions (strided, dilated, grouped, depthwise, separable, 1-D,
 // 3-D, transposed), the pools, global pooling, batch and layer normalization, dropout, a softmax
-// output, resizing with every filter, padding, the recurrent layers, attention, an embedding.
+// output, resizing with every filter, padding, the recurrent layers, attention, an embedding; and
+// indexMax, as ScatterElements with the reduction "max", which our import does not read back.
 // Skipped where no Python has onnx and onnxruntime, which only the benchmarks install
 // (tests/bench/README.md), not CI: a plain skip, not one that GRADWEAVER_STRICT fails.
 
@@ -16,13 +17,24 @@ import gw from "../../src/index.js";
 import { saveParts } from "../../src/model/build/index.js";
 import { INTERNALS } from "../../src/model/model.js";
 import { writeOnnx } from "../../src/model/onnx/export/index.js";
-import { ONNX_CASES as CASES } from "../helpers/onnx-cases.js";
+import { ONNX_CASES } from "../helpers/onnx-cases.js";
 import { findPython } from "../helpers/python.js";
 
 const { "python": PYTHON, problem } = findPython(["onnx", "onnxruntime", "numpy"], "pytorch");
 const skip = problem === null ? false : "no Python with onnx and onnxruntime: pip install onnx onnxruntime into .venvs/pytorch/ (tests/bench/README.md)";
 
 const L = gw.layers;
+
+// The largest of the slices along the last axis that a list names (-1 names none; every place is
+// named), of floats, bools and integers, as floats side by side. Not among ONNX_CASES, which
+// tests/unit/model/onnx-import.test.js reads back: ScatterElements "max" is not imported.
+class Largest extends L.Layer {
+    call([x], ops) {
+        const largest = (value) => ops.cast(ops.indexMax(value, ops.constant([1, 0, 1, -1, 2, 0], [6], "int32"), -1, 3), "float32");
+        return ops.concat([largest(ops.sin(x)), largest(ops.greater(x, 0)), largest(ops.cast(ops.floor(ops.mul(x, 3)), "int32"))], -1);
+    }
+}
+const CASES = { ...ONNX_CASES, "index-max": [[4, 6], (x) => new Largest().connect(x)] };
 
 const SCRIPT = `import json, sys
 import numpy as np, onnx, onnxruntime
