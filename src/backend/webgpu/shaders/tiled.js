@@ -95,21 +95,21 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlon
     };
     // With rowA, the rows of A an invocation loads, each worked out once a tile (rowA0, ...).
     const rowsOfA = rowA === undefined ? [] : [...new Set(indices(roundsA).map((r) => tileOfA(r)[0]))];
-    // What a load or a store checks: nothing where the tiles end where every dimension ends (no
-    // tile passes M or N; no step of TILE passes the end of a chunk, multiples of TILE, where K is
-    // one), as the shapes of most networks have it, and otherwise each its bounds. Without the
-    // checks, and the choices of a value that they ask for, ResNet-50's convolutions took 8% less
-    // time on "vulkan" and 6% on "cuda", GPT-2's float32 products 2% and 5%; checked along the
-    // dimensions that need it alone, GPT-2's products of its vocabulary (N = 50,257) took 15%
-    // longer on "vulkan" (tests/bench/large/large-products.mjs).
-    const whole = M % tileM === 0 && N % tileN === 0 && K % step === 0 && chunk % step === 0;
-    const mCheck = whole ? [] : [`m < ${M}u`];
-    const nCheck = whole ? [] : [`n < ${N}u`];
-    const kCheck = whole ? [] : ["k < kEnd"];
+    // What a load or a store checks: each dimension only where tiles pass its end (M or N not a
+    // multiple of a tile's; K or a chunk not of whole steps), which the shapes of most networks
+    // never do. Without the checks, and the choices of a value that they ask for, ResNet-50's
+    // convolutions took 8% less time on "vulkan" and 6% on "cuda", GPT-2's float32 products 2% and
+    // 5% (tests/bench/large/large-products.mjs). Checked along every dimension wherever one needed
+    // it, GPT-2's products of its vocabulary (N = 50,257) took 5% longer on "vulkan" and 2 to 6% on
+    // "cuda" (2026-12-27; in one stage, before the two, checking N alone had made them slower).
+    const mCheck = M % tileM === 0 ? [] : [`m < ${M}u`];
+    const nCheck = N % tileN === 0 ? [] : [`n < ${N}u`];
+    const kCheck = K % step === 0 && chunk % step === 0 ? [] : ["k < kEnd"];
     const checked = (checks, value) => (checks.length === 0 ? [`    let value = ${value};`] : [`    var value = ${zero};`, `    if (${checks.join(" && ")}) {`, `        value = ${value};`, "    }"]);
     const tileOfB = (c) => (bAlongN ? split(c * invocations, tileN) : split(c * invocations, step).reverse());
     const loadOfA = (m) => (rowA === undefined ? "loadA(p, m, k)" : `loadA(p, rowA${rowsOfA.indexOf(m)}, k)`);
-    const loads = [
+    // A step's loads, which check k with `kChecks`.
+    const loadsWith = (kChecks) => [
         ...indices(roundsA).flatMap((r) => {
             const [m, k] = tileOfA(r);
             return [
@@ -118,7 +118,7 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlon
                 `    let kLocal = ${k};`,
                 `    let m = mTile * ${tileM}u + mLocal;`,
                 "    let k = start + kLocal;",
-                ...checked([...mCheck, ...kCheck], loadOfA(m)),
+                ...checked([...mCheck, ...kChecks], loadOfA(m)),
                 vec ? "    tileA[kLocal][mLocal / 4u][mLocal % 4u] = value;" : "    tileA[kLocal][mLocal] = value;",
                 "}"
             ];
@@ -131,7 +131,7 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlon
                 `    let nLocal = ${n};`,
                 "    let k = start + kLocal;",
                 `    let n = nTile * ${tileN}u + nLocal;`,
-                ...checked([...kCheck, ...nCheck], "loadB(p, k, n)"),
+                ...checked([...kChecks, ...nCheck], "loadB(p, k, n)"),
                 vec ? "    tileB[kLocal][nLocal / 4u][nLocal % 4u] = value;" : "    tileB[kLocal][nLocal] = value;",
                 "}"
             ];
@@ -171,6 +171,22 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlon
         ];
     });
     const indent = (lines, depth) => lines.map((line) => `${"    ".repeat(depth)}${line}`);
+    // In one stage, a step's loads, a barrier, its sums and a barrier; where a sum ends within a
+    // step, its whole steps load without checks of k and its last checks them: GPT-2's vocabulary's
+    // gradient into the last layer's input, a split sum of 50,257 terms, took 11% less time on
+    // "vulkan" than with every step checked (17.5 ms where it took 19.7; 15.7 of 50,176 terms,
+    // which check nothing), the same on "cuda" (2026-12-27).
+    const step1 = (loads) => [...indent(loads, 1), "    workgroupBarrier();", `    for (var kk = 0u; kk < ${TILE}u; kk++) {`, ...indent(multiply, 2), "    }", "    workgroupBarrier();"];
+    const steps = kCheck.length === 0 ? [`for (var start = kBegin; start < kEnd; start += ${TILE}u) {`, ...step1(loadsWith([])), "}"] : [
+        `let kWhole = kEnd - (kEnd - kBegin) % ${TILE}u;`,
+        `for (var start = kBegin; start < kWhole; start += ${TILE}u) {`,
+        ...step1(loadsWith([])),
+        "}",
+        "if (kWhole < kEnd) {",
+        "    let start = kWhole;",
+        ...step1(loadsWith(kCheck)),
+        "}"
+    ];
     return {
         "lines": [
             ...(rowA === undefined ? [] : ["fn rowA(p: u32, m: u32) -> vec4<i32> {", ...indent(rowA, 1), "}", ""]),
@@ -198,16 +214,7 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlon
             ...rowsOfA.map((m, index) => `            let rowA${index} = rowA(p, mTile * ${tileM}u + ${m});`),
             `            for (var nTile = ${bands ? "bandN" : "group.x"}; nTile < ${nTiles}u; nTile += ${grid[0]}u) {`,
             ...indent(vec ? indices(rows).flatMap((i) => indices(vecsB).map((v) => `var sum${i}_${v} = vec4<${type}>();`)) : cells.map(([i, j]) => `var sum${i}_${j} = ${zero};`), 4),
-            ...indent(staged === 2 ? stagedSteps({ multiply, type, zero, vec, roundsA, roundsB, tileOfA, tileOfB, tileM, tileN, loadOfA, mCheck, nCheck, kCheck }) : [
-                `for (var start = kBegin; start < kEnd; start += ${TILE}u) {`,
-                ...indent(loads, 1),
-                "    workgroupBarrier();",
-                `    for (var kk = 0u; kk < ${TILE}u; kk++) {`,
-                ...indent(multiply, 2),
-                "    }",
-                "    workgroupBarrier();",
-                "}"
-            ], 4),
+            ...indent(staged === 2 ? stagedSteps({ multiply, type, zero, vec, roundsA, roundsB, tileOfA, tileOfB, tileM, tileN, loadOfA, mCheck, nCheck, kCheck }) : steps, 4),
             ...indent(stores, 4),
             "            }",
             "        }",

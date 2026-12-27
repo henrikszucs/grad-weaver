@@ -145,6 +145,8 @@ add("products in blocks of 8 x 8 sum in two stages of a step of 8, of 8 x 4 in o
             const source = matmulShader(matmulOf(M, K, N), device.target).source;
             const square = block === "sum7_1";
             check(source.includes(block) && !source.includes(square ? "sum8_" : "sum7_1") && source.includes("var stage") === square, `${M} x ${N} over ${K}: blocks of ${square ? "8 x 8 in two stages" : "8 x 4 in one"}`);
+            // In one stage, a sum that ends within a step checks its last step alone (tiled.js).
+            check(square || source.includes("if (kWhole < kEnd) {") === (K % 16 !== 0), `${M} x ${N} over ${K}: its last step alone checked`);
         }
         const convolution = (x, kernel, output) => ({ "op": "conv2d", "attrs": { "strides": [1, 1], "padding": "same", "pads": null, "dilations": [1, 1], "groups": 1 }, "inputs": [{ "shape": x, "dtype": "float32" }, { "shape": kernel, "dtype": "float32" }], "output": { "shape": output, "dtype": "float32" } });
         check(convTiledShader(convolution([8, 16, 16, 64], [2, 2, 64, 128], [8, 16, 16, 128]), device.target).source.includes("var stage"), "a convolution in two stages");
