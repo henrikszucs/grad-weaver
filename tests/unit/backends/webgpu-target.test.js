@@ -3,15 +3,17 @@
 // blocks.js, products.js), without a GPU: blocks of 8 rows where the workgroup memory holds tiles
 // of 128 (Direct3D 12's 32 KB, not WebGPU's default 16 KB), over short sums only where they make
 // four times the parallel workgroups; blocks of 4 x 4 down to 64 workgroups, which a smaller block
-// (of no vec4s) took three times as long to beat; a split product's passes in 4 x 4. The sizes are
+// (of no vec4s) took three times as long to beat; a split product's passes in 4 x 4; and blocks of
+// 8 only where their tiles pad at most 5% more than tiles of 64 would. The sizes are
 // the zoo's networks' (docs/plans/done/2026-12-22-webgpu-speed.md, step 4). An adapter that runs on the
 // CPU (SwiftShader, which did not compile a shader of 8 rows in five minutes) keeps 4 x 4.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isSoftware, targetOf } from "../../../src/backend/webgpu/device/target.js";
-import { blockingOf } from "../../../src/backend/webgpu/shaders/blocks.js";
+import { blockingOf, blockSizes } from "../../../src/backend/webgpu/shaders/blocks.js";
 import { matmulSplitPasses, matmulSplitPays } from "../../../src/backend/webgpu/shaders/index.js";
+import { splitting } from "../../../src/backend/webgpu/shaders/split-product.js";
 
 // A GPUDevice's limits with `storage` bytes of workgroup memory: 32 KB as Direct3D 12 gives them (the
 // RTX 3090's, in Chromium and in Dawn), 16 KB as WebGPU does by default.
@@ -81,13 +83,30 @@ test("blocks of 4 x 4 make as few as 64 workgroups before they shrink, where the
 test("a split product's passes keep blocks of 4 x 4 on \"webgpu\", where those of 8 x 4 took up to half as long again", () => {
     const target = targetOf(gpuOf(32768), FEATURES, 32);
     assert.equal(target.largestSplitBlock, 4);
-    // DeiT-tiny's gradient of its first feed-forward layer's weights: x^T g, sums of 25,216 terms
-    // into 192 x 768.
-    const node = { "op": "matmulTransposed", "attrs": { "axesA": [1, 0], "axesB": null }, "inputs": [f32([25216, 192]), f32([25216, 768])], "output": f32([192, 768]) };
+    // DeiT-tiny's gradient of its second feed-forward layer's weights: x^T g, sums of 25,216 terms
+    // into 768 x 192.
+    const node = { "op": "matmulTransposed", "attrs": { "axesA": [1, 0], "axesB": null }, "inputs": [f32([25216, 768]), f32([25216, 192])], "output": f32([768, 192]) };
     assert.ok(matmulSplitPays(node, target));
     const source = (each) => matmulSplitPasses(node, each).passes.map((pass) => pass.source).join("\n");
     // As a device of blocks of 4 at most splits it; a target without largestSplitBlock ("vulkan"'s)
     // takes its largestBlock there too.
     assert.equal(source(target), source({ ...target, "largestBlock": 4 }));
     assert.notEqual(source({ ...target, "largestSplitBlock": undefined }), source(target));
+});
+
+test("blocks of 8 rows or columns only where their tiles of 128 pad at most 5% more than tiles of 64: DeiT-tiny's outputs of 192 columns in 8 x 4, its weights' gradients of 192 rows in 4 x 4", () => {
+    // Its projections, 25,216 x 192 x 192: two tiles of 128 for each 192 columns, 0.170 ms a
+    // product in 8 x 8 on "vulkan", 0.117 in 8 x 4; its feed-forward layer's 768 columns, six
+    // tiles of 128, keep 8 x 8.
+    assert.deepEqual(blockingOf(25216, 192, 1, 64, 8, 192), { "rows": 8, "columns": 4 });
+    assert.deepEqual(blockingOf(25216, 768, 1, 64, 8, 192), { "rows": 8, "columns": 8 });
+    // Its weights' gradients, split along sums of 25,216 terms: 192 rows in 4 x 4, 768 in 8 x 4.
+    const options = { "workgroups": 256, "shortest": 256, "largest": 8 };
+    assert.deepEqual(splitting(192, 768, 25216, 1, options).blocks, { "rows": 4, "columns": 4 });
+    assert.deepEqual(splitting(768, 192, 25216, 1, options).blocks, { "rows": 8, "columns": 4 });
+    // Where tiles of 64 pad as much (80 columns: 128 either way), the block of 8 rows stays; 2,050 x
+    // 2,060 pads 6% more in tiles of 128 x 128 (8 x 8), 3% in 128 x 64 (8 x 4); 2,050 x 2,040 3% in 8 x 8.
+    assert.deepEqual(blockSizes(4096, 80, 8)[0], { "rows": 8, "columns": 4 });
+    assert.deepEqual(blockSizes(2050, 2060, 8)[0], { "rows": 8, "columns": 4 });
+    assert.deepEqual(blockSizes(2050, 2040, 8)[0], { "rows": 8, "columns": 8 });
 });

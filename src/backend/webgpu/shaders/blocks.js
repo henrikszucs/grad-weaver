@@ -28,17 +28,28 @@ const FEW_COLUMNS = 32;
 const FEW_ROWS = 128;
 const FEW_SHAPE = [8, 32];
 
+// A block of 8 rows or columns is taken only where its tiles of 128 hold at most this much more of
+// padding than tiles of 64 (blocks of 4 x 4) would: DeiT-tiny's outputs of 192 columns, two
+// tiles of 128 each, took 0.170 ms a product in blocks of 8 x 8, 0.117 in 8 x 4, and its
+// weights' gradients of 192 rows 12% less time in 4 x 4 than in 8 x 4 ("vulkan", 2026-12-27).
+const WASTE = 0.05;
+
 // The blocks an M x N product can take, { rows, columns }, largest first: each halves the larger
 // side of the one before, down to single results. Where the device allows blocks of 8 a side
 // (`largest`: the "vulkan" backend's, whose workgroup memory holds tiles of 128), 8 x 8 comes
 // first where both sides are long, then 8 x 4 where M is, then 4 x 4: a block of vec4s
-// (tiledProduct()), each side a multiple of 4.
+// (tiledProduct()), each side a multiple of 4; but not a block of 8 whose tiles pad more (WASTE).
 export function blockSizes(M, N, largest = 4) {
     const sizes = [{ "rows": blocking(M), "columns": blocking(N) }];
     for (let last = sizes[0]; last.rows > 1 || last.columns > 1; last = sizes.at(-1)) {
         sizes.push(last.rows >= last.columns && last.rows > 1 ? { ...last, "rows": last.rows / 2 } : { ...last, "columns": last.columns / 2 });
     }
-    const large = largest >= 8 && M >= 128 && N >= 64 ? [...(N >= 128 ? [{ "rows": 8, "columns": 8 }] : []), { "rows": 8, "columns": 4 }] : [];
+    // The results of the tiles of blocks of rows x columns, padding included.
+    const padded = (rows, columns) => Math.ceil(M / (TILE * rows)) * TILE * rows * Math.ceil(N / (TILE * columns)) * TILE * columns;
+    const fits = (rows, columns) => padded(rows, columns) <= padded(4, 4) * (1 + WASTE);
+    const large = largest >= 8 && M >= 128 && N >= 64
+        ? [...(N >= 128 && fits(8, 8) ? [{ "rows": 8, "columns": 8 }] : []), ...(fits(8, 4) ? [{ "rows": 8, "columns": 4 }] : [])]
+        : [];
     const few = N > FEW_COLUMNS / 2 && N <= FEW_COLUMNS && M >= FEW_ROWS ? [{ "rows": 4, "columns": 4, "shape": FEW_SHAPE }] : [];
     return [...large, ...few, ...sizes];
 }

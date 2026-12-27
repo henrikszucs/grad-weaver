@@ -32,7 +32,9 @@ add("products in the largest blocks the device takes, 8 x 8 results an invocatio
                 return typeof value === "function" ? value.bind(target) : value;
             }
         });
-        const [M, K, N] = [2050, 70, 2060];
+        // Sizes that are not multiples of a tile, whose tiles of 128 pad little more than tiles of 64
+        // (blockSizes()).
+        const [M, K, N] = [2050, 70, 2040];
         // The shader of the matmul is made of the largest blocks: of 8 x 8, sums of 8 rows and 2
         // vec4s; of 4 x 4, of 4 rows and 1.
         const node = { "op": "matmul", "attrs": {}, "inputs": [{ "shape": [M, K], "dtype": "float32" }, { "shape": [K, N], "dtype": "float32" }], "output": { "shape": [M, N], "dtype": "float32" } };
