@@ -8,22 +8,16 @@
 // A step of two stages takes this many terms of the sums.
 export const STAGED_STEP = 8;
 
-// Past this many tiles of columns, a B read along its sums (the terms of a column next to each other
-// in memory) streams from memory, each of its tiles read by a workgroup of its own: a step of 8
-// reads 32 bytes of each of a tile's rows, and in two stages GPT-2's vocabulary's product, of 393
-// such tiles, took 20.3 ms on "vulkan" where one stage took 17.5, and 22.6 on "cuda" where it took
-// 16.5 (stored as [768, 50,257] and read along its rows, 14.6 and 15.8 where one stage took 17.3
-// and 22.8; docs/plans/2026-12-26-desktop-gaps-left.md, Part 1).
-const STREAMED_TILES = 64;
-
 /**
- * The stages of a tiled product of blocks of rows x columns: 2 for blocks of 8 x 8, but where B is
- * read along its sums (not `bAlongN`) over more than STREAMED_TILES tiles of columns (`nTiles`);
- * else 1. Blocks of 8 x 4 took 2 to 5% longer in two stages (GPT-2's products of 768 x 768), and
- * twice as long over sums of 50,257 terms read along them.
+ * The stages of a tiled product of blocks of rows x columns: 2 for blocks of 8 x 8, else 1. Blocks
+ * of 8 x 4 took 2 to 5% longer in two stages (GPT-2's products of 768 x 768), and twice as long over
+ * sums of 50,257 terms read along them. Two stages read 32 bytes of each of a tile's rows a step,
+ * which lose where the tiles stream from memory: GPT-2's vocabulary's product, its weights read
+ * along their sums in 393 tiles of columns, took 20.3 ms on "vulkan" where one stage took 17.5, and
+ * 22.6 on "cuda" where it took 16.5, until its workgroups went in bands (tiled-order.js).
  */
-export function stagesOf(rows, columns, bAlongN, nTiles) {
-    return rows === 8 && columns === 8 && (bAlongN || nTiles <= STREAMED_TILES) ? 2 : 1;
+export function stagesOf(rows, columns) {
+    return rows === 8 && columns === 8 ? 2 : 1;
 }
 
 /**

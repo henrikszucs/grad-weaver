@@ -4,6 +4,7 @@
 
 import { ZERO } from "../wgsl/index.js";
 import { blockingOf, TILE } from "./blocks.js";
+import { bandLines, banded } from "./tiled-order.js";
 import { STAGED_STEP, stagedSteps, stagesOf } from "./tiled-stages.js";
 
 // A block of 8 x 8 asks for two workgroups a multiprocessor, which "cuda" tells ptxas (in 128
@@ -59,11 +60,13 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlon
     const [tileM, tileN] = [down * rows, across * columns];
     const mTiles = Math.ceil(M / tileM);
     const nTiles = Math.ceil(N / tileN);
-    const staged = stages ?? stagesOf(rows, columns, bAlongN, nTiles);
+    const staged = stages ?? stagesOf(rows, columns);
     // The terms of the sums a step takes.
     const step = staged === 2 ? STAGED_STEP : TILE;
     const layers = products * chunks;
     const grid = [nTiles, mTiles, layers].map((count) => Math.max(1, Math.min(count, maxWorkgroups)));
+    // The workgroups take the tiles in bands of rows where the columns' tiles are many (tiled-order.js).
+    const bands = banded(mTiles, nTiles, grid);
     const indices = (count) => Array.from({ "length": count }, (_, index) => index);
 
     // Each step loads tileM x step values of A and step x tileN of B: `rows` and `columns` per
@@ -185,14 +188,15 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlon
             `@compute @workgroup_size(${across}, ${down})`,
             "fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local: vec3u) {",
             `    let invocation = local.y * ${across}u + local.x;`,
+            ...(bands ? indent(bandLines(mTiles, nTiles), 1) : []),
             `    for (var layer = group.z; layer < ${layers}u; layer += ${grid[2]}u) {`,
             `        let p = layer / ${chunks}u;`,
             `        let part = layer % ${chunks}u;`,
             `        let kBegin = part * ${chunk}u;`,
             `        let kEnd = min(kBegin + ${chunk}u, ${K}u);`,
-            `        for (var mTile = group.y; mTile < ${mTiles}u; mTile += ${grid[1]}u) {`,
+            `        for (var mTile = ${bands ? "bandM" : "group.y"}; mTile < ${mTiles}u; mTile += ${grid[1]}u) {`,
             ...rowsOfA.map((m, index) => `            let rowA${index} = rowA(p, mTile * ${tileM}u + ${m});`),
-            `            for (var nTile = group.x; nTile < ${nTiles}u; nTile += ${grid[0]}u) {`,
+            `            for (var nTile = ${bands ? "bandN" : "group.x"}; nTile < ${nTiles}u; nTile += ${grid[0]}u) {`,
             ...indent(vec ? indices(rows).flatMap((i) => indices(vecsB).map((v) => `var sum${i}_${v} = vec4<${type}>();`)) : cells.map(([i, j]) => `var sum${i}_${j} = ${zero};`), 4),
             ...indent(staged === 2 ? stagedSteps({ multiply, type, zero, vec, roundsA, roundsB, tileOfA, tileOfB, tileM, tileN, loadOfA, mCheck, nCheck, kCheck }) : [
                 `for (var start = kBegin; start < kEnd; start += ${TILE}u) {`,

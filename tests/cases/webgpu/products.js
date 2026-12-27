@@ -4,8 +4,11 @@
 // on a GPU; lavapipe's and SwiftShader's take 4 x 4), for products with enough tiles (blockingOf() in
 // src/backend/webgpu/shaders/blocks.js): matmul, dense and a product of transposes, of sizes that
 // are not multiples of a tile, as the interpreter, on a device as the backend makes it (with 64
-// workgroups to keep it busy, as "vulkan" has it). The conformance sweep's products are too small
-// to take them. Run on "webgpu" in Node by tests/gpu/webgpu-products.test.js and in a browser, on
+// workgroups to keep it busy, as "vulkan" has it); products of few columns in workgroups of their
+// shape, blocks of 8 x 8 in two stages (tiled-stages.js), and products of many tiles of columns
+// whose workgroups take them in bands of rows (tiled-order.js), on a device whose target asks for
+// one workgroup. The conformance sweep's products are too small to take them. Run on "webgpu" in
+// Node by tests/gpu/webgpu-products.test.js and in a browser, on
 // "vulkan" by tests/vulkan/vulkan-products.test.js, on "cuda" by tests/cuda/cuda-products.test.js,
 // and in Deno and Bun by their runners.
 
@@ -179,5 +182,46 @@ add("products in blocks of 8 x 8 sum in two stages of a step of 8, of 8 x 4 in o
         for (const kernels of [tiled, split]) {
             await compare(device, graph, { fetches }, feeds, { "backend": gpuBackend.name, "tolerance": 1e-5, kernels });
         }
+    });
+});
+
+add("products of more than 64 tiles of columns take them in bands of 8 rows of tiles (blocks of 8 x 8 in two stages, the last band of 1 row; of 4 x 4, a band of 5 rows; B read along its columns and along its sums, A across its rows), and agree with the interpreter", async () => {
+    return onResource({ "backend": gpuBackend.name, "options": {} }, async (resource) => {
+        // Blocks of 8 rows where the device can take them (as in the case above), else its own; one
+        // workgroup keeps it busy, so that these products take them (blockingOf()).
+        const real = getResource(resource).device;
+        const eight = real.target.largestBlock === 8 || (gpuBackend.name !== "webgpu" && (real.target.sharedPerBlock ?? 0) >= 2 * 16 * 33 * 16);
+        const device = new Proxy(real, {
+            get(target, key) {
+                if (key === "target") {
+                    return { ...target.target, ...(eight ? { "largestBlock": 8 } : {}), "parallelWorkgroups": 1, "smallBlockWorkgroups": 1 };
+                }
+                const value = Reflect.get(target, key, target);
+                return typeof value === "function" ? value.bind(target) : value;
+            }
+        });
+        // [1100, 12] by [12, 8250]: 9 tiles of 128 rows (bands of 8 and of 1) and 65 of 128 columns
+        // in blocks of 8 x 8, 18 and 129 of 64 in blocks of 4 x 4; sums shorter than two steps.
+        const [M, K, N] = [1100, 12, 8250];
+        const node = { "op": "matmul", "attrs": {}, "inputs": [{ "shape": [M, K], "dtype": "float32" }, { "shape": [K, N], "dtype": "float32" }], "output": { "shape": [M, N], "dtype": "float32" } };
+        check(matmulShader(node, device.target).source.includes("bandM"), "the tiles in bands");
+        const { graph, ops } = newGraph();
+        const feeds = {
+            "a": [values(M * K, 90), [M, K]],
+            "b": [values(K * N, 91), [K, N]],
+            "bt": [values(N * K, 92), [N, K]],
+            "at": [values(40 * 300, 93), [40, 300]],
+            "b40": [values(40 * N, 94), [40, N]]
+        };
+        const input = (name) => ops.input(name, feeds[name][1]);
+        const a = input("a");
+        const fetches = [
+            ops.matmul(a, input("b")),
+            // B read along its sums, as a vocabulary's weights are.
+            ops.matmulTransposed(a, input("bt"), null, [1, 0]),
+            // 300 rows: blocks of 4 x 4 (tiles of 128 rows would pad a fifth), one band of 5.
+            ops.matmulTransposed(input("at"), input("b40"), [1, 0], null)
+        ];
+        await compare(device, graph, { fetches }, feeds, { "backend": gpuBackend.name, "tolerance": 1e-5, "kernels": { "matmul": gpuKernel("matmul.tiled") } });
     });
 });

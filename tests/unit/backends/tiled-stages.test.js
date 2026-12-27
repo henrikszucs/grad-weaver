@@ -1,6 +1,5 @@
 // The tiled products' two stages (src/backend/webgpu/shaders/tiled-stages.js), without a GPU: which
-// products take them (blocks of 8 x 8, but where B streams from memory along its sums), what their
-// shaders hold (a step of 8, one barrier a step, loads without branches, which ptxas keeps ahead of
+// products take them (blocks of 8 x 8), what their shaders hold (a step of 8, one barrier a step, loads without branches, which ptxas keeps ahead of
 // the sums), and that "vulkan"'s compiler and "cuda"'s PTX take them. Their values are the GPU
 // cases' (tests/cases/webgpu/products.js).
 
@@ -20,19 +19,16 @@ const matmul = (M, K, N, along = false) => ({ "op": "matmul", "attrs": along ? {
 // The lines of a shader's loop over the steps of a tile.
 const loopOf = (source) => source.slice(source.indexOf("for (var start = kBegin;"));
 
-test("blocks of 8 x 8 take two stages, but where B is read along its sums over more than 64 tiles of columns; other blocks take one", () => {
-    assert.equal(stagesOf(8, 8, true, 393), 2);
-    assert.equal(stagesOf(8, 8, false, 6), 2);
-    assert.equal(stagesOf(8, 8, false, 64), 2);
-    assert.equal(stagesOf(8, 8, false, 65), 1);
-    assert.equal(stagesOf(8, 4, true, 12), 1);
-    assert.equal(stagesOf(4, 4, true, 12), 1);
-    // GPT-2's products of 8 x 8: of 768 x 3,072 (B along its columns), and of its rows of 3,072
-    // terms into 768 columns (B along its sums, 6 tiles); not its vocabulary's, along its sums into
-    // 50,257 columns (393 tiles), nor its products of 8 x 4.
+test("blocks of 8 x 8 take two stages, other blocks one", () => {
+    assert.equal(stagesOf(8, 8), 2);
+    assert.equal(stagesOf(8, 4), 1);
+    assert.equal(stagesOf(4, 4), 1);
+    // GPT-2's products of 8 x 8: of 768 x 3,072 (B along its columns), of its rows of 3,072 terms
+    // into 768 columns (B along its sums), and its vocabulary's, along its sums or its columns into
+    // 50,257 columns (in bands of rows of tiles: tiled-order.js); not its products of 8 x 4.
     assert.match(matmulShader(matmul(4096, 768, 3072), TARGET).source, /var stage/);
     assert.match(matmulShader(matmul(4096, 3072, 768, true), TARGET).source, /var stage/);
-    assert.doesNotMatch(matmulShader(matmul(4096, 768, 50257, true), TARGET).source, /var stage/);
+    assert.match(matmulShader(matmul(4096, 768, 50257, true), TARGET).source, /var stage/);
     assert.match(matmulShader(matmul(4096, 768, 50257), TARGET).source, /var stage/);
     assert.doesNotMatch(matmulShader(matmul(4096, 768, 768), TARGET).source, /var stage|sum7_1/);
     // A convolution of 8 x 8 as well: 3 x 3 of 128 filters over 16 images of 56 x 56 and 64 channels.
