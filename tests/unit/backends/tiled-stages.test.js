@@ -24,13 +24,16 @@ test("blocks of 8 x 8 take two stages, other blocks one", () => {
     assert.equal(stagesOf(8, 4), 1);
     assert.equal(stagesOf(4, 4), 1);
     // GPT-2's products of 8 x 8: of 768 x 3,072 (B along its columns), of its rows of 3,072 terms
-    // into 768 columns (B along its sums), and its vocabulary's, along its sums or its columns into
-    // 50,257 columns (in bands of rows of tiles: tiled-order.js); not its products of 8 x 4.
+    // into 768 columns (B along its sums), of 768 x 768, and its vocabulary's, along its sums or its
+    // columns into 50,257 columns (in bands of rows of tiles: tiled-order.js); not a product of
+    // 8 x 4, of 768 columns over sums of 64 terms (blocks.js).
     assert.match(matmulShader(matmul(4096, 768, 3072), TARGET).source, /var stage/);
     assert.match(matmulShader(matmul(4096, 3072, 768, true), TARGET).source, /var stage/);
+    assert.match(matmulShader(matmul(4096, 768, 768), TARGET).source, /var stage/);
     assert.match(matmulShader(matmul(4096, 768, 50257, true), TARGET).source, /var stage/);
     assert.match(matmulShader(matmul(4096, 768, 50257), TARGET).source, /var stage/);
-    assert.doesNotMatch(matmulShader(matmul(4096, 768, 768), TARGET).source, /var stage|sum7_1/);
+    assert.doesNotMatch(matmulShader(matmul(4096, 64, 768), TARGET).source, /var stage|sum7_1/);
+    assert.match(matmulShader(matmul(4096, 64, 768), TARGET).source, /sum7_0/);
     // A convolution of 8 x 8 as well: 3 x 3 of 128 filters over 16 images of 56 x 56 and 64 channels.
     const convolution = { "op": "conv2d", "attrs": { "strides": [1, 1], "padding": "same", "dilations": [1, 1], "groups": 1, "pads": null }, "inputs": [f32([16, 56, 56, 64]), f32([3, 3, 64, 128])], "output": f32([16, 56, 56, 128]) };
     assert.match(convTiledShader(convolution, TARGET).source, /var stage/);

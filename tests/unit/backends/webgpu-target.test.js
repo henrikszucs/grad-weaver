@@ -24,7 +24,7 @@ const f32 = (shape) => ({ shape, "dtype": "float32" });
 // The block a target's tiled product of M x K x N takes, as products.js asks blockingOf() for it.
 const blocksOf = (target, M, K, N) => blockingOf(M, N, 1, target.parallelWorkgroups, target.largestBlock, K, target.smallBlockWorkgroups);
 
-test("a device whose workgroup memory holds tiles of 128 takes blocks of 8 rows, over sums shorter than 2,048 terms only where they make four times its parallel workgroups", () => {
+test("a device whose workgroup memory holds tiles of 128 takes blocks of 8 rows: of 8 x 8 over sums of 128 terms or more where they make its parallel workgroups, of 8 x 4 over sums shorter than 2,048 terms only where they make four times as many", () => {
     const large = targetOf(gpuOf(32768), FEATURES, 32);
     const small = targetOf(gpuOf(16384), FEATURES, 32);
     assert.equal(large.largestBlock, 8);
@@ -32,14 +32,37 @@ test("a device whose workgroup memory holds tiles of 128 takes blocks of 8 rows,
     // GPT-2's head, 2,048 x 768 x 50,257: 6,288 tiles of 8 x 8, 15% faster than in 4 x 4.
     assert.deepEqual(blocksOf(large, 2048, 768, 50257), { "rows": 8, "columns": 8 });
     assert.deepEqual(blocksOf(small, 2048, 768, 50257), { "rows": 4, "columns": 4 });
-    // BERT-base's first feed-forward layer, 4,096 x 768 x 3,072: 768 tiles of 8 x 8, too few over a
-    // sum of 768 terms; 1,536 of 8 x 4 (4% faster than 4 x 4).
-    assert.deepEqual(blocksOf(large, 4096, 768, 3072), { "rows": 8, "columns": 4 });
-    // DeiT-tiny's queries, keys and values, 25,216 x 192 x 576: 985 tiles of 8 x 8, too few over a
-    // sum of 192 terms (they took longer than 4 x 4); 1,773 of 8 x 4.
+    // BERT-base's first feed-forward layer, 4,096 x 768 x 3,072: 768 tiles of 8 x 8, which sum in
+    // two stages, enough over a sum of 768 terms (the step on Dawn as fast as in 8 x 4).
+    assert.deepEqual(blocksOf(large, 4096, 768, 3072), { "rows": 8, "columns": 8 });
+    // DeiT-tiny's queries, keys and values, 25,216 x 192 x 576: tiles of 128 columns would pad its
+    // 576 columns to 640, 11% more than tiles of 64 (blockSizes(), WASTE), so 1,773 of 8 x 4.
     assert.deepEqual(blocksOf(large, 25216, 192, 576), { "rows": 8, "columns": 4 });
     // DeiT-tiny's second feed-forward layer, 25,216 x 768 x 192: 591 tiles of 8 x 4, too few.
     assert.deepEqual(blocksOf(large, 25216, 768, 192), { "rows": 4, "columns": 4 });
+});
+
+test("blocks of 8 x 8, which sum in two stages, need as many tiles as the parallel workgroups over sums of 128 terms or more, four times as many over shorter ones", () => {
+    // "vulkan"'s and "cuda"'s 64 parallel workgroups: the U-Net's 3 x 3 convolutions of 128
+    // filters on images of 32 x 32, 16,384 x 128 x 1,152, 128 tiles (in 8 x 4 before; 15 to 17%
+    // less time in 8 x 8); its and DDPM's of 4,096 x 256, 64 tiles (in 4 x 4 before; 21 to 28%
+    // less); GPT-2's products of 768 x 768, 192 tiles.
+    assert.deepEqual(blockingOf(16384, 128, 1, 64, 8, 1152), { "rows": 8, "columns": 8 });
+    assert.deepEqual(blockingOf(4096, 256, 1, 64, 8, 1152), { "rows": 8, "columns": 8 });
+    assert.deepEqual(blockingOf(4096, 768, 1, 64, 8, 768), { "rows": 8, "columns": 8 });
+    // From 128 terms; fewer than 64 tiles take smaller blocks.
+    assert.deepEqual(blockingOf(4096, 256, 1, 64, 8, 128), { "rows": 8, "columns": 8 });
+    assert.deepEqual(blockingOf(2048, 256, 1, 64, 8, 1152), { "rows": 4, "columns": 4 });
+    // Shorter sums: ResNet-50's classifier's weights' gradient, 2,048 x 1,000 x 16 (17% slower in
+    // 8 x 8 on "vulkan"), keeps 8 x 4; EfficientNet-B0's, 1,280 x 1,000 x 64, keeps 4 x 4.
+    assert.deepEqual(blockingOf(2048, 1000, 1, 64, 8, 16), { "rows": 8, "columns": 4 });
+    assert.deepEqual(blockingOf(4096, 256, 1, 64, 8, 127), { "rows": 4, "columns": 4 });
+    assert.deepEqual(blockingOf(1280, 1000, 1, 64, 8, 64), { "rows": 4, "columns": 4 });
+    // Blocks of 8 x 4 (of 64 to 127 columns, which 8 x 8 do not take), in one stage, keep four
+    // times as many below 2,048 terms.
+    assert.deepEqual(blockingOf(32768, 64, 1, 64, 8, 1152), { "rows": 8, "columns": 4 });
+    assert.deepEqual(blockingOf(16384, 64, 1, 64, 8, 1152), { "rows": 4, "columns": 4 });
+    assert.deepEqual(blockingOf(16384, 64, 1, 64, 8, 2048), { "rows": 8, "columns": 4 });
 });
 
 test("an adapter that runs on the CPU, as its info says, keeps blocks of 4 x 4 whatever its workgroup memory", () => {

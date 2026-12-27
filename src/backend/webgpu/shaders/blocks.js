@@ -1,6 +1,8 @@
 // The blocks of results that each invocation of a tiled product computes (tiled.js): which an
 // M x N product can take, and which it takes on a device.
 
+import { stagesOf } from "./tiled-stages.js";
+
 // A workgroup is TILE x TILE invocations, and steps along the sum TILE at a time.
 export const TILE = 16;
 
@@ -55,8 +57,10 @@ export function blockSizes(M, N, largest = 4) {
 }
 
 // From this many terms a product's sums are long enough that blocks of 8 rows pay with as few
-// tiles as blocks of 4 x 4 (see blockingOf()).
+// tiles as blocks of 4 x 4 (see blockingOf()); those that sum in two stages (stagesOf(): 8 x 8)
+// from STAGED_LONG_SUM.
 const LONG_SUM = 2048;
+const STAGED_LONG_SUM = 128;
 
 /**
  * The block of results each invocation of an M x N product computes, { rows, columns }: the
@@ -68,18 +72,25 @@ const LONG_SUM = 2048;
  */
 export function blockingOf(M, N, layers, workgroups, largest = 4, K = 0, smallWorkgroups = workgroups) {
     const sizes = blockSizes(M, N, largest);
-    // A block of 8 rows holds a workgroup to its multiprocessor longer (one of 8 x 8 fits it alone
-    // in 130 registers on "cuda", 128 asked), and starts and stores more for each tile: over sums
-    // shorter than LONG_SUM it pays only with four times the workgroups (a product of
-    // 4096 x 768 x 3072 4% faster in 8 x 8, of 4096 x 768 x 768 15% slower; ResNet-50's
-    // convolutions, sums of 64 to 4,608 terms, 2 to 5% slower with as many as 4 x 4 needs). Over
-    // longer ones it pays with as many: GPT-2's weights' gradients, sums of 4,096 terms into
-    // 768 x 3,072, took 18% less time on "vulkan" and "cuda" (2026-12-21,
-    // docs/plans/done/2026-12-21-float32-products-and-attention.md, step 2).
+    // A block of 8 rows holds a workgroup to its multiprocessor longer, and starts and stores more
+    // for each tile: in one stage, over sums shorter than LONG_SUM, it pays only with four times
+    // the workgroups (a product of 4096 x 768 x 3072 4% faster in 8 x 8, of 4096 x 768 x 768 15%
+    // slower; ResNet-50's convolutions, sums of 64 to 4,608 terms, 2 to 5% slower with as many as
+    // 4 x 4 needs). Over longer ones it pays with as many: GPT-2's weights' gradients, sums of
+    // 4,096 terms into 768 x 3,072, took 18% less time on "vulkan" and "cuda" (2026-12-21,
+    // docs/plans/done/2026-12-21-float32-products-and-attention.md, step 2). In two stages, which
+    // pass a step's loads beside the sums before them, a block of 8 x 8 pays with as many from sums
+    // of STAGED_LONG_SUM terms: the U-Net's and DDPM's products of 16,384 x 128 took 5 to 21% less
+    // time in 8 x 8 than in 8 x 4, of 4,096 x 256 21 to 28% less than in 4 x 4,
+    // ConvNeXt-Tiny's of 3,136 x 768 x 1,536 30% less, ResNet-50's 3% more; over shorter sums, a
+    // few steps of 8, the stages' start and end cost more than they save (ResNet-50's classifier's
+    // weights' gradient, 2,048 x 1,000 x 16, 17% slower on "vulkan"; EfficientNet-B0's
+    // 1,280 x 1,000 x 64 12%) (2026-12-27, docs/plans/2026-12-26-desktop-gaps-left.md, Part 1).
     // A block smaller than 4 x 4 holds no vec4s: on "webgpu" a product of 2,048 x 256 x 256 took
     // three times as long in blocks of 2 x 4 for 256 workgroups as in 4 x 4 for 128, so its blocks
     // of 4 x 4 make as few as 64 (docs/plans/done/2026-12-22-webgpu-speed.md, step 4).
     const vectors = (blocks) => blocks.rows === 4 && blocks.columns === 4;
-    const enough = (blocks) => tileCount(M, N, blocks) * layers >= (blocks.rows === 8 ? workgroups * (K < LONG_SUM ? 4 : 1) : vectors(blocks) ? smallWorkgroups : workgroups);
+    const long = (blocks) => K >= (stagesOf(blocks.rows, blocks.columns) === 2 ? STAGED_LONG_SUM : LONG_SUM);
+    const enough = (blocks) => tileCount(M, N, blocks) * layers >= (blocks.rows === 8 ? workgroups * (long(blocks) ? 1 : 4) : vectors(blocks) ? smallWorkgroups : workgroups);
     return sizes.find(enough) ?? sizes.at(-1);
 }
