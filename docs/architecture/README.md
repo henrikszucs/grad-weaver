@@ -159,6 +159,8 @@ src/
                            wgsl/ (shader.js, rounding.js, functions.js, math.js: exp, log,
                            division, erf, log1p, expm1, the remainder; pow.js; trig.js: sin and cos; indexing.js,
                            group-inputs.js: a fused group's loads, through views too, elementwise.js: the emitter); shaders/ (one file per family of ops; pixels.js;
+                           tiled.js: the tiled product of the matrix products and the convolutions, its
+                           blocks of results in blocks.js, its steps in two stages in tiled-stages.js;
                            attention-tiles.js, attention-grad-tiles.js, attention-keys-tiles.js and
                            attention-tile-parts.js: float32 attention and its gradient by tiles, where the
                            subgroups shuffle; statistics.js: a value's mean and variance, "vulkan"'s too;

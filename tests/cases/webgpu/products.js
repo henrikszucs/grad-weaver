@@ -111,3 +111,73 @@ add("products of few columns (17 to 32) take blocks of 4 x 4 in workgroups of 8 
         }
     });
 });
+
+add("products in blocks of 8 x 8 sum in two stages of a step of 8, of 8 x 4 in one (matmul of whole tiles and not, of one step and less, a batch, both layouts of each operand, dense, split; a convolution, its transpose and kernel gradient, whole and not, tiled and split), and agree with the interpreter", async () => {
+    return onResource({ "backend": gpuBackend.name, "options": {} }, async (resource) => {
+        // Blocks of 8 rows where the device takes them, and on "vulkan" and "cuda" in float32 also
+        // where its workgroup memory holds their tiles of float32 but not those of float64
+        // (lavapipe's 32 KB). Not on "webgpu" where it keeps blocks of 4 x 4: there, that is an
+        // adapter of the CPU (SwiftShader, which did not compile a shader of blocks of 8 rows in
+        // minutes: webgpu/device/target.js) or one of too little workgroup memory. One workgroup
+        // keeps it busy, so that products this small take them (blockingOf()).
+        const real = getResource(resource).device;
+        const floatTilesFit = gpuBackend.name !== "webgpu" && (real.target.sharedPerBlock ?? 0) >= 2 * 16 * 33 * 16;
+        if (real.target.largestBlock !== 8 && !floatTilesFit) {
+            return { "skipped": `${gpuBackend.name} takes blocks of 4 x 4 at most here` };
+        }
+        const device = new Proxy(real, {
+            get(target, key) {
+                if (key === "target") {
+                    return { ...target.target, "largestBlock": 8, "parallelWorkgroups": 1, "smallBlockWorkgroups": 1 };
+                }
+                const value = Reflect.get(target, key, target);
+                return typeof value === "function" ? value.bind(target) : value;
+            }
+        });
+        const matmulOf = (M, K, N) => ({ "op": "matmul", "attrs": {}, "inputs": [{ "shape": [M, K], "dtype": "float32" }, { "shape": [K, N], "dtype": "float32" }], "output": { "shape": [M, N], "dtype": "float32" } });
+        // [M, K, N] and the block each takes: whole tiles, without a bound checked; one step; less
+        // than a step, every bound checked; 8 x 4, in one stage (stagesOf()).
+        const sizes = [[256, 48, 256, "sum7_1"], [256, 8, 256, "sum7_1"], [250, 5, 250, "sum7_1"], [256, 40, 192, "sum7_0"]];
+        for (const [M, K, N, block] of sizes) {
+            const source = matmulShader(matmulOf(M, K, N), device.target).source;
+            const square = block === "sum7_1";
+            check(source.includes(block) && !source.includes(square ? "sum8_" : "sum7_1") && source.includes("var stage") === square, `${M} x ${N} over ${K}: blocks of ${square ? "8 x 8 in two stages" : "8 x 4 in one"}`);
+        }
+        const convolution = (x, kernel, output) => ({ "op": "conv2d", "attrs": { "strides": [1, 1], "padding": "same", "pads": null, "dilations": [1, 1], "groups": 1 }, "inputs": [{ "shape": x, "dtype": "float32" }, { "shape": kernel, "dtype": "float32" }], "output": { "shape": output, "dtype": "float32" } });
+        check(convTiledShader(convolution([8, 16, 16, 64], [2, 2, 64, 128], [8, 16, 16, 128]), device.target).source.includes("var stage"), "a convolution in two stages");
+        const { graph, ops } = newGraph();
+        const feeds = {};
+        const input = (name, shape, seed) => {
+            feeds[name] = [values(shape.reduce((product, size) => product * size, 1), seed), shape];
+            return ops.input(name, shape);
+        };
+        const fetches = [];
+        sizes.forEach(([M, K, N], index) => {
+            const a = input(`a${index}`, [M, K], 10 + index);
+            const b = input(`b${index}`, [K, N], 20 + index);
+            fetches.push(ops.matmul(a, b));
+            // Each operand read across its rows (A of m, B of k next to each other in memory).
+            fetches.push(ops.matmulTransposed(input(`at${index}`, [K, M], 30 + index), input(`bt${index}`, [N, K], 40 + index), [1, 0], [1, 0]));
+        });
+        fetches.push(ops.dense(input("da", [250, 37], 50), input("db", [37, 250], 51), input("bias", [250], 52), "relu"));
+        fetches.push(ops.matmul(input("pa", [2, 250, 37], 53), input("pb", [2, 37, 250], 54)));
+        // A sum long enough to split: 8 x 4 blocks in chunks.
+        fetches.push(ops.matmul(input("la", [256, 3000], 55), input("lb", [3000, 192], 56)));
+        // Convolutions of 2 x 2: whole, [2048, 256] x [256, 128], its transpose's [2048, 512] x [512,
+        // 64], its kernel gradient's [256, 2048] x [2048, 128]; and not, of 130 filters over 585
+        // positions.
+        for (const [index, [batch, height, width, inChannels, outChannels]] of [[8, 16, 16, 64, 128], [3, 15, 13, 64, 130]].entries()) {
+            const x = input(`x${index}`, [batch, height, width, inChannels], 60 + index);
+            const kernel = input(`kernel${index}`, [2, 2, inChannels, outChannels], 70 + index);
+            const gradient = input(`gradient${index}`, [batch, height, width, outChannels], 80 + index);
+            fetches.push(ops.conv2d(x, kernel, [1, 1], "same"));
+            fetches.push(ops.conv2dTranspose(gradient, kernel, [height, width], [1, 1], "same"));
+            fetches.push(ops.conv2dKernelGradient(x, gradient, [2, 2], [1, 1], "same"));
+        }
+        const tiled = { "matmul": gpuKernel("matmul.tiled"), "conv2d": gpuKernel("conv2d.tiled"), "conv2dTranspose": gpuKernel("conv2dTranspose.tiled"), "conv2dKernelGradient": gpuKernel("conv2dKernelGradient.tiled") };
+        const split = { "matmul": gpuKernel("matmul.split"), "conv2d": gpuKernel("conv2d.split"), "conv2dTranspose": gpuKernel("conv2dTranspose.split") };
+        for (const kernels of [tiled, split]) {
+            await compare(device, graph, { fetches }, feeds, { "backend": gpuBackend.name, "tolerance": 1e-5, kernels });
+        }
+    });
+});

@@ -4,6 +4,7 @@
 
 import { ZERO } from "../wgsl/index.js";
 import { blockingOf, TILE } from "./blocks.js";
+import { STAGED_STEP, stagedSteps, stagesOf } from "./tiled-stages.js";
 
 // A block of 8 x 8 asks for two workgroups a multiprocessor, which "cuda" tells ptxas (in 128
 // registers, where it took 130 and one fitted): GPT-2's float32 products of such blocks took 8 to
@@ -36,13 +37,15 @@ const OCCUPANCY = 2;
  * - blocks:           { rows, columns } of each invocation, and the workgroup's `shape` [across,
  *                     down] where it is not TILE x TILE; default blockingOf() (blocks.js)
  * - store:            the lines that store `sum`, element (m, n) of product `p` (and `part`)
+ * - stages:           1, or 2: STAGED_STEP terms of the sums a step, in two stages of
+ *                     workgroup memory (tiled-stages.js); default stagesOf()
  * - maxWorkgroups, parallelWorkgroups: the device's (see Shader)
  * - smallBlockWorkgroups: the workgroups blocks of 4 x 4 make (blockingOf()), where the device
  *                     has fewer than its parallelWorkgroups
  * Returns { lines, workgroups, occupancy }: with blocks of 8 x 8, the workgroups a multiprocessor
  * should fit (OCCUPANCY), else null.
  */
-export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlongN, products = 1, chunks = 1, chunk = K, store, maxWorkgroups, parallelWorkgroups, smallBlockWorkgroups = parallelWorkgroups, largestBlock = 4, blocks = blockingOf(M, N, products * chunks, parallelWorkgroups, largestBlock, chunk, smallBlockWorkgroups) }) {
+export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlongN, products = 1, chunks = 1, chunk = K, store, maxWorkgroups, parallelWorkgroups, smallBlockWorkgroups = parallelWorkgroups, largestBlock = 4, blocks = blockingOf(M, N, products * chunks, parallelWorkgroups, largestBlock, chunk, smallBlockWorkgroups), stages }) {
     const zero = ZERO[type];
     const { rows, columns, shape = [TILE, TILE] } = blocks;
     const [across, down] = shape;
@@ -56,20 +59,23 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlon
     const [tileM, tileN] = [down * rows, across * columns];
     const mTiles = Math.ceil(M / tileM);
     const nTiles = Math.ceil(N / tileN);
+    const staged = stages ?? stagesOf(rows, columns, bAlongN, nTiles);
+    // The terms of the sums a step takes.
+    const step = staged === 2 ? STAGED_STEP : TILE;
     const layers = products * chunks;
     const grid = [nTiles, mTiles, layers].map((count) => Math.max(1, Math.min(count, maxWorkgroups)));
     const indices = (count) => Array.from({ "length": count }, (_, index) => index);
 
-    // Each step loads tileM x TILE values of A and TILE x tileN of B: `rows` and `columns` per
+    // Each step loads tileM x step values of A and step x tileN of B: `rows` and `columns` per
     // invocation in a workgroup of TILE x TILE, roundsA and roundsB in one of another shape.
     // Element e of a tile is (m, k) or (k, n), with the dimension that is contiguous in memory
     // varying fastest. Workgroup memory holds [k][m] and [k][n], one longer than a tile row so that
     // a column is not read from one memory bank.
-    const roundsA = tileM * TILE / invocations;
-    const roundsB = TILE * tileN / invocations;
+    const roundsA = tileM * step / invocations;
+    const roundsB = step * tileN / invocations;
     // Element `invocation + offset` of a tile as its index along a dimension of `size` and across
     // it, [e / size, e % size], written without the offset where size divides it (it does: sizes
-    // are 16 to 256, offsets multiples of 256), so that an invocation's loads share what they
+    // are 8 to 256, offsets multiples of 256), so that an invocation's loads share what they
     // compute from the index along: a compiler that does not see (e + 256) % 64 as e % 64 (ptxas)
     // took ResNet-50's kernel gradients apart again for each.
     const split = (offset, size) => (offset % size === 0 ? [`invocation / ${size}u + ${offset / size}u`, `invocation % ${size}u`] : [`(invocation + ${offset}u) / ${size}u`, `(invocation + ${offset}u) % ${size}u`]);
@@ -77,10 +83,10 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlon
     // with rowA at one, its rows `invocations / TILE` apart, so that what loadA works out of k (a
     // convolution's position in the image, by divisions) is worked out once a step rather than
     // once a row.
-    const apart = invocations / TILE;
+    const apart = invocations / step;
     const tileOfA = (r) => {
         if (aAlongK) {
-            return split(r * invocations, TILE);
+            return split(r * invocations, step);
         }
         return rowA === undefined ? split(r * invocations, tileM).reverse() : [`invocation % ${apart}u + ${r * apart}u`, `invocation / ${apart}u`];
     };
@@ -93,11 +99,13 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlon
     // time on "vulkan" and 6% on "cuda", GPT-2's float32 products 2% and 5%; checked along the
     // dimensions that need it alone, GPT-2's products of its vocabulary (N = 50,257) took 15%
     // longer on "vulkan" (tests/bench/large/large-products.mjs).
-    const whole = M % tileM === 0 && N % tileN === 0 && K % TILE === 0 && chunk % TILE === 0;
+    const whole = M % tileM === 0 && N % tileN === 0 && K % step === 0 && chunk % step === 0;
     const mCheck = whole ? [] : [`m < ${M}u`];
     const nCheck = whole ? [] : [`n < ${N}u`];
     const kCheck = whole ? [] : ["k < kEnd"];
     const checked = (checks, value) => (checks.length === 0 ? [`    let value = ${value};`] : [`    var value = ${zero};`, `    if (${checks.join(" && ")}) {`, `        value = ${value};`, "    }"]);
+    const tileOfB = (c) => (bAlongN ? split(c * invocations, tileN) : split(c * invocations, step).reverse());
+    const loadOfA = (m) => (rowA === undefined ? "loadA(p, m, k)" : `loadA(p, rowA${rowsOfA.indexOf(m)}, k)`);
     const loads = [
         ...indices(roundsA).flatMap((r) => {
             const [m, k] = tileOfA(r);
@@ -107,13 +115,13 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlon
                 `    let kLocal = ${k};`,
                 `    let m = mTile * ${tileM}u + mLocal;`,
                 "    let k = start + kLocal;",
-                ...checked([...mCheck, ...kCheck], rowA === undefined ? "loadA(p, m, k)" : `loadA(p, rowA${rowsOfA.indexOf(m)}, k)`),
+                ...checked([...mCheck, ...kCheck], loadOfA(m)),
                 vec ? "    tileA[kLocal][mLocal / 4u][mLocal % 4u] = value;" : "    tileA[kLocal][mLocal] = value;",
                 "}"
             ];
         }),
         ...indices(roundsB).flatMap((c) => {
-            const [k, n] = bAlongN ? split(c * invocations, tileN) : split(c * invocations, TILE).reverse();
+            const [k, n] = tileOfB(c);
             return [
                 "{",
                 `    let kLocal = ${k};`,
@@ -135,14 +143,17 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlon
     // Floats multiply and add in one step, fma(): a compiler that keeps every float operation as
     // written (the "vulkan" backend's asks for that) would not fuse them.
     const float = type === "f32" || type === "f64";
+    // The row of the tiles that a step's kk-th sums read: in two stages, of the stage being summed,
+    // whose first row is `stage`.
+    const row = staged === 2 ? "stage + kk" : "kk";
     const multiplyAdd = (sum, a, b, vector) => (float ? `${sum} = fma(${a}, ${vector ? `vec4<${type}>(${b})` : b}, ${sum});` : `${sum} += ${a} * ${b};`);
     const multiply = vec ? [
-        ...indices(vecsA).map((v) => `let a${v} = tileA[kk][local.y + ${v * down}u];`),
-        ...indices(vecsB).map((v) => `let b${v} = tileB[kk][local.x + ${v * across}u];`),
+        ...indices(vecsA).map((v) => `let a${v} = tileA[${row}][local.y + ${v * down}u];`),
+        ...indices(vecsB).map((v) => `let b${v} = tileB[${row}][local.x + ${v * across}u];`),
         ...indices(rows).flatMap((i) => indices(vecsB).map((v) => multiplyAdd(`sum${i}_${v}`, `b${v}`, `a${Math.floor(i / 4)}[${i % 4}]`, true)))
     ] : [
-        ...indices(rows).map((i) => `let a${i} = tileA[kk][local.y + ${i * down}u];`),
-        ...indices(columns).map((j) => `let b${j} = tileB[kk][local.x + ${j * across}u];`),
+        ...indices(rows).map((i) => `let a${i} = tileA[${row}][local.y + ${i * down}u];`),
+        ...indices(columns).map((j) => `let b${j} = tileB[${row}][local.x + ${j * across}u];`),
         ...cells.map(([i, j]) => multiplyAdd(`sum${i}_${j}`, `a${i}`, `b${j}`, false))
     ];
     const storeChecks = [...mCheck, ...nCheck];
@@ -168,8 +179,8 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlon
             ...indent(loadB, 1),
             "}",
             "",
-            vec ? `var<workgroup> tileA: array<array<vec4<${type}>, ${tileM / 4 + 1}>, ${TILE}>;` : `var<workgroup> tileA: array<array<${type}, ${tileM + 1}>, ${TILE}>;`,
-            vec ? `var<workgroup> tileB: array<array<vec4<${type}>, ${tileN / 4 + 1}>, ${TILE}>;` : `var<workgroup> tileB: array<array<${type}, ${tileN + 1}>, ${TILE}>;`,
+            vec ? `var<workgroup> tileA: array<array<vec4<${type}>, ${tileM / 4 + 1}>, ${step * staged}>;` : `var<workgroup> tileA: array<array<${type}, ${tileM + 1}>, ${step * staged}>;`,
+            vec ? `var<workgroup> tileB: array<array<vec4<${type}>, ${tileN / 4 + 1}>, ${step * staged}>;` : `var<workgroup> tileB: array<array<${type}, ${tileN + 1}>, ${step * staged}>;`,
             "",
             `@compute @workgroup_size(${across}, ${down})`,
             "fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local: vec3u) {",
@@ -183,14 +194,16 @@ export function tiledProduct({ M, N, K, type, loadA, loadB, rowA, aAlongK, bAlon
             ...rowsOfA.map((m, index) => `            let rowA${index} = rowA(p, mTile * ${tileM}u + ${m});`),
             `            for (var nTile = group.x; nTile < ${nTiles}u; nTile += ${grid[0]}u) {`,
             ...indent(vec ? indices(rows).flatMap((i) => indices(vecsB).map((v) => `var sum${i}_${v} = vec4<${type}>();`)) : cells.map(([i, j]) => `var sum${i}_${j} = ${zero};`), 4),
-            `                for (var start = kBegin; start < kEnd; start += ${TILE}u) {`,
-            ...indent(loads, 5),
-            "                    workgroupBarrier();",
-            `                    for (var kk = 0u; kk < ${TILE}u; kk++) {`,
-            ...indent(multiply, 6),
-            "                    }",
-            "                    workgroupBarrier();",
-            "                }",
+            ...indent(staged === 2 ? stagedSteps({ multiply, type, zero, vec, roundsA, roundsB, tileOfA, tileOfB, tileM, tileN, loadOfA, mCheck, nCheck, kCheck }) : [
+                `for (var start = kBegin; start < kEnd; start += ${TILE}u) {`,
+                ...indent(loads, 1),
+                "    workgroupBarrier();",
+                `    for (var kk = 0u; kk < ${TILE}u; kk++) {`,
+                ...indent(multiply, 2),
+                "    }",
+                "    workgroupBarrier();",
+                "}"
+            ], 4),
             ...indent(stores, 4),
             "            }",
             "        }",
