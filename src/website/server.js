@@ -11,6 +11,7 @@ import { realpath, stat } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { pipeline } from "node:stream";
 
 const TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -83,7 +84,9 @@ async function serveFile(request, response, file, info) {
         response.end();
         return;
     }
-    createReadStream(file).on("error", () => response.destroy()).pipe(response);
+    // Closes the file too when the browser hangs up in the middle of it (pipe() leaves it open), and
+    // the connection when the file cannot be read.
+    pipeline(createReadStream(file), response, () => {});
 }
 
 /**
