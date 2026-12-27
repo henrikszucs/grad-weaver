@@ -2,7 +2,8 @@
 // saturates, NaN to 0, as the compiler has already clamped them), integers to floats (rounded to
 // nearest), floats to floats, integers to wider or narrower integers, and bitcasts. A narrow
 // integer is held extended in 32 bits: converted, it is extended again at its own width as the
-// conversion says (UConvert of an i8 -1 is 255), then at the result's.
+// conversion says (UConvert of an i8 -1 is 255), then at the result's. A 32-bit integer widened to
+// 64 bits keeps its 32 bits beside (narrow), which an address multiplies wide (memory.js).
 
 import { Op } from "../../vulkan/spirv/enums.js";
 import { normalize } from "./arithmetic.js";
@@ -87,7 +88,12 @@ export function conversion(w, scope, { opcode, type, result, operands }) {
     if (CONVERSIONS.includes(opcode)) {
         const value = w.value(scope, operands[0]);
         const [from, to] = [scalarOf(value.type), scalarOf(resultType)];
-        scope.values.set(result, { "type": resultType, "regs": value.regs.map((reg) => convert(w, opcode, from, to, reg)) });
+        const converted = { "type": resultType, "regs": value.regs.map((reg) => convert(w, opcode, from, to, reg)) };
+        if ((opcode === Op.UConvert || opcode === Op.SConvert) && from.width === 32 && to.width === 64 && value.regs.length === 1) {
+            // The 32 bits, signed or not, and of a signed sum of a constant its parts (arithmetic.js).
+            converted.narrow = { "regs": value.regs, "signed": opcode === Op.SConvert, "sum": opcode === Op.SConvert ? value.sum : undefined };
+        }
+        scope.values.set(result, converted);
         return true;
     }
     if (opcode === Op.Bitcast) {

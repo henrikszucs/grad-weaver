@@ -2,7 +2,8 @@
 // element-wise kernel of every op in every dtype is written as one kernel of one parameter, its
 // functions inlined, its float arithmetic IEEE's; cooperative matrices as the tensor cores'
 // ldmatrix and mma.sync, work on their elements in their registers; atomics and fences of PTX's
-// memory model (or volatile ones before it); and the ISA a kernel is written at. That the driver
+// memory model (or volatile ones before it); addresses, an index multiplied wide and a constant
+// added to a signed one in the offset; and the ISA a kernel is written at. That the driver
 // compiles and runs what it writes, as "vulkan" runs the SPIR-V, is the GPU cases'
 // (tests/cuda/: the conformance sweep, the compiler's and the element-wise cases).
 
@@ -200,4 +201,26 @@ test("work on each element of a matrix of sums is its function inlined for each 
     assert.match(ptx, /(cvt\.rn\.bf16x2\.f32 [^\n]+\n[\s\S]*){4}mma\.sync\.aligned\.m16n8k16\.row\.col\.f32\.bf16\.bf16\.f32 \{[^}]+\}, \{%r\d+, %r\d+, %r\d+, %r\d+\}/, "the left matrix's registers into mma.sync");
     assert.equal((ptx.match(/shfl\.sync\.bfly\.b32 %f\d+, %f\d+, [12], 31, -1;/g) ?? []).length, 4, "each of a lane's two rows, across its 4 lanes");
     assert.doesNotMatch(ptx, /\.shared|bar\.sync/, "no shared memory, no barrier");
+});
+
+test("an address multiplies an index's 32 bits wide, and of a signed index plus a constant of 0 to 2^24 takes the constant into its offset: not of an unsigned sum, which may wrap, nor of registers or a negative constant", () => {
+    const source = [
+        "@group(0) @binding(0) var<storage, read> input0: array<f32>;",
+        "@group(0) @binding(1) var<storage, read_write> output0: array<f32>;",
+        "@compute @workgroup_size(64)",
+        "fn main(@builtin(global_invocation_id) id: vec3u) {",
+        "    let s = i32(id.x) * 3;",
+        "    let t = i32(id.y);",
+        "    output0[id.x] = input0[s + 384] + input0[id.x + 384u] + input0[s + t] + input0[s + -3];",
+        "}"
+    ].join("\n");
+    const { ptx } = writePtx(compileWgsl(source, TARGET).words, RTX_3090);
+    assert.doesNotMatch(ptx, /mul\.lo\.u64/, "no product of an index widened to 64 bits");
+    // s + 384: s multiplied wide, and the 1,536 bytes of 384 floats in the load's offset, its only one.
+    assert.match(ptx, /add\.u32 %r\d+, (%r\d+), 384;\n(.*\n)?\s+mul\.wide\.s32 %rd\d+, \1, 4;/, "s + 384: s multiplied");
+    assert.deepEqual(ptx.match(/(?<=\[%rd\d+)\+\d+(?=\])/g), ["+1536"], "the constant's bytes in the offset of that load alone");
+    // Each other sum multiplied whole.
+    assert.match(ptx, /add\.u32 (%r\d+), %r\d+, 384;\n(.*\n)?\s+mul\.wide\.u32 %rd\d+, \1, 4;/, "id.x + 384u: the sum multiplied");
+    assert.match(ptx, /add\.u32 (%r\d+), %r\d+, %r\d+;\n(.*\n)?\s+mul\.wide\.s32 %rd\d+, \1, 4;/, "s + t: the sum multiplied");
+    assert.match(ptx, /add\.u32 (%r\d+), %r\d+, -3;\n(.*\n)?\s+mul\.wide\.s32 %rd\d+, \1, 4;/, "s + -3: the sum multiplied");
 });

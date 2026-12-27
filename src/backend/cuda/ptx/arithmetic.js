@@ -127,6 +127,12 @@ export function arithmetic(w, scope, { opcode, type, result, operands }) {
             return true;
         }
         define((k, reg) => (w.emit(`${name}.${integerType(scalar, kind)} ${reg}, ${a[k]}, ${b[k]};`), normalize(w, scalar, reg), reg));
+        // A signed 32-bit value plus a constant of 0 to 2^24: its parts, which an address of the
+        // sum widened takes as the value's and an offset of the constant's (memory.js advance()).
+        const added = w.immediate(operands[1]) === null ? NaN : Number(w.immediate(operands[1]));
+        if (opcode === Op.IAdd && count === 1 && scalar.signed && scalar.width === 32 && Number.isInteger(added) && added >= 0 && added < 2 ** 24) {
+            scope.values.get(result).sum = { "regs": a, "constant": added };
+        }
     } else if (Object.hasOwn(COMPARE, opcode)) {
         const [comparison, kind] = COMPARE[opcode];
         const source = w.value(scope, operands[0]);

@@ -765,6 +765,27 @@ add("a depthwise convolution's kernel gradient as partial sums: strides, dilatio
     check(plan.some((name) => name.endsWith(".conv2dKernelGradient.direct")), `9 x 9 taps: ${plan.join(", ")}`);
 });
 
+add("a depthwise convolution's kernel gradient adds nothing of the padding: an infinite gradient beside it leaves the taps that read the padding finite", async ({ device }) => {
+    // A run of positions at the image's edge tests each column it reads, and a row that its runs
+    // do not divide (17 positions: runs of 8, the last of one) leaves out the positions past its
+    // end: what they skip must add no product, since 0 times an infinite gradient would add NaN.
+    const depthwise = { "conv2dKernelGradient": gpuKernel("conv2dKernelGradient.depthwise") };
+    for (const width of [16, 17]) {
+        const { graph, ops } = newGraph();
+        const x = ops.input("x", [BATCH, 5, width, 2]);
+        const gradient = ops.input("gradient", [BATCH, 5, width, 2]);
+        const fetches = [ops.conv2dKernelGradient(x, gradient, [3, 3], [1, 1], "same", [1, 1], 2, null)];
+        const size = 5 * width * 2;
+        const xs = Array.from({ "length": size }, (_, i) => (i % 7) / 4 + 0.5);
+        const gradients = Array.from({ "length": size }, (_, i) => ((i * 5) % 11) / 8 - 0.6);
+        // The first position of the first row (channel 0) and its last (channel 1): of their taps,
+        // those above and to the left (or right) read the padding, and stay finite.
+        gradients[0] = Infinity;
+        gradients[(width - 1) * 2 + 1] = -Infinity;
+        await compare(device, graph, { fetches }, { "x": [xs, [1, 5, width, 2]], "gradient": [gradients, [1, 5, width, 2]] }, { "tolerance": 1e-4, "kernels": depthwise });
+    }
+});
+
 add("a depthwise convolution forward and transposed, a run of positions an invocation: runs that divide the row and that do not, strides, dilations, pads, multipliers, taps up to 7 x 7, the bias and dtypes", async ({ device, plain }) => {
     const random = new Random(21, "depthwise runs");
     const values = (count) => Array.from({ "length": count }, () => random.normal());

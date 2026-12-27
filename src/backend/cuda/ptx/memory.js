@@ -76,7 +76,24 @@ function advance(w, scope, pointer, step, indexId) {
         return { ...pointer, "type": step.type, address, align };
     }
     const product = w.reg(U64);
-    w.emit(scalar.width === 64 ? `mul.lo.u64 ${product}, ${index.regs[0]}, ${step.stride};` : `mul.wide.${opType(scalar)} ${product}, ${index.regs[0]}, ${step.stride};`);
+    const { narrow } = index;
+    if (narrow?.sum !== undefined) {
+        // A signed 32-bit value plus a constant, widened: the value's address, and the constant's
+        // bytes in the offset, which the loads and stores of the address share. Exact wherever the
+        // sum fits 32 bits; where it does not, the index it wrapped to is negative, outside the array.
+        w.emit(`mul.wide.s32 ${product}, ${narrow.sum.regs[0]}, ${step.stride};`);
+        const address = w.reg(U64);
+        w.emit(`add.u64 ${address}, ${pointer.address}, ${product};`);
+        const offset = pointer.offset + narrow.sum.constant * step.stride;
+        return { ...pointer, "type": step.type, address, offset, "align": Math.min(align, alignAfter(align, offset)) };
+    }
+    if (narrow !== undefined) {
+        // A 32-bit index widened: the wide product of its 32 bits, which ptxas makes one IMAD.WIDE
+        // of, where the product of the widened index added its high half to every address.
+        w.emit(`mul.wide.${narrow.signed ? "s32" : "u32"} ${product}, ${narrow.regs[0]}, ${step.stride};`);
+    } else {
+        w.emit(scalar.width === 64 ? `mul.lo.u64 ${product}, ${index.regs[0]}, ${step.stride};` : `mul.wide.${opType(scalar)} ${product}, ${index.regs[0]}, ${step.stride};`);
+    }
     const address = w.reg(U64);
     w.emit(`add.u64 ${address}, ${pointer.address}, ${product};`);
     return { ...pointer, "type": step.type, address, align };
