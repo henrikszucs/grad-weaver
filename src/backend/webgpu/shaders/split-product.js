@@ -15,26 +15,46 @@ const MOST_PARTIAL_SUMS = 2 ** 21;
 /**
  * How to split the sums of `products` products of M x N, each of K terms: { blocks, chunks,
  * chunk }, the chunk a multiple of TILE. The blocks are the largest the sizes allow up to
- * `largest` a side, but never 8 x 8 (which the "vulkan" backend's products in one pass take, and
- * made ResNet-50's split convolutions 45% slower there): 4 x 4, or 8 x 4 where the caller allows 8
+ * `largest` a side, but 8 x 8 only where the caller gives `eights` (in one stage they made
+ * ResNet-50's split convolutions 45% slower on "vulkan"): 4 x 4, or 8 x 4 where the caller allows 8
  * (the matrix products: GPT-2's split weights' gradients 16% faster on "vulkan" and "cuda", where
  * ResNet-50's split convolutions were 3 to 4% slower), and the chunks as many as make `workgroups` workgroups with
  * them, as long as each chunk has at least `shortest` terms and the partial sums stay within
- * MOST_PARTIAL_SUMS. Large blocks and more chunks measure faster than smaller blocks with longer
+ * `room` values (MOST_PARTIAL_SUMS). Large blocks and more chunks measure faster than smaller blocks with longer
  * sums (tests/bench/kernels/kernels.mjs). With `longest`, a sum longer than that is cut into chunks of at
  * most that many terms however many workgroups its tiles make, its partial sums then allowed up
  * to an eighth of the first operand (products x M x K): workgroups that walk long sums drift
  * apart and share less of what the GPU's cache holds (GPT-2's scores' gradient into its last
  * layer's input, a sum of 50,257 terms, ran at 10 TFLOPS in one pass and 15.4 in chunks of 7,180
  * on "vulkan"; tests/bench/large/large-products.mjs).
+ *
+ * `eights`, the workgroups that keep the device busy (its parallelWorkgroups), allows blocks of
+ * 8 x 8, which sum in two stages (tiled-stages.js), and takes blocks of 8 rows only where their
+ * tiles in as many chunks as the sums allow make at least as many workgroups, twice as many for
+ * blocks of 8 x 4, which sum in one stage (ResNet-18's kernel gradients of 8 x 4 in 72 workgroups
+ * took 25 to 27% longer on "cuda" than 4 x 4 in 144); blocks of 8 x 8 then take chunks for twice as
+ * many, or one where their tiles alone make as many, as the device's largest blocks do where those
+ * are 4 x 4 ("webgpu"'s split products: there the U-Net's and DDPM's kernel gradients of 288 and
+ * 576 tiles over sums of 1,024 and 4,096 terms took 4 to 15% longer in two to four chunks, one of
+ * 16,384 terms 2% less; blocks smaller than the largest take chunks for `workgroups`). A workgroup
+ * of 8 x 8 sums four times what one of 4 x 4 does, and pays with fewer chunks: the convolutions'
+ * kernel gradients of the U-Net took 14 to 16% less time than in 4 x 4 on "vulkan" and "cuda",
+ * DDPM's 27 to 28%; in chunks for four times as many workgroups 2 to 3% more than for twice as
+ * many, the partial sums of more chunks written and added up again
+ * (docs/plans/2026-12-26-desktop-gaps-left.md, step 5).
  */
-export function splitting(M, N, K, products, { workgroups, shortest, longest = Infinity, largest = 4 }) {
-    const blocks = blockSizes(M, N, largest).find((each) => each.rows * each.columns <= 32);
-    const tiles = tileCount(M, N, blocks) * products;
+export function splitting(M, N, K, products, { workgroups, shortest, longest = Infinity, largest = 4, eights = 0, room = MOST_PARTIAL_SUMS }) {
     const long = Math.ceil(K / longest);
-    const room = long > 1 ? Math.max(MOST_PARTIAL_SUMS, Math.floor(products * M * K / 8)) : MOST_PARTIAL_SUMS;
-    const most = Math.min(Math.floor(K / shortest), Math.floor(room / (products * M * N)));
-    const wanted = Math.max(1, Math.min(most, Math.max(long, Math.ceil(workgroups / tiles))));
+    const space = long > 1 ? Math.max(room, Math.floor(products * M * K / 8)) : room;
+    const most = Math.min(Math.floor(K / shortest), Math.floor(space / (products * M * N)));
+    const tilesOf = (blocks) => tileCount(M, N, blocks) * products;
+    const square = (blocks) => eights > 0 && blocks.rows === 8 && blocks.columns === 8;
+    const allowed = (blocks) => (eights === 0 ? blocks.rows * blocks.columns <= 32 : blocks.rows < 8 || tilesOf(blocks) * Math.max(1, most) >= (square(blocks) ? eights : 2 * eights));
+    const blocks = blockSizes(M, N, largest).find(allowed);
+    const tiles = tilesOf(blocks);
+    const busy = eights > 0 && blocks.rows === largest && blocks.columns === largest && tiles >= eights;
+    const aim = busy ? 1 : square(blocks) ? Math.ceil(2 * eights / tiles) : Math.ceil(workgroups / tiles);
+    const wanted = Math.max(1, Math.min(most, Math.max(long, aim)));
     // Chunks of equal length, as far as a multiple of TILE allows; one, of nothing, for an empty
     // sum (WGSL rejects a division by a constant 0, also in a pass that never runs).
     const chunk = Math.max(TILE, Math.ceil(K / wanted / TILE) * TILE);
@@ -71,15 +91,17 @@ export function splitProduct(shader, inputs, dtype, product, store, packed = new
     const { M, N, type, products = 1, chunks } = product;
     const count = products * M * N;
     const { declarations, uses } = splitBuffers(shader, inputs, dtype, type, packed);
+    // A pass of the product, with the workgroups a multiprocessor of "cuda" should fit where its
+    // blocks ask (tiledProduct()'s occupancy: blocks of 8 x 8).
     const pass = (stores) => {
-        const { lines, workgroups } = tiledProduct({ ...product, "store": stores, "maxWorkgroups": shader.maxWorkgroups });
+        const { lines, workgroups, occupancy } = tiledProduct({ ...product, "store": stores, "maxWorkgroups": shader.maxWorkgroups });
         const source = [...declarations, "", ...lines];
         source.splice(source.findIndex((line) => line.startsWith("fn main(")) + 1, 0, ...uses);
-        return { source, workgroups };
+        return { source, workgroups, occupancy };
     };
     if (chunks === 1) {
-        const { source, workgroups } = pass(store);
-        return { "passes": [{ "source": shader.source(source), workgroups, count }], "scratch": 4 };
+        const { source, workgroups, occupancy } = pass(store);
+        return { "passes": [{ "source": shader.source(source), workgroups, count, occupancy }], "scratch": 4 };
     }
     const partial = pass([`scratch[part * ${count}u + (p * ${M}u + m) * ${N}u + n] = sum;`]);
     const main = perElement(count, shader.maxWorkgroups, "index", uses);
@@ -101,7 +123,7 @@ export function splitProduct(shader, inputs, dtype, product, store, packed = new
     ];
     return {
         "passes": [
-            { "source": shader.source(partial.source), "workgroups": partial.workgroups, "count": count * chunks },
+            { "source": shader.source(partial.source), "workgroups": partial.workgroups, "count": count * chunks, "occupancy": partial.occupancy },
             { "source": shader.source(combined), "workgroups": main.workgroups, count }
         ],
         // The partial sums in `type`: 8 bytes each in f64, whose half was written past the end.

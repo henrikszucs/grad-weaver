@@ -148,15 +148,16 @@ add("products with long sums split into chunks: matmul, dense and quantizedMatmu
         check(kernels.includes(expected), `a sum of ${inner}: ${kernels.join(", ")}`);
     }
 
-    // The partial sums of a split product take 8 MB at most, however wide the layer: here the
-    // kernel gradient of 128 channels to 128, on images of 16 x 16 at batch 128 (once 36 MB).
-    {
+    // The kernel gradient's partial sums take 32 MB at most (2^23 values, PARTIAL_SUMS of
+    // conv-tiled.js), however long its sums: the U-Net's of 128 channels to 64 on images of 64 x 64
+    // at batch 16, whose blocks of 8 x 4 on "vulkan" and "cuda" take 111 chunks where 1,024
+    // workgroups would ask for 114 (33.6 MB); of 128 to 128 at 16 x 16 at batch 128 (once 36 MB).
+    for (const [batch, size, inChannels, outChannels] of [[16, 64, 128, 64], [128, 16, 128, 128]]) {
         const { graph: wide, ops: build } = newGraph();
-        const images = [BATCH, 16, 16, 128];
-        const fetches = [build.conv2dKernelGradient(build.mul(build.input("x", images), 1), build.mul(build.input("g", images), 1), [3, 3], [1, 1], "same")];
-        const { peakMemory } = kernelsOf(device, wide, { fetches }, 128);
-        const values = 4 * (2 * 128 * 16 * 16 * 128 + 3 * 3 * 128 * 128);
-        check(peakMemory - values <= 2 ** 23, `${(peakMemory - values) / 2 ** 20} MB of partial sums`);
+        const fetches = [build.conv2dKernelGradient(build.mul(build.input("x", [BATCH, size, size, inChannels]), 1), build.mul(build.input("g", [BATCH, size, size, outChannels]), 1), [3, 3], [1, 1], "same")];
+        const { peakMemory } = kernelsOf(device, wide, { fetches }, batch);
+        const values = 4 * (batch * size * size * (inChannels + outChannels) + 3 * 3 * inChannels * outChannels);
+        check(peakMemory - values <= 2 ** 25, `${(peakMemory - values) / 2 ** 20} MB of partial sums, ${inChannels} channels to ${outChannels}`);
     }
 });
 

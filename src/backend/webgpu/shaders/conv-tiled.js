@@ -21,11 +21,16 @@ import { splitProduct, splitting } from "./split-product.js";
 import { stored } from "./stored.js";
 
 // The kernel gradient's chunks each add up at least SHORTEST_CHUNK terms, whose loads unfold the
-// image, and make up to WORKGROUP_FACTOR times the device's parallelWorkgroups: its sums over the
-// batch and every position are long, and more chunks of them measure faster
-// (tests/bench/kernels/kernels.mjs).
+// image, and make up to WORKGROUP_FACTOR times the device's splitWorkgroups (else its
+// parallelWorkgroups): its sums over the batch and every position are long, and more chunks of
+// them measure faster (tests/bench/kernels/kernels.mjs). Their partial sums take up to
+// PARTIAL_SUMS values (32 MB), four times what other split products keep (split-product.js):
+// within 8 MB the U-Net's kernel gradients took 5 to 6% more time on "vulkan" and "cuda" and
+// DDPM's 13 to 18%, and a step's held 126 MiB of partial sums where it holds 190 (DDPM's 338, 390)
+// (docs/plans/2026-12-26-desktop-gaps-left.md, step 5).
 const SHORTEST_CHUNK = 512;
 const WORKGROUP_FACTOR = 4;
+const PARTIAL_SUMS = 2 ** 23;
 
 // The lines that return element `index` of `buffer` (of `dtype`, as `type`) where `inside`, and 0
 // elsewhere, without a branch: element 0 is read there and left out, so that the invocations at an
@@ -179,7 +184,9 @@ export const convTiledShader = shaders.tiled;
 export const convSplitPasses = shaders.split;
 export const convSplitPays = shaders.splitPays;
 
-// conv2dKernelGradient: the gradient of conv2d with respect to its kernel, a split product.
+// conv2dKernelGradient: the gradient of conv2d with respect to its kernel, a split product, in
+// blocks of 8 rows where the device's split products take them (its largestSplitBlock, else its
+// largestBlock: "vulkan" and "cuda") and they make its parallel workgroups (splitting()'s `eights`).
 export function conv2dKernelGradientTiledPasses(node, target) {
     const shader = shaderFor(target);
     const [x, gradient] = node.inputs;
@@ -216,7 +223,7 @@ export function conv2dKernelGradientTiledPasses(node, target) {
         "aAlongK": false,
         "loadB": [`let value = ${shader.load(`input1[k * ${N}u + n]`, gradient.dtype)};`, `return ${shader.widen("value", gradient.dtype, type)};`],
         "bAlongN": true,
-        ...splitting(M, N, K, 1, { "workgroups": WORKGROUP_FACTOR * (target.splitWorkgroups ?? shader.parallelWorkgroups), "shortest": SHORTEST_CHUNK })
+        ...splitting(M, N, K, 1, { "workgroups": WORKGROUP_FACTOR * (target.splitWorkgroups ?? shader.parallelWorkgroups), "shortest": SHORTEST_CHUNK, "largest": target.largestSplitBlock ?? target.largestBlock ?? 4, "eights": shader.parallelWorkgroups, "room": PARTIAL_SUMS })
     };
     return splitProduct(shader, [x.dtype, gradient.dtype], dtype, product, [`output0[m * ${N}u + n] = ${shader.store(shader.round("sum", dtype), dtype)};`]);
 }

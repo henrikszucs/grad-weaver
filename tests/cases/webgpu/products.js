@@ -7,13 +7,14 @@
 // workgroups to keep it busy, as "vulkan" has it); products of few columns in workgroups of their
 // shape, blocks of 8 x 8 in two stages (tiled-stages.js), and products of many tiles of columns
 // whose workgroups take them in bands of rows (tiled-order.js), on a device whose target asks for
-// one workgroup. The conformance sweep's products are too small to take them. Run on "webgpu" in
+// one workgroup; the convolutions' kernel gradients split in blocks of 8 x 8 (split-product.js).
+// The conformance sweep's products are too small to take them. Run on "webgpu" in
 // Node by tests/gpu/webgpu-products.test.js and in a browser, on
 // "vulkan" by tests/vulkan/vulkan-products.test.js, on "cuda" by tests/cuda/cuda-products.test.js,
 // and in Deno and Bun by their runners.
 
 import { getResource } from "../../../src/backend/resources.js";
-import { convTiledShader, matmulShader } from "../../../src/backend/webgpu/shaders/index.js";
+import { conv2dKernelGradientTiledPasses, convTiledShader, matmulShader } from "../../../src/backend/webgpu/shaders/index.js";
 import { caseList, check, compare, gpuBackend, gpuKernel, newGraph } from "./checks.js";
 import { onResource } from "./tensors.js";
 
@@ -225,5 +226,52 @@ add("products of more than 64 tiles of columns take them in bands of 8 rows of t
             ops.matmulTransposed(input("at"), input("b40"), [1, 0], null)
         ];
         await compare(device, graph, { fetches }, feeds, { "backend": gpuBackend.name, "tolerance": 1e-5, "kernels": { "matmul": gpuKernel("matmul.tiled") } });
+    });
+});
+
+add("the convolutions' kernel gradients in blocks of 8 x 8 in two stages and of 8 x 4, split into chunks or in one pass (tiles whole and not, steps cut short, strides of 2), agree with the interpreter", async () => {
+    return onResource({ "backend": gpuBackend.name, "options": {} }, async (resource) => {
+        // Blocks of 8 rows where the device takes them, and on "vulkan" and "cuda" where its
+        // workgroup memory holds float32's tiles (lavapipe's 32 KB); "webgpu" splits in 4 x 4. 8
+        // workgroups keep it busy, so that sums this short split (split-product.js: blocks of 8 x 8
+        // where they make 8 workgroups, in chunks for 16 or in one pass from 8 tiles; of 8 x 4 where
+        // they make 16); on "webgpu" 32, whose blocks of 4 x 4 take one chunk where their tiles alone
+        // make as many, and three of the six in two chunks.
+        const real = getResource(resource).device;
+        const floatTilesFit = gpuBackend.name !== "webgpu" && (real.target.sharedPerBlock ?? 0) >= 2 * 16 * 33 * 16;
+        const device = new Proxy(real, {
+            get(target, key) {
+                if (key === "target") {
+                    return { ...target.target, ...(floatTilesFit ? { "largestBlock": 8 } : {}), "parallelWorkgroups": gpuBackend.name === "webgpu" ? 32 : 8 };
+                }
+                const value = Reflect.get(target, key, target);
+                return typeof value === "function" ? value.bind(target) : value;
+            }
+        });
+        // batch, height, width, channels in and out, strides, padding: 7 tiles of 8 x 8 (864 rows,
+        // the last tile's checked) in two chunks; strides of 2, 256 columns, in 8 x 8 in one pass; 64
+        // columns in 8 x 4 in two chunks; 2,016 rows in 8 x 4 in one pass; sums of 1,125 terms in 8 x 8
+        // in two chunks and of 675 in 8 x 4 in one pass (the last step's checked).
+        const geometries = [
+            [4, 16, 16, 96, 128, [1, 1], "same"], [4, 33, 33, 112, 256, [2, 2], "valid"], [4, 16, 16, 128, 64, [1, 1], "same"],
+            [2, 16, 16, 224, 64, [1, 1], "same"], [5, 15, 15, 96, 128, [1, 1], "same"], [3, 15, 15, 224, 64, [1, 1], "same"]
+        ];
+        for (const [index, [batch, height, width, inChannels, outChannels, strides, padding]] of geometries.entries()) {
+            const { graph, ops } = newGraph();
+            const x = ops.input("x", [batch, height, width, inChannels]);
+            const result = ops.conv2d(x, ops.input("kernel", [3, 3, inChannels, outChannels]), strides, padding);
+            const gradient = ops.input("gradient", result.shape);
+            const kernelGradient = ops.conv2dKernelGradient(x, gradient, [3, 3], strides, padding);
+            if (index === 0 && (device.target.largestSplitBlock ?? device.target.largestBlock) === 8) {
+                const f32 = (shape) => ({ shape, "dtype": "float32" });
+                const node = { "op": "conv2dKernelGradient", "attrs": { "size": [3, 3], strides, padding, "dilations": [1, 1], "groups": 1, "pads": null }, "inputs": [f32(x.shape), f32(gradient.shape)], "output": f32([3, 3, inChannels, outChannels]) };
+                const { passes } = conv2dKernelGradientTiledPasses(node, device.target);
+                check(passes.length === 2 && passes[0].source.includes("var stage"), "7 tiles of 8 x 8 in two stages, in chunks");
+            }
+            await compare(device, graph, { "fetches": [kernelGradient] }, {
+                "x": [values(batch * height * width * inChannels, 100 + index), [batch, height, width, inChannels]],
+                "gradient": [values(result.shape.reduce((product, size) => product * size, 1), 110 + index), result.shape]
+            }, { "backend": gpuBackend.name, "tolerance": 1e-5, "kernels": { "conv2dKernelGradient": gpuKernel("conv2dKernelGradient.tiled") } });
+        }
     });
 });
