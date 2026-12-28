@@ -83,15 +83,19 @@ test("the package gives Node.js the full build, and the browser build where \"br
 });
 
 // Each entry of the package's exports takes the one set of declarations (TypeScript reads the first
-// condition it knows, "types"), and every file the exports name is built and in the package's
-// "files", which is what npm packs.
-test("every file of the package's exports is built and shipped, and both entries have the declarations", { skip }, () => {
+// condition it knows, "types"), and every file the exports and the fields name is built and in the
+// package's "files", which is what npm packs. unpkg serves the file of its own field at the
+// package's bare URL: the browser build, which a page can import (jsDelivr takes the "browser"
+// condition of the exports, by its README).
+test("every file of the package's exports and fields is built and shipped, both entries have the declarations, and unpkg's field names the browser build", { skip }, () => {
     const manifest = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
     for (const [entry, conditions] of Object.entries(manifest.exports)) {
         assert.deepEqual(Object.entries(conditions)[0], ["types", "./src/index.d.ts"], entry);
     }
+    assert.equal(manifest.unpkg, manifest.exports["./browser"].default);
     const shipped = manifest.files.map((pattern) => new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replaceAll("*", "[^/]*")}${pattern.endsWith("/") ? "" : "$"}`));
-    const targets = new Set(Object.values(manifest.exports).flatMap((conditions) => Object.values(conditions)));
+    const fields = [manifest.main, manifest.module, manifest.unpkg, manifest.types];
+    const targets = new Set([...fields, ...Object.values(manifest.exports).flatMap((conditions) => Object.values(conditions))]);
     for (const target of [...targets].map((each) => each.replace(/^\.\//, ""))) {
         assert.ok(existsSync(resolve(ROOT, target)), `${target} is built`);
         assert.ok(shipped.some((pattern) => pattern.test(target)), `${target} is in "files"`);

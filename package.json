@@ -29,6 +29,7 @@
     "type": "module",
     "main": "./dist/gradweaver.cjs",
     "module": "./dist/gradweaver.mjs",
+    "unpkg": "./dist/gradweaver.browser.mjs",
     "types": "./src/index.d.ts",
     "exports": {
         ".": {
