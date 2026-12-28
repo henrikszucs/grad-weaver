@@ -43,8 +43,8 @@ async function loaded(name, resource) {
     return gw.model.import(new Uint8Array(readFileSync(join(SITE, "demos", "models", `${name}.gw`))), { "resources": [resource] });
 }
 
-test("the website's copy of the library is dist/gradweaver.mjs without its source map", (t) => {
-    const bundle = join(ROOT, "dist", "gradweaver.mjs");
+test("the website's copy of the library is the browser bundle, dist/gradweaver.browser.mjs, without its source map", (t) => {
+    const bundle = join(ROOT, "dist", "gradweaver.browser.mjs");
     if (!existsSync(bundle)) {
         skipOrFail(t, "dist/ is not built");
         return;

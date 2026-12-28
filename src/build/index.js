@@ -1,6 +1,7 @@
-// npm run build: the library (library.js) into dist/: gradweaver.mjs, gradweaver.cjs and their
-// maps; the website (website.js) into dist/website/; and the website's copy of the library,
-// docs/website/lib/gradweaver.mjs, which the site's sources load when served as they are.
+// npm run build: the library (library.js) into dist/: gradweaver.mjs, gradweaver.cjs,
+// gradweaver.browser.mjs and their maps; the website (website.js) into dist/website/; and the
+// website's copy of the library (the browser bundle), docs/website/lib/gradweaver.mjs, which the
+// site's sources load when served as they are.
 //
 // Everything is made first and written last: dist/ is replaced only once the library and the
 // website are both built, so a build that fails leaves it as it was.

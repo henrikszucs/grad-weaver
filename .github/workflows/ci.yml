@@ -53,10 +53,13 @@ jobs:
             # dist/ is committed, and must be what the sources build to: the build is the same on every
             # platform (src/build/ reads the sources with LF line ends), so any difference, in a bundle,
             # a map or the built website (dist/website/), fails the run. So must the website's copy of
-            # the ES module (docs/website/lib/), which the build writes too. Without a lockfile a newer
-            # Rollup or UglifyJS can change the output too: then rebuild with it and commit both.
+            # the browser bundle (docs/website/lib/), which the build writes too. Without a lockfile a newer
+            # Rollup or UglifyJS can change the output too: then rebuild with it and commit both. A file
+            # the build writes that git does not track (a new bundle never committed), which git diff
+            # passes over, fails it too.
             - run: npm run build
             - run: git diff --stat --exit-code -- dist/ docs/website/lib/ || { echo "::error::dist/ or docs/website/lib/ differs from a fresh build of the sources. Run npm run build and commit both."; exit 1; }
+            - run: untracked="$(git ls-files --others --exclude-standard -- dist/ docs/website/lib/)"; [ -z "$untracked" ] || { echo "$untracked"; echo "::error::The build wrote files into dist/ or docs/website/lib/ that git does not track. Run npm run build and commit them."; exit 1; }
 
     # The categories of tests/ (tests/categories.js), a job each or a part of one, side by side; those
     # whose results the CPU backend changes again with "wasm" as it (--wasm, tests/helpers/on-wasm.js),

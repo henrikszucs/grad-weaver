@@ -1,4 +1,5 @@
-// Runs against the built bundles in dist/, which is what users get. The other tests import
+// Runs against the built bundles in dist/, which is what users get: the ES module, the CommonJS
+// bundle, and the ES module for browsers, without the desktop backends. The other tests import
 // the sources, so they cannot see what the build changes (it shortens names, for one).
 // "npm test" builds first, so the bundles are current. Run on its own without a build
 // ("node --test tests/package/dist.test.js"), it tests the bundles that are in dist/, which the
@@ -11,7 +12,8 @@ import { test } from "node:test";
 
 const esmUrl = new URL("../../dist/gradweaver.mjs", import.meta.url);
 const cjsUrl = new URL("../../dist/gradweaver.cjs", import.meta.url);
-const built = existsSync(esmUrl) && existsSync(cjsUrl);
+const browserUrl = new URL("../../dist/gradweaver.browser.mjs", import.meta.url);
+const built = existsSync(esmUrl) && existsSync(cjsUrl) && existsSync(browserUrl);
 const skip = built ? false : "dist/ is missing; run \"npm run build\"";
 
 // Trains y = 2x + 1 and returns what the bundle reports about itself.
@@ -147,11 +149,56 @@ test("the CommonJS bundle trains a model", { skip }, async () => {
     check(await exercise(gw));
 });
 
+test("the browser bundle trains a model", { skip }, async () => {
+    const { "default": gw } = await import(browserUrl);
+    check(await exercise(gw));
+});
+
+// The browser bundle holds the desktop backends' stand-ins (src/backend/desktop-stand-ins.js) in
+// place of src/backend/desktop.js: its map names none of their files, or their FFI's.
+test("the browser bundle holds nothing of the desktop backends, which the full one holds", { skip }, () => {
+    const desktop = /src\/backend\/(cuda|vulkan)\/|src\/backend\/(gpu\/ffi|desktop)\.js$/;
+    const sourcesOf = (url) => JSON.parse(readFileSync(new URL(`${url.pathname.split("/").pop()}.map`, url), "utf8")).sources;
+    assert.deepEqual(sourcesOf(browserUrl).filter((source) => desktop.test(source)), []);
+    assert.ok(sourcesOf(browserUrl).some((source) => source.endsWith("src/backend/desktop-stand-ins.js")), "the stand-ins are in it");
+    assert.ok(sourcesOf(esmUrl).filter((source) => desktop.test(source)).length > 100, "the full bundle holds the desktop backends");
+    const [full, browser] = [readFileSync(esmUrl, "utf8"), readFileSync(browserUrl, "utf8")];
+    for (const name of ["node:ffi", "bun:ffi", "dlopen"]) {
+        assert.ok(full.includes(name), `the full bundle names ${name}`);
+        assert.ok(!browser.includes(name), `the browser bundle names ${name}`);
+    }
+    assert.ok(browser.length < full.length * 0.9, `the browser bundle has ${browser.length} characters, the full one ${full.length}`);
+});
+
+// "cuda" and "vulkan" stay names in the browser bundle: never available, refused with the build
+// that has them, and a plugin's kernel for them registers as in the full bundle.
+test("in the browser bundle, \"cuda\" and \"vulkan\" are refused with the build that has them, and take a plugin's kernel", { skip }, async () => {
+    const { "default": gw } = await import(browserUrl);
+    for (const backend of ["cuda", "vulkan"]) {
+        assert.equal(await gw.backend.isAvailable(backend), false, backend);
+        assert.deepEqual(await gw.backend.listDevices(backend), [], backend);
+        await assert.rejects(gw.backend.addResource({ backend }), (error) => {
+            assert.match(error.message, new RegExp(`^Backend "${backend}" is not in the browser build of GradWeaver \\(dist/gradweaver\\.browser\\.mjs\\): the full build, dist/gradweaver\\.mjs, has it`));
+            return true;
+        });
+    }
+    gw.backend.registerKernel({
+        "op": "add",
+        "backend": "cuda",
+        "name": "plugin.add.browser",
+        "interfaceVersion": gw.backend.interfaceVersion,
+        "dtypes": ["float32"],
+        "cost": () => 1,
+        "create": () => ({ "run": (inputs, output) => output.data })
+    });
+    await assert.rejects(gw.backend.addResource({ "backend": "metal" }), /is not in this version of GradWeaver/);
+});
+
 // The build inlines no function with variables of its own (src/build/library.js): inlined into a loop, its
 // variables become `var`s that the loop resets first, which WebKit's optimizing compiler gets
 // wrong where a top-level `let` has the same mangled name (the "js" products gave NaN there).
 test("the bundles reset no variables of an inlined function", { skip }, () => {
-    for (const url of [esmUrl, cjsUrl]) {
+    for (const url of [esmUrl, cjsUrl, browserUrl]) {
         const resets = readFileSync(url, "utf8").match(/[A-Za-z_$][\w$]*=void 0[;,]/g) ?? [];
         assert.deepEqual(resets, [], `${url.pathname.split("/").pop()} resets variables of an inlined function`);
     }
@@ -161,7 +208,7 @@ test("the bundles reset no variables of an inlined function", { skip }, () => {
 // them, are the same from a checkout with CRLF (git on Windows) as from one with LF: the build
 // is reproducible on every platform, and CI compares dist/ with its rebuild.
 test("the bundles and the sources their maps embed hold no carriage return", { skip }, () => {
-    for (const url of [esmUrl, cjsUrl]) {
+    for (const url of [esmUrl, cjsUrl, browserUrl]) {
         const name = url.pathname.split("/").pop();
         assert.ok(!readFileSync(url, "utf8").includes("\r"), `${name} holds a carriage return`);
         const map = JSON.parse(readFileSync(new URL(`${name}.map`, url), "utf8"));
@@ -195,9 +242,13 @@ async function lossesOnThreads(gw, backend, threads, workerUrl) {
 }
 
 // The threads start from the bundle file itself (the CommonJS bundle finds it without
-// import.meta.url); tests/browser/pages/threads.js covers the ES module bundle in a browser.
-test("both bundles start threads and train on them exactly as on one thread, on \"js\" and \"wasm\"", { skip }, async () => {
-    const bundles = [["ES module", (await import(esmUrl)).default], ["CommonJS", createRequire(import.meta.url)(cjsUrl.pathname.replace(/^\/([A-Za-z]:)/, "$1"))]];
+// import.meta.url); tests/browser/pages/threads.js covers the browser bundle in a browser.
+test("every bundle starts threads and trains on them exactly as on one thread, on \"js\" and \"wasm\"", { skip }, async () => {
+    const bundles = [
+        ["ES module", (await import(esmUrl)).default],
+        ["CommonJS", createRequire(import.meta.url)(cjsUrl.pathname.replace(/^\/([A-Za-z]:)/, "$1"))],
+        ["browser", (await import(browserUrl)).default]
+    ];
     for (const [label, gw] of bundles) {
         for (const backend of ["js", "wasm"]) {
             assert.deepEqual(await lossesOnThreads(gw, backend, 3), await lossesOnThreads(gw, backend, 1), `${label} bundle, "${backend}"`);
@@ -223,10 +274,13 @@ test("every namespace is a named export too, as the declarations say", { skip },
     const names = ["version", "memory", "backend", "data", "dtypes", "ops", "activations", "initializers", "regularizers", "layers", "losses", "metrics", "optimizers", "model", "compiler", "precision", "errors"];
     const esm = await import("gradweaver");
     const cjs = createRequire(import.meta.url)("gradweaver");
+    const browser = await import(browserUrl);
     assert.deepEqual(Object.keys(esm).sort(), [...names, "default"].sort());
+    assert.deepEqual(Object.keys(browser).sort(), [...names, "default"].sort());
     for (const name of names) {
         assert.equal(esm[name], esm.default[name], name);
         assert.equal(cjs[name], cjs.default[name], name);
+        assert.equal(browser[name], browser.default[name], name);
     }
     assert.equal(typeof cjs.default.layers.Dense, "function");
 });
