@@ -2,20 +2,20 @@
 // Backends so far: "js" and "wasm", the CPU; "webgpu", "webgl2" and "webgl", the GPU; "vulkan", the
 // GPU through Vulkan ("auto" takes it on NVIDIA's GPUs: vulkan/index.js); "cuda", an NVIDIA GPU
 // through its driver ("auto" takes it first on Windows: cuda/index.js); and "remote", another
-// GradWeaver instance's resource (remote/).
+// GradWeaver instance's resource (remote/). The two desktop backends come from desktop.js, which
+// the browser build replaces with their stand-ins (desktop-stand-ins.js).
 
 import { listDTypes } from "../core/dtype/index.js";
 import { limitMemory, limitOf } from "../core/memory-limit.js";
 import { requireOptions } from "../core/options.js";
 import { setRemoteBytes } from "../core/memory.js";
 import { bytesOf } from "../data/memory-size.js";
-import cuda from "./cuda/index.js";
+import { cuda, vulkan } from "./desktop.js";
 import { requireInterfaceVersion } from "./interface.js";
 import js from "./js/index.js";
 import remote from "./remote/index.js";
 import wasm from "./wasm/index.js";
 import { getResource, resources } from "./resources.js";
-import vulkan from "./vulkan/index.js";
 import { webgl, webgl2 } from "./webgl/index.js";
 import webgpu from "./webgpu/index.js";
 
@@ -112,8 +112,9 @@ export async function addResource(options = {}) {
     }
     // Only the backend that was asked for is tried: trying a GPU backend loads its runtime.
     if (backend !== "auto" && !(await BACKENDS.get(backend)?.isAvailable({ "options": options.options }))) {
-        // Not by asking every backend, which would load the runtime of each.
-        const known = BACKENDS.has(backend) ? "is not available in this runtime" : `is not in this version of GradWeaver, whose backends are ${[...BACKENDS.keys()].join(", ")}`;
+        // Not by asking every backend, which would load the runtime of each. A stand-in (the
+        // browser build's desktop backends) says which build has its backend.
+        const known = BACKENDS.has(backend) ? (BACKENDS.get(backend).absent ?? "is not available in this runtime") : `is not in this version of GradWeaver, whose backends are ${[...BACKENDS.keys()].join(", ")}`;
         throw new Error(`Backend "${backend}" ${known}. gw.backend.isAvailable() tells which can be used here, and "auto" picks the fastest of them.`);
     }
     if (id !== undefined && (typeof id !== "string" || id === "")) {

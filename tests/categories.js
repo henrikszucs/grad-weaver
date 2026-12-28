@@ -150,6 +150,8 @@ export const COVERS = [
     // Its dtypes are the "cuda" backend's too.
     { "prefix": "src/backend/vulkan/", "run": ["vulkan", "cuda", "unit/backends", "unit/api"] },
     { "prefix": "src/backend/cuda/", "run": ["cuda", "unit/backends", "unit/api"] },
+    // The desktop backends' module, and the stand-ins the browser bundle holds in its place.
+    { "prefix": "src/backend/desktop", "run": ["unit/backends", "unit/api", "vulkan", "cuda", "package"] },
     { "prefix": "src/backend/webgl/", "run": ["unit/backends", "unit/api", "browser/browser-webgl.test.js"] },
     { "prefix": "src/backend/remote/", "run": ["unit/backends", "unit/model", "unit/api", "browser/browser.test.js"] },
     { "prefix": "src/layers/", "run": ["unit/layers", "unit/compiler", "unit/model", "reference", "zoo"] },
