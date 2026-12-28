@@ -33,8 +33,13 @@
     "exports": {
         ".": {
             "types": "./src/index.d.ts",
+            "browser": "./dist/gradweaver.browser.mjs",
             "import": "./dist/gradweaver.mjs",
             "require": "./dist/gradweaver.cjs"
+        },
+        "./browser": {
+            "types": "./src/index.d.ts",
+            "default": "./dist/gradweaver.browser.mjs"
         }
     },
     "files": [
