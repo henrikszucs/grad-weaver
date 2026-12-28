@@ -96,7 +96,7 @@ export const DEMOS = [
         "description": "Click to place some points, and watch the smallest model there is find the best line through them.",
         "ask": true,
         "cpu": true,
-        "download": "about 0.8 MB (GradWeaver itself)",
+        "download": "about 1.3 MB (GradWeaver itself)",
         "load": demo(() => import("./fit-line.js"))
     },
     {
@@ -107,7 +107,7 @@ export const DEMOS = [
         "description": "Choose a problem, or draw your own. Add layers and neurons, press Play, and watch every neuron while the network learns.",
         "ask": true,
         "cpu": true,
-        "download": "about 0.8 MB (GradWeaver itself)",
+        "download": "about 1.3 MB (GradWeaver itself)",
         "load": demo(() => import("./builder.js"))
     },
     {
@@ -117,7 +117,7 @@ export const DEMOS = [
         "groups": ["image", "classification"],
         "description": "Draw a digit, and a network trained on MNIST reads it. Then train your own network, right in this page.",
         "ask": true,
-        "download": "about 1 MB (GradWeaver itself, the network and 1,000 test pictures), and 1.5 MB more if you train your own",
+        "download": "about 1.5 MB (GradWeaver itself, the network and 1,000 test pictures), and 1.5 MB more if you train your own",
         "load": demo(() => import("./digits.js"))
     },
     {
@@ -127,7 +127,7 @@ export const DEMOS = [
         "groups": ["image", "classification"],
         "description": "A network sorts Fashion-MNIST's photos of clothing into ten kinds. Pick a photo, or train your own network.",
         "ask": true,
-        "download": "about 1.4 MB (GradWeaver itself, the network and 1,000 test photos), and 2.1 MB more if you train your own",
+        "download": "about 1.8 MB (GradWeaver itself, the network and 1,000 test photos), and 2.1 MB more if you train your own",
         "load": demo(() => import("./clothing.js"))
     },
     {
@@ -137,7 +137,7 @@ export const DEMOS = [
         "groups": ["image", "generation"],
         "description": "A diffusion model, trained on Fashion-MNIST, turns random noise into new pictures of the kind of clothing you choose, step by step.",
         "ask": true,
-        "download": "about 1.3 MB (GradWeaver itself and the network)",
+        "download": "about 1.7 MB (GradWeaver itself and the network)",
         "load": demo(() => import("./generate.js"))
     },
     {
@@ -147,7 +147,7 @@ export const DEMOS = [
         "groups": ["benchmarks"],
         "description": "Time the same network training and evaluating in GradWeaver, TensorFlow.js and ONNX Runtime Web, on each backend of your browser: WebGPU, WebGL, WebAssembly.",
         "ask": true,
-        "download": "about 0.9 MB (GradWeaver itself); TensorFlow.js and ONNX Runtime Web come from the jsDelivr CDN only if you run them (1.5 to 2 MB, and 15 to 29 MB)",
+        "download": "about 1.3 MB (GradWeaver itself); TensorFlow.js and ONNX Runtime Web come from the jsDelivr CDN only if you run them (1.5 to 2 MB, and 15 to 29 MB)",
         "load": demo(() => import("./speed.js"))
     },
     ...DRAFTS

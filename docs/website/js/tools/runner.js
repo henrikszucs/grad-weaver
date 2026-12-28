@@ -1,5 +1,5 @@
 // Runs a program in a worker of its own (playground-worker.js), with "gradweaver" taken from the
-// site's copy of the library (lib/, about 0.8 MB, fetched at the first run and kept for offline
+// site's copy of the library (lib/, about 1.3 MB, fetched at the first run and kept for offline
 // use): for the code playground (playground.js), and for the programs of the pages, which run in
 // their place (code.js).
 

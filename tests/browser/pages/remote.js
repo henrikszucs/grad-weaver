@@ -1,9 +1,10 @@
 // A page that trains on a resource of another GradWeaver instance: a Web Worker (remote-worker.js)
 // offers its "js" resource over postMessage (gw.backend.createChannel() on both sides), as a page
 // keeps its main thread free, or as it would reach a GPU of another machine over a WebSocket.
-// From the built bundle. The model trains alike on the worker's resource, on one of the page's,
-// and on both together as on two of the page's. Leaves { ok, losses } or { skipped } or { error }
-// in window.outcome for tests/browser/browser.test.js.
+// The page runs the browser bundle (dist/gradweaver.browser.mjs), the worker the full one
+// (dist/gradweaver.mjs), so the two builds share a resource. The model trains alike on the
+// worker's resource, on one of the page's, and on both together as on two of the page's. Leaves
+// { ok, losses } or { skipped } or { error } in window.outcome for tests/browser/browser.test.js.
 
 // A small model with BatchNormalization, trained on made-up data: the training losses of each
 // epoch, then its predictions for three samples.
@@ -37,10 +38,12 @@ async function train(gw, resources) {
 
 window.outcome = (async () => {
     try {
-        if (!(await fetch("/dist/gradweaver.mjs", { "method": "HEAD" })).ok) {
-            return { "skipped": "dist/ is not built (npm run build)" };
+        for (const file of ["/dist/gradweaver.browser.mjs", "/dist/gradweaver.mjs"]) {
+            if (!(await fetch(file, { "method": "HEAD" })).ok) {
+                return { "skipped": "dist/ is not built (npm run build)" };
+            }
         }
-        const { "default": gw } = await import("/dist/gradweaver.mjs");
+        const { "default": gw } = await import("/dist/gradweaver.browser.mjs");
         const worker = new Worker("./remote-worker.js", { "type": "module" });
         const remote = await gw.backend.addResource({ "backend": "remote", "options": { "channel": gw.backend.createChannel(worker), "resource": "worker-cpu" } });
         const [local, other] = [await gw.backend.addResource({ "backend": "js" }), await gw.backend.addResource({ "backend": "js" })];

@@ -1,10 +1,11 @@
-// The CPU backends, "js" and "wasm", in a page, from the built bundle, on one thread and on
-// several: the workers start on the bundle, and the page's main thread, which may not block, waits
-// for them asynchronously (Atomics.waitAsync), so that a step returns a Promise and the page is
-// free while they compute; "wasm" keeps everything in a WebAssembly memory, shared with the
-// workers. A model trains alike on all four. Then, from the sources, that a step on threads lets
-// other work of the page run while it computes, and that the workers start on a workerUrl. Leaves { ok, losses } or { skipped } or { error }
-// in window.outcome for tests/browser/browser.test.js.
+// The CPU backends, "js" and "wasm", in a page, from the browser bundle
+// (dist/gradweaver.browser.mjs), on one thread and on several: the workers start on the bundle's
+// own file, and the page's main thread, which may not block, waits for them asynchronously
+// (Atomics.waitAsync), so that a step returns a Promise and the page is free while they compute;
+// "wasm" keeps everything in a WebAssembly memory, shared with the workers. A model trains alike
+// on all four. Then, from the sources, that a step on threads lets other work of the page run
+// while it computes, and that the workers start on a workerUrl. Leaves { ok, losses } or
+// { skipped } or { error } in window.outcome for tests/browser/browser.test.js.
 
 // A small model of Dense layers, large enough for the threads to share its products, trained on
 // made-up data: the training losses of each epoch.
@@ -105,13 +106,13 @@ async function checkWorkerUrl() {
 
 window.outcome = (async () => {
     try {
-        if (!(await fetch("/dist/gradweaver.mjs", { "method": "HEAD" })).ok) {
+        if (!(await fetch("/dist/gradweaver.browser.mjs", { "method": "HEAD" })).ok) {
             return { "skipped": "dist/ is not built (npm run build)" };
         }
         if (!globalThis.crossOriginIsolated) {
             throw new Error("The page is not cross-origin isolated, which SharedArrayBuffer needs.");
         }
-        const { "default": gw } = await import("/dist/gradweaver.mjs");
+        const { "default": gw } = await import("/dist/gradweaver.browser.mjs");
         const losses = {};
         for (const backend of ["js", "wasm"]) {
             for (const threads of [1, 3]) {

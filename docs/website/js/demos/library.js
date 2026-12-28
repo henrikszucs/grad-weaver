@@ -27,7 +27,7 @@ export async function releaseLibrary() {
 }
 
 /**
- * Resolves to { gw, resource, backend }; the first call loads the library (about 0.8 MB). A demo
+ * Resolves to { gw, resource, backend }; the first call loads the library (about 1.3 MB). A demo
  * whose network is small asks for "wasm", the CPU, which is quicker there than any GPU.
  */
 export function library(wanted = "auto") {

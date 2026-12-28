@@ -1,4 +1,5 @@
-// Runs the cases of ../../cases/webgpu/ in this page, then the library's bundle, and leaves the
+// Runs the cases of ../../cases/webgpu/ in this page, then the library's bundles for browsers (the
+// browser build, and the full ES module, which keeps running in browsers), and leaves the
 // outcome in `window.outcome` (a Promise) for tests/browser/browser-webgpu.test.js:
 // { results: [{ name, ok, error, skipped }], f16, adapter }, or { skipped }, or { error }.
 
@@ -9,14 +10,14 @@ const log = (text) => {
     document.getElementById("log").textContent += `${text}\n`;
 };
 
-// The built library finds WebGPU in a browser and runs a model on it. "auto" takes it on a GPU, and
-// passes over it on an adapter that runs on the CPU (SwiftShader), where the model runs on
-// "webgpu" asked for by name.
-async function bundleCase() {
-    if (!(await fetch("/dist/gradweaver.mjs", { "method": "HEAD" })).ok) {
+// The built library, from `file`, finds WebGPU in a browser and runs a model on it. "auto" takes it
+// on a GPU, and passes over it on an adapter that runs on the CPU (SwiftShader), where the model
+// runs on "webgpu" asked for by name.
+async function bundleCase(file) {
+    if (!(await fetch(file, { "method": "HEAD" })).ok) {
         return { "skipped": "dist/ is not built (npm run build)" };
     }
-    const { "default": gw } = await import("/dist/gradweaver.mjs");
+    const { "default": gw } = await import(file);
     if (!(await gw.backend.isAvailable("webgpu"))) {
         throw new Error("The bundle does not find WebGPU.");
     }
@@ -57,7 +58,9 @@ async function main() {
         return { "skipped": devices.skipped };
     }
     const results = [];
-    for (const { name, run } of [...cases, { "name": "the bundle finds WebGPU and runs a model on it", "run": bundleCase }]) {
+    const bundles = [["browser bundle", "/dist/gradweaver.browser.mjs"], ["full bundle", "/dist/gradweaver.mjs"]]
+        .map(([label, file]) => ({ "name": `the ${label} finds WebGPU and runs a model on it`, "run": () => bundleCase(file) }));
+    for (const { name, run } of [...cases, ...bundles]) {
         try {
             const outcome = await run(devices);
             results.push({ name, "ok": true, "skipped": outcome?.skipped ?? null });
