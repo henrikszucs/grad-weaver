@@ -9,7 +9,9 @@
     <code>"float32"</code>. You use ops to write a layer, loss or metric of your own: its code
     calls the op builder, <code>ops.add(a, b)</code> and the like
     (<a class="link" href="#/docs/custom">Custom layers and ops</a>). An op computes nothing
-    right away: it adds a step to the model, which runs when the model trains or predicts.
+    right away: it adds a step to the model, which runs when the model trains or predicts. The
+    same ops also run on tensors right away, outside a model
+    (<a class="link" href="#/docs/tensor-ops">Ops on tensors</a>).
 </p>
 
 <h2 class="h6" id="labels">The labels</h2>

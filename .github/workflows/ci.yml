@@ -249,6 +249,7 @@ jobs:
             - run: node examples/getting-started/11-distribution.mjs
             - run: node examples/getting-started/12-from-pytorch/main.mjs
             - run: node examples/getting-started/13-formats/main.mjs
+            - run: node examples/getting-started/14-ops-on-tensors.mjs
             - run: node examples/getting-started/06-platforms/node/main.mjs
             - run: node examples/getting-started/06-platforms/node/main.cjs
             - run: bun examples/getting-started/06-platforms/node/main.mjs

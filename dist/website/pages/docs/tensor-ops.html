@@ -1,0 +1,97 @@
+<h1 class="h4">Ops on tensors</h1>
+<p class="lead">
+The ops that layers are written with also run on tensors right away, outside a model: to
+prepare data, to look at values, or to run the steps of a loop on a GPU, such as the sampler
+of a diffusion model.
+</p>
+<h2 class="h6" id="eager">One op at a time</h2>
+<p>
+<code>gw.ops.eager</code> has each op of the op builder (<a class="link" href="#/docs/ops">Ops</a>).
+It takes what the builder's op of the same name takes, with tensors where a layer has symbolic
+tensors, and resolves to a tensor, or to an array of tensors for an op of several results. A
+number stands where a tensor would, as in a layer.
+</p>
+<pre><code class="language-js">using a = new gw.data.Tensor([1, 2, 3, 4], [2, 2]);
+using product = await gw.ops.eager.matmul(a, a);            // [7, 10, 15, 22]
+using shifted = await gw.ops.eager.add(product, 1);         // [8, 11, 16, 23]
+using means = await gw.ops.eager.reduceMean(shifted, [0]);  // [12, 17]
+const [left, right] = await gw.ops.eager.split(shifted, 2, 1);
+console.log(await left.data());                             // [8, 16]
+left.dispose();
+right.dispose();</code></pre>
+<p>
+An op runs where its tensors are: on the CPU for tensors on the host, and on the GPU for
+tensors that <code>to()</code> moved there, whose results stay there until
+<code>data()</code> reads them. Tensors on two places are refused: move them to one with
+<code>to()</code> first. The results are tensors like any other, which you free with
+<code>dispose()</code> or <code>using</code>.
+</p>
+<p>
+The first call of an op for a shape and dtype compiles a small step, which takes up to a
+millisecond on the CPU and a few on a GPU. Later calls with the same shapes and dtypes run
+that step again: 5 to 10 µs a call on the CPU, and 15 to 60 µs on a GPU. The steps of the last
+256 kinds of calls are kept, holding 64 MB at most, and <code>gw.ops.eager.clear()</code> frees
+them. The five ops that make a graph's own values
+(<code>input</code>, <code>constant</code>, <code>read</code>, <code>assign</code>,
+<code>dim</code>) are not eager ops; ops of your own (<code>gw.ops.define()</code>) are, from
+when you define them.
+</p>
+<h2 class="h6" id="computation">Many ops as one step</h2>
+<p>
+A <code>gw.ops.Computation</code> is a function of many ops, written as a layer's
+<code>call()</code> is: the op builder, then a symbolic tensor for each input. It is compiled
+once for each shape and dtype of the inputs it is given, its ops fused as a model's are, and
+then runs again and again. The numbers it is given are fed at each run, as float32 values, so
+a number that changes from run to run compiles nothing again.
+</p>
+<pre><code class="language-js">const step = new gw.ops.Computation({
+    "call": (ops, x, rate) =&gt; ops.sub(x, ops.mul(ops.tanh(x), rate))
+});
+using next = await step.run([product, 0.5]);
+using later = await step.run([next, 0.25]);   // the same step, with another number
+step.dispose();</code></pre>
+<p>
+<code>run()</code> resolves to what <code>call()</code> returns: a tensor, or an array of
+tensors. The option <code>resource</code> names where a Computation runs, and tensors on the
+host are moved there first; without it, it runs where its tensors are, as an eager op does. It
+keeps the steps of its last 16 signatures (<code>signatures</code>), which
+<code>dispose()</code> frees. It calculates values only: gradients come from a model's
+training.
+</p>
+<h2 class="h6" id="gpu">Loops on a GPU</h2>
+<p>
+A loop whose tensors stay on the GPU reads nothing back until <code>data()</code> asks, so
+nothing waits for the GPU at each step. A diffusion model's sampler is such a loop: the
+network predicts the noise in a picture, a Computation takes the next step from it, and both
+stay on the GPU.
+</p>
+<pre><code class="language-js">const resource = await gw.backend.addResource({ "backend": "auto" });
+const ddim = new gw.ops.Computation({
+    "call": (ops, latents, noise, now, next) =&gt; {
+        const clean = ops.div(ops.sub(latents, ops.mul(ops.sqrt(ops.sub(1, now)), noise)), ops.sqrt(now));
+        return ops.add(ops.mul(ops.sqrt(next), clean), ops.mul(ops.sqrt(ops.sub(1, next)), noise));
+    },
+    resource
+});
+
+// levels: the share of the picture that is signal at each step (ᾱ), from the most noise to the least.
+let latents = await start.to(resource);
+for (let i = 0; i &lt; levels.length - 1; i++) {
+    using step = new gw.data.Tensor([i], [1]);
+    using time = await step.to(resource);
+    const [noise] = await network.predict([latents, time]);   // its output stays on the GPU
+    const following = await ddim.run([latents, noise, levels[i], levels[i + 1]]);
+    latents.dispose();
+    noise.dispose();
+    latents = following;
+}
+const picture = await latents.data();   // the one read back
+latents.dispose();
+ddim.dispose();</code></pre>
+<p>
+On a GPU a step of an eager op or a Computation keeps none of its inputs and results between
+runs: its results are made for each run, and given to the tensors it returns. The example
+<a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/examples/getting-started/14-ops-on-tensors.mjs">14-ops-on-tensors.mjs</a>
+does both: eager ops on a table of flowers, and a Computation that draws the Mandelbrot set,
+50 steps on the GPU.
+</p>

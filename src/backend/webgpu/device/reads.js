@@ -1,12 +1,14 @@
 // The reads of a WebGPU device (index.js read()): each copies a buffer into a staging buffer that
 // the host can map, recorded with the device's work; the next submit maps them and resolves each
-// with its values (buffers.js finishRead()). Staging buffers are kept for later reads of their
-// size: a few of each size, none above LARGEST_KEPT, and MOST_KEPT_BYTES in all, the sizes read
-// longest ago let go first. They are not counted in gw.memory(), which counts what models and
-// tensors hold: a resource whose models and tensors are freed counts nothing.
+// with its values (buffers.js finishRead()), the queue nudged while they wait (nudges.js).
+// Staging buffers are kept for later reads of their size: a few of each size, none above
+// LARGEST_KEPT, and MOST_KEPT_BYTES in all, the sizes read longest ago let go first. They are not
+// counted in gw.memory(), which counts what models and tensors hold: a resource whose models and
+// tensors are freed counts nothing.
 
 import { finishRead, MAP_MODE_READ, paddedSize, USAGE_COPY_DST, USAGE_MAP_READ } from "./buffers.js";
 import { layoutOf } from "../dtypes.js";
+import { Nudges } from "./nudges.js";
 
 // Staging buffers of one size that the device keeps for reads, at most: enough for the reads of
 // two steps in flight.
@@ -21,6 +23,7 @@ export class Reads {
     #commands;
     #scopes;
     #target;
+    #nudges;
     // Reads queued since the last submit: { staging, size, dtype, count, resolve, reject }.
     #queued = [];
     // Size -> staging buffers for reads, mapped and unmapped again, kept for the next reads; the
@@ -34,6 +37,7 @@ export class Reads {
         this.#commands = commands;
         this.#scopes = scopes;
         this.#target = target;
+        this.#nudges = new Nudges(gpu.queue, commands);
     }
 
     // Queues a read of `count` elements of a dtype. Resolves to them, in the dtype's typed
@@ -49,6 +53,11 @@ export class Reads {
         const values = new Promise((resolve, reject) => this.#queued.push({ staging, size, dtype, count, resolve, reject }));
         values.catch(() => {});
         return values;
+    }
+
+    // True while reads are queued for the next submit.
+    get waiting() {
+        return this.#queued.length > 0;
     }
 
     // At a submit, once the work is sent: the reads queued since the last, and a Promise of each
@@ -68,6 +77,9 @@ export class Reads {
             read.staging.destroy();
             throw error;
         }));
+        if (mapped.length > 0) {
+            this.#nudges.during(Promise.allSettled(mapped));
+        }
         return { reads, mapped };
     }
 
@@ -86,6 +98,7 @@ export class Reads {
     // (and where it is the application's, it stays open: nothing of the resource's is left there).
     clear(error) {
         this.#cleared = true;
+        this.#nudges.stop();
         this.abandon(error);
         [...this.#staging.values()].flat().forEach((staging) => staging.destroy());
         this.#staging.clear();

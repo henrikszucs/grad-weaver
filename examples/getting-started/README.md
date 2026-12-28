@@ -1,6 +1,6 @@
 # Getting started
 
-The general usage of GradWeaver, one topic per file, in reading order. 01 to 03, 07 to 12, `05-distributed/ipc.mjs` and the platform examples run today, for example `node examples/getting-started/01-first-model.mjs`. 04 is a mock-up of API that all works today, but its dataset is empty, so it does not run as it is; its last part needs two GPUs and Node 26.9 or later (`"vulkan"`). The other two files of 05 run on two machines, and need the `ws` package.
+The general usage of GradWeaver, one topic per file, in reading order. 01 to 03, 07 to 14, `05-distributed/ipc.mjs` and the platform examples run today, for example `node examples/getting-started/01-first-model.mjs`. 04 is a mock-up of API that all works today, but its dataset is empty, so it does not run as it is; its last part needs two GPUs and Node 26.9 or later (`"vulkan"`). The other two files of 05 run on two machines, and need the `ws` package.
 
 - [01-first-model.mjs](01-first-model.mjs): train, evaluate, predict
 - [02-custom-layers.mjs](02-custom-layers.mjs): custom activation, layers and loss; several inputs and outputs
@@ -15,5 +15,6 @@ The general usage of GradWeaver, one topic per file, in reading order. 01 to 03,
 - [11-distribution.mjs](11-distribution.mjs): several devices for one model (`distribution`): training and evaluation balanced by what each device can do, and a model cut into sections because no device can hold it
 - [12-from-pytorch/](12-from-pytorch/): a network trained in PyTorch, its weights loaded from a safetensors file in PyTorch's layout (`importWeights()`), its predictions checked against PyTorch's, and fine-tuned on new data
 - [13-formats/](13-formats/): other tools' files both ways: a model to ONNX and back (bit for bit), to Keras and TensorFlow.js; a Keras model loaded whole from its `.keras` and trained on; a PyTorch state dict (`.pt`) read and loaded
+- [14-ops-on-tensors.mjs](14-ops-on-tensors.mjs): ops on tensors outside a model: the builder's ops one at a time (`gw.ops.eager`), to prepare data or look at values; and a function of many ops compiled once and run in a loop on the GPU, nothing read back until the end (`gw.ops.Computation`)
 
 The other categories apply this to kinds of data and tasks: see [all examples](../README.md).

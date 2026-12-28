@@ -1,12 +1,21 @@
 // The buffers of a WebGL device (index.js allocate(), free()): textures (textures.js), each with
 // the bytes it takes, which gw.memory() counts, and the bytes allocated since the last submit,
 // which an out-of-memory error there says could not be. As webgpu/device/allocations.js keeps a
-// WebGPU device's.
+// WebGPU device's. Textures freed are kept for the next allocations of their kind and size, a
+// few of each and KEPT_BYTES in all, the sizes freed longest ago let go first: a texture made
+// costs the context an allocation and the clear that WebGL gives every new texture, at each
+// allocation of the eager ops and Computations, whose results are made for each run (an add of
+// 10^6 values took 235 µs a call in Edge, a texture made for each). Those kept are not counted in
+// gw.memory(), which counts what models and tensors hold.
 
 import { requireRoom } from "../../../core/memory-limit.js";
 import { trackBytes, untrackBytes } from "../../../core/memory.js";
 import { OutOfMemoryError } from "../../../errors.js";
 import { allocateTexture, planTexture } from "./textures.js";
+
+// Freed textures of one kind and size kept, at most, and the bytes of all kept.
+const KEPT_TEXTURES = 4;
+const KEPT_BYTES = 2 ** 26;
 
 export class Allocations {
     #gl;
@@ -20,6 +29,10 @@ export class Allocations {
     // The buffers freed, which no work may use again.
     #freed = new WeakSet();
     #sinceSubmit = 0;
+    // "texels width x height" -> textures freed and kept, in the order their sizes were last freed;
+    // the bytes of all.
+    #kept = new Map();
+    #keptBytes = 0;
 
     constructor(gl, target, resource, detach) {
         this.#gl = gl;
@@ -37,7 +50,9 @@ export class Allocations {
             throw new OutOfMemoryError(this.#resource, byteLength, { "reason": planned.refused });
         }
         requireRoom(this.#resource, planned.bytes);
-        const buffer = allocateTexture(this.#gl, planned);
+        const texture = this.#take(planned);
+        const { texels, width, height, count } = planned;
+        const buffer = texture === undefined ? allocateTexture(this.#gl, planned) : { texture, texels, width, height, count };
         this.#buffers.set(buffer, planned.bytes);
         this.#sinceSubmit += planned.bytes;
         trackBytes(this.#resource, planned.bytes);
@@ -56,7 +71,7 @@ export class Allocations {
             this.#freed.add(buffer);
             untrackBytes(this.#resource, bytes);
             this.#detach(buffer.texture);
-            this.#gl.deleteTexture(buffer.texture);
+            this.#keep(buffer, bytes);
         }
     }
 
@@ -68,8 +83,12 @@ export class Allocations {
         }
     }
 
+    // Frees every buffer, and deletes the textures kept.
     freeAll() {
         [...this.#buffers.keys()].forEach((buffer) => this.free(buffer));
+        [...this.#kept.values()].flat().forEach(({ texture }) => this.#gl.deleteTexture(texture));
+        this.#kept.clear();
+        this.#keptBytes = 0;
     }
 
     // The bytes allocated since this was last asked: at each submit.
@@ -77,5 +96,45 @@ export class Allocations {
         const bytes = this.#sinceSubmit;
         this.#sinceSubmit = 0;
         return bytes;
+    }
+
+    // A kept texture of a planned kind and size, or undefined.
+    #take({ texels, width, height }) {
+        const key = `${texels} ${width} x ${height}`;
+        const kept = this.#kept.get(key);
+        if (kept === undefined) {
+            return undefined;
+        }
+        const { texture, bytes } = kept.pop();
+        this.#keptBytes -= bytes;
+        if (kept.length === 0) {
+            this.#kept.delete(key);
+        }
+        return texture;
+    }
+
+    // Keeps the texture of a freed buffer for another allocation, or deletes it; then deletes the
+    // textures of the sizes freed longest ago while more than KEPT_BYTES are kept.
+    #keep({ texture, texels, width, height }, bytes) {
+        const key = `${texels} ${width} x ${height}`;
+        const kept = this.#kept.get(key) ?? [];
+        if (kept.length >= KEPT_TEXTURES || bytes > KEPT_BYTES) {
+            this.#gl.deleteTexture(texture);
+            return;
+        }
+        kept.push({ texture, bytes });
+        // Last in the Map's order: the size freed last.
+        this.#kept.delete(key);
+        this.#kept.set(key, kept);
+        this.#keptBytes += bytes;
+        while (this.#keptBytes > KEPT_BYTES) {
+            const [oldest, textures] = this.#kept.entries().next().value;
+            const dropped = textures.shift();
+            this.#gl.deleteTexture(dropped.texture);
+            this.#keptBytes -= dropped.bytes;
+            if (textures.length === 0) {
+                this.#kept.delete(oldest);
+            }
+        }
     }
 }

@@ -1,6 +1,10 @@
 // The `ops` namespace: what layers, losses, metrics, activations and optimizers are written
-// with: symbolic tensors, variables, and the op builder, which emits ops into the graph.
+// with: symbolic tensors, variables, and the op builder, which emits ops into the graph; and
+// Computations, functions of the op builder run on tensors.
 
+/// <reference lib="esnext.disposable" />
+
+import { data } from "./data.js";
 import { initializers } from "./initializers.js";
 import { DType, DTypeLike, Shape, TypedArray } from "./shared.js";
 
@@ -904,4 +908,107 @@ export namespace ops {
      * definition is not valid, or the name is taken.
      */
     export function define(definition: OpDefinition): void;
+
+    /**
+     * What an eager op takes where the builder takes `T`: a tensor where it takes a symbolic
+     * tensor, a tensor or a number where it takes an Operand, the rest as it is. Not distributed
+     * over unions ([T]), so that an attribute's number stays a number.
+     */
+    export type EagerArgument<T> =
+        [T] extends [SymbolicTensor] ? data.Tensor :
+        [T] extends [SymbolicTensor[]] ? data.Tensor[] :
+        [T] extends [number | undefined] ? T :
+        [T] extends [Operand | undefined] ? data.Tensor | number | Exclude<T, Operand> :
+        [T] extends [SymbolicTensor | null | undefined] ? data.Tensor | Exclude<T, SymbolicTensor> :
+        T;
+
+    /** A method of the op builder as an eager op: on tensors, resolving to tensors. */
+    export type EagerOp<F> = F extends (...args: infer A) => infer R
+        ? (...args: { [I in keyof A]: EagerArgument<A[I]> }) => Promise<R extends SymbolicTensor[] ? data.Tensor[] : data.Tensor>
+        : never;
+
+    /** The eager ops: every method of the op builder but the five that make a graph's own values. */
+    export type EagerOps = { [K in Exclude<keyof OpBuilder, "input" | "constant" | "read" | "assign" | "dim">]: EagerOp<OpBuilder[K]> };
+
+    /**
+     * Every op of the op builder on tensors, with the builder's arguments: tensors where it takes
+     * symbolic tensors, and numbers where it takes them. Each resolves to a tensor, or to an array
+     * of them for an op that gives several (`split`): on the GPU resource that holds its tensors,
+     * or on the host, run on the default CPU resource (the one a model gets when it names none).
+     * Tensors on two places (the host and a GPU, or two GPUs) are refused. An op of one's own
+     * (`define`) is an eager op too, from when it is defined. Each call is a step of one op,
+     * compiled for its signature (its tensors' shapes and dtypes, its numbers' dtypes, its other
+     * arguments, the resource) and kept: numbers that change from call to call compile nothing.
+     * For a chain of ops in a loop, a Computation is one step for all of them.
+     *
+     * ```js
+     * using a = new gw.data.Tensor([1, 2, 3, 4], [2, 2]);
+     * using product = await gw.ops.eager.matmul(a, a);
+     * using shifted = await gw.ops.eager.add(product, 1);
+     * console.log(await shifted.data());   // Float32Array [8, 11, 16, 23]
+     * ```
+     */
+    export const eager: EagerOps & {
+        /**
+         * Frees the steps that the eager ops keep: those of the last 256 signatures, holding at
+         * most 64 MB between calls (the newest whatever it holds).
+         */
+        clear(): void;
+    };
+
+    /** The options of a Computation. */
+    export interface ComputationOptions<R extends SymbolicTensor | SymbolicTensor[] = SymbolicTensor | SymbolicTensor[]> {
+        /**
+         * The computation, written with the op builder as a layer's `call()` is: given a symbolic
+         * tensor for each input of `run()` (a number given there is a scalar of "float32"), it
+         * returns a value, or an array of values. It has no inputs (`ops.input()`) and no
+         * variables (`ops.read()`, `ops.assign()`) of its own.
+         */
+        call(ops: OpBuilder, ...inputs: SymbolicTensor[]): R;
+        /**
+         * Where it runs: the id of a resource of this instance, not another instance's
+         * ("remote"). Tensors on the host are moved there, and its results stay there; tensors on
+         * another GPU resource are refused. Default: where its tensors are, or the default CPU
+         * resource for tensors on the host (the one a model gets when it names none).
+         */
+        resource?: string;
+        /**
+         * As `compile.fallback`: "error" (default), where a step with an op that the resource has no
+         * kernel for is refused, or "resource:<id>", the resource that runs those ops.
+         */
+        fallback?: "error" | `resource:${string}`;
+        /**
+         * The most steps it keeps, one per signature (the inputs' shapes and dtypes, and the
+         * resource); the oldest is let go past it. Default: 16.
+         */
+        signatures?: number;
+    }
+
+    /**
+     * A function of the op builder, compiled for each signature that it runs with and kept, then
+     * run on tensors where they are: on the GPU resource that holds them, its results staying
+     * there, or on the CPU. Its ops are one step, fused as a model's are, with no tensors made
+     * between them. For loops on tensors: a sampler's step, a schedule's arithmetic, a metric of
+     * one's own. Free it with `dispose()` or `using`.
+     *
+     * ```js
+     * using scaled = new gw.ops.Computation({ "call": (ops, x, s) => ops.mul(ops.sub(x, 0.5), s) });
+     * using y = await scaled.run([x, 2]);
+     * ```
+     */
+    export class Computation<R extends SymbolicTensor | SymbolicTensor[] = SymbolicTensor | SymbolicTensor[]> {
+        constructor(options: ComputationOptions<R>);
+        /**
+         * Runs the computation on `inputs`: tensors, on one place, and numbers (scalars of
+         * "float32"; a tensor of shape [] gives another dtype). Resolves to what `call` gives, as
+         * tensors. A new signature compiles a step, kept for the next run of it; numbers that
+         * change from run to run compile nothing. Rejects where its tensors are on two places (the
+         * host and a GPU, or two GPUs), or where `call` cannot be built for the inputs (the error
+         * the op builder gives, or a CompileError).
+         */
+        run(inputs: (data.Tensor | number)[]): Promise<R extends SymbolicTensor[] ? data.Tensor[] : data.Tensor>;
+        /** Frees the steps it keeps. Safe to call more than once. */
+        dispose(): void;
+        [Symbol.dispose](): void;
+    }
 }

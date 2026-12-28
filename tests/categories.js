@@ -138,7 +138,11 @@ export const COVERS = [
     { "prefix": "src/core/compiler/statistics.js", "run": ["unit/compiler", "gpu/webgpu-statistics.test.js", "vulkan/vulkan-statistics.test.js", "cuda/cuda-statistics.test.js", "browser/browser-webgpu.test.js"] },
     // Slices read where they are used run on the GPUs alone: their element-wise groups (cases/webgpu/elementwise.js).
     { "prefix": "src/core/compiler/views.js", "run": ["unit/compiler", "unit/backends/gpu-views.test.js", "gpu/webgpu-elementwise.test.js", "gpu/webgpu-batch-sizes.test.js", "vulkan/vulkan-elementwise-shared.test.js", "cuda/cuda-elementwise-shared.test.js", "browser/browser-webgpu.test.js"] },
+    // Steps fed and read on a device: what a resource keeps between runs, and when a submit waits.
+    { "prefix": "src/core/runtime/executable/", "run": ["unit", "conformance", "gpu", "vulkan", "cuda", "browser/browser-webgpu.test.js", "browser/browser-webgl.test.js", "browser/browser-conformance.test.js"] },
     { "prefix": "src/ops/", "run": ["unit", "conformance", "reference/pytorch-ops.test.js"] },
+    // Ops on tensors (gw.ops.eager) and Computations, on every backend; the sweep runs each op eagerly too.
+    { "prefix": "src/ops/eager/", "run": ["unit/ops", "unit/api", "conformance", "gpu/webgpu-computations.test.js", "gpu/webgpu-handed-steps.test.js", "gpu/webgpu-conformance.test.js", "vulkan/vulkan-computations.test.js", "vulkan/vulkan-conformance.test.js", "cuda/cuda-computations.test.js", "cuda/cuda-conformance.test.js", "browser/browser-webgpu.test.js", "browser/browser-webgl.test.js", "browser/browser-conformance.test.js"] },
     { "prefix": "src/dtypes/", "run": ["unit", "conformance"] },
     { "prefix": "src/backend/", "run": ["unit", "conformance", "gpu", "vulkan", "cuda"] },
     { "prefix": "src/backend/cpu/", "run": ["unit", "conformance"] },

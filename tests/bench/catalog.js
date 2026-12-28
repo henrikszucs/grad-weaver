@@ -31,6 +31,7 @@ const ENTRIES = [
     ["training/gradient-accuracy", "accuracy with narrower gradients (gradientDType)", ["build", "datasets"], 30, ["--epochs", "1"]],
     ["inference/inference", "prediction speed beside PyTorch, ONNX Runtime, TensorFlow and TensorFlow.js", ["build", "datasets", "python"], 30, ["--calls", "10", "--runs", "1"]],
     ["inference/generation", "a token by predict() and by a step of the decoding pass", [], 3, ["--runs", "3"]],
+    ["inference/eager", "ops on tensors outside a model, eager and as one Computation, on every backend beside TensorFlow.js and PyTorch", [], 6, ["--quick"]],
     ["inference/quantized", "accuracy of trained models and of their int8 and int4 files", ["build", "datasets"], 20, ["--seeds", "1"]],
     ["large/large", "ResNet-50 and GPT-2 small: build, steps, predictions, memory", ["gpu"], 10, ["--runs", "1"]],
     ["large/large-clock", "ResNet-50's and GPT-2's training step (a fit() of many batches) and prediction by the clock in bfloat16, as the plans compare them; a step's kernels (--kernels)", ["gpu"], 6, ["--batches", "10", "--runs", "1"]],

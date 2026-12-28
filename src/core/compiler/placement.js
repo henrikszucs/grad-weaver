@@ -53,8 +53,10 @@ const isSmall = (value) => !hasBatch(value.shape) && sizeOf(value.shape) <= SMAL
  *                        undefined otherwise
  * - smallOnHost:         false places small work on the device too (tests do, to run small
  *                        cases on it)
+ * - inputsOnDevice:      the names of the inputs that are fed as tensors on the device, which
+ *                        count as being there, as the other inputs count as being on the host
  */
-export function place(program, { canRun, hostCanRun = () => true, canStore, forced = () => undefined, smallOnHost = true }) {
+export function place(program, { canRun, hostCanRun = () => true, canStore, forced = () => undefined, smallOnHost = true, inputsOnDevice = new Set() }) {
     const { values, instructions, assigns } = program;
     const producer = new Map(instructions.map((instruction, position) => [instruction.output, position]));
 
@@ -73,8 +75,9 @@ export function place(program, { canRun, hostCanRun = () => true, canStore, forc
         const value = values[index];
         switch (value.kind) {
             case "constant":
-            case "input":
                 return true;
+            case "input":
+                return !inputsOnDevice.has(value.name);
             case "variable":
                 return home.get(value.name) === HOST;
             default:

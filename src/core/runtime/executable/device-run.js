@@ -5,36 +5,18 @@
 // step's results are read back.
 
 import { sizeOf } from "../../graph/shape.js";
-import { allocateFor } from "../../tensor/device.js";
 import { onResource, Tensor } from "../../tensor/index.js";
-import { feedValue } from "../step.js";
-import { requireDeviceVariables } from "./units.js";
+import { readInputsBack, unchanged } from "./device-inputs.js";
+import { keepResults, makeHanded } from "./kept-results.js";
 import { assignedBy, startTail } from "./tails.js";
-
-// The data fed to the step's inputs, by value: { data, place }, the values on the host, or where
-// a tensor on the device is (feedValue()). Checked before anything is prepared, so that a missing
-// or misshapen input is reported as such; so is the variable store. `batch`: see feedValue().
-export function deviceFeeds(program, feeds, variables, device, batch) {
-    const fed = new Map();
-    program.values.forEach((value, index) => {
-        if (value.kind === "input") {
-            const { data, place } = feedValue({ "attrs": value }, feeds[value.name], device, batch);
-            fed.set(index, { data, place });
-        } else if (value.kind === "variable") {
-            requireDeviceVariables(variables, value.name);
-        }
-    });
-    if (program.assigns.length > 0) {
-        requireDeviceVariables(variables, program.assigns[0].variable);
-    }
-    return fed;
-}
 
 /**
  * Runs a prepared plan with the data fed to it (see deviceFeeds()). Returns a Promise of one new
  * Tensor per fetch, and gives the assigned variables their new values. An input on the device is
- * copied into the plan's memory, or read back where the host reads it; a result that the plan
- * keeps on the device (plan.kept) is copied into a tensor on `resource`.
+ * copied into the plan's memory, or read where it is (plan.inPlaceInputs), and read back where the
+ * host reads it; a result that the plan keeps on the device (plan.kept) is a tensor on `resource`
+ * (kept-results.js). With `handOver`, a phase that reads nothing back is sent without waiting for
+ * the device's check of its work, which the next wait on the device gives.
  * - variables: a DeviceVariableStore, or a store made from one with withOwn()
  * - release(): ends the step's turn (see inTurn()) at the submit where the plan allows it
  *   (plan.endsTurn): the results that the host has by then are copied, the variables on the host
@@ -46,7 +28,7 @@ export function deviceFeeds(program, feeds, variables, device, batch) {
  * or kept (a view of it, or its read with `keep`) is read, or copied aside (plan.aside), before
  * the step's assignments are made.
  */
-export async function runDevicePlan(plan, program, fed, variables, { device, resource }, release = () => {}) {
+export async function runDevicePlan(plan, program, fed, variables, { device, resource, handOver = false }, release = () => {}) {
     const { values, fetches } = program;
     const { host, phases, endsTurn } = plan;
     const onDevice = plan.device;
@@ -78,12 +60,19 @@ export async function runDevicePlan(plan, program, fed, variables, { device, res
     const fresh = new Set();
     // The buffers of packed variables' values given to this run, freed as it ends.
     const unpacked = [];
+    // The buffers this run makes for the results it hands over, until the results take them.
+    let handed = null;
+    let finished = false;
     try {
         // The device compiles the kernels of a new plan side by side (see the webgpu device).
         await device.compiled?.();
         for (const [index, { data }] of fed) {
             host[index].data = data;
         }
+        for (const index of plan.inPlaceInputs) {
+            onDevice[index].data = fed.get(index).place.buffer;
+        }
+        handed = makeHanded(plan, values, device);
         await readInputsBack(plan, fed, values, device);
         // A step before this one may have yet to give a variable read here its value (its tail).
         await assignedBy(device, plan.readAtStart);
@@ -114,7 +103,7 @@ export async function runDevicePlan(plan, program, fed, variables, { device, res
                 const place = fed.get(index)?.place;
                 if (place) {
                     device.copy(place.buffer, onDevice[index].data, device.byteLength(values[index].dtype, sizeOf(host[index].shape)));
-                } else {
+                } else if (!unchanged(onDevice[index], fed.has(index) ? host[index].data : null)) {
                     device.write(onDevice[index].data, host[index].data, values[index].dtype);
                 }
             }
@@ -138,7 +127,7 @@ export async function runDevicePlan(plan, program, fed, variables, { device, res
                 }
             }
             if (phase.sends) {
-                const sent = device.submit();
+                const sent = device.submit(!handOver || phase.downloads.length > 0);
                 if (position === endsTurn?.phase) {
                     early = fetches.map((index) => (later.has(index) ? null : host[index].data.slice()));
                     assignOnHost(plan, variables, host, before);
@@ -164,7 +153,8 @@ export async function runDevicePlan(plan, program, fed, variables, { device, res
         }
         // Without a wait where nothing stays on the device: after a turn that ended early, the next
         // run is at work, and the results are taken before it goes on.
-        const buffers = plan.kept.size === 0 ? fetches.map(() => null) : await keepResults(plan, program, device);
+        const buffers = plan.kept.size === 0 ? fetches.map(() => null) : await keepResults(plan, program, device, handOver);
+        handed = null;
         const results = fetches.map((index, position) => {
             const { data, shape, dtype } = host[index];
             if (buffers[position] !== null) {
@@ -174,11 +164,19 @@ export async function runDevicePlan(plan, program, fed, variables, { device, res
             return new Tensor(early?.[position] ?? (fresh.delete(index) ? data : data.slice()), [...shape], { dtype });
         });
         assignOnHost(plan, variables, host, early === null ? () => true : (index) => later.has(index));
+        finished = true;
         return results;
     } finally {
         letGo(early === null ? () => true : (index) => index !== null && later.has(index));
         tail?.done();
         unpacked.forEach((buffer) => device.free(buffer));
+        handed?.forEach((buffer) => device.free(buffer));
+        if (!finished) {
+            // What a failed run wrote may not have reached the device: the next one writes again.
+            onDevice.forEach((record) => {
+                record.written = undefined;
+            });
+        }
     }
 }
 
@@ -190,44 +188,4 @@ function assignOnHost(plan, variables, host, which) {
             variables.setHost(variable, host[index].data.slice());
         }
     }
-}
-
-// Reads back the inputs on the device that host work of the plan reads (plan.hostInputs), into
-// their host records.
-async function readInputsBack(plan, fed, values, device) {
-    const wanted = [...fed].filter(([index, { place }]) => place && plan.hostInputs.has(index)).map(([index]) => index);
-    if (wanted.length === 0) {
-        return;
-    }
-    const reads = wanted.map((index) => device.read(fed.get(index).place.buffer, values[index].dtype, sizeOf(plan.host[index].shape)));
-    await device.submit();
-    const arrays = await Promise.all(reads);
-    wanted.forEach((index, k) => {
-        plan.host[index].data = arrays[k];
-    });
-}
-
-// Copies the results that the plan keeps on the device (plan.kept) into buffers of their own,
-// after its last work (those copied aside before the assignments: from there), and waits for the
-// device: one buffer per fetch, null for a result on the
-// host. Frees them again if the copies fail.
-async function keepResults(plan, program, device) {
-    const { values, fetches } = program;
-    const buffers = [];
-    try {
-        for (const index of fetches) {
-            const { dtype } = values[index];
-            const count = sizeOf(plan.host[index].shape);
-            const buffer = plan.kept.has(index) ? allocateFor(device, dtype, count) : null;
-            buffers.push(buffer);
-            if (buffer !== null && count > 0) {
-                device.copy(plan.aside.get(index) ?? plan.device[index].data, buffer, device.byteLength(dtype, count));
-            }
-        }
-        await device.submit();
-    } catch (error) {
-        buffers.filter((buffer) => buffer !== null).forEach((buffer) => device.free(buffer));
-        throw error;
-    }
-    return buffers;
 }

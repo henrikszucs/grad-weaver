@@ -1,7 +1,8 @@
 // A diffusion model on the MNIST digits: a network that learns to take noise out of an image,
 // and then draws digits no one wrote by starting from pure noise and taking it out step by
 // step. Shows a small U-Net, a network that is told how noisy its input is, custom layers,
-// noise made by the dataset's loader, averaged weights (ema), and a sampling loop.
+// noise made by the dataset's loader, averaged weights (ema), and a sampling loop on the device,
+// its arithmetic a Computation (gw.ops.Computation).
 //
 // Run it:  node examples/image/diffusion/main.mjs
 //
@@ -163,29 +164,45 @@ await model.fit(makeDataset(trainCount, { "batch": batchSize, "shuffle": true })
 
 // Sampling starts from pure noise and goes back in time. At each step the network names the
 // noise in the picture; from that follows what the whole image would be (the picture without
-// its noise), and the picture of a little earlier is that image mixed with less of the same
-// noise (DDIM, Song et al., 2020). The arithmetic is plain JavaScript on the values read back.
+// its noise, kept from -1 to 1), and the picture of a little earlier is that image mixed with
+// less of the same noise (DDIM, Song et al., 2020). That arithmetic is a Computation: written with
+// the ops that layers use, compiled once into one step that runs where its tensors are, its
+// numbers (how much signal and noise there is now and next) given at each run.
 const COUNT = 8;
+const ddim = new gw.ops.Computation({
+    "call": (ops, picture, noise, signalNow, noiseNow, signalNext, noiseNext) => {
+        const whole = ops.clip(ops.div(ops.sub(picture, ops.mul(noise, noiseNow)), signalNow), -1, 1);
+        return ops.add(ops.mul(whole, signalNext), ops.mul(noise, noiseNext));
+    },
+    resource
+});
+
+// Values on the resource: to() copies a tensor there (on the CPU it stays on the host). A model
+// whose inputs are all on its GPU gives its outputs there too, so the loop reads nothing back.
+async function onResource(values, shape) {
+    using host = new gw.data.Tensor(values, shape);
+    // Awaited here, so that `host` is freed once it is copied.
+    return await host.to(resource);
+}
+
 async function draw(weights) {
     seed = 99;
-    let picture = Float32Array.from({ "length": COUNT * PIXELS }, normal);
-    let predicting = 0;
+    let picture = await onResource(Float32Array.from({ "length": COUNT * PIXELS }, normal), [COUNT, SIZE, SIZE, 1]);
+    const started = performance.now();
     // From almost 1, where the signal is all but gone, down to 0.
     for (let step = 0; step < samplingSteps; step++) {
         const now = 0.98 * (1 - step / samplingSteps);
         const next = 0.98 * (1 - (step + 1) / samplingSteps);
-        using pictures = new gw.data.Tensor(picture, [COUNT, SIZE, SIZE, 1]);
-        using times = new gw.data.Tensor(new Float32Array(COUNT).fill(now), [COUNT, 1]);
-        const before = performance.now();
-        using named = await model.predict([pictures, times], { weights }).then(([output]) => output);
-        const noiseNamed = await named.data();
-        predicting += performance.now() - before;
-        picture = picture.map((value, i) => {
-            const whole = Math.max(-1, Math.min(1, (value - noiseAt(now) * noiseNamed[i]) / signalAt(now)));
-            return signalAt(next) * whole + noiseAt(next) * noiseNamed[i];
-        });
+        const times = await onResource(new Float32Array(COUNT).fill(now), [COUNT, 1]);
+        const [named] = await model.predict([picture, times], { weights });
+        const following = await ddim.run([picture, named, signalAt(now), noiseAt(now), signalAt(next), noiseAt(next)]);
+        [picture, times, named].forEach((tensor) => tensor.dispose());
+        picture = following;
     }
-    return { picture, "perStep": predicting / samplingSteps };
+    // The one read: it waits for the GPU's work, so the time per step is taken after it.
+    const values = await picture.data();
+    picture.dispose();
+    return { "picture": values, "perStep": (performance.now() - started) / samplingSteps };
 }
 
 // Darker characters for more ink; each character stands for two pixels, one above the other.
@@ -205,11 +222,12 @@ function show(picture) {
 }
 
 const averaged = await draw("average");
-console.log(`\nDrawn from noise in ${samplingSteps} steps, with the averaged weights (${averaged.perStep.toFixed(1)} ms a step, read back):\n`);
+console.log(`\nDrawn from noise in ${samplingSteps} steps, with the averaged weights (${averaged.perStep.toFixed(1)} ms a step):\n`);
 show(averaged.picture);
 console.log("\nThe same noise with the last weights of training:\n");
 show((await draw("declared")).picture);
 
+ddim.dispose();
 await model.dispose();
 // Frees the device. A GPU backend in Node keeps the process alive until this is done.
 await gw.backend.removeResource(resource);

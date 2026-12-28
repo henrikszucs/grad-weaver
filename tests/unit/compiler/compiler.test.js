@@ -492,6 +492,19 @@ test("placement: a reshape of an input that only the GPU reads runs there, so th
     assert.equal(location[program.instructions.findIndex((instruction) => instruction.op === "matmul")], DEVICE);
 });
 
+test("placement: an input fed on the GPU counts as being there, so a reduction of it to a scalar runs there", () => {
+    const { graph, ops } = newGraph();
+    const x = ops.input("x", [4096]);
+    const program = buildProgram(graph, { "fetches": [ops.reduceSum(x), ops.reduceSum(ops.input("y", [4096]))] });
+    const sums = program.instructions.flatMap((instruction, position) => (instruction.op === "reduceSum" ? [position] : []));
+    // Small work whose inputs are on the host stays there: fed inputs count as on the host.
+    const onHost = place(program, { "canRun": () => true, "canStore": () => true });
+    assert.deepEqual(sums.map((position) => onHost[position]), [HOST, HOST]);
+    // An input that every run feeds as a tensor on the GPU is there (eager ops, Computations).
+    const fed = place(program, { "canRun": () => true, "canStore": () => true, "inputsOnDevice": new Set(["x"]) });
+    assert.deepEqual(sums.map((position) => fed[position]), [DEVICE, HOST]);
+});
+
 test("generated kernels match the reference bit for bit, for every op and dtype", { "skip": !canGenerate() }, () => {
     const dtypes = ["float32", "float64", "float16", "int32", "int16", "int8", "uint32", "uint16", "uint8", "bool"];
     const samples = [0, -0, 1, -1, 0.5, -2.75, 3, 127, 128, -129, 255, 256, 65535, 70000, -70000, 2 ** 31, NaN, Infinity, -Infinity, 1e-30, 0.1];

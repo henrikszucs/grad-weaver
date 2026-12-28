@@ -70,7 +70,9 @@ src/
                            coverage.js, notes.js, prepared-plans.js (per batch size), memory.js, units.js
                            (what the plans share about a unit), host-plan.js (the plan on a host-memory
                            device) and host-run.js (its run), with host-memory.js (operands in a "wasm" memory, arrays after
-                           growth), device-plan.js, device-phases.js, device-run.js with tails.js (what a
+                           growth), device-plan.js, device-phases.js, device-run.js with device-inputs.js (what each
+                           input is fed, read back, or not written again), kept-results.js (the results kept on
+                           the device: copied, or handed over), tails.js (what a
                            step does after its turn), in-place.js (an assignment made in the variable's
                            buffer) and host-in-place.js (the same in host memory that holds the
                            variables), fallback.js (units on the fallback resource, each a step of its own)
@@ -79,6 +81,11 @@ src/
                            (starting values)
     ops/
         registry.js, attributes.js, rewrites.js; define.js (gw.ops.define: ops of the user's own)
+        eager/             ops on tensors outside a model: index.js (gw.ops.eager, each op of the builder),
+                           eager.js (an eager op: a Computation of one op, its steps kept in one cache),
+                           computation.js (gw.ops.Computation), step.js (a call's graph and its Executable),
+                           signature.js (what a step is compiled for, and where a call runs), cache.js
+                           (StepCache: the steps kept, by signature)
         definitions/       one file per family of ops (math.js: pow, sin, rounding, erf, ...; logical.js:
                            equal, the logical ops, isNaN; pick.js: indexSelect, indexAdd, indexMax; along.js: takeAlong,
                            addAlong; sort.js: argSort; reduce.js: the reductions, argMax; scan.js: cumulativeSum; conv.js with
@@ -158,7 +165,8 @@ src/
         webgpu/            index.js (the backend), adapters.js (finding WebGPU, its adapters), probe.js (the probe's shader in
                            WGSL), dtypes.js (how the device holds each dtype); device/ (WebGpuDevice, with
                            buffers.js, commands.js, error-scopes.js, pipelines.js, reads.js, pixels.js, buffer-copies.js,
-                           allocations.js: the buffers allocated and freed, nudges.js: empty submits while reads wait, packed.js,
+                           allocations.js: the buffers allocated and freed, nudges.js: empty submits while reads wait,
+                           gathering.js: the work of submits that do not wait, sent as one, packed.js,
                            target.js: what its kernels are made for: the products' blocks, attention's subgroups and memory);
                            wgsl/ (shader.js, rounding.js, functions.js, math.js: exp, log,
                            division, erf, log1p, expm1, the remainder; pow.js; trig.js: sin and cos; indexing.js,
@@ -184,9 +192,9 @@ src/
                            probe.js (the probe's shader in either dialect),
                            dtypes.js (the dtypes each kind of texels holds, and their conversions),
                            indices.js (int32 as indices on "webgl": where an instruction takes them on the GPU);
-                           device/ (WebGlDevice, with allocations.js, textures.js, programs.js (the most recently used kept), draws.js, copies.js, pixels.js,
+                           device/ (WebGlDevice, with allocations.js (freed textures kept for reuse), textures.js, programs.js (the most recently used kept), draws.js, copies.js, pixels.js,
                            buffer-copies.js,
-                           reads.js, waiting.js, scratch.js: kernels' shared textures, state.js: the context's state
+                           reads.js, waiting.js, flushes.js: the flushes of submits that do not wait, scratch.js: kernels' shared textures, state.js: the context's state
                            its work needs);
                            glsl/ (dialect.js: GLSL ES 3.00 and 1.00, texels.js, functions.js with math.js, pow.js
                            and trig.js (as the WGSL ones), numbers.js, values.js
@@ -238,7 +246,9 @@ src/
                            are the buffers, commands.js: recording, submits and the timeline semaphore,
                            waits.js: a submit's end, told by the GPU's write of its number into a word
                            of host memory, and the waits for it, queue.js: the queue, its command pool
-                           and its semaphore,
+                           and its semaphore, and a submit of command buffers to it, command-buffers.js:
+                           command buffers begun, ended and taken back, gathering.js: the work of
+                           submits that wait for nothing, sent as one,
                            hazards.js: which commands need a barrier, by the ranges they read and write,
                            replays.js: runs of dispatches seen before, executed from a command buffer
                            recorded once, timestamps.js: the GPU time of each dispatch where

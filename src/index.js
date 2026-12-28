@@ -45,6 +45,7 @@ import { readSafetensors, readTensors } from "./data/tensor-files.js";
 import { writeTensors } from "./data/write-tensors.js";
 import { BytePair, WordPiece } from "./data/tokenizers/index.js";
 import { define } from "./ops/define.js";
+import { Computation, eager } from "./ops/eager/index.js";
 import {
     Adadelta, Adagrad, Adam, Adamax, AdamW, CosineDecay, CosineDecayRestarts, ExponentialDecay, InverseTimeDecay, LearningRateSchedule, Lion, Nadam,
     Optimizer, PiecewiseConstantDecay, PolynomialDecay, RMSprop, SGD
@@ -58,7 +59,7 @@ export { memory };
 export const backend = { addResource, removeResource, isAvailable, listDevices, listResources, registerKernel, interfaceVersion, Channel, createChannel, offerResources };
 export const data = { Tensor, Dataset, readTensors, readSafetensors, writeTensors, "tokenizers": { BytePair, WordPiece } };
 export const dtypes = { DType, Integer, Float, Codebook, "list": listDTypes };
-export const ops = { BATCH, define };
+export const ops = { BATCH, define, eager, Computation };
 export const activations = { "define": activationRegistry.define };
 export const initializers = {
     Initializer, Zeros, Ones, Constant, RandomUniform, RandomNormal, TruncatedNormal, VarianceScaling,

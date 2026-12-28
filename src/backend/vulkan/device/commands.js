@@ -11,13 +11,13 @@
 // recorded at once, between timestamps (timestamps.js). Every FLUSH dispatches, what is recorded is
 // sent, so that the GPU works while the rest of a step is recorded (ResNet-50's training step took
 // 63 ms by the clock, 59 so; 32 or 128 the same): its reads wait for the submit that has them
-// all, and a new command buffer's first command has a barrier.
+// all, and a new command buffer's first command has a barrier. Work that is not waited for may be
+// gathered (gather()): its command buffer ended, and sent with later work in one vkQueueSubmit.
 
-import { ALL_COMMANDS, HOST, HOST_READ, MEMORY_WRITE, ONE_TIME_SUBMIT } from "../driver/flags.js";
-import { owned } from "../driver/layouts.js";
 import { check, VK_ERROR_DEVICE_LOST } from "../driver/results.js";
+import { CommandBuffers } from "./command-buffers.js";
 import { Hazards } from "./hazards.js";
-import { openQueue } from "./queue.js";
+import { openQueue, submitTo } from "./queue.js";
 import { Replays } from "./replays.js";
 import { Timestamps } from "./timestamps.js";
 import { Waits } from "./waits.js";
@@ -35,14 +35,15 @@ export class Commands {
     #hazards;
     #waits;
     #replays;
-    #free = [];
+    #buffers;
     // { commandBuffer, held: [release()], stamps, pipeline, dispatches } being recorded, or null.
     #recording = null;
-    // Submits that have not run yet: { value, commandBuffer, held, stamps }.
+    // Command buffers ended and not yet sent (gather()), in their order: { commandBuffer, held, stamps }.
+    #gathered = [];
+    // Submits that have not run yet: { value, commandBuffer, held, stamps }, a command buffer each.
     #inFlight = [];
     #submitted = 0n;
     #done = 0n;
-    #toHost;
 
     // `onLost(reason)` is told when Vulkan reports the device lost; `timing()` gives the device's
     // timing, or null; `byWord()`, false where waits end by the semaphore alone (the device's
@@ -56,12 +57,12 @@ export class Commands {
         this.#hazards = new Hazards(context);
         this.#waits = new Waits(context, () => this.#reclaim());
         this.#replays = new Replays(context, this.#pool, (release) => this.hold(release));
-        this.#toHost = context.driver.structure("VkMemoryBarrier", { "srcAccessMask": MEMORY_WRITE, "dstAccessMask": HOST_READ });
+        this.#buffers = new CommandBuffers(context, this.#pool);
     }
 
-    // True if work was recorded since the last submit.
-    get pending() {
-        return this.#recording !== null;
+    // The command buffers gathered and not yet sent.
+    get gathered() {
+        return this.#gathered.length;
     }
 
     /** Records a copy of `size` bytes from one range of a block's VkBuffer to another. */
@@ -97,7 +98,7 @@ export class Commands {
     // destroyed then.
     afterWork(release) {
         this.#reclaim();
-        const holder = this.#recording ?? this.#inFlight.at(-1);
+        const holder = this.#recording ?? this.#gathered.at(-1) ?? this.#inFlight.at(-1);
         if (holder) {
             holder.held.push(release);
         } else {
@@ -106,45 +107,39 @@ export class Commands {
     }
 
     /**
-     * Sends the recorded work. Returns the value the semaphore reaches once it has run (until()),
-     * that of the last submit where nothing was recorded; with `told`, the GPU writes it into the
-     * word at the work's end (waits.js), for a wait. Throws a VulkanError where the queue refuses
-     * it (the device lost: told to onLost first).
+     * Sends the work gathered and recorded, in one vkQueueSubmit. Returns the value the semaphore
+     * reaches once it has run (until()), that of the last submit where there is none; with `told`,
+     * the GPU writes it into the word at the work's end (waits.js), for a wait. Throws a
+     * VulkanError where the queue refuses it (the device lost: told to onLost first).
      */
     submit(told = false) {
         this.#reclaim();
-        if (this.#recording === null) {
+        if (this.#recording === null && this.#gathered.length === 0) {
             return this.#submitted;
         }
-        this.#send();
-        const { vk, structure } = this.#context.driver;
-        const { commandBuffer, held, stamps } = this.#recording;
-        this.#recording = null;
         const value = this.#submitted + 1n;
-        if (told) {
-            this.#waits.record(commandBuffer, value);
-        }
-        vk.vkCmdPipelineBarrier(commandBuffer, ALL_COMMANDS, HOST, 0, 1, this.#toHost.bytes, 0, null, 0, null);
-        check(vk.vkEndCommandBuffer(commandBuffer), "vkEndCommandBuffer");
-        const timeline = structure("VkTimelineSemaphoreSubmitInfo", { "signalSemaphoreValueCount": 1, "pSignalSemaphoreValues": owned(BigUint64Array, [value]) });
-        const info = structure("VkSubmitInfo", {
-            "pNext": timeline,
-            "commandBufferCount": 1,
-            "pCommandBuffers": owned(BigUint64Array, [commandBuffer]),
-            "signalSemaphoreCount": 1,
-            "pSignalSemaphores": owned(BigUint64Array, [this.#semaphore])
-        });
-        const result = vk.vkQueueSubmit(this.#queue, 1, info.bytes, 0n);
+        const sent = this.#recording === null ? this.#gathered : [...this.#gathered, this.#end(told ? value : null)];
+        this.#gathered = [];
+        const result = submitTo(this.#context, this.#queue, this.#semaphore, sent.map(({ commandBuffer }) => commandBuffer), value);
         if (result < 0) {
-            held.forEach((release) => release());
-            stamps?.finish(null);
-            this.#free.push(commandBuffer);
+            for (const { commandBuffer, held, stamps } of sent) {
+                held.forEach((release) => release());
+                stamps?.finish(null);
+                this.#buffers.takeBack(commandBuffer);
+            }
             this.#lostIf(result);
             check(result, "vkQueueSubmit");
         }
         this.#submitted = value;
-        this.#inFlight.push({ value, commandBuffer, held, stamps });
+        sent.forEach((work) => this.#inFlight.push({ value, ...work }));
         return value;
+    }
+
+    // Ends the work recorded since the last submit, to be sent with later work (submit()).
+    gather() {
+        if (this.#recording !== null) {
+            this.#gathered.push(this.#end(null));
+        }
     }
 
     /** Resolves once the work of the submit that returned `value` has run; rejects where the device is lost. */
@@ -158,10 +153,9 @@ export class Commands {
             const { commandBuffer, held, stamps } = this.#recording;
             this.#recording = null;
             this.#replays.discard();
-            this.#context.driver.vk.vkResetCommandBuffer(commandBuffer, 0);
-            this.#free.push(commandBuffer);
-            // What it held may still be used by work sent before it: let go of with that.
-            const last = this.#inFlight.at(-1);
+            this.#buffers.takeBack(commandBuffer, true);
+            // What it held may still be used by work gathered or sent before it: let go of with that.
+            const last = this.#gathered.at(-1) ?? this.#inFlight.at(-1);
             if (last) {
                 last.held.push(...held);
             } else {
@@ -176,6 +170,7 @@ export class Commands {
         const { driver: { vk }, device } = this.#context;
         this.#waits.destroy(error);
         this.#recording = null;
+        this.#gathered = [];
         this.#inFlight = [];
         this.#replays.destroy();
         vk.vkDestroySemaphore(device, this.#semaphore, null);
@@ -200,18 +195,23 @@ export class Commands {
 
     #begin() {
         if (this.#recording === null) {
-            const { driver: { vk, structure }, device } = this.#context;
-            let commandBuffer = this.#free.pop();
-            if (commandBuffer === undefined) {
-                const handle = new BigUint64Array(1);
-                check(vk.vkAllocateCommandBuffers(device, structure("VkCommandBufferAllocateInfo", { "commandPool": this.#pool, "level": 0, "commandBufferCount": 1 }).bytes, handle), "vkAllocateCommandBuffers");
-                [commandBuffer] = handle;
-            }
-            check(vk.vkBeginCommandBuffer(commandBuffer, structure("VkCommandBufferBeginInfo", { "flags": ONE_TIME_SUBMIT }).bytes), "vkBeginCommandBuffer");
-            this.#recording = { commandBuffer, "held": [], "stamps": null, "pipeline": null, "dispatches": 0 };
+            this.#recording = { "commandBuffer": this.#buffers.begin(), "held": [], "stamps": null, "pipeline": null, "dispatches": 0 };
             this.#hazards.reset();
         }
         return this.#recording;
+    }
+
+    // Ends the command buffer being recorded: { commandBuffer, held, stamps }; the GPU writes
+    // `value` into the word at its end where it is given (waits.js).
+    #end(value) {
+        this.#send();
+        const { commandBuffer, held, stamps } = this.#recording;
+        this.#recording = null;
+        if (value !== null) {
+            this.#waits.record(commandBuffer, value);
+        }
+        this.#buffers.end(commandBuffer);
+        return { commandBuffer, held, stamps };
     }
 
     // Lets go of what the submits that have run held, and resolves their waits; true if the
@@ -228,7 +228,7 @@ export class Commands {
         this.#done = value[0];
         while (this.#inFlight.length > 0 && this.#inFlight[0].value <= this.#done) {
             const { commandBuffer, held, stamps } = this.#inFlight.shift();
-            this.#free.push(commandBuffer);
+            this.#buffers.takeBack(commandBuffer);
             held.forEach((release) => release());
             stamps?.finish(this.#timing());
         }

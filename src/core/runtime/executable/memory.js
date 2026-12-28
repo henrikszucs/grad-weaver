@@ -39,11 +39,14 @@ export function lastUses(order, kept) {
  *                    is made: keep() changes nothing for it afterwards
  * - keyOf(index):    the key of the buffers that fit a value
  * - allocate(index): a new buffer for a value, when no free one fits
+ * - perRun:          the values whose memory each run makes (kept-results.js): take() leaves them
+ *                    without a buffer, which the run gives them
  */
 export class BufferPool {
     #records;
     #keyOf;
     #allocate;
+    #perRun;
     // key -> [buffer]
     #free = new Map();
     // The values that hold a buffer of the pool -> their place in the order in which they took it.
@@ -53,10 +56,11 @@ export class BufferPool {
     // where a walk over every holder at every unit took time with the square of a plan's length.
     #endsAt = new Map();
 
-    constructor(records, lastUse, { keyOf, allocate }) {
+    constructor(records, lastUse, { keyOf, allocate, perRun = new Set() }) {
         this.#records = records;
         this.#keyOf = keyOf;
         this.#allocate = allocate;
+        this.#perRun = perRun;
         for (const [index, position] of lastUse) {
             const ending = this.#endsAt.get(position) ?? [];
             ending.push(index);
@@ -66,6 +70,9 @@ export class BufferPool {
 
     // Gives a value a buffer of the plan.
     take(index) {
+        if (this.#perRun.has(index)) {
+            return;
+        }
         const record = this.#records[index];
         record.owned = true;
         record.data = this.#free.get(this.#keyOf(index))?.pop() ?? this.#allocate(index);

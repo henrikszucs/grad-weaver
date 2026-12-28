@@ -7,8 +7,10 @@
 // next step runs meanwhile) takes them at once, which waits for the GPU as WebGL 1's read does:
 // browsers say a fence has passed late, Firefox some 5 ms after the work, Chrome 0.7 ms (a
 // prediction of a one-unit model took 5.9 ms in Firefox and 0.33 in Chrome; the inference-speed
-// plan). WebGL 1 has neither pixel buffers nor fences, and reads at once.
+// plan). WebGL 1 has neither pixel buffers nor fences, and reads at once. A submit's draws are sent
+// (send()) at once where it waits, or reads do; else a little later (flushes.js).
 
+import { Flushes } from "./flushes.js";
 import { readFormatOf, valuesOf } from "./textures.js";
 import { nextTask } from "../../gpu/tasks.js";
 import { waitFor } from "./waiting.js";
@@ -24,12 +26,14 @@ export class Reads {
     // Reads asked for since the last finish(): { count, size, pixels, sync, values, resolve,
     // reject }
     #pending = [];
+    #flushes;
 
     constructor(gl, version, texels) {
         this.#gl = gl;
         this.#version = version;
         this.#texels = texels;
         this.#framebuffer = gl.createFramebuffer();
+        this.#flushes = new Flushes(gl);
     }
 
     // A read of the first `count` values of a buffer, which resolves after finish().
@@ -92,6 +96,30 @@ export class Reads {
             throw error;
         } finally {
             reads.forEach((read) => this.#release(read));
+        }
+    }
+
+    // The reads asked for and not finished.
+    get waiting() {
+        return this.#pending.length;
+    }
+
+    // At a submit: sends the draws made so far, at once where the submit waits (`wait`) or reads
+    // do, and says whether it waits; else a little later (flushes.js).
+    send(wait) {
+        if (!wait && this.#pending.length === 0) {
+            this.#flushes.later();
+            return false;
+        }
+        this.#flushes.now();
+        return true;
+    }
+
+    // Where `failure` is an error (the context's), rejects the reads asked for with it, and throws it.
+    check(failure) {
+        if (failure !== null) {
+            this.fail(failure);
+            throw failure;
         }
     }
 

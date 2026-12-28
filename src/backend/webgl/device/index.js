@@ -201,22 +201,20 @@ export class WebGlDevice {
     /**
      * Sends the work drawn so far. Resolves when every read asked for has its values; rejects
      * with an error the context reported for the work, or ResourceLostError, and the reads asked
-     * for reject with the same error.
+     * for reject with the same error. `wait` false, without reads: sends (reads.js send()), and
+     * the next submit() that waits asks the context for its errors (getError(), a round trip).
      */
-    async submit() {
+    async submit(wait = true) {
         try {
             this.#requireAlive();
         } catch (error) {
             this.#reads.fail(error);
             throw error;
         }
-        this.#gl.flush();
-        const failure = contextError(this.#gl, this.#resource, this.#context.own, this.#buffers.takeAllocated());
-        if (failure !== null) {
-            this.#reads.fail(failure);
-            throw failure;
+        if (this.#reads.send(wait)) {
+            this.#reads.check(contextError(this.#gl, this.#resource, this.#context.own, this.#buffers.takeAllocated()));
+            await this.#reads.finish(() => this.alive, () => this.#lostError(), () => this.#recorded);
         }
-        await this.#reads.finish(() => this.alive, () => this.#lostError(), () => this.#recorded);
     }
 
     destroy() {

@@ -105,7 +105,7 @@ function emit(graph, builder, op, args) {
 // number exactly. Otherwise the constant is a float, and the result is promoted as usual:
 // 300 does not become 44 next to a uint8 tensor. `opArithmetic`: an op's decomposition or gradient
 // rule is emitting it (Graph's opArithmetic).
-function scalarDType(value, reference, opArithmetic = false) {
+export function scalarDType(value, reference, opArithmetic = false) {
     // The narrowest native float that holds the number (a finite number must stay finite).
     const float = Number.isFinite(value) && (!Number.isFinite(Math.fround(value)) || (Number.isInteger(value) && Math.fround(value) !== value))
         ? "float64"

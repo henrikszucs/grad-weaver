@@ -1,16 +1,17 @@
 // The device of the "vulkan" backend: one VkDevice, with the memory, transfers, pipelines and
 // dispatches that executables use (backend/interface.js). Its buffers are ranges of blocks of
 // device memory (memory.js), reached by kernels at their addresses; work is recorded until
-// submit() sends it (commands.js), whose reads are resolved once the GPU has written the submit's
-// number into a word of host memory (waits.js); transfers go through staging memory
-// (transfers.js). A device that Vulkan reports lost stays lost: every call throws a
-// ResourceLostError, and the resource is added again.
+// submit() sends it (commands.js; a submit that waits for nothing gathers it: gathering.js), whose
+// reads are resolved once the GPU has written the submit's number into a word of host memory
+// (waits.js); transfers go through staging memory (transfers.js). A device that Vulkan reports lost
+// stays lost: every call throws a ResourceLostError, and the resource is added again.
 
 import { requireRoom } from "../../../core/memory-limit.js";
 import { trackBytes, untrackBytes } from "../../../core/memory.js";
 import { OutOfMemoryError, ResourceLostError } from "../../../errors.js";
 import { layoutOf, nativeDTypes, storageDTypeOf } from "../dtypes.js";
 import { Commands } from "./commands.js";
+import { Gathering } from "./gathering.js";
 import { Blocks, DEVICE_LOCAL, HOST_VISIBLE } from "./memory.js";
 import { Pipelines } from "./pipelines.js";
 import { targetOf } from "./target.js";
@@ -42,6 +43,7 @@ export class VulkanDevice {
     #context;
     #memory;
     #commands;
+    #gathering;
     #transfers;
     #pipelines;
     // buffer -> its bytes, for gw.memory(); and the buffers freed, refused afterwards.
@@ -64,6 +66,7 @@ export class VulkanDevice {
         this.target = targetOf(physical, this.features);
         this.dtypes = nativeDTypes(this.target);
         this.#commands = new Commands(context, (reason) => (this.#lost ??= reason), () => this.timing, () => this.endsByWord);
+        this.#gathering = new Gathering(this.#commands, () => this.alive);
         this.#memory = new Blocks(context, { "required": DEVICE_LOCAL, "avoided": HOST_VISIBLE }, BLOCK, (release) => this.#commands.afterWork(release));
         this.#transfers = new Transfers(context, this.#commands, this.target);
         this.#pipelines = new Pipelines(context, this.target.pushBytes);
@@ -147,16 +150,14 @@ export class VulkanDevice {
         }
     }
 
-    // Queues a read of `count` elements of a dtype. Resolves to them, in the dtype's typed
-    // array, after the next submit().
+    // Queues a read of `count` elements of a dtype: its typed array, after the next submit().
     read(buffer, dtype, count) {
         this.#requireAlive();
         this.#requireLive(buffer);
         return this.#transfers.read(buffer, dtype, count);
     }
 
-    // Queues a copy of `byteLength` bytes from one buffer, from `sourceOffset` on, to another,
-    // from `targetOffset` on.
+    // Queues a copy of `byteLength` bytes from a buffer (from `sourceOffset`) to another (from `targetOffset`).
     copy(source, target, byteLength, sourceOffset = 0, targetOffset = 0) {
         this.#requireAlive();
         this.#requireLive(source, target);
@@ -172,23 +173,26 @@ export class VulkanDevice {
     }
 
     // Queues a run of a pipeline over a grid of workgroups, with its push constants (bytes, an
-    // ArrayBuffer of their own); `access`: { reads, writes }, the `range`s of the buffers it reads
-    // and writes, so that it needs a barrier only after work on them (device/hazards.js); without
-    // it, it waits for all work before it.
+    // ArrayBuffer of their own); `access`: { reads, writes }, the `range`s it reads and writes, so
+    // that it needs a barrier only after work on them (hazards.js), else after all work before it.
     dispatch(handle, constants, grid, access) {
         this.#requireAlive();
         this.#commands.dispatch(handle, constants, grid, access);
     }
 
     /**
-     * Sends the queued work. Resolves once every queued read has its values; without a read,
-     * once the work is sent. Rejects with a ResourceLostError where the device is lost.
+     * Sends the queued work. Resolves once every queued read has its values; without a read, once
+     * the work is sent, or gathered where nothing waits for it (`wait` false: gathering.js).
+     * Rejects with a ResourceLostError where the device is lost.
      */
-    async submit() {
+    async submit(wait = true) {
         this.#requireAlive();
         const reads = this.#transfers.take();
+        if (!wait && reads.length === 0) {
+            return this.#gathering.add();
+        }
         try {
-            const value = this.#commands.submit(reads.length > 0);
+            const value = this.#gathering.submit(reads.length > 0);
             if (reads.length > 0) {
                 await this.#commands.until(value);
             }

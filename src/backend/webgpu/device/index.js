@@ -12,7 +12,7 @@ import { BufferCopies } from "./buffer-copies.js";
 import { bytesToWrite, paddedSize } from "./buffers.js";
 import { Commands } from "./commands.js";
 import { ErrorScopes } from "./error-scopes.js";
-import { Nudges } from "./nudges.js";
+import { Gathering } from "./gathering.js";
 import { PIPELINE_LIMIT, Pipelines } from "./pipelines.js";
 import { Pixels } from "./pixels.js";
 import { Reads } from "./reads.js";
@@ -44,13 +44,14 @@ export class WebGpuDevice {
     #buffers;
     #destroyed = false;
     #lost = null;
-    // The work recorded since the last submit, and the error scopes that check it.
+    // The work recorded since the last submit, the error scopes that check it, and the work of
+    // submits that do not wait, gathered to be sent as one (gathering.js).
     #commands;
     #scopes;
-    // The reads queued since the last submit, and their staging buffers (reads.js); what keeps
-    // the queue moving while they wait (nudges.js).
+    #gathering;
+    // The reads queued since the last submit, their staging buffers, and what keeps the queue
+    // moving while they wait (reads.js, nudges.js).
     #reads;
-    #nudges;
     // The compute pipelines, by their source (pipelines.js).
     #pipelines;
 
@@ -74,10 +75,10 @@ export class WebGpuDevice {
         });
         this.#commands = new Commands(gpu, () => this.timing);
         this.#scopes = new ErrorScopes(gpu, resource, !own);
+        this.#gathering = new Gathering(this.#commands, this.#scopes, () => this.alive);
         this.#buffers = new Allocations(gpu, resource, { "scopes": this.#scopes, "commands": this.#commands });
         this.#pipelines = new Pipelines(gpu, this.#scopes, resource, pipelineLimit);
         this.#reads = new Reads(gpu, this.#commands, this.#scopes, this.target);
-        this.#nudges = new Nudges(gpu.queue, this.#commands);
         this.pixels = new Pixels(gpu, { "commands": this.#commands, "scopes": this.#scopes, "pipelines": this.#pipelines, "target": this.target });
         this.bufferCopies = new BufferCopies((...copy) => this.copy(...copy));
     }
@@ -174,10 +175,7 @@ export class WebGpuDevice {
     }
 
     bindGroup(handle, buffers) {
-        return this.#scopes.run(() => this.#gpu.createBindGroup({
-            "layout": this.#pipelines.of(handle).getBindGroupLayout(0),
-            "entries": buffers.map((buffer, binding) => ({ binding, "resource": { buffer } }))
-        }));
+        return this.#pipelines.bindGroup(handle, buffers);
     }
 
     // Queues a run of a pipeline (a handle from pipeline()) over a grid of workgroups.
@@ -195,16 +193,18 @@ export class WebGpuDevice {
     /**
      * Sends the queued work. Resolves when the device has checked it and every queued read has
      * its values; rejects with the first error the device reported for the work. Without a read,
-     * that is before the GPU has run the work: only a read waits for it.
+     * that is before the GPU has run the work: only a read waits for it. `wait` false, without a
+     * read: the work is gathered, sent with the work after it (gathering.js), and its check is left
+     * to the next submit() that waits.
      */
-    async submit() {
+    async submit(wait = true) {
         this.#requireAlive();
+        if (!wait && !this.#reads.waiting) {
+            return this.#gathering.add();
+        }
         this.#scopes.run(() => this.#commands.flush());
         const { reads, mapped } = this.#reads.take();
         const checked = this.#scopes.close();
-        if (mapped.length > 0) {
-            this.#nudges.during(Promise.allSettled(mapped));
-        }
         try {
             await Promise.all([checked, ...mapped]);
         } catch (error) {
@@ -223,6 +223,8 @@ export class WebGpuDevice {
         this.#commands.discard();
         this.#reads.abandon(reason);
         if (this.alive) {
+            // Work gathered before stands: its calls have resolved.
+            this.#gathering.send();
             this.#scopes.close().catch(() => {});
         }
     }
@@ -231,10 +233,9 @@ export class WebGpuDevice {
         this.#destroyed = true;
         this.#buffers.freeAll();
         this.#reads.clear(new ResourceLostError(this.#resource, "it was removed"));
-        this.#nudges.stop();
         this.#pipelines.clear();
         this.pixels.clear();
-        this.#commands.discard();
+        this.#commands.clear();
         if (this.#own) {
             this.#gpu.destroy();
         }

@@ -2,10 +2,13 @@
 // the registry in its cases (cases.js), compiled for a GPU's device and compared with the
 // interpreter as agreement.js says. An op that a backend runs on the host or as its parts is run
 // so, and checked all the same; small work runs on the device too, where placement would keep it
-// on the host, since a case is small. The WebGPU cases (cases/webgpu/conformance.js) and the
-// WebGL ones (cases/webgl/conformance.js) are made here. Free of Node.
+// on the host, since a case is small. Each case is called as an eager op too (eager.js), on
+// tensors on the device, lent as a resource for the sweep of an op. The WebGPU cases
+// (cases/webgpu/conformance.js) and the WebGL ones (cases/webgl/conformance.js) are made here.
+// Free of Node.
 
 import "../../../src/index.js";
+import { resources, tellRemoval } from "../../../src/backend/resources.js";
 import { getDType } from "../../../src/core/dtype/index.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";
 import { run } from "../../../src/core/runtime/interpreter.js";
@@ -15,6 +18,7 @@ import { listOps } from "../../../src/ops/registry.js";
 import { firstDisagreement, flushed, flushedWide, PROMISES, SUMS } from "./agreement.js";
 import { buildCase, dtypePairs } from "./build.js";
 import { casesOf } from "./cases.js";
+import { EAGER_EXEMPT, eagerCall } from "./eager.js";
 import { failureReport, sweepOp } from "./sweep.js";
 import { DTYPES } from "./values.js";
 
@@ -44,8 +48,9 @@ const CONCURRENCY = 8;
 // A value as a mismatch names it, -0 as -0.
 const shown = (value) => (Object.is(value, -0) ? "-0" : String(value));
 
-// How each case is compiled: as a model's steps are, and with the least the compiler does.
-const VARIANTS = [{ "label": "" }, { "label": ", unfused", "fusion": false, "rewrites": false }];
+// How each case is compiled: as a model's steps are, with the least the compiler does, and as an
+// eager op.
+const VARIANTS = [{ "label": "" }, { "label": ", unfused", "fusion": false, "rewrites": false }, { "label": ", eagerly", "eager": true }];
 
 // The feeds of a build with `change` made to the values of its float inputs, or null where that
 // changes none (unless `always`).
@@ -95,6 +100,34 @@ async function runOnDevice(device, backend, { graph, step, feeds }, variant) {
     }
 }
 
+// Runs a build as an eager op on the resource `lent` (lend()): its results as { dtype, values }, or
+// null where it cannot run so: an op that no eager op is, a case that cannot be called eagerly
+// (eagerCall()), or inputs of a dtype that the device does not hold, which cannot be moved there.
+async function runEagerly(op, built, device, lent) {
+    const call = Object.hasOwn(EAGER_EXEMPT, op.name) ? null : eagerCall(op, built);
+    if (call === null || Object.values(built.feeds).some(([, , dtype]) => !device.canStore(dtype))) {
+        return null;
+    }
+    const { expected, actual } = await call.run((tensor) => tensor.to(lent));
+    const results = await Promise.all(actual.map(async (tensor) => ({ "dtype": tensor.dtype, "values": Array.from(await tensor.data()) })));
+    [...expected, ...actual].forEach((tensor) => tensor.dispose());
+    return results;
+}
+
+// Runs `work(id)` with the sweep's device lent as a resource of that id, for the eager ops' tensors;
+// the resource is taken back afterwards, the eager ops' steps on it let go of first, but the
+// device is left as it is.
+async function lend(device, backend, work) {
+    const id = `conformance-eager-${backend}`;
+    resources.set(id, { id, backend, device });
+    try {
+        return await work(id);
+    } finally {
+        tellRemoval(id);
+        resources.delete(id);
+    }
+}
+
 // Finite stand-ins for NaN and the infinities, and 0 for -0, for a backend that promises none of
 // them.
 const finite = (values) => values.map((value) => (Number.isNaN(value) || Object.is(value, -0) ? 0 : (value === Infinity ? 2 : (value === -Infinity ? -2 : value))));
@@ -124,7 +157,7 @@ function roundedOperands(op, built) {
 
 // Compares a build on the device with the interpreter in each variant: the messages of what
 // disagreed. Notes in `placed` whether its work ran on the device.
-async function check(device, backend, op, given, placed) {
+async function check(device, backend, op, given, placed, lent) {
     const name = op.name;
     const promise = PROMISES[backend];
     const built = promise.specials ? given : { ...given, "feeds": changedFeeds(given.feeds, finite, true) };
@@ -139,10 +172,19 @@ async function check(device, backend, op, given, placed) {
     const magnitudes = sum ? interpret(built, changedFeeds(built.feeds, (values) => values.map((value) => (Number.isFinite(value) ? Math.abs(value) : 0)), true)) : null;
     const largest = sum ? largestInput(built.feeds) : 0;
     const failures = [];
-    for (const { label, ...variant } of VARIANTS) {
+    for (const { label, eager, ...variant } of VARIANTS) {
         try {
-            const { results, onDevice } = await runOnDevice(device, backend, built, variant);
-            placed.push(onDevice);
+            let results;
+            if (eager) {
+                results = await runEagerly(op, built, device, lent);
+                if (results === null) {
+                    continue;
+                }
+            } else {
+                const ran = await runOnDevice(device, backend, built, variant);
+                placed.push(ran.onDevice);
+                results = ran.results;
+            }
             results.forEach(({ dtype, values }, fetch) => {
                 const references = [alike, wide, rounded].filter((each) => each !== null).map((each) => each[fetch]);
                 const at = firstDisagreement(name, dtype, values, expected[fetch], { references, "magnitudes": magnitudes?.[fetch] ?? null, largest, promise, "values": built.x });
@@ -169,7 +211,7 @@ export function conformanceCases(target) {
         "run": async (devices) => {
             const { device, backend } = target(devices);
             const placed = [];
-            const { failures, counts } = await sweepOp(op, (built) => check(device, backend, op, built, placed), { pairsOf, "concurrency": CONCURRENCY });
+            const { failures, counts } = await lend(device, backend, (lent) => sweepOp(op, (built) => check(device, backend, op, built, placed, lent), { pairsOf, "concurrency": CONCURRENCY }));
             const refused = counts.filter(([, ran]) => ran === 0).map(([name]) => name);
             if (refused.length > 0) {
                 throw new Error(`the cases ${refused.join(", ")} of ${op.name} ran for no dtype`);

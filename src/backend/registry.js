@@ -15,7 +15,7 @@ import { requireInterfaceVersion } from "./interface.js";
 import js from "./js/index.js";
 import remote from "./remote/index.js";
 import wasm from "./wasm/index.js";
-import { getResource, resources } from "./resources.js";
+import { getResource, resources, tellRemoval } from "./resources.js";
 import { webgl, webgl2 } from "./webgl/index.js";
 import webgpu from "./webgpu/index.js";
 
@@ -163,6 +163,7 @@ export async function removeResource(id) {
         throw new Error(`Unknown resource "${id}".`);
     }
     resources.delete(id);
+    tellRemoval(id);
     resource.device.destroy();
     limitMemory(id, undefined);
     setRemoteBytes(id, undefined);

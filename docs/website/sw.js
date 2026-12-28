@@ -151,6 +151,7 @@ const PRECACHE = [
     "pages/docs/data.html",
     "pages/docs/backends.html",
     "pages/docs/custom.html",
+    "pages/docs/tensor-ops.html",
     "pages/docs/saving.html",
     "pages/docs/generation.html",
     "pages/docs/training.html",

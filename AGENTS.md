@@ -188,7 +188,8 @@ src/
                             fusion, placement, diagnostics), runtime/ (the interpreter, executable/: compiled
                             steps and their plans, variables/: variable stores)
     ops/                    op registry, definitions/ (composite/: ops defined by a decomposition), reference/
-                            (the reference kernels), rewrites.js (built-in rewrite rules), define.js (ops.define)
+                            (the reference kernels), rewrites.js (built-in rewrite rules), define.js (ops.define),
+                            eager/ (ops on tensors outside a model: gw.ops.eager and gw.ops.Computation)
     backend/                registry.js (gw.backend), kernels.js (kernel registry and selection), interface.js,
                             plugins.js (registerKernel), desktop.js ("vulkan" and "cuda", which the browser build
                             replaces by desktop-stand-ins.js); js/, wasm/, webgpu/, webgl/, vulkan/, cuda/,

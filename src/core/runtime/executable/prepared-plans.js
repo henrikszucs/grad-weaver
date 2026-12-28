@@ -91,6 +91,15 @@ export class PreparedPlans {
         });
     }
 
+    // The bytes that the kept plans hold, on their device or the host.
+    get bytes() {
+        let total = 0;
+        for (const plan of this.#plans.values()) {
+            total += plan.bytes ?? 0;
+        }
+        return total;
+    }
+
     // Frees every kept plan.
     clear() {
         [...this.#plans.keys()].forEach((key) => this.#drop(key));

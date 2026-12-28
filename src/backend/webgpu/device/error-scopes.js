@@ -5,6 +5,7 @@
 // application's GPUDevice (the `device` option), whose scopes and errors are the application's
 // too, each call that reports errors runs inside scopes pushed and popped in the same synchronous
 // code (run()), so that nothing the application does falls into them, and nothing is listened to.
+// Work that is sent without waiting for its check (closeLater()) is checked with the next work.
 
 import { OutOfMemoryError } from "../../../errors.js";
 
@@ -17,7 +18,8 @@ export class ErrorScopes {
     // Errors the device reported outside an error scope.
     #uncaptured = [];
     // The results of scopes already popped since the last check: [validation, memory] Promises.
-    #popped = [];
+    // Those of scopes closed for later (closeLater()) leave once they found nothing.
+    #popped = new Set();
 
     constructor(gpu, resource, shared = false) {
         this.#gpu = gpu;
@@ -56,8 +58,26 @@ export class ErrorScopes {
         try {
             return work();
         } finally {
-            const validation = this.#gpu.popErrorScope();
-            this.#popped.push(Promise.all([validation, this.#gpu.popErrorScope()]));
+            this.#pop();
+        }
+    }
+
+    // Keeps an error thrown where no caller has it (work sent in a later task) for the next close().
+    report(error) {
+        this.#uncaptured.push(error);
+    }
+
+    // Closes the scopes, if they are open, without waiting for what the device reports in them:
+    // the next close() gives it, as its own.
+    closeLater() {
+        if (this.#scoped) {
+            this.#scoped = false;
+            const popped = this.#pop();
+            popped.then(([invalid, exhausted]) => {
+                if (!invalid && !exhausted) {
+                    this.#popped.delete(popped);
+                }
+            }, () => {});
         }
     }
 
@@ -66,13 +86,12 @@ export class ErrorScopes {
     // them: every one is taken, so that none is left for the next check, which is of other work).
     async close() {
         const [found = null] = this.#uncaptured.splice(0);
-        const popped = this.#popped;
-        this.#popped = [];
         if (this.#scoped) {
             this.#scoped = false;
-            const validation = this.#gpu.popErrorScope();
-            popped.push(Promise.all([validation, this.#gpu.popErrorScope()]));
+            this.#pop();
         }
+        const popped = [...this.#popped];
+        this.#popped.clear();
         const results = await Promise.all(popped);
         const error = results.find(([, exhausted]) => exhausted)?.[1] ?? results.find(([invalid]) => invalid)?.[0] ?? found;
         if (error) {
@@ -81,5 +100,15 @@ export class ErrorScopes {
             }
             throw new Error(`WebGPU reported an error on resource "${this.#resource}": ${error.message}`, { "cause": error });
         }
+    }
+
+    // Pops the scopes, the last pushed first: what they found, [validation, memory], is kept for
+    // the next close(), and counts as handled until then.
+    #pop() {
+        const validation = this.#gpu.popErrorScope();
+        const popped = Promise.all([validation, this.#gpu.popErrorScope()]);
+        popped.catch(() => {});
+        this.#popped.add(popped);
+        return popped;
     }
 }

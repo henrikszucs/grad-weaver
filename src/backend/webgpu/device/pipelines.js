@@ -75,6 +75,14 @@ export class Pipelines {
         return handle.pipeline;
     }
 
+    // A bind group of a pipeline's (a handle's) layout over `buffers`, bound in order.
+    bindGroup(handle, buffers) {
+        return this.#scopes.run(() => this.#gpu.createBindGroup({
+            "layout": this.of(handle).getBindGroupLayout(0),
+            "entries": buffers.map((buffer, binding) => ({ binding, "resource": { buffer } }))
+        }));
+    }
+
     clear() {
         this.#handles.clear();
     }

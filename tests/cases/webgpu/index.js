@@ -8,11 +8,13 @@
 
 import { cases as applicationDevice } from "./application-device.js";
 import { cases as batchSizes } from "./batch-sizes.js";
+import { cases as computations } from "./computations.js";
 import { cases as device } from "./device.js";
 import { cases as distribution } from "./distribution.js";
 import { cases as edgeCases } from "./edge-cases.js";
 import { cases as elementwise } from "./elementwise.js";
 import { cases as fallback } from "./fallback.js";
+import { cases as handedSteps } from "./handed-steps.js";
 import { cases as kernels } from "./kernels.js";
 import { cases as mathEdgeCases } from "./math-edge-cases.js";
 import { cases as pixels } from "./pixels.js";
@@ -27,4 +29,4 @@ import { cases as training } from "./training.js";
 
 export { openDevices } from "./checks.js";
 
-export const cases = [...elementwise, ...mathEdgeCases, ...kernels, ...products, ...statistics, ...device, ...fallback, ...precision, ...training, ...distribution, ...tensors, ...tensorDatasets, ...pixels, ...applicationDevice, ...edgeCases, ...stepEdgeCases, ...batchSizes, ...probe];
+export const cases = [...elementwise, ...mathEdgeCases, ...kernels, ...products, ...statistics, ...device, ...fallback, ...precision, ...training, ...distribution, ...tensors, ...tensorDatasets, ...pixels, ...applicationDevice, ...edgeCases, ...stepEdgeCases, ...handedSteps, ...computations, ...batchSizes, ...probe];

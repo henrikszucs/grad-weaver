@@ -3,7 +3,8 @@
 // sentence, a U-Net of 860 million weights takes noise out of a small picture of 4 x 64 x 64
 // numbers (the "latents") step by step, steered by the sentence, and a decoder makes the
 // pixels of them. Shows gw.model.import() of ONNX files (one with its weights in a file beside
-// it), a tokenizer, models that only predict, and a sampling loop written in JavaScript.
+// it), a tokenizer, models that only predict, and a sampling loop on the GPU: tensors that stay
+// there from step to step, and the sampler's arithmetic as a Computation (gw.ops.Computation).
 //
 // Run it:  node examples/image/stable-diffusion/main.mjs <folder> ["a sentence"] [--steps 25]
 //              [--seed 7] [--out picture.png]
@@ -92,11 +93,20 @@ let states;
     using encoded = await textEncoder.predict(tokens);
     states = await encoded.data();
 }
-const WIDTH = 768;
-using nothing = new gw.data.Tensor(states.slice(0, LENGTH * WIDTH), [1, LENGTH, WIDTH]);
-using sentence = new gw.data.Tensor(states.slice(LENGTH * WIDTH), [1, LENGTH, WIDTH]);
 // A model that is not needed any more gives its memory back: the three are never held at once.
 await textEncoder.dispose();
+
+// Values on the resource: to() copies a tensor there (on the CPU it stays on the host). A model
+// whose inputs are all on its GPU gives its outputs there too, so the sampling loop below reads
+// nothing back until the picture is made.
+async function onResource(values, shape) {
+    using host = new gw.data.Tensor(values, shape);
+    // Awaited here, so that `host` is freed once it is copied.
+    return await host.to(resource);
+}
+const WIDTH = 768;
+const nothing = await onResource(states.slice(0, LENGTH * WIDTH), [1, LENGTH, WIDTH]);
+const sentence = await onResource(states.slice(LENGTH * WIDTH), [1, LENGTH, WIDTH]);
 
 // --- The noise schedule --------------------------------------------------------------------------
 
@@ -134,38 +144,48 @@ const COUNT = 4 * SIZE * SIZE;
 const GUIDANCE = 7.5;
 const unet = await importPart("unet", { "shapes": { "sample": [null, 4, SIZE, SIZE], "timestep": [null], "encoder_hidden_states": [null, LENGTH, WIDTH] } });
 
-let latents = Float32Array.from({ "length": COUNT }, normal);
+// One step of DDIM (Song et al., 2020): the noise that the prompt asks for more than no sentence
+// does, exaggerated; from it the picture that the latents would be without their noise; and that
+// picture mixed with the same noise again, as much as the next level has. A Computation: written
+// with the ops that layers use, compiled once into one step that runs where its tensors are, on
+// the GPU. `now` and `then`, the levels' kept[], are numbers given at each run, which change from
+// step to step without compiling it again.
+const ddim = new gw.ops.Computation({
+    "call": (ops, latents, noise, wanted, now, then) => {
+        const guided = ops.add(noise, ops.mul(ops.sub(wanted, noise), GUIDANCE));
+        const clean = ops.div(ops.sub(latents, ops.mul(ops.sqrt(ops.sub(1, now)), guided)), ops.sqrt(now));
+        return ops.add(ops.mul(ops.sqrt(then), clean), ops.mul(ops.sqrt(ops.sub(1, then)), guided));
+    },
+    resource
+});
+
+let latents = await onResource(Float32Array.from({ "length": COUNT }, normal), [1, 4, SIZE, SIZE]);
 const looping = performance.now();
 let firstStep = 0;
 for (const [step, level] of levels.entries()) {
-    using sample = new gw.data.Tensor(latents, [1, 4, SIZE, SIZE]);
-    using timestep = new gw.data.Tensor(new Float32Array([level]), [1]);
+    const timestep = await onResource(new Float32Array([level]), [1]);
     // The same latents twice: once beside no sentence, once beside the prompt. Two calls that
     // do not wait for each other overlap on a GPU; one call with a batch of two takes as long
     // (README.md has both).
-    const [[without], [beside]] = await Promise.all([unet.predict([sample, timestep, nothing]), unet.predict([sample, timestep, sentence])]);
-    using plain = without;
-    using asked = beside;
-    const [noise, wanted] = await Promise.all([plain.data(), asked.data()]);
-    // One step of DDIM (Song et al., 2020), in JavaScript on the values read back: the noise
-    // that the prompt asks for more than no sentence does, exaggerated; from it the picture
-    // that the latents would be without their noise; and that picture mixed with the same
-    // noise again, as much as the next level has.
+    const [[plain], [asked]] = await Promise.all([unet.predict([latents, timestep, nothing]), unet.predict([latents, timestep, sentence])]);
     const next = level - stride;
-    const [now, then] = [kept[level], next >= 0 ? kept[next] : kept[0]];
-    latents = latents.map((value, index) => {
-        const guided = noise[index] + GUIDANCE * (wanted[index] - noise[index]);
-        const clean = (value - Math.sqrt(1 - now) * guided) / Math.sqrt(now);
-        return Math.sqrt(then) * clean + Math.sqrt(1 - then) * guided;
-    });
+    const following = await ddim.run([latents, plain, asked, kept[level], next >= 0 ? kept[next] : kept[0]]);
+    // The tensors of this step are not needed any more: freed now, not when they are collected.
+    [latents, timestep, plain, asked].forEach((tensor) => tensor.dispose());
+    latents = following;
     if (step === 0) {
         // The first step also compiles the U-Net's shaders.
         firstStep = performance.now() - looping;
         console.log(`unet: first step in ${seconds(looping)}, ${await megabytes()}`);
     }
 }
+// Nothing was read back in the loop: a read waits for the GPU's work, so the loop's time is its
+// time on the GPU only once a value is read.
+await latents.data();
 const perStep = steps > 1 ? (performance.now() - looping - firstStep) / (steps - 1) / 1000 : firstStep / 1000;
 console.log(`unet: ${steps} steps of two predictions in ${seconds(looping)}, ${perStep.toFixed(2)} s a step after the first`);
+[nothing, sentence].forEach((tensor) => tensor.dispose());
+ddim.dispose();
 await unet.dispose();
 
 // --- The picture --------------------------------------------------------------------------------
@@ -177,7 +197,9 @@ const PIXELS = 8 * SIZE;
 const rgb = new Uint8Array(PIXELS * PIXELS * 3);
 {
     const decoding = performance.now();
-    using scaled = new gw.data.Tensor(latents.map((value) => value / 0.18215), [1, 4, SIZE, SIZE]);
+    // An eager op: one op on tensors, resolving to its result where they are.
+    using scaled = await gw.ops.eager.div(latents, 0.18215);
+    latents.dispose();
     using picture = await decoder.predict(scaled);
     // [1, 3, 512, 512], channels first, -1 (dark) to 1 (bright): to bytes, a pixel's three together.
     const values = await picture.data();

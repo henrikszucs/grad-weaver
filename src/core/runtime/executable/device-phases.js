@@ -57,13 +57,15 @@ export function planPhases(units, origin, sides) {
  * The fetches go to the host, or, with `keep`, stay on the device where it can hold them
  * (device-run.js copies them into tensors of their own).
  * Returns { deviceAssigns, hostAssigns, variablesOnHost, variablesOnDevice, written, hostInputs,
- * kept }:
+ * kept, inPlaceInputs }:
  * - the assignments on each side, { variable, index, staging: null }: each takes its value from
  *   the side that computed it
  * - the variables read on each side
  * - written: the values written to the device (constants, inputs and results of the host)
  * - hostInputs: the inputs that the host reads
  * - kept: the fetches that stay on the device
+ * - inPlaceInputs: the inputs fed on the device (sides.fedOnDevice) that the device reads, which
+ *   it reads where they are, as it reads variables (device-run.js): not written
  */
 export function planTransfers(program, units, origin, { phases, ready }, sides, keep = false) {
     const { values, fetches, assigns } = program;
@@ -86,9 +88,12 @@ export function planTransfers(program, units, origin, { phases, ready }, sides, 
     const variablesOnHost = [];
     const variablesOnDevice = [];
     const written = [];
+    const inPlaceInputs = [];
     values.forEach((value, index) => {
         const from = origin[index];
-        if (from === "variable") {
+        if (from === "input" && needDevice.has(index) && sides.fedOnDevice.has(value.name)) {
+            inPlaceInputs.push(index);
+        } else if (from === "variable") {
             if (needHost.has(index)) {
                 variablesOnHost.push(index);
             }
@@ -105,7 +110,7 @@ export function planTransfers(program, units, origin, { phases, ready }, sides, 
         }
     });
     const hostInputs = new Set([...needHost].filter((index) => origin[index] === "input"));
-    return { deviceAssigns, hostAssigns, variablesOnHost, variablesOnDevice, written, hostInputs, kept };
+    return { deviceAssigns, hostAssigns, variablesOnHost, variablesOnDevice, written, hostInputs, kept, inPlaceInputs };
 }
 
 // Assignments on the device go with the last phase that has device work, so that host work at

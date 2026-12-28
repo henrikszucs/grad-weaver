@@ -11,7 +11,8 @@ import { assignNodes, batchSize, requireFetches, requireInputs } from "../step.j
 import { inTurn } from "../turns.js";
 import { checkCoverage } from "./coverage.js";
 import { buildDevicePlan } from "./device-plan.js";
-import { deviceFeeds, runDevicePlan } from "./device-run.js";
+import { deviceFeeds } from "./device-inputs.js";
+import { runDevicePlan } from "./device-run.js";
 import { buildHostPlan } from "./host-plan.js";
 import { outsideValues, runHostPlan } from "./host-run.js";
 import { findNotes } from "./notes.js";
@@ -59,6 +60,8 @@ export class Executable {
     #disposed = false;
     // The raw notes of the step (see compiler/diagnostics.js).
     #notes;
+    // True where the step's results kept on the device are made for each run and handed over.
+    #handOver;
 
     /**
      * @param graph   the graph
@@ -80,20 +83,29 @@ export class Executable {
      * - resource: the resource id, for diagnostics
      * - smallOnHost: false places small work on the device too, where placement would keep it on
      *             the host (tests: the conformance sweep, whose cases are small)
+     * - fedOnDevice: on a device with memory of its own, the names of the inputs that every run
+     *             feeds a tensor on the device: placement counts them as there, and the step reads
+     *             them where they are, as variables, not copied into its memory (eager ops and
+     *             Computations, whose signatures say where their tensors are)
+     * - handOver: on a device with memory of its own, true makes the results kept there (`keep`)
+     *             in buffers of each run, which their tensors take, not copies of the plan's memory,
+     *             and sends a run's work without waiting for the device's check of it where the run
+     *             reads nothing back (kept-results.js, device-run.js)
      * Throws a CompileError, which lists every problem, if the step cannot run on the device.
      */
-    constructor(graph, { fetches = [], assigns = [] } = {}, { backend, device, kernels = {}, fusion = true, rewrites = true, fallback = null, resource = null, smallOnHost = true } = {}) {
+    constructor(graph, { fetches = [], assigns = [] } = {}, { backend, device, kernels = {}, fusion = true, rewrites = true, fallback = null, resource = null, smallOnHost = true, fedOnDevice = [], handOver = false } = {}) {
         requireFetches(graph, fetches);
         this.#graph = graph;
         this.#device = device;
         this.#overrides = kernels;
         this.#resource = resource;
+        this.#handOver = handOver && device.hostMemory === false;
         // Each unit that runs on a fallback other than "js" is a step of its own there.
         const onFallback = fallback === null || fallback.backend === "js" ? null : {
             ...fallback,
             "compile": (part, step) => new Executable(part, step, { "backend": fallback.backend, "device": fallback.device, "resource": fallback.resource, fusion, rewrites })
         };
-        const sides = new Sides({ backend, device, "overrides": kernels, fusion, smallOnHost, "fallback": onFallback });
+        const sides = new Sides({ backend, device, "overrides": kernels, fusion, smallOnHost, "fedOnDevice": new Set(device.hostMemory === false ? fedOnDevice : []), "fallback": onFallback });
         this.#sides = sides;
         let program = buildProgram(graph, { fetches, "assigns": assignNodes(graph, assigns) }, { "lower": (description) => !sides.keepsComposite(description), "recompute": !sides.hostMemory });
         // Patterns that the backend runs as one op (ops/rewrites.js), not where a kernel is forced.
@@ -159,6 +171,11 @@ export class Executable {
         return this.#plans.inspect(batch, (prepared) => ({ "nodes": prepared.description.map((node) => ({ ...node })), "peakMemory": prepared.bytes }));
     }
 
+    // The bytes that its prepared plans hold, on its device or the host, between runs.
+    get heldBytes() {
+        return this.#plans.bytes;
+    }
+
     // Frees the device memory of every prepared plan. The executable cannot run afterwards.
     dispose() {
         this.#plans.clear();
@@ -179,7 +196,7 @@ export class Executable {
     #checkDeviceFeeds(feeds, variables, batch) {
         this.#requireLive();
         requireInputs(this.#graph, feeds);
-        return { "fed": deviceFeeds(this.#program, feeds, variables, this.#device, batch), "batch": batch ?? batchSize(this.#graph, feeds) };
+        return { "fed": deviceFeeds(this.#program, feeds, variables, this.#device, batch, this.#sides.fedOnDevice), "batch": batch ?? batchSize(this.#graph, feeds) };
     }
 
     // On a device with memory of its own, once the step's turn has come (see inTurn()), which
@@ -187,7 +204,7 @@ export class Executable {
     #runOnDevice({ fed, batch }, variables, keep, release) {
         this.#requireLive();
         const plan = this.#plans.prepare(batch, keep);
-        return runDevicePlan(plan, this.#program, fed, variables, { "device": this.#device, "resource": this.#resource }, release);
+        return runDevicePlan(plan, this.#program, fed, variables, { "device": this.#device, "resource": this.#resource, "handOver": this.#handOver }, release);
     }
 
     #requireLive() {
@@ -204,7 +221,7 @@ export class Executable {
         try {
             return this.#sides.hostMemory
                 ? buildHostPlan(this.#program, batch, this.#sides.onHost, this.#overrides, buffers)
-                : { ...buildDevicePlan(this.#program, batch, this.#sides, this.#overrides, { buffers, fallbacks }, { "keepResults": keep, anyBatch }), fallbacks };
+                : { ...buildDevicePlan(this.#program, batch, this.#sides, this.#overrides, { buffers, fallbacks }, { "keepResults": keep, anyBatch, "handOver": this.#handOver }), fallbacks };
         } catch (error) {
             // Nothing that was allocated for a plan that could not be finished stays behind.
             buffers.forEach((buffer) => this.#device.free(buffer));

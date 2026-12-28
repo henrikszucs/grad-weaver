@@ -56,13 +56,15 @@ export class Sides {
      * - overrides:       op -> kernel name, to force a choice
      * - fusion:          false turns element-wise fusion off
      * - smallOnHost:     false places small work on the device too (see placement.js)
+     * - fedOnDevice:     the names of the inputs that runs feed as tensors on the device
      * - fallback:        on a device with memory of its own, the resource that runs the ops its
      *                    backend has no kernel for, other than the host's "js" kernels:
      *                    { resource, backend, device, compile(graph, step) } (fallback.js), or null
      */
-    constructor({ backend, device, overrides, fusion, smallOnHost = true, fallback = null }) {
+    constructor({ backend, device, overrides, fusion, smallOnHost = true, fedOnDevice = new Set(), fallback = null }) {
         this.#overrides = overrides;
         this.#smallOnHost = smallOnHost;
+        this.fedOnDevice = fedOnDevice;
         // Fusion needs a backend that can generate kernels, in a runtime that allows it.
         const generatorOf = (name) => {
             const generator = getGenerator(name);
@@ -168,7 +170,7 @@ export class Sides {
         };
         const host = this.onHost;
         const hostCanRun = (instruction) => generalKernels(host.backend, instruction.op, program.values[instruction.output].dtype, host.device).length > 0;
-        const location = place(program, { canRun, hostCanRun, "canStore": (dtype) => device.canStore(dtype), forced, "smallOnHost": this.#smallOnHost });
+        const location = place(program, { canRun, hostCanRun, "canStore": (dtype) => device.canStore(dtype), forced, "smallOnHost": this.#smallOnHost, "inputsOnDevice": this.fedOnDevice });
         this.#where = new Map(program.instructions.map((instruction, position) => [instruction, location[position]]));
     }
 

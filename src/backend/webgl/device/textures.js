@@ -10,7 +10,7 @@
 //             bytes of a float32 value, which shaders decode and encode (glsl/texels.js).
 // - "words4": "webgl2", a kernel's own texture of four values per texel (scratchLayout
 //             { packed: true }): RGBA32UI, four words. ("webgl"'s floats hold four already.)
-// A buffer of the device is { texture, width, height, count }.
+// A buffer of the device is { texture, texels, width, height, count }.
 
 // The exponent of a texture's width, a power of two (which Math.log2 alone need not give whole).
 export const log2 = (value) => Math.round(Math.log2(value));
@@ -92,9 +92,9 @@ export function planTexture(target, byteLength, layout = {}) {
     return { texels, count, width, height, "bytes": width * height * bytesPerValue(texels) };
 }
 
-// A buffer { texture, width, height, count } of a texture planTexture() planned.
+// A buffer { texture, texels, width, height, count } of a texture planTexture() planned.
 export function allocateTexture(gl, { texels, count, width, height }) {
-    return { "texture": createTexture(gl, texels, width, height), width, height, count };
+    return { "texture": createTexture(gl, texels, width, height), texels, width, height, count };
 }
 
 /**
