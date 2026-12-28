@@ -25,7 +25,7 @@ export function tileCount(M, N, { rows, columns, shape = [TILE, TILE] }) {
 // takes blocks of 4 x 4 in workgroups of 8 x 32 invocations: tiles of 128 x 32, whose blocks hold
 // vec4s, where TILE x TILE invocations make blocks of 4 x 2 that hold none (the U-Net's 3 x 3
 // convolutions of 32 filters on images of 128 x 128 ran at 5 to 6 TFLOPS on "cuda", its others at
-// 13 to 18; docs/plans/2026-12-26-desktop-gaps-left.md, Part 2).
+// 13 to 18; docs/plans/done/2026-12-26-desktop-gaps-left.md, Part 2).
 const FEW_COLUMNS = 32;
 const FEW_ROWS = 128;
 const FEW_SHAPE = [8, 32];
@@ -85,7 +85,7 @@ export function blockingOf(M, N, layers, workgroups, largest = 4, K = 0, smallWo
     // ConvNeXt-Tiny's of 3,136 x 768 x 1,536 30% less, ResNet-50's 3% more; over shorter sums, a
     // few steps of 8, the stages' start and end cost more than they save (ResNet-50's classifier's
     // weights' gradient, 2,048 x 1,000 x 16, 17% slower on "vulkan"; EfficientNet-B0's
-    // 1,280 x 1,000 x 64 12%) (2026-12-27, docs/plans/2026-12-26-desktop-gaps-left.md, Part 1).
+    // 1,280 x 1,000 x 64 12%) (2026-12-27, docs/plans/done/2026-12-26-desktop-gaps-left.md, Part 1).
     // A block smaller than 4 x 4 holds no vec4s: on "webgpu" a product of 2,048 x 256 x 256 took
     // three times as long in blocks of 2 x 4 for 256 workgroups as in 4 x 4 for 128, so its blocks
     // of 4 x 4 make as few as 64 (docs/plans/done/2026-12-22-webgpu-speed.md, step 4).

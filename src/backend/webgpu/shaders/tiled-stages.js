@@ -3,7 +3,7 @@
 // this step's from the other stage, and stores them after, so that a step takes one barrier where
 // one stage takes two, and the loads' time passes beside the sums (as the matrix units' template,
 // vulkan/kernels/matrix-template.js, and CUTLASS's kernels of single multiply-adds have it;
-// docs/plans/2026-12-26-desktop-gaps-left.md, Part 1).
+// docs/plans/done/2026-12-26-desktop-gaps-left.md, Part 1).
 
 // A step of two stages takes this many terms of the sums.
 export const STAGED_STEP = 8;

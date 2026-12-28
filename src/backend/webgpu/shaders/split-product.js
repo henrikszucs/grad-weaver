@@ -41,7 +41,7 @@ const MOST_PARTIAL_SUMS = 2 ** 21;
  * kernel gradients of the U-Net took 14 to 16% less time than in 4 x 4 on "vulkan" and "cuda",
  * DDPM's 27 to 28%; in chunks for four times as many workgroups 2 to 3% more than for twice as
  * many, the partial sums of more chunks written and added up again
- * (docs/plans/2026-12-26-desktop-gaps-left.md, step 5).
+ * (docs/plans/done/2026-12-26-desktop-gaps-left.md, step 5).
  */
 export function splitting(M, N, K, products, { workgroups, shortest, longest = Infinity, largest = 4, eights = 0, room = MOST_PARTIAL_SUMS }) {
     const long = Math.ceil(K / longest);

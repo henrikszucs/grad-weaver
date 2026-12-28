@@ -27,7 +27,7 @@ import { stored } from "./stored.js";
 // PARTIAL_SUMS values (32 MB), four times what other split products keep (split-product.js):
 // within 8 MB the U-Net's kernel gradients took 5 to 6% more time on "vulkan" and "cuda" and
 // DDPM's 13 to 18%, and a step's held 126 MiB of partial sums where it holds 190 (DDPM's 338, 390)
-// (docs/plans/2026-12-26-desktop-gaps-left.md, step 5).
+// (docs/plans/done/2026-12-26-desktop-gaps-left.md, step 5).
 const SHORTEST_CHUNK = 512;
 const WORKGROUP_FACTOR = 4;
 const PARTIAL_SUMS = 2 ** 23;

@@ -3,7 +3,7 @@
 // row after another down a column, then the next column, so that the workgroups that run at the
 // same time read a few tiles of A and of B, which stay in the GPU's cache, rather than one tile of A
 // and as many of B as there are workgroups, which stream from memory (as CUTLASS's swizzles and
-// Triton's grouped order have it; docs/plans/2026-12-26-desktop-gaps-left.md, Part 1).
+// Triton's grouped order have it; docs/plans/done/2026-12-26-desktop-gaps-left.md, Part 1).
 
 // Past this many tiles of columns, B's tiles stream from memory in the grid's own order: GPT-2's
 // vocabulary's product ([4096, 768] by its weights of [50,257, 768], 393 tiles of 128 columns) took
