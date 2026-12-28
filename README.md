@@ -2,6 +2,8 @@
 
 Platform-independent neural network library for training and inference.
 
+**Website: [gradweaver.org](https://gradweaver.org/)**, with the documentation, lessons in machine learning, demos and news.
+
 > **Status:** version 0.1.0, the first release: young, and its API may still change before 1.0. Every milestone of the [core plan](docs/plans/2026-11-27-core-architecture.md) is in. Models train, evaluate and predict on the CPU (`"js"`, `"wasm"`) and on a GPU: through WebGPU, or in browsers without it WebGL 2 or WebGL 1, and in Node.js, Deno and Bun through Vulkan or, on NVIDIA's GPUs, CUDA; on one device or several, also another GradWeaver instance's. They save and load, import and export other tools' files, and take narrower dtypes for smaller files (`gw.precision`). Not tested yet: macOS, Safari, phones, a GPU on a native Linux, and distribution between two machines (see [Backends and platforms](#backends-and-platforms)). The built library is also committed (`dist/`), so `node examples/getting-started/01-first-model.mjs` runs right after cloning.
 
 ## Features

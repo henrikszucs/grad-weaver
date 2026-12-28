@@ -18,7 +18,7 @@
     ],
     "author": "Henrik Szucs (https://github.com/henrikszucs)",
     "license": "MIT",
-    "homepage": "https://github.com/henrikszucs/grad-weaver#readme",
+    "homepage": "https://gradweaver.org/",
     "repository": {
         "type": "git",
         "url": "git+https://github.com/henrikszucs/grad-weaver.git"

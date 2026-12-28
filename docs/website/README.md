@@ -33,6 +33,8 @@ Every response says `Cache-Control: no-cache`, and the service worker asks the n
 
 ## Deploying
 
+The site is at https://gradweaver.org/, deployed with each release from the build of its commit, so that it documents the package as published.
+
 Copy `dist/website/` (or this folder) to any static host, at any path (GitHub Pages, a CDN, a bucket): every address in it is relative, and pages are named in the address's hash (`#/docs/models`), so the host needs no rewrite rules. It has to be served over HTTPS for the service worker. The site serves every file it uses but one demo's: the speed demo (`#/demos/speed`) loads TensorFlow.js and ONNX Runtime Web from the jsDelivr CDN when the reader runs them (`js/demos/speed-cdn.js`: fixed versions, each script checked against its hash), since ONNX Runtime's WebAssembly alone is 15 to 29 MB; GradWeaver runs there without them, offline too.
 
 ## How it is built
