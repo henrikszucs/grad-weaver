@@ -1,6 +1,6 @@
 # Examples
 
-Tutorials for GradWeaver, grouped by category. Run one with `node examples/<category>/<task>/main.mjs`, for example `node examples/image/mnist/main.mjs`. They import the package by name, which resolves to the built library in `dist/`: it is committed, so they run right after cloning; after changing `src/`, rebuild it with `npm run build`.
+Tutorials for GradWeaver, grouped by category. Run one with `node examples/<category>/<task>/main.mjs`, for example `node examples/image/mnist/main.mjs`. They import the package by name, which resolves to the built library in `dist/` (the pages import its browser build, `dist/gradweaver.browser.mjs`): it is committed, so they run right after cloning; after changing `src/`, rebuild it with `npm run build`.
 
 Each category is a folder with a README and one folder per task. A task can belong to two categories: the MNIST digits are an image task and a classification task. It is stored once, in the folder of its kind of data (image, video, NLP) or, for plain numbers, of its kind of task (classification, regression), and the README of every category it belongs to lists it.
 

@@ -23,7 +23,10 @@ npm install gradweaver
 npm install webgpu      # optional: WebGPU in Node.js (browsers and Deno have it built in)
 ```
 
-The package has no dependencies. In a browser without a bundler, import `dist/gradweaver.mjs` from it (or from a CDN that serves npm's packages). `"vulkan"` and `"cuda"` need no package: Node.js 26.9 or later reaches the GPU's driver itself (`node:ffi`), as Deno (`--allow-ffi`) and Bun do.
+The package has no dependencies, and holds two builds of the same library:
+
+- **The full build**, `dist/gradweaver.mjs` (and `dist/gradweaver.cjs` for CommonJS), has every backend. Node.js, Deno and Bun take it. `"vulkan"` and `"cuda"` need no package: Node.js 26.9 or later reaches the GPU's driver itself (`node:ffi`), as Deno (`--allow-ffi`) and Bun do.
+- **The browser build**, `dist/gradweaver.browser.mjs`, is the same without `"vulkan"` and `"cuda"`, which no browser can run: 16% smaller (1.26 MB, 0.40 MB compressed). A bundler that builds for browsers (webpack, Vite, esbuild, Parcel) takes it by itself, and `"gradweaver/browser"` names it anywhere. In a browser without a bundler, import `dist/gradweaver.browser.mjs` from the package, or from a CDN that serves npm's packages.
 
 ```js
 // Option A: ES module
@@ -33,6 +36,9 @@ import { layers, model } from "gradweaver";
 
 // Option B: CommonJS
 const gw = require("gradweaver");
+
+// Option C: the browser build by name (a bundler for browsers takes it from "gradweaver" by itself)
+import gw from "gradweaver/browser";
 ```
 
 ## Getting started
@@ -185,6 +191,8 @@ What each backend does with every dtype and op, and what each still lacks, is li
 | `"cuda"` | 110× | NVIDIA GPUs, Maxwell and newer | CUDA through NVIDIA's driver alone, PTX of our own | Node.js (26.9 or later), Deno (with `--allow-ffi`) and Bun; Windows and Linux | **Implemented** on Windows and Linux ([plan](docs/plans/2026-12-15-cuda-backend.md); on Linux tested in WSL, on Windows' driver; a native Linux not yet), in Node.js 26.9 or later through `node:ffi` and in Deno with `--allow-ffi` and in Bun through theirs, with NVIDIA's driver of CUDA 13 (R580 or later) and nothing of the CUDA toolkit (`addResource({ "backend": "cuda" })`): every op on the GPU, in every dtype, float64 too; its kernels are `"vulkan"`'s, their SPIR-V written as PTX, which the driver compiles, and a training step's launches go as one CUDA graph. On an RTX 3090 (2026-12-22) it trains the eight benchmarks 1.3 to 5.5 times as fast as PyTorch, about as fast as `"vulkan"`, and faster than `"webgpu"` on six of them (1.03 to 2.0 times; the two convolutional networks 1% and 4% slower), and predicts 1.4 to 3.7 times as fast as `"webgpu"`; of large networks, it trains ResNet-50 faster than PyTorch in float32 and in bfloat16 (on the tensor cores), GPT-2 small at its pace in bfloat16 and in 1.2 times its step in float32. `"auto"` takes it first; a driver of CUDA 12 and Kepler GPUs are refused by name. No `fromPixels()` on the GPU (images are read on the host), no application's own context |
 | `"vulkan"` | 120× | GPUs of every vendor, their matrix units through cooperative matrices | Vulkan compute, SPIR-V of our own | Node.js (26.9 or later), Deno (with `--allow-ffi`) and Bun, on Windows and Linux | **Implemented** on Windows and Linux ([plan](docs/plans/2026-12-15-vulkan-backend.md); on Linux tested on Mesa's lavapipe, in software, on a GPU not yet), in Node.js 26.9 or later through `node:ffi`, for which Node prints an `ExperimentalWarning`, in Deno with `--allow-ffi` and in Bun, through theirs (`addResource({ "backend": "vulkan" })`): every op on the GPU, in every dtype, float64 and the 8- and 16-bit integers in their own widths; 1.0 to 1.9 times the speed of `"webgpu"` on the benchmarks, on an RTX 3090, and 1.3 to 5.4 times PyTorch's; at `"cuda"`'s pace in training (0.90 to 1.04 times its time), and a few tens of µs slower in a prediction (up to 1.5 times its time for one sample, 2.4 times for MNIST's in one run), whose submit costs more through Vulkan ([plan](docs/plans/done/2026-12-22-vulkan-time-between-kernels.md)); of large networks, ResNet-50 trains faster than with PyTorch's cuBLAS and cuDNN in float32 and in bfloat16, GPT-2 small in bfloat16 in 1.03 times its step (2026-12-22). `"auto"` takes it first on NVIDIA's GPUs; AMD's and Intel's are not tested yet, and `"auto"` passes over it there, and over lavapipe. No `fromPixels()` on the GPU (images are read on the host), no application's own device |
 
+The browser build (`dist/gradweaver.browser.mjs`, see [Installation](#installation)) has every backend but `"vulkan"` and `"cuda"`. Their names are there, so that a plugin's kernels for them register as in the full build, but they are never available, and `addResource()` refuses them with a message that names the full build.
+
 DirectX, Metal, ROCm and oneAPI backends are not planned: `"webgpu"` already runs on Direct3D 12 and Metal through Dawn, and `"vulkan"` reaches AMD and Intel GPUs and their matrix units ([why](docs/plans/2026-11-27-desktop-gpu-acceleration.md#decisions), decision 15).
 
 Speed is a general average, for training on the same machine: how many times as fast as `"js"` on one thread a backend trains the eight networks of the benchmarks ([tests/bench/README.md](tests/bench/README.md)), the geometric mean of the eight, rounded. It was measured on a desktop with an Intel Core i7-12700KF and an NVIDIA RTX 3090 in December 2026, the WebGL backends in Edge beside `"webgpu"` there. It depends on the network and on the GPU: these networks are small, and a GPU's lead grows with a network's size (on them it goes from about 2 times on the smallest, California housing, to about 900 times on the convolutional ones); on a laptop's integrated AMD graphics, `"webgpu"` trained them about 6 times as fast as `"wasm"` on one thread, where on the RTX 3090 it trains them 35 times as fast. Beyond these numbers, `"cuda"` and `"vulkan"` calculate bfloat16 and float16 on the GPU's matrix units (tensor cores), which WebGPU does not expose: with `compile.precision: "bfloat16"`, ResNet-50 trains 2 times as fast again and GPT-2 small 2.9 times.
@@ -248,7 +256,7 @@ git clone https://github.com/henrikszucs/grad-weaver.git
 cd grad-weaver
 npm install                     # the dev tools only: rollup, uglify-js, eslint, playwright, webgpu
 npm run dependency -- --check   # what this machine has, the command that gets what it lacks, and which tests it can run
-npm run build                   # bundles and minifies src/ into dist/gradweaver.mjs and dist/gradweaver.cjs, and the website into dist/website/
+npm run build                   # bundles and minifies src/ into dist/gradweaver.mjs, dist/gradweaver.cjs and dist/gradweaver.browser.mjs, and the website into dist/website/
 ```
 
 `npm run dependency` checks and gets everything else the tests, benchmarks and examples use, all of it optional (what needs a missing part skips itself), on Windows, macOS, Linux and WSL. It gets what needs no administrator itself, and only what is missing, so running it again is cheap; for the rest (system libraries, a Vulkan driver, Python, Bun, Deno) it prints the command for this platform, and runs those a script may run with `--system` (`sudo apt-get`, `brew`, `winget`, each shown first):

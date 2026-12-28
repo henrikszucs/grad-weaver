@@ -2,10 +2,12 @@
 //
 // The library is imported by the path of its file. The page's content security policy rules
 // out an inline import map (which the browser examples use to write "gradweaver"), and a
-// bundler is not needed for this. In your own app the path is
-// ../node_modules/gradweaver/dist/gradweaver.mjs, or whatever your bundler makes of "gradweaver".
+// bundler is not needed for this. The window has no Node.js, so it takes the browser build,
+// without "vulkan" and "cuda". In your own app the path is
+// ../node_modules/gradweaver/dist/gradweaver.browser.mjs, or whatever your bundler makes of
+// "gradweaver" (one that builds for browsers takes the browser build by itself).
 
-import gw from "../../../../dist/gradweaver.mjs";
+import gw from "../../../../dist/gradweaver.browser.mjs";
 import { trainCircle } from "../shared/demo.mjs";
 import { drawMap, log, showErrors } from "../shared/page.mjs";
 

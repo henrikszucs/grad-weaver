@@ -1,10 +1,10 @@
 // Runs in the Web Worker that main.mjs starts. A worker has no page, but GradWeaver needs none.
 //
 // Import maps do not apply inside workers, so this names the library's file: this repository's
-// build, served by ../serve.mjs. In your own project, give the address you serve
-// dist/gradweaver.mjs from.
+// browser build, served by ../serve.mjs. In your own project, give the address you serve
+// dist/gradweaver.browser.mjs from.
 
-import gw from "/dist/gradweaver.mjs";
+import gw from "/dist/gradweaver.browser.mjs";
 import { trainCircle } from "../shared/demo.mjs";
 
 const report = (text) => postMessage({ "type": "log", text });

@@ -6,7 +6,7 @@ Of GradWeaver's GPU backends, WebGPU (`"webgpu"`), WebGL 2 (`"webgl2"`), WebGL 1
 
 The network in these examples is tiny, so the CPU trains it faster than a GPU, which also compiles its kernels when they are first used. The examples show where a model runs, not how fast a GPU is.
 
-The built library in `dist/` is committed; rebuild it with `npm run build` after changing `src/`.
+The built library in `dist/` is committed; rebuild it with `npm run build` after changing `src/`. Node.js, Bun and Deno load its full build (`dist/gradweaver.mjs`, or `dist/gradweaver.cjs` through `require()`). The browser examples and Electron's window load the browser build (`dist/gradweaver.browser.mjs`): the same library without `"vulkan"` and `"cuda"`, which no browser can run.
 
 | Platform | Folder | Run | GradWeaver is loaded with | Backends it tries |
 |---|---|---|---|---|

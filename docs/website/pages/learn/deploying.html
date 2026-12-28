@@ -296,7 +296,8 @@ const model = await gw.model.import(source, { "resources": [gpu] });   // or "re
 <h2 class="h6" id="browser">In the browser, and offline</h2>
 <p>
     GradWeaver also runs inside a web page. The library is one file,
-    <code>dist/gradweaver.mjs</code>. Put it on your website next to your model, and tell the page
+    <code>dist/gradweaver.browser.mjs</code>: its browser build, without the backends that only
+    Node.js, Deno and Bun can run. Put it on your website next to your model, and tell the page
     where it is:
 </p>
 <pre><code class="language-html">&lt;script type="importmap"&gt;

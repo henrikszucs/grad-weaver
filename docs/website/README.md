@@ -27,7 +27,7 @@ Every response says `Cache-Control: no-cache`, and the service worker asks the n
 - The stylesheets: one, `css/style.css`, in the order `index.html` links them, without comments and spaces; `index.html` links it in their place. A new stylesheet must be linked in `index.html`, or the build fails.
 - `index.html` and the pages, without comments and indentation, but in `<pre>`, `<textarea>`, `<script>` and `<style>`, whose text stays as written: a page looks the same to the pixel. `index.html`'s own script is minified; the manifest is compact JSON.
 - The service worker, with `PRECACHE` listing the build's files.
-- Copied: `icons/`, `demos/`, the library, and of `vendor/` what the site loads (`PRECACHE`'s files, what beercss's stylesheet names) and the licenses. Left out: the READMEs and the vendored packages' other files.
+- Copied: `icons/`, `demos/`, the library (its browser build, `lib/gradweaver.mjs`), and of `vendor/` what the site loads (`PRECACHE`'s files, what beercss's stylesheet names) and the licenses. Left out: the READMEs and the vendored packages' other files.
 
 `dist/` is committed, and CI compares it with a rebuild: build after every change here, and commit `dist/website/` with it. `tests/website/website-build.test.js` checks the build, and `tests/browser/browser-website.test.js` opens it in Chromium, Firefox and WebKit, and `tests/browser/browser-website-tools.test.js` uses its demos' gate and the code playground there.
 
@@ -87,7 +87,8 @@ css/demos.css           the demos' styles: the drawing pad, pictures, chances as
 pages/                  the content: home.html, demos.html, tools.html, news.html, not-found.html,
                         docs/<page>.html, docs/<page>/<subpage>.html, learn/<lesson>.html, learn/<project>/<session>.html,
                         news/<post>.html
-lib/                    gradweaver.mjs: the library, which npm run build copies here from dist/ (without its map)
+lib/                    gradweaver.mjs: the library's browser build, which npm run build copies here from
+                        dist/gradweaver.browser.mjs (without its map)
 demos/                  the demos' data (data/: MNIST and Fashion-MNIST, IDX gzipped) and weights (models/: .gw);
                         see demos/README.md
 icons/                  the project icon (from src/icons/), and its PNGs for the manifest

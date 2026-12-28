@@ -23,7 +23,8 @@ src/
     index.js, index.d.ts   public entry, and the declarations (the spec)
     types/                 the declarations of each namespace, one file each (shared.d.ts: shared types)
     errors.js, version.js
-    build/                 npm run build: index.js (runs it, writes dist/), library.js (the bundles and their maps),
+    build/                 npm run build: index.js (runs it, writes dist/), library.js (the bundles and their maps:
+                           the full build, and the browser build, without the desktop backends),
                            website.js (dist/website/: the site bundled and minified), minify.js (HTML and CSS)
     dependency/            npm run dependency: what the tests and tools need, checked and got per platform;
                            index.js (runs it), args.js (the command line), platform.js (the platform from facts:
@@ -106,6 +107,9 @@ src/
     backend/
         registry.js        gw.backend: backends and resources; resources.js: the resources, by id;
                            devices.js: choosing a GPU by index or name (a resource's `device`)
+        desktop.js         the desktop backends, "cuda" and "vulkan", as the registry takes them;
+                           desktop-stand-ins.js: their stand-ins, names that are never available,
+                           which the browser build bundles in desktop.js's place
         interface.js       the backend interface version; plugins.js: gw.backend.registerKernel
         kernels.js         the kernel registry and kernel selection; kernel-dtypes.js: what a kernel
                            declares of its dtypes (storage, compute, accumulate), and casts around one

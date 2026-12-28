@@ -6,13 +6,13 @@
     <title>GradWeaver: a live filter on the GPU</title>
     <!--
         A browser does not look up packages by name, so an import map says where "gradweaver"
-        is: here, this repository's build. In your own project, give the address you serve
-        dist/gradweaver.mjs from.
+        is: here, this repository's browser build. In your own project, give the address you
+        serve dist/gradweaver.browser.mjs from.
     -->
     <script type="importmap">
         {
             "imports": {
-                "gradweaver": "/dist/gradweaver.mjs"
+                "gradweaver": "/dist/gradweaver.browser.mjs"
             }
         }
     </script>

@@ -6,13 +6,14 @@
     <title>GradWeaver in the browser: WebGPU</title>
     <!--
         A browser does not look up packages by name, so an import map says where "gradweaver"
-        is: here, this repository's build, served by ../serve.mjs. In your own project, give the
-        address you serve dist/gradweaver.mjs from (for example, from node_modules).
+        is: here, this repository's browser build (without the desktop backends, "vulkan" and
+        "cuda"), served by ../serve.mjs. In your own project, give the address you serve
+        dist/gradweaver.browser.mjs from (for example, from node_modules).
     -->
     <script type="importmap">
         {
             "imports": {
-                "gradweaver": "/dist/gradweaver.mjs"
+                "gradweaver": "/dist/gradweaver.browser.mjs"
             }
         }
     </script>

@@ -28,6 +28,12 @@ await gw.backend.removeResource(id);</code></pre>
 </ol>
 <p><code>await gw.backend.isAvailable("webgpu")</code> checks one backend.</p>
 <p>
+The package's browser build (<code>dist/gradweaver.browser.mjs</code>, which a bundler takes
+for browsers: see <a class="link" href="#/docs/getting-started">Getting started</a>) has every
+backend but <code>"vulkan"</code> and <code>"cuda"</code>, which no browser can run. Their names
+are there, but they are never available, and <code>addResource()</code> refuses them.
+</p>
+<p>
 Before a GPU resource is added, a short test runs on the GPU and checks that it calculates
 as the backend needs: in full float32, with NaN and the infinities where the backend keeps
 them. A GPU that falls short is refused with a <code>gw.errors.DeviceRefusedError</code>
@@ -173,7 +179,8 @@ More than one thread needs <code>SharedArrayBuffer</code>, or <code>addResource(
 rejects. Node.js, Deno and Bun have it. A browser has it only on a cross-origin isolated page
 (the <code>Cross-Origin-Opener-Policy</code> and <code>Cross-Origin-Embedder-Policy</code>
 headers). If your bundler put the library into your own file, also pass
-<code>"workerUrl"</code>: the URL of the library's <code>dist/gradweaver.mjs</code>.
+<code>"workerUrl"</code>: the URL of the library's own file, in a browser
+<code>dist/gradweaver.browser.mjs</code>.
 </p>
 <h2 class="h6" id="several">Distributed computation</h2>
 <p>

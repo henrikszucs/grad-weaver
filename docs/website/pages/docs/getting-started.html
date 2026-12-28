@@ -84,9 +84,12 @@ const gw = require("gradweaver");</code></pre>
 <h3 class="h6 small">In a browser</h3>
 <p>
     A browser needs an import map to find the library by name. Serve
-    <code>node_modules/gradweaver/dist/gradweaver.mjs</code> (and its <code>.map</code>) with your
-    page, over HTTP: module scripts do not run from <code>file://</code>. WebGPU also needs HTTPS or
-    <code>localhost</code>. A bundler finds it by name, as Node.js does.
+    <code>node_modules/gradweaver/dist/gradweaver.browser.mjs</code> (and its <code>.map</code>)
+    with your page, over HTTP: module scripts do not run from <code>file://</code>. WebGPU also
+    needs HTTPS or <code>localhost</code>. This is the browser build: the library without
+    <code>"vulkan"</code> and <code>"cuda"</code>, which no browser can run, and 16% smaller. A
+    bundler finds the library by name, as Node.js does, and takes the browser build by itself when it
+    builds for browsers; <code>"gradweaver/browser"</code> names it anywhere.
 </p>
 <pre><code class="language-html">&lt;script type="importmap"&gt;
     { "imports": { "gradweaver": "/lib/gradweaver.mjs" } }

@@ -12,6 +12,9 @@ export namespace backend {
      * and newer, through the driver of CUDA 13 alone, by the same FFIs; tested on Windows) run on a
      * GPU through the API of that name.
      * "remote" is a resource of another GradWeaver instance (distributed computing).
+     * The browser build ("gradweaver/browser", dist/gradweaver.browser.mjs) has every backend but
+     * "vulkan" and "cuda", whose names it keeps: they are never available there, `addResource()`
+     * refuses them, and `registerKernel()` takes kernels for them.
      */
     export type BackendName = "js" | "wasm" | "webgpu" | "webgl2" | "webgl" | "cuda" | "vulkan" | "remote" | (string & {});
 
