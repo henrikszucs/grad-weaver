@@ -5,7 +5,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { X509Certificate, createPublicKey } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
@@ -371,6 +372,51 @@ test("the handler answers an address that is none with 400, and serves no hidden
             assert.equal(await statusOf(handler, "/HIDDEN~1/secret.txt"), 404);
         }
     } finally {
+        rmSync(root, { "recursive": true, "force": true });
+    }
+});
+
+// The highest number that `count` files opened together get. The system gives each the lowest number
+// that is free, so every file left open raises it by one.
+function highestFile(path, count) {
+    const files = Array.from({ "length": count }, () => openSync(path));
+    files.forEach((file) => closeSync(file));
+    return Math.max(...files);
+}
+
+// Fixed bug: a download that the browser gave up left its file open in the server, one more each
+// time, until the server could open no more.
+test("the server closes the file of a download that the browser gives up", async () => {
+    const root = mkdtempSync(join(tmpdir(), "gradweaver-site-"));
+    // More than the sockets between the two hold, so that the server is still reading it.
+    const large = join(root, "large.bin");
+    writeFileSync(large, Buffer.alloc(16 * 1024 * 1024));
+    const server = createWebsiteServer({ root });
+    const port = await listen(server);
+    try {
+        const downloads = 20;
+        const before = highestFile(large, downloads);
+        for (let count = 0; count < downloads; count++) {
+            await new Promise((done) => {
+                const req = httpRequest({ "host": "127.0.0.1", port, "path": "/large.bin", "agent": false }, (response) => {
+                    response.once("data", () => req.destroy());
+                    response.on("error", () => {});
+                });
+                req.on("error", () => {});
+                req.on("close", done);
+                req.end();
+            });
+        }
+        await new Promise((done) => server.close(done));
+        // The files close just after their connections.
+        let left = highestFile(large, downloads) - before;
+        for (let wait = 0; wait < 100 && left > 0; wait++) {
+            await new Promise((done) => setTimeout(done, 50));
+            left = highestFile(large, downloads) - before;
+        }
+        assert.ok(left <= 0, `${left} files left open by ${downloads} downloads`);
+    } finally {
+        server.close();
         rmSync(root, { "recursive": true, "force": true });
     }
 });
