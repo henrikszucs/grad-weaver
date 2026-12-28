@@ -106,7 +106,7 @@ export const CATEGORIES = [
     },
     {
         "name": "package",
-        "summary": "the package as it ships: the bundles in dist/",
+        "summary": "the package as it ships: the bundles in dist/, and the README's programs run through them",
         "needs": ["dist"],
         "requires": "a build",
         "default": false,

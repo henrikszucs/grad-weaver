@@ -1,4 +1,5 @@
-// Runs whole graphs: the pieces of the README example that exist so far.
+// Runs whole graphs in the interpreter: a Dense layer, a loss and a metric, variables, a step of
+// gradient descent written by hand, and what a run checks and hands back.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -29,7 +30,7 @@ test("a dense layer with relu, for two batch sizes", async () => {
     assert.deepEqual(two.values, [0, 5.5, 2.5, 0]);
 });
 
-test("mean squared error and PSNR, as the README example reports them", async () => {
+test("mean squared error and PSNR, as a model reports them", async () => {
     const { graph, ops } = newGraph();
     const prediction = ops.input("prediction", [BATCH, 2]);
     const target = ops.input("target", [BATCH, 2]);

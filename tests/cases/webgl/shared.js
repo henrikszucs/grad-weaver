@@ -115,8 +115,8 @@ function stillDraws(gl, objects) {
     return !gl.isContextLost() && gl.getError() === gl.NO_ERROR && pixel[0] === 0 && pixel[1] === 255;
 }
 
-// A Dense network of the README's kind, and its samples.
-function readmeModel() {
+// A small Dense network, and its samples.
+function denseModel() {
     const random = new Random(5, "shared context");
     const samples = Array.from({ "length": 64 }, () => {
         const x = Array.from({ "length": 32 }, () => random.uniform());
@@ -133,7 +133,7 @@ function readmeModel() {
 add("a model trains in the application's context as on the CPU, whatever state the application leaves between the steps", async ({ backend, options }) => {
     const gl = newCanvas().getContext(NAMES[backend]);
     const objects = appObjects(gl);
-    const { samples, layers, "options": training } = readmeModel();
+    const { samples, layers, "options": training } = denseModel();
     const cpu = await gw.backend.addResource({ "backend": "js" });
     messUp(gl, objects);
     const resource = await gw.backend.addResource({ backend, "device": gl, options });

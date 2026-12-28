@@ -1,4 +1,5 @@
-// Models end to end: the README example, custom parts, and the errors a user can run into.
+// Models end to end: a Dense network trained, evaluated and used, custom parts, and the errors a
+// user can run into.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -20,7 +21,7 @@ async function valuesOf(tensor) {
     return values;
 }
 
-test("the README example trains, evaluates and predicts on the \"js\" backend", async () => {
+test("a Dense network trains, evaluates and predicts on the \"js\" backend", async () => {
     const before = gw.memory();
 
     // Add backend
@@ -50,8 +51,8 @@ test("the README example trains, evaluates and predicts on the \"js\" backend", 
         "resources": ["cpu"]
     });
 
-    // Create datasets. The README fetches files; here the data is made up: the ten targets
-    // are fixed sums of the inputs, which a network can learn.
+    // Create datasets. The data is made up: the ten targets are fixed sums of the inputs,
+    // which a network can learn.
     const random = new Random(1, "data");
     const trainDataset = new Dataset(async (data) => ({
         "x": new Tensor(new Float32Array(data.lr), [128]),
@@ -89,8 +90,8 @@ test("the README example trains, evaluates and predicts on the \"js\" backend", 
     // The loss goes down, on the training and on the validation data, and PSNR goes up.
     const first = history[0];
     const last = history[9];
-    // (Forty steps at the README's learning rate of 0.001: a clear drop, not convergence.)
-    console.log(`README example: loss ${first.losses.train[0].toFixed(4)} -> ${last.losses.train[0].toFixed(4)}, validation loss ${first.losses.val[0].toFixed(4)} -> ${last.losses.val[0].toFixed(4)}, PSNR ${first.metrics.train[0].toFixed(2)} -> ${last.metrics.train[0].toFixed(2)} dB`);
+    // (Forty steps at a learning rate of 0.001: a clear drop, not convergence.)
+    console.log(`Dense network: loss ${first.losses.train[0].toFixed(4)} -> ${last.losses.train[0].toFixed(4)}, validation loss ${first.losses.val[0].toFixed(4)} -> ${last.losses.val[0].toFixed(4)}, PSNR ${first.metrics.train[0].toFixed(2)} -> ${last.metrics.train[0].toFixed(2)} dB`);
     assert.ok(last.losses.train[0] < first.losses.train[0] * 0.5, `training loss ${first.losses.train[0]} -> ${last.losses.train[0]}`);
     assert.ok(last.losses.val[0] < first.losses.val[0] * 0.7, `validation loss ${first.losses.val[0]} -> ${last.losses.val[0]}`);
     assert.ok(last.metrics.train[0] > first.metrics.train[0] + 3, `training PSNR ${first.metrics.train[0]} -> ${last.metrics.train[0]}`);

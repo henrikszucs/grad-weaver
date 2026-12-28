@@ -47,7 +47,7 @@ float32 and calculates at half precision.
 <thead><tr><th>Backend</th><th>Speed</th><th>Where</th><th>Notes</th></tr></thead>
 <tbody>
 <tr><td><code>"js"</code></td><td>1× (one thread), 3.5× (eight)</td><td>Everywhere</td><td>The CPU, in plain JavaScript. The default.</td></tr>
-<tr><td><code>"wasm"</code></td><td>2.5× (one thread), 10× (eight)</td><td>Everywhere with WebAssembly SIMD</td><td>The CPU, in WebAssembly: about 2.5 times as fast as <code>"js"</code> on one thread, with exactly its results.</td></tr>
+<tr><td><code>"wasm"</code></td><td>2.5× (one thread), 10× (eight)</td><td>Everywhere with WebAssembly SIMD</td><td>The CPU, in WebAssembly: about 2.5 times as fast as <code>"js"</code> on one thread, with exactly its results. A model larger than one WebAssembly memory, 4 GiB, gets several.</td></tr>
 <tr><td><code>"webgl"</code></td><td>20×</td><td>Browsers with WebGL 1 only</td><td>The GPU, for older devices (WebGL 1 with float32 in shaders).</td></tr>
 <tr><td><code>"webgl2"</code></td><td>45×</td><td>Browsers without WebGPU</td><td>The GPU, through WebGL 2.</td></tr>
 <tr><td><code>"webgpu"</code></td><td>90×</td><td>Browsers with WebGPU; Node.js with the <code>webgpu</code> package; Deno</td><td>The GPU, through WebGPU.</td></tr>
@@ -67,6 +67,36 @@ about 3 times as fast again, on the GPU's matrix units.
 <p>
 On a GPU, results match the CPU's up to small float32 rounding. What a GPU cannot do exactly
 (float64 numbers, say) runs on the CPU, and <code>model.diagnostics()</code> tells you.
+</p>
+<h2 class="h6" id="platforms">Platforms</h2>
+<p>
+What runs on each system. GradWeaver is tested on Windows and Linux; what is not tested yet is
+marked so.
+</p>
+<div class="scroll">
+<table class="stripes">
+<thead><tr><th>Platform</th><th>Backends</th></tr></thead>
+<tbody>
+<tr><td>Windows</td><td><code>"js"</code>, <code>"wasm"</code>; <code>"webgpu"</code> in browsers and in Node.js (on Direct3D 12); <code>"vulkan"</code> in Node.js 26.9 or later, Deno and Bun (tested on NVIDIA's GPUs); <code>"cuda"</code> there too, on NVIDIA's GPUs</td></tr>
+<tr><td>Linux</td><td><code>"js"</code>, <code>"wasm"</code>; <code>"webgpu"</code> in browsers that have WebGPU (Firefox's behind its <code>dom.webgpu.enabled</code> preference) and in Node.js on Vulkan; <code>"vulkan"</code> in Node.js 26.9 or later, Deno and Bun; <code>"cuda"</code> there too, on NVIDIA's GPUs. Tested on Mesa's lavapipe, a Vulkan driver that runs on the CPU, and <code>"cuda"</code> in WSL: a GPU on a native Linux not yet</td></tr>
+<tr><td>macOS</td><td><code>"js"</code>, <code>"wasm"</code>; <code>"webgpu"</code> in Chrome, Edge and Safari 26, and in Node.js on Metal. Not tested yet</td></tr>
+<tr><td>Android</td><td><code>"js"</code>, <code>"wasm"</code>; <code>"webgpu"</code> in Chrome on Android 12 and later. Not tested yet</td></tr>
+<tr><td>iOS, iPadOS</td><td><code>"js"</code>, <code>"wasm"</code>; <code>"webgpu"</code> in Safari 26. Not tested yet</td></tr>
+<tr><td>Browsers, on any system</td><td><code>"js"</code>, <code>"wasm"</code>; <code>"webgpu"</code> where the browser has WebGPU, <code>"webgl2"</code> and <code>"webgl"</code> where it has only WebGL. Tested in Edge, Chromium, Firefox and WebKit, whose WebGL 1 on Linux is refused</td></tr>
+</tbody>
+</table>
+</div>
+<p>
+Apps that run JavaScript without a browser, such as React Native, have no WebGPU and no way to
+reach a native GPU API: they get <code>"wasm"</code> on the CPU, since WebAssembly SIMD runs on
+ARM as on x86. Training on another computer's device
+(<a class="link" href="#/docs/backends/remote">Another instance's device</a>) is tested between
+instances on one computer, not yet between two.
+</p>
+<p>
+DirectX, Metal, ROCm and oneAPI backends are not planned: <code>"webgpu"</code> already runs on
+Direct3D 12 and Metal, and <code>"vulkan"</code> reaches AMD's and Intel's GPUs and their
+matrix units.
 </p>
 <h2 class="h6" id="gpus">Choosing a GPU</h2>
 <p>

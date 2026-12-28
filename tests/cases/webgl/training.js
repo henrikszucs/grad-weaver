@@ -1,5 +1,5 @@
 // WebGL cases: models that train on "webgl2" and "webgl" as on the CPU, within float32 precision
-// (the README model, a model with each optimizer and with each regression loss, a convolutional
+// (a Dense network, a model with each optimizer and with each regression loss, a convolutional
 // network with dropout and normalization, whose random numbers and integer work run on the host,
 // sequences through TimeDistributed, the normalizations and noise, the recurrent layers, the
 // attention variants, a model of tokens and the convolution layers of one, two and three axes);
@@ -82,7 +82,7 @@ async function trainsAsOnTheCpu(backend, layers, samples, options, tolerance, on
     return trained.plan;
 }
 
-add("the README model trains as on the CPU, its products and updates on the GPU", async ({ backend }) => {
+add("a Dense network trains as on the CPU, its products and updates on the GPU", async ({ backend }) => {
     const random = new Random(1, "readme data");
     const samples = Array.from({ "length": 100 }, () => {
         const x = Array.from({ "length": 128 }, () => random.uniform());

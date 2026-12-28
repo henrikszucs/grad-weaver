@@ -1,7 +1,7 @@
 // GPU cases: models that train on the GPU as on the CPU (convolutional networks, classifiers,
 // the reshaping, merging, activation, normalization and noise layers and TimeDistributed, layer
 // scale, class tokens and stochastic depth, the convolution layers of one, two and three axes, the
-// recurrent layers, Transformers and the attention variants, the README model, also with each
+// recurrent layers, Transformers and the attention variants, a Dense network, also with each
 // optimizer, a model with each regression loss, layers of narrow dtypes and the diagnostics of
 // what of them runs widened or on the host),
 // saving and loading them; the metrics of classes; losses with weights; regularizers; weights read
@@ -633,9 +633,9 @@ add("a small Transformer with a padding mask trains on the GPU as on the CPU", s
 add("a small Transformer without dropout trains on the GPU as on the CPU, its attention one op", smallTransformer(false, 0));
 add("a small Transformer with a padding mask and without dropout trains on the GPU as on the CPU", smallTransformer(true, 0));
 
-// The README model with fixed seeds and made-up data, trained on a resource (with Adam, or
+// A Dense network with fixed seeds and made-up data, trained on a resource (with Adam, or
 // `optimizer`).
-async function trainReadme(resource, { epochs = 3, onBatchEnd, optimizer = new gw.optimizers.Adam({ "learningRate": 0.001 }) } = {}) {
+async function trainDense(resource, { epochs = 3, onBatchEnd, optimizer = new gw.optimizers.Adam({ "learningRate": 0.001 }) } = {}) {
     const input = new gw.layers.Flatten({ "shape": [128] });
     const dense = new gw.layers.Dense({ "units": 128, "activation": "relu", "kernelInitializer": new gw.initializers.HeNormal({ "seed": 7 }) });
     const output = new gw.layers.Dense({ "units": 10, "kernelInitializer": new gw.initializers.HeNormal({ "seed": 8 }) });
@@ -667,7 +667,7 @@ async function trainReadme(resource, { epochs = 3, onBatchEnd, optimizer = new g
     return { model, history, evaluation, prediction };
 }
 
-add("the optimizers train the README model on the GPU as on the CPU, updating its weights there", async () => {
+add("the optimizers train a Dense network on the GPU as on the CPU, updating its weights there", async () => {
     const cpu = await gw.backend.addResource({ "backend": "js" });
     const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     try {
@@ -681,7 +681,7 @@ add("the optimizers train the README model on the GPU as on the CPU, updating it
             () => new gw.optimizers.Lion({ "learningRate": 0.001, "weightDecay": 0.1 })
         ]) {
             const name = make().constructor.typeName;
-            const reference = await trainReadme(cpu, { "optimizer": make() });
+            const reference = await trainDense(cpu, { "optimizer": make() });
             const gpuDevice = getResource(gpu).device;
             let submits = 0;
             gpuDevice.submit = function submit() {
@@ -689,7 +689,7 @@ add("the optimizers train the README model on the GPU as on the CPU, updating it
                 return Object.getPrototypeOf(this).submit.call(this);
             };
             const batches = [];
-            const trained = await trainReadme(gpu, { "optimizer": make(), "onBatchEnd": () => batches.push(submits) });
+            const trained = await trainDense(gpu, { "optimizer": make(), "onBatchEnd": () => batches.push(submits) });
             delete gpuDevice.submit;
             // Each step waits for the GPU once, at its end, for the loss: what the host keeps
             // (the count of updates, Nadam's product of momenta) adds no wait.
@@ -806,10 +806,10 @@ add("the classification and segmentation losses train a model on the GPU as on t
     }
 });
 
-add("the README model trains on the GPU as on the CPU, waiting for the GPU once per step", async () => {
+add("a Dense network trains on the GPU as on the CPU, waiting for the GPU once per step", async () => {
     const cpu = await gw.backend.addResource({ "backend": "js" });
     const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
-    const reference = await trainReadme(cpu);
+    const reference = await trainDense(cpu);
 
     // Count how often a step sends work and waits for it.
     const gpuDevice = getResource(gpu).device;
@@ -819,7 +819,7 @@ add("the README model trains on the GPU as on the CPU, waiting for the GPU once 
         return Object.getPrototypeOf(this).submit.call(this);
     };
     const batches = [];
-    const trained = await trainReadme(gpu, { "onBatchEnd": () => batches.push(submits) });
+    const trained = await trainDense(gpu, { "onBatchEnd": () => batches.push(submits) });
     delete gpuDevice.submit;
 
     // Each training step waits once: at its end, for the loss. The metrics are on the host.
@@ -848,11 +848,11 @@ add("the README model trains on the GPU as on the CPU, waiting for the GPU once 
 
 add("calls during training on the GPU change nothing: steps take turns on the device", async () => {
     const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
-    const plainRun = await trainReadme(gpu);
+    const plainRun = await trainDense(gpu);
     // An evaluation that is not awaited goes on while training does, and a prediction runs
     // between two steps. Neither trains, so training must come out exactly the same.
     const pending = [];
-    const busy = await trainReadme(gpu, {
+    const busy = await trainDense(gpu, {
         "onBatchEnd": async (batch, model, dataset) => {
             pending.push(model.evaluate(dataset));
             const probe = new Tensor(new Float32Array(2 * 128).fill(0.5), [2, 128]);
@@ -1335,7 +1335,7 @@ add("a model trained round after round of batch sizes, evaluated and predicting 
 add("removing the GPU resource during fit() stops it with ResourceLostError", async () => {
     const gpu = await gw.backend.addResource({ "backend": gpuBackend.name });
     let removed = false;
-    await rejects(trainReadme(gpu, {
+    await rejects(trainDense(gpu, {
         "onBatchEnd": async () => {
             if (!removed) {
                 removed = true;
