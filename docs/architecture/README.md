@@ -85,7 +85,8 @@ src/
                            eager.js (an eager op: a Computation of one op, its steps kept in one cache),
                            computation.js (gw.ops.Computation), step.js (a call's graph and its Executable),
                            signature.js (what a step is compiled for, and where a call runs), cache.js
-                           (StepCache: the steps kept, by signature)
+                           (StepCache: the steps kept, by signature), gradients.js (ops.gradients of a
+                           Computation's call(): autodiff on its graph)
         definitions/       one file per family of ops (math.js: pow, sin, rounding, erf, ...; logical.js:
                            equal, the logical ops, isNaN; pick.js: indexSelect, indexAdd, indexMax; along.js: takeAlong,
                            addAlong; sort.js: argSort; reduce.js: the reductions, argMax; scan.js: cumulativeSum; conv.js with

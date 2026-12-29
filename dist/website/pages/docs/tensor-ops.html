@@ -2,7 +2,7 @@
 <p class="lead">
 The ops that layers are written with also run on tensors right away, outside a model: to
 prepare data, to look at values, or to run the steps of a loop on a GPU, such as the sampler
-of a diffusion model.
+of a diffusion model. A Computation also takes gradients, for a training loop of your own.
 </p>
 <h2 class="h6" id="eager">One op at a time</h2>
 <p>
@@ -55,8 +55,39 @@ step.dispose();</code></pre>
 tensors. The option <code>resource</code> names where a Computation runs, and tensors on the
 host are moved there first; without it, it runs where its tensors are, as an eager op does. It
 keeps the steps of its last 16 signatures (<code>signatures</code>), which
-<code>dispose()</code> frees. It calculates values only: gradients come from a model's
-training.
+<code>dispose()</code> frees.
+</p>
+<h2 class="h6" id="gradients">Gradients</h2>
+<p>
+In a Computation's <code>call()</code>, <code>ops.gradients(target, sources)</code> gives the
+gradients of a scalar, such as a loss, with respect to each of its sources: the call's inputs,
+or values made from them. They are computed in the same step, as a model's backward pass is,
+and are values like any other: the call may return them, or use them. So a network written
+as a function of its weights trains without a model, one run of one Computation per step, its
+weights staying on the GPU.
+</p>
+<pre><code class="language-js">// Linear regression: the loss, and the weights after a step of gradient descent.
+const train = new gw.ops.Computation({
+    "call": (ops, w, b, x, y, rate) =&gt; {
+        const loss = ops.reduceMean(ops.square(ops.sub(ops.add(ops.matmul(x, w), b), y)));
+        const [dw, db] = ops.gradients(loss, [w, b]);
+        return [loss, ops.sub(w, ops.mul(dw, rate)), ops.sub(b, ops.mul(db, rate))];
+    }
+});
+for (let step = 0; step &lt; 100; step++) {
+    const [loss, nextW, nextB] = await train.run([w, b, x, y, 0.1]);
+    [loss, w, b].forEach((tensor) =&gt; tensor.dispose());
+    [w, b] = [nextW, nextB];
+}</code></pre>
+<p>
+A gradient has its source's shape and dtype (bfloat16's is float32), and is zeros where the
+target does not depend on its source. Gradients with respect to an input work the same way,
+such as the derivative of a network written so, and gradients of gradients give second
+derivatives. Only a Computation's builder has <code>gradients</code>: in a layer, a
+loss or an optimizer, the model's training step does the differentiating. The example
+<a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/examples/getting-started/15-gradients.mjs">15-gradients.mjs</a>
+trains a network on sin(x) this way, with Adam written in the step, then compares its
+derivative with cos(x) and its second derivative with -sin(x).
 </p>
 <h2 class="h6" id="gpu">Loops on a GPU</h2>
 <p>

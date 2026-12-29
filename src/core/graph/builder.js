@@ -63,6 +63,11 @@ export function createBuilder(graph) {
     builder.reshape = (x, shape, ...rest) => reshape(x, x instanceof SymbolicTensor && Array.isArray(shape) ? inferShape(x.shape, shape) : shape, ...rest);
     // x cut into parts along an axis: slices, since an op has a fixed number of results.
     builder.split = (x, sizes, axis = 0) => split(builder, x, sizes, axis);
+    // Gradients are a Computation's (ops/eager/gradients.js, whose builder has the method itself):
+    // a model's training step differentiates its layers, losses and optimizers.
+    builder.gradients = () => {
+        throw new TypeError("ops.gradients() takes gradients in a Computation's call() (gw.ops.Computation): a model's layers, losses, metrics and optimizers, and an op's rules, are differentiated by the model's training step.");
+    };
 
     return Object.freeze(builder);
 }

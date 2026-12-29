@@ -8,13 +8,15 @@ import { createBuilder } from "../../core/graph/builder.js";
 import { Graph, SymbolicTensor } from "../../core/graph/graph.js";
 import { Executable } from "../../core/runtime/executable/index.js";
 import { Tensor } from "../../core/tensor/index.js";
+import { withGradients } from "./gradients.js";
 
 const nameOf = (position) => `input${position}`;
 
 /**
- * Makes the step of a call: `build(ops, inputs)` emits its ops into a new graph, given an input
- * per argument that is a tensor or a number (undefined for any other), and returns what it gives:
- * a symbolic tensor of that graph, or an array of them. Returns the step: { executable, resource,
+ * Makes the step of a call: `build(ops, inputs)` emits its ops into a new graph (`ops`: the op
+ * builder with gradients(), gradients.js), given an input per argument that is a tensor or a
+ * number (undefined for any other), and returns what it gives: a symbolic tensor of that graph, or
+ * an array of them. Returns the step: { executable, resource,
  * single, dtypes, onGpu, running, dropped } (`running`: the calls that run it now; `dropped`: true
  * once its cache let it go, cache.js).
  * - args:        the call's arguments
@@ -28,7 +30,8 @@ const nameOf = (position) => `input${position}`;
  */
 export function makeStep(build, args, { resource, onDevice, numberDType, fallback = null, what }) {
     const graph = new Graph();
-    const ops = createBuilder(graph);
+    // The op builder, and gradients() (gradients.js), which only a Computation's call() takes.
+    const ops = withGradients(graph, createBuilder(graph));
     const dtypes = args.map((argument, position) => (typeof argument === "number" ? numberDType(position) : null));
     const inputs = args.map((argument, position) => {
         if (argument instanceof Tensor) {

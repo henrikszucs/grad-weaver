@@ -2,9 +2,11 @@
 // there and gives its results there, the CPU's within float32; numbers that change compile
 // nothing; tensors on the host are moved to the resource it names; tensors on two places are
 // refused; Stable Diffusion's DDIM step runs where the U-Net's outputs are; it holds nothing of its
-// inputs and results between runs, and lets go of its steps when the resource goes. They run on
-// the backend of the devices they are given (`devices.backend`, default gpuBackend's: "webgpu", or
-// "vulkan" and "cuda", which run them too), so that the WebGL cases run them too.
+// inputs and results between runs, and lets go of its steps when the resource goes; its gradients
+// (ops.gradients) are the CPU's, a second derivative too, and a training loop of one Computation a
+// step trains as on the CPU. They run on the backend of the devices they are given
+// (`devices.backend`, default gpuBackend's: "webgpu", or "vulkan" and "cuda", which run them too),
+// so that the WebGL cases run them too.
 
 import gw from "../../../src/index.js";
 import { STEPS } from "../../../src/ops/eager/computation.js";
@@ -144,4 +146,84 @@ add("a Computation on a GPU holds nothing of its inputs and results between runs
     });
     same(computation[STEPS].size, 0, "steps kept once the resource is removed");
     computation.dispose();
+});
+
+// A network of two layers, its loss a softmax's cross-entropy over 8 samples of 3 classes, and its
+// inputs on the host: [x, w1, b1, w2, labels].
+const network = (ops, x, w1, b1, w2, labels) => {
+    const scores = ops.logSoftmax(ops.matmul(ops.tanh(ops.add(ops.matmul(x, w1), b1)), w2), -1);
+    return ops.reduceMean(ops.neg(ops.reduceSum(ops.mul(scores, labels), [1])));
+};
+const networkInputs = () => [
+    new Tensor(numbers(32, 13), [8, 4]),
+    new Tensor(numbers(20, 17), [4, 5]),
+    new Tensor(numbers(5, 19), [5]),
+    new Tensor(numbers(15, 23), [5, 3]),
+    new Tensor(Array.from({ "length": 24 }, (_, index) => (index % 3 === Math.floor(index / 3) % 3 ? 1 : 0)), [8, 3])
+];
+
+add("gradients taken in a Computation on a GPU agree with the CPU's, a second derivative too, and stay on the resource", async (devices) => {
+    await onNewResource(devices, async (resource) => {
+        const call = (ops, x, w1, b1, w2, labels) => {
+            const loss = network(ops, x, w1, b1, w2, labels);
+            const gradients = ops.gradients(loss, [x, w1, b1, w2]);
+            return [loss, ...gradients, ...ops.gradients(ops.reduceSum(ops.square(gradients[1])), [w1])];
+        };
+        const hosts = networkInputs();
+        const there = await Promise.all(hosts.map((tensor) => tensor.to(resource)));
+        const onCpu = new Computation({ call });
+        const onGpu = new Computation({ call });
+        try {
+            const results = await onGpu.run(there);
+            results.forEach((result, k) => check(result.resource === resource, `result ${k} is on the resource, not ${result.resource}`));
+            const actual = await valuesOf(results);
+            const expected = await valuesOf(await onCpu.run(hosts));
+            actual.forEach((values, k) => agree(values, expected[k], "float32", 1e-4, `result ${k}`));
+        } finally {
+            [...hosts, ...there].forEach((tensor) => tensor.dispose());
+            onCpu.dispose();
+            onGpu.dispose();
+        }
+    });
+});
+
+add("a training loop of one Computation a step, its weights on a GPU, trains as on the CPU", async (devices) => {
+    await onNewResource(devices, async (resource) => {
+        // The loss, and the weights after a step of gradient descent: the next step's inputs.
+        const call = (ops, x, labels, rate, w1, b1, w2) => {
+            const weights = [w1, b1, w2];
+            const loss = network(ops, x, w1, b1, w2, labels);
+            const gradients = ops.gradients(loss, weights);
+            return [loss, ...weights.map((weight, k) => ops.sub(weight, ops.mul(gradients[k], rate)))];
+        };
+        const train = async (computation, [x, w1, b1, w2, labels]) => {
+            let weights = [w1, b1, w2];
+            const losses = [];
+            for (let step = 0; step < 20; step++) {
+                const [loss, ...next] = await computation.run([x, labels, 0.5, ...weights]);
+                losses.push((await valuesOf(loss))[0][0]);
+                if (step > 0) {
+                    weights.forEach((weight) => weight.dispose());
+                }
+                weights = next;
+            }
+            return { losses, "weights": await valuesOf(weights) };
+        };
+        const hosts = networkInputs();
+        const there = await Promise.all(hosts.map((tensor) => tensor.to(resource)));
+        const onCpu = new Computation({ call });
+        const onGpu = new Computation({ call });
+        try {
+            const actual = await train(onGpu, there);
+            const expected = await train(onCpu, hosts);
+            check(actual.losses[19] < 0.8 * actual.losses[0], `the loss went from ${actual.losses[0]} to ${actual.losses[19]}`);
+            agree(actual.losses, expected.losses, "float32", 1e-4, "the losses");
+            actual.weights.forEach((values, k) => agree(values, expected.weights[k], "float32", 1e-4, `weight ${k} after 20 steps`));
+            same(onGpu[STEPS].size, 1, "steps compiled for 20 steps");
+        } finally {
+            [...hosts, ...there].forEach((tensor) => tensor.dispose());
+            onCpu.dispose();
+            onGpu.dispose();
+        }
+    });
 });

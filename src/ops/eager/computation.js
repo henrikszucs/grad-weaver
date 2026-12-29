@@ -53,7 +53,8 @@ export class Computation {
 
     /**
      * - call(ops, ...inputs): emits the computation with the op builder, as a layer's call() does,
-     *   given a symbolic tensor per input of run(), and returns a value or an array of values
+     *   given a symbolic tensor per input of run(), and returns a value or an array of values; its
+     *   builder also takes gradients with ops.gradients(target, sources) (gradients.js)
      * - resource: where it runs; tensors on the host are moved there. Default: where its tensors
      *   are, or the default CPU resource for tensors on the host
      * - fallback: "error" (default) or "resource:<id>", as compile's

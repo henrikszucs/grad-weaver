@@ -956,15 +956,41 @@ export namespace ops {
         clear(): void;
     };
 
+    /** The op builder of a Computation's `call()`: every op of the builder, and `gradients`. */
+    export interface ComputationOps extends OpBuilder {
+        /**
+         * The gradients of `target`, a scalar of a float dtype that the call made (a loss), with
+         * respect to each of `sources`: values of the call of a float dtype, its inputs or values
+         * made from them (a number given to `run()` is an input of "float32"). Each gradient has
+         * its source's shape and dtype (a packed float's, such as bfloat16's: the native float it
+         * widens to), and is zeros where the target does not depend on its source. They are
+         * values of the step like any other: the call may return them, or use them, to update
+         * weights in the same step, or to take their gradients in turn (second derivatives).
+         * Throws a TypeError for a target that is not a scalar of a float dtype, and for a source
+         * of an integer or bool dtype. Only a Computation's builder has it: elsewhere (a layer, a
+         * loss, an op's rules) a model's training step does the differentiating, and it throws.
+         *
+         * ```js
+         * "call": (ops, w, x, y, rate) => {
+         *     const loss = ops.reduceMean(ops.square(ops.sub(ops.matmul(x, w), y)));
+         *     const [gradient] = ops.gradients(loss, [w]);
+         *     return [loss, ops.sub(w, ops.mul(gradient, rate))];
+         * }
+         * ```
+         */
+        gradients(target: SymbolicTensor, sources: SymbolicTensor[]): SymbolicTensor[];
+    }
+
     /** The options of a Computation. */
     export interface ComputationOptions<R extends SymbolicTensor | SymbolicTensor[] = SymbolicTensor | SymbolicTensor[]> {
         /**
          * The computation, written with the op builder as a layer's `call()` is: given a symbolic
          * tensor for each input of `run()` (a number given there is a scalar of "float32"), it
          * returns a value, or an array of values. It has no inputs (`ops.input()`) and no
-         * variables (`ops.read()`, `ops.assign()`) of its own.
+         * variables (`ops.read()`, `ops.assign()`) of its own. Its builder also takes gradients
+         * (`ops.gradients()`).
          */
-        call(ops: OpBuilder, ...inputs: SymbolicTensor[]): R;
+        call(ops: ComputationOps, ...inputs: SymbolicTensor[]): R;
         /**
          * Where it runs: the id of a resource of this instance, not another instance's
          * ("remote"). Tensors on the host are moved there, and its results stay there; tensors on
@@ -989,7 +1015,8 @@ export namespace ops {
      * run on tensors where they are: on the GPU resource that holds them, its results staying
      * there, or on the CPU. Its ops are one step, fused as a model's are, with no tensors made
      * between them. For loops on tensors: a sampler's step, a schedule's arithmetic, a metric of
-     * one's own. Free it with `dispose()` or `using`.
+     * one's own, and with `ops.gradients()` a training loop of one's own. Free it with `dispose()`
+     * or `using`.
      *
      * ```js
      * using scaled = new gw.ops.Computation({ "call": (ops, x, s) => ops.mul(ops.sub(x, 0.5), s) });

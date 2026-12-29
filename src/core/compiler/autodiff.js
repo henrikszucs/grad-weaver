@@ -21,10 +21,12 @@ export function originOf(node) {
 
 const isFloat = (tensor) => getDType(tensor.dtype).kind === "float";
 
-// The dtype a tensor's gradient is kept in. A gradient is not a value of the tensor, so for a
-// narrow (packed) dtype it must not be rounded to the few values that dtype can hold; it is
-// kept in the native float the dtype widens to.
-function gradientDType(tensor) {
+/**
+ * The dtype a tensor's gradient is kept in. A gradient is not a value of the tensor, so for a
+ * narrow (packed) dtype it must not be rounded to the few values that dtype can hold; it is
+ * kept in the native float the dtype widens to.
+ */
+export function gradientDType(tensor) {
     const dtype = getDType(tensor.dtype);
     return dtype.packed ? dtype.widen : dtype.name;
 }
