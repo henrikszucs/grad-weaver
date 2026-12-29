@@ -93,9 +93,11 @@ export function pruneGraphData(data, roots) {
 /**
  * Rebuilds a graph from its serialized form. Every node is added through the op registry
  * again, so shapes and dtypes are checked, and nothing in the data can run code.
- * Variables come back without initial values; their values are loaded separately.
+ * Variables come back without initial values; their values are loaded separately. Or, by name,
+ * as `starts` says ({ initializer, initialValue, seedName } of a variable: those of the graph that
+ * the data was made from, precision/uniform.js).
  */
-export function deserializeGraph(data) {
+export function deserializeGraph(data, starts) {
     if (data === null || typeof data !== "object" || !READABLE_FORMATS.includes(data.format)) {
         throw new Error(`Unknown graph format ${String(data?.format)}; this version reads formats ${READABLE_FORMATS.slice(0, -1).join(", ")} and ${READABLE_FORMATS.at(-1)}.`);
     }
@@ -108,7 +110,7 @@ export function deserializeGraph(data) {
         if (typeof dtype !== "string" || typeof masterDType !== "string") {
             throw new TypeError(`Variable "${String(name)}": the dtype and the master dtype must be stored as names.`);
         }
-        graph.addVariable(name, shape, { dtype, masterDType, trainable });
+        graph.addVariable(name, shape, { dtype, masterDType, trainable, ...starts?.get(name) });
     }
     for (const [index, node] of data.nodes.entries()) {
         // Data from a file or a peer: what is not a node is damage, said so, not a TypeError of

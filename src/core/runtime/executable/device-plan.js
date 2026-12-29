@@ -24,16 +24,16 @@ import { castAround, describe, generatedStep, hostConstants, hostStep, kernelOfU
  * - anyBatch:  true for a batch size other than the step's first: kernels are made to serve any
  *              batch size where they can (PreparedPlans)
  * - handOver:  true where the results kept on the device are made for each run (kept-results.js)
- * Returns { host, device, phases, assignPhase, endsTurn, inPlace, variablesOnHost,
- * variablesOnDevice, readAtStart, deviceAssigns, hostAssigns, hostInputs, kept, aside, inPlaceInputs,
- * handed, rootOf, buffers, bytes, description }:
+ * Returns { host, device, phases, assignPhase, endsTurn, inPlace, variablesOnHost, variablesOnDevice,
+ * readAtStart, deviceAssigns, hostAssigns, hostInputs, kept, aside, inPlaceInputs, codeReads, handed,
+ * rootOf, buffers, bytes, description }:
  * a record per value on each side, the phases with their steps and transfers, the phase of the
  * assignments on the device, where a run may end its turn early (turnEndOf(); not where results
  * stay on the device, which are copied at the end), the assignments made in place (in-place.js),
  * the variables read on each side, the names of those a run reads when it starts, the assignments
  * on each side, the inputs the host reads, the results that stay on the device, the buffers that
  * those of them that are a variable's memory are copied into before the variable is assigned, the
- * plan's device memory and its size, and a line per unit for plan().
+ * fetches read back as codes, the plan's device memory and its size, and a line per unit for plan().
  */
 export function buildDevicePlan(program, batch, sides, overrides, { buffers, fallbacks }, { keepResults = false, anyBatch = false, handOver = false } = {}) {
     const { values, instructions, fetches, assigns } = program;
@@ -84,7 +84,7 @@ export function buildDevicePlan(program, batch, sides, overrides, { buffers, fal
     }));
     const schedule = planPhases(units, origin, sides);
     const { phases, phaseOf, order, endOf } = schedule;
-    const { deviceAssigns, hostAssigns, variablesOnHost, variablesOnDevice, written, hostInputs, kept, inPlaceInputs } = planTransfers(program, units, origin, schedule, sides, keepResults);
+    const { deviceAssigns, hostAssigns, variablesOnHost, variablesOnDevice, written, hostInputs, kept, inPlaceInputs, codeReads } = planTransfers(program, units, origin, schedule, sides, keepResults);
     // Variables taken as the device holds them, packed (packed-reads.js).
     const packed = packedReads(program, units, device, (unit) => sides.locationOf(unit) !== HOST, (unit) => {
         const { backend, "device": target } = sides.of(sides.locationOf(unit));
@@ -246,5 +246,5 @@ export function buildDevicePlan(program, batch, sides, overrides, { buffers, fal
     const endsTurn = keepResults ? null : turnEndOf(phases, units, phaseOf, origin, { values, hostAssigns, variablesOnDevice, "canStore": (dtype) => device.canStore(dtype) });
     // The variables whose values a run takes when it starts (the others: after its submit).
     const readAtStart = [...new Set([...variablesOnDevice, ...variablesOnHost.filter((index) => !endsTurn?.later.has(index))].map((index) => values[index].name).concat(inPlace.map(({ variable }) => variable)))];
-    return { host, "device": onDevice, phases, assignPhase, endsTurn, inPlace, variablesOnHost, variablesOnDevice, "packedReads": new Set(packed.keys()), readAtStart, deviceAssigns, hostAssigns, hostInputs, kept, aside, inPlaceInputs, handed, rootOf, buffers, bytes, description };
+    return { host, "device": onDevice, phases, assignPhase, endsTurn, inPlace, variablesOnHost, variablesOnDevice, "packedReads": new Set(packed.keys()), readAtStart, deviceAssigns, hostAssigns, hostInputs, kept, aside, inPlaceInputs, codeReads, handed, rootOf, buffers, bytes, description };
 }

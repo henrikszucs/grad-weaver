@@ -78,6 +78,13 @@ function layout(storage, rounding = null) {
     return Object.freeze({ storage, "compute": COMPUTE[storage], bytes, array, dtype, rounding });
 }
 
+// A bfloat16 code that is a NaN made the quiet NaN, as the host packs NaN.
+function quiet(halves, i) {
+    if ((halves[i] & 0x7fff) > 0x7f80) {
+        halves[i] = 0x7fc0;
+    }
+}
+
 // bfloat16 in 16 bits (see above): u16 words of the top halves of float32s, calculated in f32. A
 // transfer encodes the host's float32 values into them, rounding to the nearest (ties to even;
 // NaN as the quiet NaN), and decodes them back.
@@ -100,7 +107,27 @@ function topHalfLayout(rounding) {
         }
         return new Float32Array(words.buffer);
     };
-    return Object.freeze({ "storage": "u16", "compute": "f32", "bytes": 2, "array": Uint16Array, "dtype": "bfloat16", rounding, "topHalf": true, encode, decode });
+    // The words as the codes the host packs bfloat16 in (core/packed/bfloat16.js), a read's whole
+    // result taken as a tensor's (read()'s `codes`): a NaN made the quiet NaN, 0x7fc0, as the host
+    // has it. In place: `halves` is a read's own copy. Two words at a time, looked at closer only
+    // where either has an exponent of all ones: half the iterations, which a read of GPT-2's 103 M
+    // scores spends 60 to 125 ms on one at a time (before V8 has optimized the loop, the larger).
+    const codes = (halves) => {
+        const pairs = halves.byteOffset % 4 === 0 ? new Int32Array(halves.buffer, halves.byteOffset, halves.length >> 1) : null;
+        const paired = pairs === null ? 0 : 2 * pairs.length;
+        for (let i = 0; i < paired; i += 2) {
+            const pair = pairs[i >> 1];
+            if ((pair & 0x7f80) === 0x7f80 || (pair & 0x7f800000) === 0x7f800000) {
+                quiet(halves, i);
+                quiet(halves, i + 1);
+            }
+        }
+        for (let i = paired; i < halves.length; i++) {
+            quiet(halves, i);
+        }
+        return new Uint8Array(halves.buffer, halves.byteOffset, halves.byteLength);
+    };
+    return Object.freeze({ "storage": "u16", "compute": "f32", "bytes": 2, "array": Uint16Array, "dtype": "bfloat16", rounding, "topHalf": true, encode, decode, codes });
 }
 
 function findLayout(dtype, target) {

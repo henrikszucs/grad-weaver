@@ -37,14 +37,18 @@ export function storageFromValues(data, size, shape, options) {
     return { "storage": data.constructor === dtype.array && dtype.kind !== "bool" ? data : valuesFrom(data, dtype.name), dtype };
 }
 
-// The storage of a tensor from its stored bytes (as bytes() gives them), copied.
-export function storageFromBytes(bytes, dtype, size) {
+// The storage of a tensor from its stored bytes (as bytes() gives them), copied; with `copied`
+// false, a packed dtype's bytes as they are (fromCodes() of index.js).
+export function storageFromBytes(bytes, dtype, size, copied = true) {
     if (!(bytes instanceof Uint8Array)) {
         throw new TypeError("Tensor bytes must be a Uint8Array.");
     }
     const expected = dtype.packed ? dtype.packed.byteLength(size) : size * dtype.array.BYTES_PER_ELEMENT;
     if (bytes.length !== expected) {
         throw new RangeError(`${size} elements of ${dtype.name} need ${expected} bytes, but got ${bytes.length}.`);
+    }
+    if (!copied && dtype.packed) {
+        return bytes;
     }
     // Copied: the tensor must not change with the caller's buffer, and typed arrays need
     // alignment. Uint8Array's own slice() is called, because a Node Buffer overrides slice()

@@ -2,7 +2,7 @@
 // dtype has a typed array; a packed integer, float or codebook has a codec of core/packed/,
 // which codes its values in 1 to 32 bits.
 
-import { createPacked, floatCodec, integerCodec, minifloatTable, tableCodec } from "../packed/index.js";
+import { BFLOAT16_LOOPS, createPacked, floatCodec, integerCodec, minifloatTable, tableCodec } from "../packed/index.js";
 
 // The kinds of dtype, in promotion order: mixing two kinds gives the later one (promote.js).
 export const KIND_ORDER = ["bool", "int", "float"];
@@ -39,9 +39,10 @@ function nativeDType({ name, kind, bits, array, signed = true }) {
  * A packed dtype.
  * - array: what kernels calculate in. It must hold every value of the dtype exactly.
  * - widen: the native dtype that holds every value of this one; used when dtypes are mixed.
+ * - loops: the format's own loops of createPacked(), or null for the codec's.
  */
-function packedDType(name, kind, bits, signed, codec, array, widen, extra = {}) {
-    return Object.freeze({ name, kind, bits, signed, array, widen, ...extra, "packed": createPacked(bits, codec, array) });
+function packedDType(name, kind, bits, signed, codec, array, widen, extra = {}, loops = null) {
+    return Object.freeze({ name, kind, bits, signed, array, widen, ...extra, "packed": createPacked(bits, codec, array, loops) });
 }
 
 function integerDType(name, { bits, signed = true }) {
@@ -91,7 +92,9 @@ function floatDType(name, format) {
     // `format` is the layout as fields, for whoever rounds to it (backend/gpu/formats.js).
     const layout = `float:e${exponentBits}m${mantissaBits}:${infinity ? "ieee" : (nan ? "nan" : "plain")}`;
     const extra = { layout, "format": Object.freeze({ exponentBits, mantissaBits, infinity, nan }) };
-    return packedDType(name, "float", bits, true, codec, fitsFloat32 ? Float32Array : Float64Array, fitsFloat32 ? "float32" : "float64", extra);
+    // bfloat16, the top half of a float32, has loops of its own through float32's bits.
+    const loops = layout === "float:e8m7:ieee" ? BFLOAT16_LOOPS : null;
+    return packedDType(name, "float", bits, true, codec, fitsFloat32 ? Float32Array : Float64Array, fitsFloat32 ? "float32" : "float64", extra, loops);
 }
 
 // The fewest bits that can tell `count` codebook levels apart.

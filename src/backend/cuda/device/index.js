@@ -126,11 +126,11 @@ export class CudaDevice {
     }
 
     // Queues a read of `count` elements of a dtype. Resolves to them, in the dtype's typed
-    // array, after the next submit().
-    read(buffer, dtype, count) {
+    // array (with `codes`, to the codes of a dtype held so: transfers.js), after the next submit().
+    read(buffer, dtype, count, codes) {
         this.#requireAlive();
         this.#requireLive(buffer);
-        return this.#call(() => this.#transfers.read(buffer, dtype, count));
+        return this.#call(() => this.#transfers.read(buffer, dtype, count, codes));
     }
 
     // Queues a copy of `byteLength` bytes from one buffer, from `sourceOffset` on, to another,

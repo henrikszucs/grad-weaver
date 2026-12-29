@@ -24,9 +24,12 @@ export function floatRounding(name, format) {
         "    let bits = bitcast<u32>(x);",
         "    let sign = bits & 0x80000000u;",
         "    var magnitude = bits & 0x7fffffffu;",
-        // NaN stays NaN (the input's own: WGSL refuses a NaN constant), or becomes 0.
+        // NaN stays NaN (the input's own, made quiet: WGSL refuses a NaN constant), or becomes 0.
+        // Quiet, its top mantissa bit is set, so that the top half of its bits, which is what
+        // "vulkan" and "cuda" store of a bfloat16, is a NaN too: a NaN whose payload was in the
+        // low half alone had been stored as an infinity.
         "    if (magnitude > 0x7f800000u) {",
-        `        return ${format.nan === "keep" ? "x" : "0.0"};`,
+        `        return ${format.nan === "keep" ? "bitcast<f32>(bits | 0x400000u)" : "0.0"};`,
         "    }"
     ];
     if (format.overflow === "infinity") {

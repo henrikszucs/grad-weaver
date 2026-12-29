@@ -8,23 +8,24 @@
  * - bits:  bits per element, 1 to 32
  * - codec: { codeOf, valueOf }
  * - array: typed array constructor that kernels calculate in for this format
+ * - loops: the format's own { quantize, encode, decode }, which give what the codec's loops give,
+ *          faster (bfloat16.js); null for the codec's
  *
  * Packed layout: element i occupies bits [i * bits, (i + 1) * bits) of the byte stream, where
  * bit 0 is the lowest bit of the first byte. Multi-byte elements are therefore little-endian.
  */
-export function createPacked(bits, codec, array) {
+export function createPacked(bits, codec, array, loops = null) {
     const { codeOf, valueOf } = codec;
+    const byteLength = (count) => Math.ceil((count * bits) / 8);
 
     return Object.freeze({
         bits,
 
         // Bytes needed to store `count` elements.
-        byteLength(count) {
-            return Math.ceil((count * bits) / 8);
-        },
+        byteLength,
 
         // Rounds every number to the nearest value of the format. Returns a new array.
-        quantize(values) {
+        quantize: loops?.quantize ?? function quantize(values) {
             const result = new array(values.length);
             for (let i = 0; i < values.length; i++) {
                 result[i] = valueOf(codeOf(values[i]));
@@ -33,8 +34,8 @@ export function createPacked(bits, codec, array) {
         },
 
         // Numbers -> packed bytes.
-        encode(values) {
-            const bytes = new Uint8Array(this.byteLength(values.length));
+        encode: loops?.encode ?? function encode(values) {
+            const bytes = new Uint8Array(byteLength(values.length));
             for (let i = 0; i < values.length; i++) {
                 // Written a piece at a time, each piece filling up one byte. Arithmetic is used
                 // instead of shifts, because codes can have 32 bits.
@@ -57,8 +58,11 @@ export function createPacked(bits, codec, array) {
 
         // Packed bytes -> numbers.
         decode(bytes, count) {
-            if (bytes.length !== this.byteLength(count)) {
-                throw new RangeError(`${count} elements of ${bits} bits need ${this.byteLength(count)} bytes, but got ${bytes.length}.`);
+            if (bytes.length !== byteLength(count)) {
+                throw new RangeError(`${count} elements of ${bits} bits need ${byteLength(count)} bytes, but got ${bytes.length}.`);
+            }
+            if (loops !== null) {
+                return loops.decode(bytes, count);
             }
             const result = new array(count);
             for (let i = 0; i < count; i++) {

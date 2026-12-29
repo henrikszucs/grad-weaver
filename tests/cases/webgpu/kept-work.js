@@ -28,10 +28,13 @@ const backendOf = (devices) => devices.backend ?? gpuBackend.name;
 // bfloat16 where one adds up in another order.
 const TOLERANCE = { "float32": 1e-5, "bfloat16": 1e-2 };
 
-// A model of a Dense layer, a batch normalization and another Dense layer, in `precision`.
+// A model of a Dense layer, a batch normalization and another Dense layer, in `precision`. The first
+// layer has no bias: before a batch normalization, which takes the batch's mean away, its gradient
+// is rounding alone, which Adam's first step makes a step of the whole learning rate, its sign the
+// device's (a prediction after a training step 0.5% from the interpreter's).
 function normalized(precision) {
     const input = new gw.layers.Input({ "shape": [6] });
-    let x = new gw.layers.Dense({ "units": 40, "name": "first" }).connect(input);
+    let x = new gw.layers.Dense({ "units": 40, "useBias": false, "name": "first" }).connect(input);
     x = new gw.layers.BatchNormalization({ "name": "norm" }).connect(x);
     x = new gw.layers.Dense({ "units": 24, "name": "last" }).connect(x);
     return withPrecision(buildModel({ "inputs": [input], "outputs": [x], "losses": [new gw.losses.MeanSquaredError()], "optimizer": new gw.optimizers.Adam() }), precision, { "parallel": false });

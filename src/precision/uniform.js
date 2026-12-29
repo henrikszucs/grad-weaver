@@ -67,10 +67,16 @@ export function withPrecision(built, precision, { parallel }) {
         return built;
     }
     const edited = applyPlan(saved, plan);
-    const rebuilt = rebuildModel(edited, { "optimizer": built.optimizers ?? built.optimizer ?? null }, { parallel });
     const metrics = new Set(built.metricVariables);
+    const starts = startsOf(built, edited, metrics);
+    const rebuilt = rebuildModel(edited, { "optimizer": built.optimizers ?? built.optimizer ?? null }, { parallel, starts });
     const initial = new Map();
-    for (const { name, masterDType } of rebuilt.graph.variables.values()) {
+    const savedNames = new Set(edited.graph.variables.map(({ name }) => name));
+    for (const variable of rebuilt.graph.variables.values()) {
+        const { name, masterDType } = variable;
+        if (starts.has(name) || startsAsBefore(built, variable, savedNames, metrics)) {
+            continue;
+        }
         const before = built.graph.variables.get(name);
         const fromFile = built.incoming?.names.has(name) === true;
         const given = built.initial?.get(name) ?? (before !== undefined && !metrics.has(name) && !fromFile ? initialValues(before) : null);
@@ -92,4 +98,38 @@ export function withPrecision(built, precision, { parallel }) {
     rebuilt.release = built.release;
     rebuilt.layers = built.layers;
     return rebuilt;
+}
+
+/**
+ * How the variables of the parts made again from `edited` start, by name (rebuildModel()'s
+ * `starts`): as those of `built` they are made from, which draw their values when a store first
+ * uses them (variables/values.js), so that weights a file fills are never drawn. That gives the
+ * values drawn at once and cast: a stream is named by its variable and an initializer's seed is
+ * its own, so when it draws does not matter. Not where the plan changes a variable's master dtype
+ * (precision float64 keeps float32's values, drawn and cast at once), nor for a metric's variables,
+ * which start from zeros, a loaded model's values (`initial`) or those a file gives (`incoming`).
+ */
+function startsOf(built, edited, metrics) {
+    const masters = new Map(edited.graph.variables.map(({ name, masterDType }) => [name, masterDType]));
+    const starts = new Map();
+    for (const { name, masterDType, initializer, initialValue, seedName } of built.graph.variables.values()) {
+        const given = built.initial?.has(name) === true || built.incoming?.names.has(name) === true;
+        if (!given && !metrics.has(name) && masters.get(name) === masterDType) {
+            starts.set(name, { initializer, initialValue, seedName });
+        }
+    }
+    return starts;
+}
+
+/**
+ * True for a variable that the model made again makes itself, not from the saved form (an
+ * optimizer's slots and step count, the sums of gradient accumulation, the loss scale), held as
+ * before: it starts from its own initializer, the same as the one before (the same optimizer and
+ * settings make it, from zeros or a constant), when a store first uses it. Before, its values were
+ * made at create() and copied: Adam's two slots a weight, 220 M numbers for BERT-base.
+ */
+function startsAsBefore(built, variable, savedNames, metrics) {
+    const before = built.graph.variables.get(variable.name);
+    const given = built.initial?.has(variable.name) === true || built.incoming?.names.has(variable.name) === true;
+    return before !== undefined && !savedNames.has(variable.name) && !given && !metrics.has(variable.name) && before.dtype === variable.dtype && before.masterDType === variable.masterDType;
 }

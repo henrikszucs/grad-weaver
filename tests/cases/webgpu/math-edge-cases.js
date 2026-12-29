@@ -2,11 +2,11 @@
 // case: NaN, the infinities and -0 where the host has them, and the remainder of floats near whole
 // quotients, pow of subnormal numbers, the variance of no elements, divisions by the largest
 // numbers, pow of powers of two, NaN rounded to a narrow float on "webgl", pow to negative whole
-// powers, quantize by huge scales, and argSort's order of subnormal numbers beside ±0. They run on the
-// backend of the devices they are given (`devices.backend`, default
+// powers, quantize by huge scales, argSort's order of subnormal numbers beside ±0, and NaN rounded
+// to bfloat16. They run on the backend of the devices they are given (`devices.backend`, default
 // gpuBackend's: "webgpu", or "vulkan" and "cuda", which run them too), so that the WebGL cases run them too; "webgl" promises neither NaN and infinities
 // nor -0 (docs/architecture/webgl.md), and skips the cases of those. The conformance sweep
-// (conformance.js) found them all.
+// (conformance.js) found them all but the last.
 
 import { BATCH } from "../../../src/core/graph/batch.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";
@@ -236,4 +236,14 @@ add("argSort orders subnormal numbers beside ±0 one way throughout: the host's 
         }
     }
     return null;
+});
+
+// A NaN rounded to bfloat16 whose payload was in the low half of its bits alone was an infinity on
+// "vulkan" and "cuda", which store the top half: the rounding (webgpu/wgsl/rounding.js) kept the
+// NaN as it was, and now makes it quiet, its top mantissa bit set. Found by a case of precision.js.
+add("a NaN whose payload is in the low half of its bits rounds to bfloat16's NaN", async (devices) => {
+    const x = new Float32Array(Uint32Array.of(0x7f800001, 0xff800001, 0x7f80ffff, 0xff800100, 0x7fc00000, 0x7f800000, 0x3f808000, 0).buffer);
+    const { graph, ops } = newGraph();
+    const fetches = [ops.cast(ops.input("x", [x.length]), "bfloat16")];
+    return unpromised(devices) ?? compare(devices.device, graph, { fetches }, { "x": [x, [x.length]] }, { "backend": backendOf(devices), "smallOnHost": false, "exact": true }).then(() => null);
 });

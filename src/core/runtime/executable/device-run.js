@@ -5,7 +5,7 @@
 // step's results are read back.
 
 import { sizeOf } from "../../graph/shape.js";
-import { onResource, Tensor } from "../../tensor/index.js";
+import { fromCodes, onResource, Tensor } from "../../tensor/index.js";
 import { readInputsBack, unchanged } from "./device-inputs.js";
 import { keepResults, makeHanded } from "./kept-results.js";
 import { assignedBy, startTail } from "./tails.js";
@@ -108,8 +108,9 @@ export async function runDevicePlan(plan, program, fed, variables, { device, res
                 }
             }
             phase.device.forEach((step) => step());
-            // Read as they are now: a view of a variable is read before the variable is assigned.
-            const reads = phase.sends ? phase.downloads.map((index) => device.read(onDevice[index].data, values[index].dtype, sizeOf(host[index].shape))) : [];
+            // Read as they are now: a view of a variable is read before the variable is assigned. A
+            // result that the host reads for nothing else is read as codes where it can be (plan.codeReads).
+            const reads = phase.sends ? phase.downloads.map((index) => device.read(onDevice[index].data, values[index].dtype, sizeOf(host[index].shape), plan.codeReads.has(index))) : [];
             if (position === plan.assignPhase) {
                 for (const [index, buffer] of plan.aside) {
                     device.copy(onDevice[index].data, buffer, device.byteLength(values[index].dtype, sizeOf(host[index].shape)));
@@ -160,8 +161,10 @@ export async function runDevicePlan(plan, program, fed, variables, { device, res
             if (buffers[position] !== null) {
                 return onResource({ resource, device, "buffer": buffers[position] }, [...shape], dtype);
             }
-            // The first result of a value read back takes its array; any other gets a copy.
-            return new Tensor(early?.[position] ?? (fresh.delete(index) ? data : data.slice()), [...shape], { dtype });
+            // The first result of a value read back takes its array; any other gets a copy. One read
+            // as codes takes them as its storage.
+            const taken = early?.[position] ?? (fresh.delete(index) ? data : data.slice());
+            return plan.codeReads.has(index) ? fromCodes(taken, [...shape], dtype) : new Tensor(taken, [...shape], { dtype });
         });
         assignOnHost(plan, variables, host, early === null ? () => true : (index) => later.has(index));
         finished = true;

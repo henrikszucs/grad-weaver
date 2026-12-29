@@ -150,11 +150,11 @@ export class VulkanDevice {
         }
     }
 
-    // Queues a read of `count` elements of a dtype: its typed array, after the next submit().
-    read(buffer, dtype, count) {
+    // Queues a read of `count` elements of a dtype: its typed array (its codes with `codes`), after the next submit().
+    read(buffer, dtype, count, codes) {
         this.#requireAlive();
         this.#requireLive(buffer);
-        return this.#transfers.read(buffer, dtype, count);
+        return this.#transfers.read(buffer, dtype, count, codes);
     }
 
     // Queues a copy of `byteLength` bytes from a buffer (from `sourceOffset`) to another (from `targetOffset`).

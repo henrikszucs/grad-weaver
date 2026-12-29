@@ -76,8 +76,9 @@ const sourcesOf = (sources, graph) => Object.fromEntries(Object.entries(sources)
  * - losses, lossWeights, metrics: replace the saved ones (checked already, see checkImportOptions)
  * - optimizer: the optimizer to train with, or null for a model that only predicts and evaluates;
  *              of a model with phases, one per phase
+ * - starts:    how variables start, by name (deserializeGraph()'s); else they start from zeros
  */
-export function rebuildModel(saved, { losses, lossWeights, metrics, optimizer = null } = {}, { parallel = false, accumulate } = {}) {
+export function rebuildModel(saved, { losses, lossWeights, metrics, optimizer = null } = {}, { parallel = false, accumulate, starts } = {}) {
     checkDescription(saved.graph, saved.model);
     // Nodes of older op versions are upgraded (upgrade.js) before anything is built on them.
     const upgraded = upgradeGraph(saved.graph);
@@ -121,7 +122,7 @@ export function rebuildModel(saved, { losses, lossWeights, metrics, optimizer = 
     // The compile option `accumulate`, where it is given, for every product; else what they were
     // saved with, which the products the graph adds follow (sums.js).
     const products = accumulate === undefined ? pruned : withAccumulate(pruned, accumulate);
-    const graph = deserializeGraph(products);
+    const graph = deserializeGraph(products, starts);
     graph.accumulate = accumulateOf(products);
     const ops = createBuilder(graph);
     const value = ([index, output]) => {

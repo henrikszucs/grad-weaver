@@ -3,6 +3,7 @@
 // work and sends it. The step waits for the device only at the end of a phase, where host work
 // of the next phase needs a value that the device computed, and at its end, for its results.
 
+import { getDType } from "../../dtype/index.js";
 import { DEVICE, HOST } from "../../compiler/placement.js";
 import { outputsOf } from "./units.js";
 
@@ -57,7 +58,7 @@ export function planPhases(units, origin, sides) {
  * The fetches go to the host, or, with `keep`, stay on the device where it can hold them
  * (device-run.js copies them into tensors of their own).
  * Returns { deviceAssigns, hostAssigns, variablesOnHost, variablesOnDevice, written, hostInputs,
- * kept, inPlaceInputs }:
+ * kept, inPlaceInputs, codeReads }:
  * - the assignments on each side, { variable, index, staging: null }: each takes its value from
  *   the side that computed it
  * - the variables read on each side
@@ -66,6 +67,7 @@ export function planPhases(units, origin, sides) {
  * - kept: the fetches that stay on the device
  * - inPlaceInputs: the inputs fed on the device (sides.fedOnDevice) that the device reads, which
  *   it reads where they are, as it reads variables (device-run.js): not written
+ * - codeReads: the fetches read back as codes (codeReadsOf())
  */
 export function planTransfers(program, units, origin, { phases, ready }, sides, keep = false) {
     const { values, fetches, assigns } = program;
@@ -110,7 +112,27 @@ export function planTransfers(program, units, origin, { phases, ready }, sides, 
         }
     });
     const hostInputs = new Set([...needHost].filter((index) => origin[index] === "input"));
-    return { deviceAssigns, hostAssigns, variablesOnHost, variablesOnDevice, written, hostInputs, kept, inPlaceInputs };
+    const codeReads = codeReadsOf(program, units, origin, sides, { hostAssigns, kept });
+    return { deviceAssigns, hostAssigns, variablesOnHost, variablesOnDevice, written, hostInputs, kept, inPlaceInputs, codeReads };
+}
+
+/**
+ * The fetches computed on the device and read back for nothing else on the host (no host unit's
+ * input, no variable's new value there), of a packed dtype that the device stores as itself
+ * (storageDType(): bfloat16 on "vulkan" and "cuda"): read as the codes the device holds, which
+ * their tensors take as they are (device-run.js), not as numbers that the host packs again
+ * (docs/plans/done/2026-12-29-faster-bfloat16-starts.md).
+ */
+function codeReadsOf({ values, fetches }, units, origin, sides, { hostAssigns, kept }) {
+    const { device } = sides.onDevice;
+    const others = new Set(hostAssigns.map(({ index }) => index));
+    for (const unit of units) {
+        if (sides.locationOf(unit) === HOST) {
+            unit.inputs.forEach((input) => others.add(input));
+        }
+    }
+    const asCodes = (dtype) => getDType(dtype).packed !== null && device.storageDType?.(dtype) === getDType(dtype).name;
+    return new Set(fetches.filter((index) => origin[index] === DEVICE && !kept.has(index) && !others.has(index) && asCodes(values[index].dtype)));
 }
 
 // Assignments on the device go with the last phase that has device work, so that host work at

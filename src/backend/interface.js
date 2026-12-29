@@ -41,7 +41,9 @@ export const INTERFACE_VERSION = 1;
 // exactly, whose work placement puts on the host (core/compiler/placement.js); and
 // write(buffer, data, dtype), copy(from, to, bytes,
 // fromOffset, toOffset) (offsets in bytes, of whole values; 0 by default),
-// read(buffer, dtype, count), which resolves to the values once the work recorded so far has run,
+// read(buffer, dtype, count, codes), which resolves to the values once the work recorded so far
+// has run (with `codes`, those of a packed dtype that it stores as itself, storageDType(), resolve
+// to its codes as the host packs them, bytes() of a tensor, its NaNs the format's quiet NaN),
 // submit(), which sends that work and resolves once it is checked for errors and every read has
 // its values (without a read, that can be before the device has run it), and maxBindings, the
 // buffers one kernel may take (fused groups are split to it). Optional: abandon(reason), which

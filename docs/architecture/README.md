@@ -46,7 +46,8 @@ src/
     core/
         dtype/             dtypes: registry.js (define, find, list), names.js (layouts in names such as int5),
                            build.js (dtypes from definitions), promote.js, values.js (casting), builtin.js
-        packed/            codecs of packed dtypes: integer.js, float.js, table.js; packing.js (createPacked)
+        packed/            codecs of packed dtypes: integer.js, float.js, table.js; packing.js (createPacked);
+                           bfloat16.js (bfloat16's own loops, through float32's bits)
         tensor/            index.js (Tensor), storage.js (in host memory), device.js (on a GPU resource),
                            exchange.js (pixels and GPU buffers in and out), pixels.js (images and targets,
                            and the host's way), resize.js (fromPixels()'s size and fit)

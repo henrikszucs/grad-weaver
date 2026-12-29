@@ -44,18 +44,20 @@ export class Transfers {
     }
 
     /**
-     * Records a read of `count` values of a dtype from a buffer: resolves to them once it has run.
+     * Records a read of `count` values of a dtype from a buffer: resolves to them once it has run;
+     * with `codes`, a dtype held as the codes the host packs it in (bfloat16's top halves) to those,
+     * as bytes, which a result takes as they are (core/runtime/executable/device-run.js).
      * Rejects where its submit fails or its work is given up, which the caller has from the submit
      * or the failure already: the rejection is marked handled, so that a caller that stops there
      * (a step that fails, or whose resource is removed) leaves none unhandled, which would end a
      * Node.js process (as "webgpu"'s reads, device/reads.js there).
      */
-    read(buffer, dtype, count) {
+    read(buffer, dtype, count, codes = false) {
         const { bytes } = layoutOf(dtype, this.#target);
         const range = this.#downloads.allocate(count * bytes);
         this.#commands.copy(buffer.block.buffer, buffer.offset, range.block.buffer, range.offset, count * bytes);
         const values = new Promise((resolve, reject) => {
-            this.#reads.push({ range, dtype, count, resolve, reject });
+            this.#reads.push({ range, dtype, count, codes, resolve, reject });
         });
         values.catch(() => {});
         return values;
@@ -68,11 +70,15 @@ export class Transfers {
 
     // Resolves reads (take()'s) from their staging memory, and gives it back.
     finish(reads) {
-        for (const { range, dtype, count, resolve } of reads) {
+        for (const { range, dtype, count, codes, resolve } of reads) {
             const layout = layoutOf(dtype, this.#target);
             const held = new layout.array(range.mapped.slice(0, count * layout.bytes).buffer);
-            const stored = layout.decode ? layout.decode(held) : held;
             this.#downloads.release(range);
+            if (codes && layout.codes) {
+                resolve(layout.codes(held));
+                continue;
+            }
+            const stored = layout.decode ? layout.decode(held) : held;
             // Into the dtype's own typed array: an int8 held as an int32 comes back as an int8.
             const { array } = getDType(dtype);
             resolve(stored.constructor === array ? stored : new array(stored));

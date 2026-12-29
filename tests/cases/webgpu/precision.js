@@ -10,8 +10,10 @@ import { listKernels, registerKernel } from "../../../src/backend/kernels.js";
 import { getDType } from "../../../src/core/dtype/index.js";
 import { BATCH } from "../../../src/core/graph/batch.js";
 import { Executable } from "../../../src/core/runtime/executable/index.js";
+import { run } from "../../../src/core/runtime/interpreter.js";
+import { DeviceVariableStore, VariableStore } from "../../../src/core/runtime/variables/index.js";
 import { Random } from "../../../src/core/random.js";
-import { defineReferenceKernel } from "../../../src/ops/reference/index.js";
+import { defineReferenceKernel, getReferenceKernel } from "../../../src/ops/reference/index.js";
 import { defineOp } from "../../../src/ops/registry.js";
 import { caseList, check, compare, gpuBackend, newGraph, same, skipCase } from "./checks.js";
 import { arrayDataset, waveSamples } from "../../helpers/models.js";
@@ -127,5 +129,81 @@ add("compile.precision is its uniform plan applied by hand, bit for bit on the G
         }
     } finally {
         await gw.backend.removeResource(gpu);
+    }
+});
+
+// An op that only the CPU backends have a kernel for: a half of x, exact, so that the host reads a
+// value of the GPU for work of its own (compile.fallback).
+defineOp({ "name": "testHalvedOnHost", "inputs": ["x"], "shape": ([x]) => x, "dtype": ([x]) => x });
+defineReferenceKernel("testHalvedOnHost", ([x], attrs, output) => {
+    const result = output.data ?? new (getDType(output.dtype).array)(x.data.length);
+    for (let i = 0; i < x.data.length; i++) {
+        result[i] = x.data[i] / 2;
+    }
+    return result;
+});
+registerKernel({ "op": "testHalvedOnHost", "backend": "js", "name": "js.testHalvedOnHost.test", "create": (node) => ({ "run": (inputs, output) => getReferenceKernel("testHalvedOnHost")(inputs, node.attrs, output) }) });
+
+// 32 float32 numbers that give bfloat16's special values: zeros, infinities, its largest value and
+// float32's beyond it, ties, NaNs of either sign and with payloads (one in the low half alone,
+// which a bfloat16 does not hold), and numbers of a seed. Not float32's subnormal numbers, which a
+// GPU may treat as zero (roundingInputs() in checks.js).
+function bfloat16Inputs(nans) {
+    const numbers = [0, -0, Infinity, -Infinity, 3.3895313892515355e38, 3.4028234663852886e38, -3.4028234663852886e38, 1, -1, 1 + 2 ** -8, 1 + 3 * 2 ** -8, -(2 ** -126)];
+    const random = new Random(8, "bfloat16 codes");
+    const values = Float32Array.from({ "length": 32 }, (_, i) => (i < numbers.length ? numbers[i] : random.normal() * 10));
+    // Written as bits: a NaN read as a number need not keep its payload.
+    if (nans) {
+        new Uint32Array(values.buffer).set([0x7fc00000, 0xffc00000, 0x7f800001, 0xff800001, 0x7fa00000], numbers.length);
+    }
+    return values;
+}
+
+// A result of bfloat16 that the host reads for nothing else is read as the codes the device holds
+// it in, where it holds them ("vulkan" and "cuda" with 16-bit storage: read()'s `codes`), a NaN of
+// either sign made the quiet NaN; one the host reads for its own work too is read as numbers. The
+// bytes are the interpreter's either way (docs/plans/done/2026-12-29-faster-bfloat16-starts.md).
+add("bfloat16 results read back as the device's codes have the interpreter's bytes", async (devices) => {
+    const backend = backendOf(devices);
+    for (const target of [devices.device, devices.plain].filter((each) => each !== undefined)) {
+        const asked = [];
+        const device = new Proxy(target, {
+            get(real, key) {
+                if (key === "read") {
+                    return (buffer, dtype, count, codes) => {
+                        asked.push(codes === true);
+                        return real.read(buffer, dtype, count, codes);
+                    };
+                }
+                const value = Reflect.get(real, key, real);
+                return typeof value === "function" ? value.bind(real) : value;
+            }
+        });
+        const { graph, ops } = newGraph();
+        const narrow = ops.cast(ops.input("x", [BATCH, 16]), "bfloat16");
+        const magnitude = ops.abs(narrow);
+        // The cast and its negation are read for themselves alone, the magnitude for the host's half too.
+        const fetches = [narrow, ops.neg(narrow), magnitude, ops.testHalvedOnHost(magnitude)];
+        // WebGL 1 does not promise NaN.
+        const x = new gw.data.Tensor(bfloat16Inputs(backend !== "webgl"), [2, 16]);
+        const executable = new Executable(graph, { fetches }, { backend, device, "fallback": { "resource": "cpu", "backend": "js" } });
+        const variables = new DeviceVariableStore(graph, device);
+        try {
+            for (let round = 0; round < 2; round++) {
+                const expected = run(graph, { "feeds": { x }, fetches, "variables": new VariableStore(graph) });
+                const actual = await executable.run({ "feeds": { x }, variables });
+                for (const [index, tensor] of actual.entries()) {
+                    same(Array.from(await tensor.bytes()), Array.from(await expected[index].bytes()), `round ${round}, the bytes of fetch ${index}`);
+                }
+                [...actual, ...expected].forEach((tensor) => tensor.dispose());
+            }
+            const codes = target.storageDType("bfloat16") === "bfloat16";
+            same(asked.filter((each) => each).length, codes ? 4 : 0, "the reads of codes, two a run where the device holds bfloat16 in 16 bits");
+            check(asked.some((each) => !each), "the magnitude, which the host halves, is read as numbers");
+        } finally {
+            executable.dispose();
+            variables.dispose();
+            x.dispose();
+        }
     }
 });

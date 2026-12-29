@@ -23,8 +23,9 @@ export const PLACE = Symbol("gradweaver.tensor.place");
 // its device allocated it (a texture's whole rows, a narrow dtype held in 32 bits).
 export const BYTES = Symbol("gradweaver.tensor.bytes");
 
-// Marks the internal constructor calls made by Tensor.fromBytes() and onResource().
+// Marks the internal constructor calls made by Tensor.fromBytes(), fromCodes() and onResource().
 const FROM_BYTES = Symbol("gradweaver.tensor.fromBytes");
+const TAKEN = Symbol("gradweaver.tensor.taken");
 const ON_RESOURCE = Symbol("gradweaver.tensor.onResource");
 
 // `using` declarations call this method. Older runtimes without the symbol still get dispose().
@@ -47,6 +48,12 @@ function release(record) {
 // which holds `shape` values of `dtype`.
 export function onResource(place, shape, dtype) {
     return new Tensor(null, shape, { dtype, [ON_RESOURCE]: Object.freeze({ ...place }) });
+}
+
+// Internal: a tensor on the host that takes `bytes`, its stored bytes (as bytes() gives them), as
+// they are: a device's read of a dtype's codes (executable/device-run.js), which nothing else holds.
+export function fromCodes(bytes, shape, dtype) {
+    return new Tensor(bytes, shape, { dtype, [FROM_BYTES]: true, [TAKEN]: true });
 }
 
 export class Tensor {
@@ -75,7 +82,7 @@ export class Tensor {
         } else {
             if (options[FROM_BYTES]) {
                 this.#dtype = getDType(options.dtype);
-                this.#storage = storageFromBytes(data, this.#dtype, size);
+                this.#storage = storageFromBytes(data, this.#dtype, size, options[TAKEN] !== true);
             } else {
                 const made = storageFromValues(data, size, this.#shape, options);
                 this.#storage = made.storage;

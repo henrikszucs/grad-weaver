@@ -16,20 +16,30 @@ function decodeDimension(item) {
 }
 
 // Raw bytes <-> text, for constants and codebook levels. Exact for every value, including NaN
-// and -0, which JSON numbers cannot hold.
+// and -0, which JSON numbers cannot hold. Through Uint8Array's own base64 where the runtime has it
+// (Node 26, current browsers), as btoa() and atob() would give, at a fraction of the time: a model
+// made again in bfloat16 serializes its graph twice, which took SmolLM-135M 270 ms of its build
+// (docs/plans/done/2026-12-29-faster-bfloat16-starts.md).
 export function bytesToText(bytes) {
+    if (typeof bytes.toBase64 === "function") {
+        return bytes.toBase64();
+    }
+    // In parts: fromCharCode() of every byte at once would pass the engine's limit of arguments.
     let binary = "";
-    for (let i = 0; i < bytes.length; i++) {
-        binary += String.fromCharCode(bytes[i]);
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
     }
     return btoa(binary);
 }
 
 // `what` names the bytes where the text is not base64 (data from a file or a peer), which atob()
-// would refuse as a DOMException that says "Invalid character".
+// would refuse as a DOMException that says "Invalid character", and fromBase64() as a SyntaxError.
 export function textToBytes(text, what = "The bytes") {
     let binary;
     try {
+        if (typeof Uint8Array.fromBase64 === "function") {
+            return Uint8Array.fromBase64(text);
+        }
         binary = atob(text);
     } catch {
         throw new TypeError(`${what} are damaged: they are stored as base64 text, which this is not.`);
