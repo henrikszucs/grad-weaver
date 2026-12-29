@@ -337,7 +337,7 @@ These are the owner's; this plan does not decide them:
 
 1. **Winograd for 3 × 3 convolutions** ([faster than PyTorch's open question 3](2026-12-16-faster-than-pytorch.md#open-questions)): what cuDNN runs for the U-Nets' layers, with fewer multiplications and less exact results. Part 2 measures how far the implicit products get without it.
 2. **TF32 as an option of `compile`** ([faster than PyTorch's open question 1](2026-12-16-faster-than-pytorch.md#open-questions)): PyTorch's float32 benchmarks keep it off, so it changes no comparison, but users could ask for it.
-3. **EfficientNet's and MobileNet's element-wise work**: 519 to 613 small dispatches, 36 to 46% of their GPU time (squeeze-and-excitation, swish), fused into the convolutions' stores. A plan of its own, which would serve `"webgpu"` most, where each dispatch costs its host about 3 µs.
+3. **EfficientNet's and MobileNet's element-wise work**: 519 to 613 small dispatches, 36 to 46% of their GPU time (squeeze-and-excitation, swish), fused into the convolutions' stores. A plan of its own, which would serve `"webgpu"` most, where each dispatch costs its host about 3 µs. (Taken up by [convolutions finished by the work after them](2026-12-29-convolutions-finished.md), 2026-12-29: MobileNet-V3-small's and EfficientNet-B0's predictions 15 to 26% faster by the clock on the three GPU backends.)
 
 ## Risks
 

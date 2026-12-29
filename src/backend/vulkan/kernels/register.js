@@ -7,15 +7,15 @@
 // the convolutions and attention of 16-bit floats on the matrix units, where the device has them
 // (matrix-product.js, conv-matrices.js, attention-matrices.js),
 // whose products the generator finishes with the element-wise work after them where it can
-// (finished-products.js), as it does the convolutions of float32 on the WGSL kernels
-// (finished-convolutions.js), and works out the element-wise work before a split sum or mean
+// (finished-products.js), as it does the convolutions and products of float32 on the WGSL kernels
+// (finished-shaders.js), and works out the element-wise work before a split sum or mean
 // (reduction-prologues.js). A helper file: it registers nothing as it loads. The ops must exist
 // before kernels can be registered for them.
 
 import "../../../ops/definitions/index.js";
 import { canView, groupOfOne } from "../../gpu/elementwise.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
-import { canFinishConvolution } from "../../webgpu/kernels/finished.js";
+import { canFinishOnShaders } from "../../webgpu/kernels/finished.js";
 import { shaderKernels } from "../../webgpu/kernels/list.js";
 import { computeDTypeOf } from "../dtypes.js";
 import { canEmit, elementwiseOps, elementwiseShader } from "./elementwise.js";
@@ -23,7 +23,7 @@ import { emitElementwise, passesKernel, shaderKernel } from "./helpers.js";
 import { attentionGradMatricesPasses } from "./attention-grad-matrices.js";
 import { attentionMatricesPasses } from "./attention-matrices.js";
 import { convMatricesPasses, convMatricesTake } from "./conv-matrices.js";
-import { emitFinishedConvolution, finishesConvolution, onShaders } from "./finished-convolutions.js";
+import { emitFinishedOnShaders, finishesOnShaders, onShaders } from "./finished-shaders.js";
 import { canFinish, emitFinished, finishes } from "./finished-products.js";
 import { canStart, emitStarted, starts } from "./reduction-prologues.js";
 import { canJoinStatistics, emitStatistics, joinsStatistics } from "./statistics.js";
@@ -37,7 +37,7 @@ export function registerShaderKernels(backend) {
         canEmit,
         "emit": (group, values, shapes, device) => {
             if (group.product) {
-                const kernel = onShaders(group, values) ? emitFinishedConvolution(group, values, shapes, device, backend) : emitFinished(group, values, shapes, device);
+                const kernel = onShaders(group, values) ? emitFinishedOnShaders(group, values, shapes, device, backend) : emitFinished(group, values, shapes, device);
                 return { ...kernel, "name": `${backend}.${group.product.op}.finished` };
             }
             if (group.reduction) {
@@ -48,8 +48,8 @@ export function registerShaderKernels(backend) {
             }
             return emitElementwise(group, values, shapes, device);
         },
-        "canFinish": (product, unit, program, device) => canFinish(product, unit, program, device) || canFinishConvolution(product, unit, program, device),
-        "finishes": (unit, values, shapes, device) => (onShaders(unit, values) ? finishesConvolution(unit, values, shapes, device, backend) : finishes(unit, values, shapes, device)),
+        "canFinish": (product, unit, program, device) => canFinish(product, unit, program, device) || canFinishOnShaders(product, unit, program, device),
+        "finishes": (unit, values, shapes, device) => (onShaders(unit, values) ? finishesOnShaders(unit, values, shapes, device, backend) : finishes(unit, values, shapes, device)),
         canStart,
         starts,
         canJoinStatistics,

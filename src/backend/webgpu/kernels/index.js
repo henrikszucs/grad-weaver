@@ -9,7 +9,7 @@ import { canView, groupOfOne } from "../../gpu/elementwise.js";
 import { registerGenerator, registerKernel } from "../../kernels.js";
 import { computeDTypeOf } from "../dtypes.js";
 import { canEmit, elementwiseOps, elementwiseShader } from "../wgsl/index.js";
-import { canFinishConvolution, emitFinished, finishes } from "./finished.js";
+import { canFinishOnShaders, emitFinished, finishes } from "./finished.js";
 import { emitElementwise, passesKernel, shaderKernel } from "./helpers.js";
 import { shaderKernels } from "./list.js";
 import { canJoinStatistics, emitStatistics, joinsStatistics } from "./statistics.js";
@@ -27,14 +27,14 @@ registerGenerator("webgpu", {
         }
         return emitElementwise(group, values, shapes, device);
     },
-    // A convolution whose result one group alone reads does that group's work as it stores it
+    // A convolution or product whose result one group alone reads does that group's work as it stores it
     // (core/compiler/epilogues.js, finished.js); a value's mean and variance are one kernel
     // (core/compiler/statistics.js), and its plain groups read slices where they are used
     // (core/compiler/views.js). Not "vulkan"'s sums that work out the group before them
     // (core/compiler/prologues.js): in two passes, without a fence of the device's scope, they
     // made the transformers' training 1 to 4% slower (docs/plans/done/2026-12-22-webgpu-speed.md,
     // step 5).
-    "canFinish": canFinishConvolution,
+    "canFinish": canFinishOnShaders,
     finishes,
     canJoinStatistics,
     joinsStatistics,

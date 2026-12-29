@@ -20,7 +20,7 @@ import { agree, caseList, check, compare, gpuBackend, kernelsOf, newGraph } from
 export const { cases, add } = caseList();
 
 // Numbers from a seed, in [-1, 1).
-function numbers(count, seed) {
+export function numbers(count, seed) {
     let state = seed * 7919 + 17;
     return Array.from({ "length": count }, () => {
         state = (state * 1103515245 + 12345) % 2147483648;
@@ -31,7 +31,7 @@ function numbers(count, seed) {
 const sizeOf = (shape) => shape.reduce((a, b) => a * b, 1);
 
 // A graph and its feeds, with input(name, shape, seed): an input of float32 numbers from a seed.
-function graphWithFeeds() {
+export function graphWithFeeds() {
     const { graph, ops } = newGraph();
     const feeds = {};
     const input = (name, shape, seed) => {
@@ -42,10 +42,10 @@ function graphWithFeeds() {
 }
 
 // The plan's lines "op: kernel" of a step.
-const linesOf = (device, graph, step) => kernelsOf(device, graph, step).nodes.map((node) => `${node.op}: ${node.kernel}`);
+export const linesOf = (device, graph, step) => kernelsOf(device, graph, step).nodes.map((node) => `${node.op}: ${node.kernel}`);
 
-// Checks that the plan's units of finished convolutions are `expected` (their ops, in order).
-function finishedAre(lines, expected, label) {
+// Checks that the plan's finished units are of `expected` (their products' ops, in order).
+export function finishedAre(lines, expected, label) {
     const finished = lines.filter((line) => line.endsWith(".finished")).map((line) => line.split(":")[0]);
     check(finished.length === expected.length && finished.every((line, k) => line.startsWith(`fused(${expected[k]},`)), `${label}: finished ${finished.join("; ") || "nothing"}, not ${expected.join(", ")}: ${lines.join("; ")}`);
 }

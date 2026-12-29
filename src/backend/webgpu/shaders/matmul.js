@@ -9,7 +9,7 @@ import { productLayout } from "../../../ops/definitions/linalg.js";
 import { operandOf } from "../../gpu/geometry.js";
 import { offsetExpression } from "../wgsl/index.js";
 import { productShaders } from "./products.js";
-import { stored } from "./stored.js";
+import { storeLine } from "./stored.js";
 
 // quantizedMatmul's result from the int32 sum of the codes: converted to the result's dtype
 // (exactly as the host rounds), times the scale of its row, then of its column. A scale of one
@@ -77,11 +77,12 @@ function scaledLoad(shader, node, codeLines) {
 
 /**
  * The product of a matmul, dense or quantizedMatmul node: { product, store }, the options of
- * tiledProduct() and the lines that store `sum`, element (m, n) of product p. Floats are summed
- * in float32 (the host sums in doubles); integers wrap exactly as on the host; quantizedMatmul
- * sums its codes in int32.
+ * tiledProduct() and the lines that store `sum`, element (m, n) of product p, or finish it
+ * (`finishing`, stored.js's finished(); not quantizedMatmul's). Floats are summed in float32
+ * (the host sums in doubles); integers wrap exactly as on the host; quantizedMatmul sums its codes
+ * in int32.
  */
-function productOf(shader, node) {
+function productOf(shader, node, finishing = null) {
     const { quantized, a, b, readA, readB, batched, M: rows, N: columns, K: inner, products } = sizesOf(node);
     const bInput = quantized ? "input2" : "input1";
     const type = quantized ? "i32" : shader.computeOf(node.output.dtype);
@@ -102,7 +103,7 @@ function productOf(shader, node) {
             "bAlongN": loadB.contiguous,
             products
         },
-        "store": [`output0[p * ${rows * columns}u + m * ${columns}u + n] = ${quantized ? rescaled(shader, node, "sum", "m", "n") : stored(shader, node, "sum", "n")};`]
+        "store": [quantized ? `output0[p * ${rows * columns}u + m * ${columns}u + n] = ${rescaled(shader, node, "sum", "m", "n")};` : storeLine(shader, node, `p * ${rows * columns}u + m * ${columns}u + n`, "sum", "n", finishing)]
     };
 }
 

@@ -1,42 +1,47 @@
-// Convolutions finished by the element-wise work after them (core/compiler/epilogues.js), on the
-// backends that write WGSL: which convolutions a generator finishes (canFinishConvolution()), with
-// which kernel at a batch size (finishingShader(): the one that selection gives the convolution
-// alone, where that kernel takes a finish, ../shaders/finish.js), and "webgpu"'s generator's side
-// of it: finishes() and its kernel (emitFinished()), which serves any batch size as its generated
-// kernels do (batch-sizes.js). "vulkan" and "cuda" make the kernel with their own dispatches
-// (../../vulkan/kernels/finished-convolutions.js).
+// Convolutions and products of float32 finished by the element-wise work after them (core/
+// compiler/epilogues.js), on the backends that write WGSL: which ones a generator finishes
+// (canFinishOnShaders()), with which kernel at a batch size (finishingShader(): the one that
+// selection gives the convolution or product alone, where that kernel takes a finish,
+// ../shaders/finish.js), and "webgpu"'s generator's side of it: finishes() and its kernel
+// (emitFinished()), which serves any batch size as its generated kernels do (batch-sizes.js).
+// "vulkan" and "cuda" make the kernel with their own dispatches
+// (../../vulkan/kernels/finished-shaders.js).
 
 import { getDType } from "../../../core/dtype/index.js";
 import { sameShape } from "../../../core/graph/shape.js";
 import { selectKernel } from "../../kernels.js";
-import { conv2dShader, conv2dTransposeShader, convTiledShader, depthwiseConvShader, finishOf } from "../shaders/index.js";
+import { conv2dShader, conv2dTransposeShader, convTiledShader, depthwiseConvShader, finishOf, matmulShader } from "../shaders/index.js";
 import { memberLines } from "../wgsl/index.js";
 import { batchOf, generalPasses, shapesAtBatch } from "./batch-sizes.js";
 import { bindingOf } from "./helpers.js";
 
 const CONVOLUTIONS = ["conv2d", "conv2dBias", "conv2dTranspose"];
+const PRODUCTS = ["matmul", "dense", "matmulTransposed"];
 
 // The kernels that take a finish, by their names after the backend's ("conv2d.tiled"), with the
 // function that builds the shader of one: shader(node, target, finish). Not the split ones, whose
-// partial sums would be memory of their own for each, nor the phases of a strided transpose.
+// partial sums would be memory of their own for each, nor the phases of a strided transpose, nor
+// the products of few rows (rows-product.js), whose kernel takes no finish.
 const FINISHED = new Map([
     ...CONVOLUTIONS.flatMap((op) => [[`${op}.tiled`, convTiledShader], [`${op}.depthwise`, depthwiseConvShader]]),
     ["conv2d.direct", conv2dShader],
     ["conv2dBias.direct", conv2dShader],
-    ["conv2dTranspose.direct", conv2dTransposeShader]
+    ["conv2dTranspose.direct", conv2dTransposeShader],
+    ...PRODUCTS.map((op) => [`${op}.tiled`, matmulShader])
 ]);
 
 /**
- * The generators' canFinish(product, unit, program, device) of convolutions: a conv2d, conv2dBias
- * or conv2dTranspose of float32 whose result `unit`, a fused group of its shape, alone reads; the
- * group writing no variable (in place) and reading no variable of integers (which a plan may hold
- * packed); the convolution's inputs, the group's other inputs and its outputs within the device's
- * bindings. Which kernel finishes it is known only with the batch size: finishingShader().
+ * The generators' canFinish(product, unit, program, device) of the WGSL kernels: a conv2d,
+ * conv2dBias or conv2dTranspose, or a matmul, dense or matmulTransposed, of float32 whose result
+ * `unit`, a fused group of its shape, alone reads; the group writing no variable (in place) and
+ * reading no variable of integers (which a plan may hold packed); the product's inputs, the
+ * group's other inputs and its outputs within the device's bindings. Which kernel finishes it is
+ * known only with the batch size: finishingShader().
  */
-export function canFinishConvolution(product, unit, { values, assigns }, device) {
+export function canFinishOnShaders(product, unit, { values, assigns }, device) {
     const shape = values[product.output].shape;
     const assigned = new Set(assigns.map((assign) => assign.value));
-    return CONVOLUTIONS.includes(product.op)
+    return (CONVOLUTIONS.includes(product.op) || PRODUCTS.includes(product.op))
         && [...product.inputs, product.output].every((index) => values[index].dtype === "float32")
         && sameShape(values[unit.members[0].output].shape, shape)
         && unit.outputs.every((output) => !assigned.has(output))
@@ -52,8 +57,8 @@ function productNode({ op, attrs, inputs, output }, values, shapes) {
 }
 
 /**
- * The function of the shader that finishes a unit's convolution at these shapes on `backend`'s
- * `device`, shader(node, target, finish): of the kernel that selection gives the convolution alone,
+ * The function of the shader that finishes a unit's convolution or product at these shapes on
+ * `backend`'s `device`, shader(node, target, finish): of the kernel that selection gives it alone,
  * where it takes a finish (FINISHED); else null, and the plan runs the two apart. Finishing never
  * changes the kernel that works out the sums.
  */
@@ -63,7 +68,7 @@ export function finishingShader(unit, values, shapes, device, backend) {
 }
 
 /**
- * The pass of a unit's finished convolution at `shapes`, of the shader `shader`
+ * The pass of a unit's finished convolution or product at `shapes`, of the shader `shader`
  * (finishingShader()), with the finish made by `memberLines` (the backend's emitter):
  * { source, workgroups, count, occupancy }.
  */
@@ -77,10 +82,10 @@ export function finishes(unit, values, shapes, device) {
 }
 
 /**
- * "webgpu"'s kernel of a finished convolution at shapes that finishes() takes: the shader binds
- * the convolution's inputs, the group's other inputs, then its outputs (the unit's inputs, then
- * its outputs). In a plan for any batch size, a source that serves every one where it can, its
- * parameters the kernel's constant (batch-sizes.js), as the generated kernels' (helpers.js).
+ * "webgpu"'s kernel of a finished convolution or product at shapes that finishes() takes: the
+ * shader binds the product's inputs, the group's other inputs, then its outputs (the unit's
+ * inputs, then its outputs). In a plan for any batch size, a source that serves every one where it
+ * can, its parameters the kernel's constant (batch-sizes.js), as the generated kernels' (helpers.js).
  */
 export function emitFinished(unit, values, shapes, device) {
     const shader = finishingShader(unit, values, shapes, device, "webgpu");

@@ -1,8 +1,8 @@
 # Plan: Convolutions finished by the work after them
 
-**Status:** in progress (2026-12-29): steps 1 and 2 done, [what was found](#what-was-found-2026-12-29) below: MobileNet-V3-small's and EfficientNet-B0's predictions 15 to 26% faster by the clock on `"webgpu"`, `"vulkan"` and `"cuda"`, their training steps 0 to 7%. The owner chose this plan on 2026-12-29, after [gradients in a Computation](done/2026-12-29-gradients-in-computations.md), as the next piece of development, and to carry it through. The [decisions](#decisions-proposed) are proposed, and stand until the owner changes them. It takes up [open question 3](done/2026-12-26-desktop-gaps-left.md#open-questions) of the desktop gaps: EfficientNet's and MobileNet's element-wise work, fused into the convolutions' stores.
+**Status:** done (2026-12-29), [what was found](#what-was-found-2026-12-29) below. Step 2 made MobileNet-V3-small's and EfficientNet-B0's predictions 15 to 26% faster by the clock on `"webgpu"`, `"vulkan"` and `"cuda"`, and their training steps 0 to 7%; ResNet-50's predictions 9 to 13%. Step 3, the matrix units' convolutions of mixed precision, did not pay, and its code is not kept. Step 4 finished the tiled products of float32 the same way: BERT-base's, DeiT-tiny's and ConvNeXt-tiny's predictions 5 to 16% faster, their training steps 2 to 8%. The owner chose this plan on 2026-12-29, after [gradients in a Computation](2026-12-29-gradients-in-computations.md), as the next piece of development, and to carry it through. The [decisions](#decisions-proposed) are proposed, and stand until the owner changes them. It takes up [open question 3](2026-12-26-desktop-gaps-left.md#open-questions) of the desktop gaps: EfficientNet's and MobileNet's element-wise work, fused into the convolutions' stores.
 **Date:** 2026-12-29
-**Related:** [the desktop gaps left](done/2026-12-26-desktop-gaps-left.md) (open question 3); [closing the gap](done/2026-12-17-closing-the-gap.md) (step 3: products finished by the work after them, `core/compiler/epilogues.js` and `backend/vulkan/kernels/finished-products.js`); [WebGPU speed](done/2026-12-22-webgpu-speed.md) (step 5: why `"webgpu"` has no prologues).
+**Related:** [the desktop gaps left](2026-12-26-desktop-gaps-left.md) (open question 3); [closing the gap](2026-12-17-closing-the-gap.md) (step 3: products finished by the work after them, `core/compiler/epilogues.js` and `backend/vulkan/kernels/finished-products.js`); [WebGPU speed](2026-12-22-webgpu-speed.md) (step 5: why `"webgpu"` has no prologues).
 
 ## Goal
 
@@ -16,7 +16,7 @@ MobileNet-V3-small and EfficientNet-B0 are the networks people run in browsers. 
 **Done when:**
 
 - On `"webgpu"`, `"vulkan"` and `"cuda"`, a convolution of float32 (`conv2d`, `conv2dBias`, `conv2dTranspose`) whose result only one fused group of its shape reads runs finished by that group: on its tiled, depthwise and direct kernels. `plan()` shows the unit as `fused(conv2d, ...)` with the kernel `<backend>.conv2d.finished`.
-- On `"vulkan"` and `"cuda"`, the same holds for convolutions of bfloat16 and float16 on the matrix units.
+- On `"vulkan"` and `"cuda"`, the same holds for convolutions of bfloat16 and float16 on the matrix units. (Step 3 built this, and it did not pay: [what was found](#what-was-found-2026-12-29). Its code is not kept.)
 - Finished convolutions agree with the interpreter within float32's precision (the GPU's rule), in GPU cases run on every backend, in Node and in a browser. A plan finishes what the rules allow and runs the rest apart.
 - MobileNet-V3-small's and EfficientNet-B0's predictions take less GPU time and less time by the clock on each of the three backends, measured before and after in the same conditions. Their training steps are not slower.
 
@@ -101,13 +101,86 @@ The first prediction, which compiles every kernel, took longer finished. Each ba
 - NVIDIA's Vulkan driver keeps compiled pipelines on disk. EfficientNet's finished kernels took 1.09 s on the first run that met them, and the cache could not be turned off to time the apart ones.
 - On `"cuda"` the driver compiles larger kernels for longer where its cache does not hold them (`CUDA_CACHE_DISABLE=1`), once a machine. Before the writer's two changes above, the first prediction took 2.16 s finished with the cache warm.
 
+**Step 3** finished the matrix units' convolutions on `"vulkan"` and `"cuda"` as [designed](#the-matrix-units-convolutions). This covered a `conv2d` or a `conv2dTranspose` of bfloat16 or float16 in one pass of its own, its sum whole, and the cases passed on both backends. It did not pay, so its code is not kept. Measured in mixed precision (bfloat16):
+
+- **Kernel by kernel** on `"vulkan"`, each dispatch timed on its own: MobileNet-V3-small's 39 finished convolutions took 5.16 ms. Apart, the same convolutions took 2.07 ms and their groups about 2.10 ms.
+- **Registers** were not the cause. On `"cuda"`, `ptxas` gave the finished kernels the registers of the kernels apart, 119 to 182 a thread, with no spills.
+- **Loads** were part of it. The finish read a batch normalization's four values of a channel, and the hardswish's three numbers, a value at a time: about 450 loads more a kernel than the convolution alone. Read as vectors, and once for 8 values where all 8 share one, the finished convolutions took 4.61 ms, about as long as apart.
+
+By the clock, in one process, finished and apart in turns, the least of three rounds, with only the matrix units' convolutions left out for "apart" (the GPU mostly at P3):
+
+| Network, backend | Prediction, apart → finished | Training step |
+|---|---|---|
+| MobileNet-V3-small (batch 128), `"vulkan"` | 4.86 → 5.21 ms (+7%) | 39.11 → 39.96 ms |
+| `"cuda"` | 5.38 → 5.22 ms (−3%) | 44.24 → 44.29 ms |
+| EfficientNet-B0 (batch 64), `"vulkan"` | 9.39 → 9.03 ms (−4%) | 49.29 → 49.87 ms |
+| `"cuda"` | 10.29 → 9.36 ms (−9%) | 53.49 → 54.05 ms |
+
+The groups after these convolutions are bound by their arithmetic, not by memory:
+
+- **Each value's work:** it is rounded to bfloat16 three times (the product, the normalization and the activation) and divided exactly (the normalization's `div`), while its traffic is 4 bytes, a bfloat16 read and written.
+- **Finished,** that arithmetic runs in the epilogue of a kernel whose registers leave 3 workgroups of 4 subgroups on a multiprocessor. It works on one 16 × 16 matrix at a time, between barriers.
+- **Apart,** a kernel of its own runs it at full occupancy, beside its own loads.
+
+In float32 (step 2), each value saves twice the traffic, and the groups round nothing.
+
+**Work on the weights alone, again at each prediction.** Of a prediction's generated units, many read nothing but variables:
+
+- **Float32:** each batch normalization's `sqrt(variance + epsilon)`: 31 of MobileNet-V3-small's 84 generated units and 48 of EfficientNet-B0's 145. After step 2 these are most of the generated units left in its prediction.
+- **Mixed precision:** besides those, each weight cast to bfloat16. In all, 103 of MobileNet's 177 generated units (2.55 M values) and 157 of EfficientNet's 273 (5.31 M values).
+
+Their values change only when the weights do. [Open question 4](#open-questions).
+
+**Step 4**, first, timed the zoo's other networks of convolutions with step 2's finish, the same way. Float32; "apart" finishes nothing:
+
+| Network (batch), backend | Prediction, apart → finished | Training step |
+|---|---|---|
+| ResNet-50 (16), `"webgpu"` | 11.58 → 10.13 ms (−13%) | 40.46 → 39.46 ms |
+| `"vulkan"` | 10.59 → 9.49 ms (−10%) | 37.91 → 37.33 ms |
+| `"cuda"` | 11.13 → 10.17 ms (−9%) | 39.15 → 37.86 ms |
+| U-Net (16), `"webgpu"` | 8.74 → 8.29 ms (−5%) | 27.83 → 27.32 ms |
+| `"vulkan"` | 7.49 → 7.29 ms (−3%) | 30.67 → 30.33 ms |
+| `"cuda"` | 7.89 → 7.46 ms (−5%) | 32.18 → 31.45 ms |
+| DDPM (64), `"webgpu"` | 61.96 → 59.81 ms (−3%) | 190.98 → 184.17 ms |
+| `"vulkan"` | 51.58 → 50.63 ms (−2%) | 160.21 → 156.88 ms |
+| `"cuda"` | 54.85 → 53.73 ms (−2%) | 164.16 → 160.29 ms |
+| ConvNeXt-tiny (64), `"webgpu"` | 46.14 → 46.18 ms | 158.01 → 156.64 ms |
+| `"vulkan"` | 40.58 → 40.94 ms | 142.79 → 140.77 ms |
+| `"cuda"` | 42.59 → 42.89 ms | 152.84 → 150.73 ms |
+
+- **ConvNeXt's prediction finishes no convolution.** Its convolutions are depthwise, and each is read by a layer normalization, which is a reduction. Its training step finishes the gradients into images.
+- **ResNet-18** (batch 128, images of 32 × 32) stayed within its noise. 32 of its prediction's 37 convolutions split their sums, and split convolutions run apart ([decision 2](#decisions-proposed)). On `"cuda"`, over six rounds, its prediction took 1.273 ms apart and 1.266 finished, its step 5.73 and 5.65.
+
+Then **the tiled `matmul`, `dense` and `matmulTransposed` of float32 take the finish** as the convolutions do, on the three backends: `matmul.js`'s `productOf()` now stores through `storeLine()`. Products of few rows (`.rows`) and split sums run apart.
+
+- **What is finished:** BERT-base's prediction finishes 48 of its 73 dense layers: the GELU after each feed-forward block's first layer, the residual after each projection back, and the queries' scale. ConvNeXt-tiny's finishes 36: GELU, and the layer scale with its residual.
+- **Registers:** on `"cuda"` the finished products take as many registers as those apart, 124 to 127, and none spills (`ptxas -v` over ConvNeXt's prediction).
+
+By the clock, with only the products' finish left out for "apart":
+
+| Network (batch), backend | Prediction, apart → finished | Training step |
+|---|---|---|
+| BERT-base (32), `"webgpu"` | 44.20 → 41.30 ms (−7%) | 149.84 → 146.49 ms |
+| `"vulkan"` | 39.38 → 37.04 ms (−6%) | 131.88 → 126.72 ms |
+| `"cuda"` | 41.08 → 38.84 ms (−5%) | 138.56 → 132.75 ms |
+| DeiT-tiny (128), `"webgpu"` | 28.59 → 24.94 ms (−13%) | 112.96 → 108.75 ms |
+| `"vulkan"` | 26.46 → 22.38 ms (−15%) | 107.46 → 99.85 ms |
+| `"cuda"` | 27.97 → 23.48 ms (−16%) | 116.65 → 106.82 ms |
+| ConvNeXt-tiny (64), `"webgpu"` | 46.28 → 40.26 ms (−13%) | 156.72 → 153.22 ms |
+| `"vulkan"` | 40.79 → 35.13 ms (−14%) | 140.94 → 132.50 ms |
+| `"cuda"` | 42.70 → 36.29 ms (−15%) | 150.58 → 141.34 ms |
+| GPT-2 small (8), `"webgpu"` | 33.56 → 32.30 ms (−4%) | 111.23 → 110.63 ms |
+| `"cuda"` | 37.78 → 33.28 ms (−12%) | 106.50 → 104.40 ms |
+
+GPT-2 in float32 was not timed on `"vulkan"`: long runs of it have lost the device on this card.
+
 ## Design
 
 ### Which convolutions
 
 `canFinish(product, unit, program, device)` allows a convolution under these conditions:
 
-- The op is `conv2d`, `conv2dBias` or `conv2dTranspose`, of float32: its inputs and its result.
+- The op is `conv2d`, `conv2dBias` or `conv2dTranspose`, of float32: its inputs and its result. (Since step 4 also `matmul`, `dense` and `matmulTransposed`, finished on their tiled kernel.)
 - The group's result has the convolution's shape. A group of another shape reads each result more than once (the squeeze-and-excitation's multiply).
 - The group writes no variable in place, and reads no variable of integers, which a plan may hold packed.
 - The convolution's inputs, the group's other inputs and its outputs fit the device's bindings.
@@ -125,7 +198,7 @@ Each kernel that can be finished takes an optional `finish`: `{ inputs, outputs,
 - binds the convolution's inputs, then the group's other inputs, then its outputs, in place of its result;
 - stores each result as `finish(index, channel, value);`, where `value` is what it would have stored, before its conversion to storage: the sum rounded to the result's dtype, and for `conv2dBias` with its bias and activation. That is the value the group would have loaded. The channel is the index along the result's last axis, which every kernel has at hand: `conv2dBias` reads its bias there.
 
-`stored.js` splits its helper into the value and the store, and a new `storeLine()` writes either the store or the call. The products' template passes the finish through to `productOf()`, so the tiled convolutions take it. The tiled products of `matmul.js` could take it the same way, through their own `productOf()` ([step 4](#steps)).
+`stored.js` splits its helper into the value and the store, and a new `storeLine()` writes either the store or the call. The products' template passes the finish through to `productOf()`, so the tiled convolutions take it, and since [step 4](#steps) the tiled products of `matmul.js` through their own `productOf()`: `matmul`, `dense` and `matmulTransposed`.
 
 The finish itself is made from the unit by a module the generators share (`backend/webgpu/shaders/finish.js`), given the backend's member lines:
 
@@ -143,7 +216,7 @@ The group's values thus come from the same expressions as in its own kernel, on 
 
 ### The matrix units' convolutions
 
-On `"vulkan"` and `"cuda"`, a `conv2d` or `conv2dTranspose` of bfloat16 or float16 on the matrix units (`conv-matrices.js`) passes the finish to its template, as `matrixProductPasses()` does, where its sum is whole. The finish is `finished-products.js`'s `finishOf()`: values of the result's shape 8 at a time where its rows are of a multiple of 8, and the rest one at a time. Mixed-precision predictions gain from this, and so do the backward pass's gradients into images.
+On `"vulkan"` and `"cuda"`, a `conv2d` or `conv2dTranspose` of bfloat16 or float16 on the matrix units (`conv-matrices.js`) passes the finish to its template, as `matrixProductPasses()` does, where its sum is whole. The finish is `finished-products.js`'s `finishOf()`: values of the result's shape 8 at a time where its rows are of a multiple of 8, and the rest one at a time. Mixed-precision predictions gain from this, and so do the backward pass's gradients into images. (Step 3 built this and measured it. It did not pay, since the groups after these convolutions are bound by their arithmetic, which the matrix kernels' epilogue runs at their low occupancy. The code is not kept.)
 
 ## Steps
 
@@ -161,10 +234,10 @@ On `"vulkan"` and `"cuda"`, a `conv2d` or `conv2dTranspose` of bfloat16 or float
     - a group that reads the result through a broadcast;
     - those that run apart: a split convolution, a result also fetched, a group of another shape.
 
-    Then measure MobileNet's and EfficientNet's predictions and steps again.
-3. **The matrix units' convolutions finished** on `"vulkan"` and `"cuda"`: `conv-matrices.js` takes the finish, and `finished-products.js` allows convolutions. Cases in `tests/cases/vulkan/finished.js`. Measure the mixed-precision predictions and steps.
-4. **The other networks, and the tiled products of float32.** Measure the zoo's other networks of convolutions: ResNet-50, the U-Net, DDPM and ConvNeXt. Then try finishing the tiled `matmul`, `dense` and `matmulTransposed` of float32, which share the template: a transformer's bias and GELU, or a residual after a projection, on `"webgpu"`. Keep it only if it pays.
-5. **The documents**: `docs/architecture/compiler-and-runtime.md` (products finished), `webgpu.md` and `vulkan.md`, the backend features' capability table, and this plan's record.
+    Then measure MobileNet's and EfficientNet's predictions and steps again. (Done: [what was found](#what-was-found-2026-12-29).)
+3. **The matrix units' convolutions finished** on `"vulkan"` and `"cuda"`: `conv-matrices.js` takes the finish, and `finished-products.js` allows convolutions. Cases in `tests/cases/vulkan/finished.js`. Measure the mixed-precision predictions and steps. (Done: it did not pay, and its code is not kept: [what was found](#what-was-found-2026-12-29).)
+4. **The other networks, and the tiled products of float32.** Measure the zoo's other networks of convolutions: ResNet-50, the U-Net, DDPM and ConvNeXt. Then try finishing the tiled `matmul`, `dense` and `matmulTransposed` of float32, which share the template: a transformer's bias and GELU, or a residual after a projection, on `"webgpu"`. Keep it only if it pays. (Done: the convolutions gain on ResNet-50, the U-Net and DDPM; the products pay on the three backends and are kept: [what was found](#what-was-found-2026-12-29).)
+5. **The documents**: `docs/architecture/compiler-and-runtime.md` (products finished), `webgpu.md` and `vulkan.md`, the backend features' capability table, and this plan's record. (Done.)
 
 ## Decisions (proposed)
 
@@ -181,6 +254,7 @@ These are the owner's; this plan does not decide them:
 1. **A batch normalization's statistics in training.** Every forward convolution's result is read by its statistics, its normalization and its gradient. One kernel could write the result and sum its statistics as it stores (cuDNN's "ConvBNStats"), saving a read of each result, about 0.7 GiB of MobileNet's step. That needs sums across workgroups in a kernel's store, which none of the WGSL kernels does.
 2. **The squeeze-and-excitation's multiply as the next convolution's prologue.** It scales each channel of a group's result, and the next convolution is pointwise. Its loads could multiply as they read: a finish on the input side, which the template does not have.
 3. **WebGL** has its own convolution kernels in GLSL and its own generator. Browsers without WebGPU would gain the same, at the cost of a second implementation.
+4. **The weights' work kept between predictions.** A prediction works out each batch normalization's `sqrt(variance + epsilon)` again, and in mixed precision casts each weight to bfloat16 again. That is 31 to 157 of a prediction's dispatches, and their values change only when the weights do ([step 3's record](#what-was-found-2026-12-29)). A step could keep what the units that read variables alone work out, and run them again only after a variable is written: by training, by setting weights or by loading. Where that would be kept and checked is open, for example a count of writes that a variable store keeps, compared with the count at the step's last run. It would be a plan of its own.
 
 ## Risks
 

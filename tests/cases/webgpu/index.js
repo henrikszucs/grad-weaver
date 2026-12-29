@@ -15,6 +15,7 @@ import { cases as edgeCases } from "./edge-cases.js";
 import { cases as elementwise } from "./elementwise.js";
 import { cases as fallback } from "./fallback.js";
 import { cases as finishedConvolutions } from "./finished-convolutions.js";
+import { cases as finishedProducts } from "./finished-products.js";
 import { cases as handedSteps } from "./handed-steps.js";
 import { cases as kernels } from "./kernels.js";
 import { cases as mathEdgeCases } from "./math-edge-cases.js";
@@ -30,4 +31,4 @@ import { cases as training } from "./training.js";
 
 export { openDevices } from "./checks.js";
 
-export const cases = [...elementwise, ...mathEdgeCases, ...kernels, ...products, ...finishedConvolutions, ...statistics, ...device, ...fallback, ...precision, ...training, ...distribution, ...tensors, ...tensorDatasets, ...pixels, ...applicationDevice, ...edgeCases, ...stepEdgeCases, ...handedSteps, ...computations, ...batchSizes, ...probe];
+export const cases = [...elementwise, ...mathEdgeCases, ...kernels, ...products, ...finishedConvolutions, ...finishedProducts, ...statistics, ...device, ...fallback, ...precision, ...training, ...distribution, ...tensors, ...tensorDatasets, ...pixels, ...applicationDevice, ...edgeCases, ...stepEdgeCases, ...handedSteps, ...computations, ...batchSizes, ...probe];
