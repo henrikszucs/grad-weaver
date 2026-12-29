@@ -3,13 +3,18 @@
 // place() puts values on the device and keeps no host copy (what import() and importWeights()
 // give a file's weights with). The GPU's store is tried on a device of plain memory that records
 // what it is asked to do; "wasm"'s, which keeps variables in the device's memory, on its device.
+// And the stamps of their values (variables/stamps.js): one per value, new at each write.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import gw from "../../../src/index.js";
 import wasm from "../../../src/backend/wasm/index.js";
 import { Graph } from "../../../src/core/graph/graph.js";
+import { Executable } from "../../../src/core/runtime/executable/index.js";
 import { DeviceVariableStore, MemoryVariableStore, VariableStore } from "../../../src/core/runtime/variables/index.js";
+import { RenamedVariables } from "../../../src/core/runtime/variables/renamed.js";
+import { onRetired } from "../../../src/core/runtime/variables/stamps.js";
+import { newGraph } from "../../helpers/helpers.js";
 
 // A graph of two variables whose initializer counts the times it runs.
 function countingGraph() {
@@ -117,5 +122,78 @@ test("the store in a device's own memory (\"wasm\") makes no starting values and
     own.dispose();
     store.dispose();
     assert.equal(gw.memory().bytes["wasm-lazy-store"], undefined);
+    device.destroy();
+});
+
+test("every store gives a variable's value a stamp, the same until a write, a new one at each, and tells the stamps it ends", async () => {
+    const { graph } = countingGraph();
+    const wasmDevice = await wasm.createDevice({ "resource": "wasm-stamps" });
+    const stores = {
+        "host": { "store": new VariableStore(graph), "writes": ["set", "place", "written"] },
+        "wasm": { "store": new MemoryVariableStore(graph, wasmDevice), "writes": ["set", "place", "written"] },
+        "GPU": { "store": new DeviceVariableStore(graph, recordingDevice()), "writes": ["set", "setHost", "place", "written"] }
+    };
+    const retired = [];
+    const stop = onRetired((stamp) => retired.push(stamp));
+    const seen = new Set();
+    for (const [kind, { store, writes }] of Object.entries(stores)) {
+        const first = store.stampOf("b");
+        assert.equal(store.stampOf("b"), first, `${kind}: the same stamp until a write`);
+        store.get("b");
+        assert.equal(store.stampOf("b"), first, `${kind}: reading the starting values writes nothing`);
+        assert.notEqual(store.stampOf("a"), first, `${kind}: another variable, another stamp`);
+        seen.add(first).add(store.stampOf("a"));
+        for (const write of writes) {
+            const before = store.stampOf("b");
+            if (write === "written") {
+                store.written("b");
+            } else {
+                store[write]("b", new Float32Array(4).fill(seen.size));
+            }
+            assert.ok(!seen.has(store.stampOf("b")), `${kind}: ${write}() gives a stamp never given`);
+            assert.ok(retired.includes(before), `${kind}: and ends the one it replaces`);
+            seen.add(store.stampOf("b"));
+        }
+        const live = [store.stampOf("a"), store.stampOf("b")];
+        store.dispose();
+        assert.ok(live.every((stamp) => retired.includes(stamp)), `${kind}: dispose() ends its stamps`);
+    }
+    // A step on the GPU's device writes its variable through setDevice().
+    const gpu = new DeviceVariableStore(graph, recordingDevice());
+    const before = gpu.stampOf("b");
+    gpu.setDevice("b", { "values": new Float32Array(4) });
+    assert.ok(retired.includes(before) && gpu.stampOf("b") > before);
+    stop();
+    wasmDevice.destroy();
+});
+
+test("a store with variables of its own, and one that renames them, give the stamps of the store that holds each", () => {
+    const { graph } = countingGraph();
+    const store = new VariableStore(graph);
+    const own = store.withOwn(["b"]);
+    assert.equal(own.stampOf("a"), store.stampOf("a"));
+    assert.notEqual(own.stampOf("b"), store.stampOf("b"));
+    own.set("a", new Float32Array(6));
+    assert.equal(own.stampOf("a"), store.stampOf("a"), "a write through it is the store's");
+    const renamed = new RenamedVariables(store, new Map([["b", "a"]]));
+    assert.equal(renamed.stampOf("b"), store.stampOf("a"));
+    assert.equal(renamed.stampOf("a"), store.stampOf("a"));
+});
+
+test("a host step that assigns a variable in place gives its value a new stamp", async () => {
+    const device = await wasm.createDevice({ "resource": "wasm-stamps-in-place" });
+    const { graph, ops } = newGraph();
+    const weights = graph.addVariable("weights", [3000], { "initialValue": new Float32Array(3000).fill(1) });
+    ops.assign(weights, ops.mul(ops.read(weights), 0.5));
+    const executable = new Executable(graph, { "assigns": graph.nodes.filter((node) => node.op === "assign") }, { "backend": "wasm", device });
+    const store = new MemoryVariableStore(graph, device);
+    for (let run = 0; run < 2; run++) {
+        const before = store.stampOf("weights");
+        await executable.run({ "variables": store });
+        assert.notEqual(store.stampOf("weights"), before, `run ${run}`);
+    }
+    assert.ok(executable.plan().peakMemory < 3000 * 4, "the update was made in place: the plan holds no buffer for it");
+    executable.dispose();
+    store.dispose();
     device.destroy();
 });

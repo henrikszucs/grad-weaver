@@ -11,7 +11,8 @@ import { DEVICE, HOST } from "../../compiler/placement.js";
 import { fallbackProblems } from "./fallback.js";
 
 /**
- * Checks that every unit of a program has a kernel on the side that runs it (sides.js). Only
+ * Checks that every unit of a step's parts (part.js: [{ program, sides }], one, or the kept part and
+ * the rest) has a kernel on the side that runs it (sides.js). Only
  * *general* kernels count (those that accept every shape), so this can be decided now, and a
  * step that passes cannot fail to find a kernel later.
  *
@@ -25,14 +26,16 @@ import { fallbackProblems } from "./fallback.js";
  *              check it, fallback.js), or null
  * - resource:  the resource id, for diagnostics
  */
-export function checkCoverage(program, sides, { overrides, fallback, resource }) {
-    const { values, instructions } = program;
+export function checkCoverage(parts, { overrides, fallback, resource }) {
+    const [{ sides }] = parts;
     const { backend } = sides.onDevice;
+    // Each unit of the parts, with its program's values and its part's sides.
+    const units = parts.flatMap((part) => part.program.instructions.map((unit) => ({ unit, "values": part.program.values, "sides": part.sides, "program": part.program })));
     const errors = [];
     const error = (code, message, details) => errors.push(compileError(code, message, { resource, ...details }));
     // On a device with memory of its own, a unit on the device must also have every value
     // in a dtype the device can hold (for it).
-    const storable = (unit) => sides.locationOf(unit) !== DEVICE || sides.holdsOnDevice(unit, program);
+    const storable = ({ unit, sides: where, program }) => where.locationOf(unit) !== DEVICE || where.holdsOnDevice(unit, program);
     for (const [op, name] of Object.entries(overrides)) {
         const kernels = [...listKernels(backend, op), ...(sides.hostMemory ? [] : listKernels(sides.onHost.backend, op))];
         if (kernels.length === 0 && getOp(op).passthrough) {
@@ -47,10 +50,11 @@ export function checkCoverage(program, sides, { overrides, fallback, resource })
             continue;
         }
         const refused = new Set();
-        for (const unit of instructions) {
+        for (const each of units) {
+            const { unit, values } = each;
             if (!unit.fused && unit.op === op) {
-                const side = sides.of(sides.locationOf(unit));
-                if (!kernelUsable(forced, values[unit.output].dtype, side.device) || !storable(unit)) {
+                const side = each.sides.of(each.sides.locationOf(unit));
+                if (!kernelUsable(forced, values[unit.output].dtype, side.device) || !storable(each)) {
                     refused.add(values[unit.output].dtype);
                 }
             }
@@ -61,12 +65,12 @@ export function checkCoverage(program, sides, { overrides, fallback, resource })
     }
     // backend -> "op (dtype)" -> op
     const missing = new Map();
-    for (const unit of instructions) {
-        if (unit.fused || unit.passthrough || sides.onFallback(unit, values)) {
+    for (const { unit, values, sides: where } of units) {
+        if (unit.fused || unit.passthrough || where.onFallback(unit, values)) {
             continue;
         }
         const dtype = values[unit.output].dtype;
-        const side = sides.of(sides.locationOf(unit));
+        const side = where.of(where.locationOf(unit));
         if (generalKernels(side.backend, unit.op, dtype, side.device).length === 0) {
             missing.set(side.backend, (missing.get(side.backend) ?? new Map()).set(`${unit.op} (${dtype})`, unit.op));
         }
@@ -81,12 +85,12 @@ export function checkCoverage(program, sides, { overrides, fallback, resource })
     // whatever kernels the backend had.)
     if (!sides.hostMemory && fallback === null) {
         const lacking = new Set();
-        for (const unit of instructions) {
-            if (sides.locationOf(unit) !== HOST) {
+        for (const { unit, values, sides: where } of units) {
+            if (where.locationOf(unit) !== HOST) {
                 continue;
             }
             for (const member of unit.fused ? unit.members : [unit]) {
-                if (sides.lacksKernel(member, values)) {
+                if (where.lacksKernel(member, values)) {
                     lacking.add(member.op);
                 }
             }
@@ -96,7 +100,7 @@ export function checkCoverage(program, sides, { overrides, fallback, resource })
         }
     }
     if (sides.fallback !== null) {
-        errors.push(...fallbackProblems(program, sides));
+        parts.forEach((part) => errors.push(...fallbackProblems(part.program, part.sides)));
     }
     if (errors.length > 0) {
         throw new CompileError(errors);

@@ -3,11 +3,14 @@
 
 import { Tensor } from "../../tensor/index.js";
 import { LocalVariables } from "./local.js";
+import { newStamp, restamp, retire } from "./stamps.js";
 import { initialValues, requireFit } from "./values.js";
 
 export class VariableStore {
     #graph;
     #values = new Map();
+    // name -> the stamp of its value (stamps.js)
+    #stamps = new Map();
 
     // Every variable starts from its initial value, made when it is first read, so that one a file
     // fills (place()) never makes it. (`names` is what withOwn() gives its own store.)
@@ -39,6 +42,20 @@ export class VariableStore {
     set(name, data) {
         requireFit(this.#graph.getVariable(name), data);
         this.#values.set(name, data);
+        this.written(name);
+    }
+
+    // The stamp of a variable's value (stamps.js).
+    stampOf(name) {
+        if (!this.#stamps.has(name)) {
+            this.#stamps.set(name, newStamp());
+        }
+        return this.#stamps.get(name);
+    }
+
+    // A variable's value changed: by set(), or by a step that wrote its array in place.
+    written(name) {
+        this.#stamps.set(name, restamp(this.#stamps.get(name)));
     }
 
     // As set(): host memory is where the values are kept (see DeviceVariableStore.place()).
@@ -58,6 +75,16 @@ export class VariableStore {
         return new Tensor(data.slice(), [...shape], { dtype });
     }
 
-    // Host memory needs nothing freed; see DeviceVariableStore.dispose().
-    dispose() {}
+    // Forgets a variable's values: it starts again as a new one would.
+    forget(name) {
+        retire(this.#stamps.get(name));
+        this.#stamps.delete(name);
+        this.#values.delete(name);
+    }
+
+    // Host memory needs nothing freed (see DeviceVariableStore.dispose()); the values' stamps end.
+    dispose() {
+        this.#stamps.forEach(retire);
+        this.#stamps.clear();
+    }
 }

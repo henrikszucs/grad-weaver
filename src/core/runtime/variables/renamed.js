@@ -49,6 +49,15 @@ export class RenamedVariables {
         this.#store.setDevice(this.#nameOf(name), buffer);
     }
 
+    // The stamp of the value it gives for a variable: the other variable's (stamps.js).
+    stampOf(name) {
+        return this.#store.stampOf?.(this.#nameOf(name));
+    }
+
+    written(name) {
+        this.#store.written?.(this.#nameOf(name));
+    }
+
     async unpacking(names) {
         await this.#store.unpacking?.(names.map((name) => this.#nameOf(name)));
     }

@@ -33,8 +33,10 @@ export { Model };
  *                (build/decoding.js, generation/); { input } for one that writes one of several
  *                inputs, given the others (build/held.js). Default false.
  * - resources:   resource ids. Default: a "js" resource, added if needed.
- * - compile:     { kernels, fusion, rewrites, fallback, precision, accumulate }: force a kernel for an op
- *                by name, or turn element-wise fusion or the rewrite rules off (for debugging);
+ * - compile:     { kernels, fusion, rewrites, hoisting, fallback, precision, accumulate }: force a
+ *                kernel for an op by name, or turn element-wise fusion or the rewrite rules off (for
+ *                debugging), or the work on weights alone kept between runs (core/runtime/executable/
+ *                kept-work.js);
  *                where an op runs that the backend has no kernel for: "error" (the default) or
  *                "resource:<id>" of a "js" resource; and the model's float dtype, for every
  *                weight and layer output in float32 (precision/uniform.js); and what the products'

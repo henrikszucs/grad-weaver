@@ -6,6 +6,7 @@
 import { getDType } from "../../dtype/index.js";
 import { sizeOf } from "../../graph/shape.js";
 import { LocalVariables } from "./local.js";
+import { newStamp, restamp, retire } from "./stamps.js";
 import { initialValues, requireFit } from "./values.js";
 
 export class MemoryVariableStore {
@@ -14,6 +15,8 @@ export class MemoryVariableStore {
     // name -> { region, type, length, data, generation }: the typed array `data` of `length`
     // elements of `type` over the region, made in the device generation `generation`.
     #entries = new Map();
+    // name -> the stamp of its value (stamps.js)
+    #stamps = new Map();
     // set() copies what it is given into the variable's memory: a run gives it a value in memory
     // of the plan's own as it is, without a copy of its own first (finishHostPlan() in
     // ../executable/host-run.js).
@@ -48,6 +51,20 @@ export class MemoryVariableStore {
     set(name, data) {
         requireFit(this.#graph.getVariable(name), data);
         this.#arrayOf(name).set(data);
+        this.written(name);
+    }
+
+    // The stamp of a variable's value (stamps.js).
+    stampOf(name) {
+        if (!this.#stamps.has(name)) {
+            this.#stamps.set(name, newStamp());
+        }
+        return this.#stamps.get(name);
+    }
+
+    // A variable's value changed: by set(), or by a step that wrote its memory in place.
+    written(name) {
+        this.#stamps.set(name, restamp(this.#stamps.get(name)));
     }
 
     // As set(): the values are copied into the device's memory, and the caller lets them go
@@ -61,12 +78,25 @@ export class MemoryVariableStore {
         return this.get(name).data.slice();
     }
 
+    // Gives a variable's memory back to the device and forgets its values: it starts again as a new one would.
+    forget(name) {
+        const entry = this.#entries.get(name);
+        if (entry !== undefined) {
+            this.#device.free(entry.region);
+            this.#entries.delete(name);
+        }
+        retire(this.#stamps.get(name));
+        this.#stamps.delete(name);
+    }
+
     // Gives the variables' memory back to the device.
     dispose() {
         for (const { region } of this.#entries.values()) {
             this.#device.free(region);
         }
         this.#entries.clear();
+        this.#stamps.forEach(retire);
+        this.#stamps.clear();
     }
 
     // The typed array over a variable's region, allocated on first use, and made again after the

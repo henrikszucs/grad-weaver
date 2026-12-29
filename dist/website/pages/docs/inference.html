@@ -21,8 +21,10 @@ using images = new gw.data.Tensor(pixels, [64, 28, 28, 1]);
 using scores = await model.predict(images);   // [64, 10]</code></pre>
 <p>
 The first call with each batch size prepares the work for that size, and later calls reuse
-it; the 4 sizes used last are kept. So use a few fixed sizes (pad a short batch, say), and
-make one call before the user waits, to warm the model up.
+it; the 4 sizes used last are kept. The first call also does the work on the weights alone,
+such as casting them to bfloat16, which later calls take as it is until a weight changes
+(<a class="link" href="#/docs/training">Training faster</a>). So use a few fixed sizes (pad a
+short batch, say), and make one call before the user waits, to warm the model up.
 </p>
 <h2 class="h6" id="sums">Sums in float32 on the CPU</h2>
 <p>

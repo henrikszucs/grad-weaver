@@ -8,7 +8,7 @@ import { getOp } from "../../../ops/registry.js";
 import { batchFactor, isBatch } from "../../graph/batch.js";
 import { sameShape } from "../../graph/shape.js";
 
-const formatNumber = (value) => (Object.is(value, -0) ? "-0" : String(value));
+export const formatNumber = (value) => (Object.is(value, -0) ? "-0" : String(value));
 
 // An attribute's value as text that is equal for equal values only: numbers exactly (-0, NaN and
 // the infinities apart), the batch dimension and its multiples as symbols of their own, typed
@@ -30,8 +30,9 @@ function attributeText(value) {
     return JSON.stringify(value) ?? String(value);
 }
 
-// A string that is equal for equal attributes, and only for them.
-function attributeKey(attrs) {
+// A string that is equal for equal attributes, and only for them (compiler/hoist.js names kept
+// values by it too).
+export function attributeKey(attrs) {
     return Object.keys(attrs).sort().map((name) => `${name}=${attributeText(attrs[name])}`).join(";");
 }
 

@@ -31,6 +31,20 @@ export namespace model {
          */
         rewrites?: boolean;
         /**
+         * `false` turns off the work kept between a step's runs: work on the weights alone (a
+         * batch normalization's square root of its variance, a weight cast to bfloat16 by
+         * `precision`, the weights of a layer that does not train while the others do) is done
+         * once and kept on the resource, done again only after a write to a weight it reads (a
+         * training step, `setWeights`, a file). A resource's steps share what they keep: a
+         * prediction's and an evaluation's. The values kept are counted by `gw.memory()` and freed
+         * at the write, and a resource's memory limit takes them back first. They cost memory: a
+         * model in bfloat16 keeps each weight's cast while it predicts (half the weights' bytes on
+         * "vulkan" and "cuda", as many on "webgpu", WebGL and the CPU, which hold bfloat16 in 32
+         * bits). Results are the same (bit for bit on the CPU). `plan()` lists what is kept.
+         * Default: true.
+         */
+        hoisting?: boolean;
+        /**
          * What to do when a GPU backend has no kernel at all for an op (after composite ops are
          * lowered), as for an op of a plugin with kernels for other backends: "error" (the
          * default) makes `model.create` reject with a CompileError that names the ops;
@@ -741,8 +755,16 @@ export namespace model {
 
     export interface Plan {
         nodes: PlanNode[];
-        /** Planned peak device memory, in bytes. */
+        /** Planned peak device memory, in bytes: that of `nodes` and of `kept`. */
         peakMemory: number;
+        /**
+         * The units of the step's work on its weights alone, kept between its runs and done again
+         * only after a write to a weight they read (`CompileOptions.hoisting`): empty where there
+         * is none, or with `hoisting: false`.
+         */
+        kept: PlanNode[];
+        /** The bytes that the values of `kept` hold on the resource now: 0 before a run, or after a write frees them. */
+        keptMemory: number;
     }
 
     /**

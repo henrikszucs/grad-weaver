@@ -429,7 +429,7 @@ Steps:
 9. **Layout and dtypes:** insert the layout and dtype conversions the chosen kernels need (e.g. float4 weights converted to float16), and remove redundant ones.
 10. **Plan memory:** compute how long each tensor lives and reuse buffers; update in place only where the kernel declares it safe.
 11. **Create kernels:** compile shaders or generate native code. This is the slow step, and its results are cached per device.
-12. **Prepare weights:** upload them and, if a kernel asks, repack them into its preferred layout. The canonical copy is what gets saved and exported.
+12. **Prepare weights:** upload them and, if a kernel asks, repack them into its preferred layout. The canonical copy is what gets saved and exported. A step's work on its weights alone (their casts to bfloat16, a batch normalization's square root of its variance) is done at its first run and kept until a weight it reads is written (`compile.hoisting`, since 2026-12-29: [its plan](done/2026-12-29-work-on-weights-kept.md)).
 
 ## Hardware-specific optimization
 

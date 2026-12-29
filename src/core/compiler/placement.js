@@ -30,7 +30,9 @@
 // Variables are where their values were last written. This pass guesses that: a variable
 // assigned from a value computed on the device lives there; otherwise a small variable lives
 // on the host and a large one on the device. A wrong guess costs a transfer, never a wrong
-// result: the variable store moves values where they are asked for.
+// result: the variable store moves values where they are asked for. A value that a step keeps
+// between its runs (core/runtime/executable/kept-work.js) says where it lives (`home`): where
+// the work that keeps it runs.
 
 import { hasBatch } from "../graph/batch.js";
 import { sizeOf } from "../graph/shape.js";
@@ -65,7 +67,7 @@ export function place(program, { canRun, hostCanRun = () => true, canStore, forc
     const home = new Map();
     for (const value of values) {
         if (value.kind === "variable") {
-            home.set(value.name, canStore(value.dtype) && !isSmall(value) ? DEVICE : HOST);
+            home.set(value.name, value.home ?? (canStore(value.dtype) && !isSmall(value) ? DEVICE : HOST));
         }
     }
 

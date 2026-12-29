@@ -73,6 +73,8 @@ function runSteps(steps, from) {
 function finishHostPlan(plan, program, variables, direct) {
     let results;
     let updates;
+    // The variables a unit wrote in place, whose stores did not see the write.
+    let inPlace;
     try {
         // Results are copied out: the buffers they are in are used again by the next run.
         results = program.fetches.map((index) => {
@@ -88,12 +90,15 @@ function finishHostPlan(plan, program, variables, direct) {
             const { data, owned } = plan.data[value];
             return [variable, direct && owned ? data : data.slice()];
         });
+        inPlace = program.assigns.filter(({ value }) => plan.data[value].inPlace).map(({ variable }) => variable);
     } finally {
         letGo(plan);
     }
     for (const [variable, data] of updates) {
         variables.set(variable, data);
     }
+    // Their values have new stamps (variables/stamps.js), as a set() gives them.
+    inPlace.forEach((variable) => variables.written?.(variable));
     return results;
 }
 

@@ -178,7 +178,9 @@ export function turnEndOf(phases, units, phaseOf, origin, { values, hostAssigns,
             if (later.has(input) || origin[input] === "constant") {
                 continue;
             }
-            if (origin[input] !== "variable" || early.has(input) || !hostOnly(input)) {
+            // A value kept between runs (kept-work.js) is read in the turn: the next step may work it
+            // out again in its own.
+            if (origin[input] !== "variable" || early.has(input) || !hostOnly(input) || values[input].kept) {
                 return null;
             }
             deferred.add(input);

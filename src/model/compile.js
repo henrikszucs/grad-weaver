@@ -9,7 +9,7 @@ import { CompileError } from "../errors.js";
 import { precisionOf } from "../precision/uniform.js";
 
 // The compile options (src/types/model.d.ts).
-const COMPILE_OPTIONS = ["kernels", "fusion", "rewrites", "fallback", "precision", "accumulate"];
+const COMPILE_OPTIONS = ["kernels", "fusion", "rewrites", "hoisting", "fallback", "precision", "accumulate"];
 
 // The compile options of create() and import(), checked: one that is not one (a misspelt one) is
 // refused, and `precision` is given as a dtype's name.
@@ -21,7 +21,7 @@ export function checkCompile(given) {
     if (typeof (compile.kernels ?? {}) !== "object") {
         throw new TypeError("\"compile.kernels\" must be an object.");
     }
-    for (const name of ["fusion", "rewrites"]) {
+    for (const name of ["fusion", "rewrites", "hoisting"]) {
         if (compile[name] !== undefined && typeof compile[name] !== "boolean") {
             throw new TypeError(`"compile.${name}" must be true or false.`);
         }
@@ -106,11 +106,11 @@ export function compileSteps(built, { resource, backend, device }, compile, name
 
 /**
  * The options of an Executable from the compile options of a model (kernels, fusion, rewrites,
- * with their defaults) and where it runs: { resource, backend, device, fallback } (the resource
- * that takes the ops the backend has no kernel for, { resource, backend, device }, or null).
+ * hoisting, with their defaults) and where it runs: { resource, backend, device, fallback } (the
+ * resource that takes the ops the backend has no kernel for, { resource, backend, device }, or null).
  */
 export function executableOptions(compile, { resource, backend, device, fallback }) {
-    return { backend, device, "kernels": compile.kernels ?? {}, "fusion": compile.fusion ?? true, "rewrites": compile.rewrites ?? true, fallback, resource };
+    return { backend, device, "kernels": compile.kernels ?? {}, "fusion": compile.fusion ?? true, "rewrites": compile.rewrites ?? true, "hoisting": compile.hoisting ?? true, fallback, resource };
 }
 
 /**

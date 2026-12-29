@@ -101,6 +101,16 @@ matrix units, where it has them.
 The <code>compile</code> options that turn fusion and rewrites off are for debugging: leave
 them on, as they are by default.
 </p>
+<p>
+Work on the weights alone, such as casting them to bfloat16 or a batch normalization's square
+root of its variance, is done once and kept, and done again only after a weight it reads
+changes: by a training step, <code>setWeights()</code> or a file. A prediction then does only
+the work on its inputs. The values kept take memory, which <code>gw.memory()</code> counts:
+a model in bfloat16 keeps a cast of its weights while it predicts.
+<code>compile: { hoisting: false }</code> turns this off. <code>model.plan()</code> lists the
+training step's kept work as <code>kept</code> (that of a layer which does not train, say),
+and the bytes its values hold as <code>keptMemory</code>.
+</p>
 <h2 class="h6" id="numbers">How fast it is</h2>
 <p>
 Milliseconds per training step of the repository's benchmarks (batches of 64 or 128), on an

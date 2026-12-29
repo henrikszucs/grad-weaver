@@ -60,13 +60,17 @@ src/
                            (reductions that read through the fused work before them), statistics.js
                            (a value's mean and variance as one unit), siblings.js (small fused
                            units of one shape merged), views.js (slices read where they are used),
+                           hoist.js (the work on weights alone, kept between runs, split from the rest),
                            placement.js, rewrite.js, diagnostics.js; program/: a graph
                            as a program (build-program.js, program-builder.js, simplify.js: the exact
                            simplifications, fold.js: constant folding, lower.js: composite ops lowered, reshapes.js:
                            element-wise work before a reshape)
         runtime/           interpreter.js (the reference), step.js (what a step needs and is fed), turns.js
                            (the turns of a device's work)
-            executable/    index.js (Executable: compile, run, plan), sides.js (where work runs: device or host),
+            executable/    index.js (Executable: compile, run, plan), part.js (a part of a step: placed, fused,
+                           planned, run), kept-work.js (the work on weights kept between runs, and when it
+                           is done again) with kept-values.js (the values kept on a device, shared by its
+                           steps), sides.js (where work runs: device or host),
                            coverage.js, notes.js, prepared-plans.js (per batch size), memory.js, units.js
                            (what the plans share about a unit), host-plan.js (the plan on a host-memory
                            device) and host-run.js (its run), with host-memory.js (operands in a "wasm" memory, arrays after
@@ -77,8 +81,9 @@ src/
                            buffer) and host-in-place.js (the same in host memory that holds the
                            variables), fallback.js (units on the fallback resource, each a step of its own)
             variables/     store.js (VariableStore), memory-store.js (MemoryVariableStore: in a "wasm" device's
-                           memory), device-store.js (DeviceVariableStore), local.js (withOwn), values.js
-                           (starting values)
+                           memory), device-store.js (DeviceVariableStore), local.js (withOwn), renamed.js
+                           (a view under other names: the averages), values.js (starting values), stamps.js
+                           (the stamps of variables' values, a new one at each write)
     ops/
         registry.js, attributes.js, rewrites.js; define.js (gw.ops.define: ops of the user's own)
         eager/             ops on tensors outside a model: index.js (gw.ops.eager, each op of the builder),

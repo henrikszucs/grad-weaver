@@ -7,6 +7,7 @@
 import { assignedVariables } from "../../graph/assigned.js";
 import { sizeOf } from "../../graph/shape.js";
 import { LocalVariables } from "./local.js";
+import { newStamp, restamp, retire } from "./stamps.js";
 import { initialValues, requireFit } from "./values.js";
 
 /**
@@ -22,16 +23,21 @@ import { initialValues, requireFit } from "./values.js";
 export class DeviceVariableStore {
     #graph;
     #device;
-    // name -> { variable, host, buffer: device buffer or null, onDevice, version, bits }; host: the
+    // name -> { variable, host, buffer: device buffer or null, onDevice, stamp, bits }; host: the
     // values on the host, null where only the device has them, undefined until the starting
-    // values are first needed; bits: those of a packed variable, else null
+    // values are first needed; stamp: that of its value (stamps.js); bits: those of a packed
+    // variable, else null
     #entries = new Map();
     // The buffers of unpacked values given to the step that runs now (releaseUnpacked()).
     #unpacked = [];
+    // True where variables start on the device, with no starting values: a step writes each before
+    // anything reads it (the store of kept values, executable/kept-values.js).
+    #blank;
 
-    constructor(graph, device, names = graph.variables.keys()) {
+    constructor(graph, device, names = graph.variables.keys(), { blank = false } = {}) {
         this.#graph = graph;
         this.#device = device;
+        this.#blank = blank;
         for (const name of names) {
             this.#slot(name);
         }
@@ -46,7 +52,7 @@ export class DeviceVariableStore {
         let entry = this.#entries.get(name);
         if (!entry) {
             // Declared after the store was created too: it starts from its initial value.
-            entry = { "variable": this.#graph.getVariable(name), "host": undefined, "buffer": null, "onDevice": false, "version": 0 };
+            entry = this.#made(name);
             this.#entries.set(name, entry);
         }
         if (entry.host === undefined) {
@@ -58,9 +64,14 @@ export class DeviceVariableStore {
     // An entry without its starting values made, for what replaces them.
     #slot(name) {
         if (!this.#entries.has(name)) {
-            this.#entries.set(name, { "variable": this.#graph.getVariable(name), "host": undefined, "buffer": null, "onDevice": false, "version": 0 });
+            this.#entries.set(name, this.#made(name));
         }
         return this.#entries.get(name);
+    }
+
+    // A new entry: its values on the host, made when first needed, or blank on the device.
+    #made(name) {
+        return { "variable": this.#graph.getVariable(name), "host": this.#blank ? null : undefined, "buffer": null, "onDevice": this.#blank, "stamp": newStamp() };
     }
 
     // The bits of a packed variable, or null.
@@ -94,12 +105,12 @@ export class DeviceVariableStore {
         if (entry.host !== null) {
             return entry.host;
         }
-        const { version, variable } = entry;
+        const { stamp, variable } = entry;
         const reading = this.#bits(entry) ? this.#device.packed.read(entry.buffer, variable.masterDType, sizeOf(variable.shape), entry.bits) : this.#device.read(entry.buffer, variable.masterDType, sizeOf(variable.shape));
         await this.#device.submit();
         const values = await reading;
         // Kept only if nothing set the variable meanwhile.
-        if (entry.version === version) {
+        if (entry.stamp === stamp) {
             entry.host = values;
         }
         return values;
@@ -116,7 +127,7 @@ export class DeviceVariableStore {
             entry.onDevice = true;
         }
         if (!this.#bits(entry) || packed) {
-            return entry.buffer;
+            return this.#bufferOf(entry);
         }
         const { masterDType, shape } = entry.variable;
         const values = this.#device.allocate(this.#device.byteLength(masterDType, sizeOf(shape)));
@@ -147,7 +158,7 @@ export class DeviceVariableStore {
         requireFit(entry.variable, data);
         entry.host = data;
         entry.onDevice = false;
-        entry.version++;
+        entry.stamp = restamp(entry.stamp);
     }
 
     // Replaces a variable's values with those of a device buffer, copied on the device's queue,
@@ -168,7 +179,18 @@ export class DeviceVariableStore {
         }
         entry.host = null;
         entry.onDevice = true;
-        entry.version++;
+        entry.stamp = restamp(entry.stamp);
+    }
+
+    // The stamp of a variable's value (stamps.js).
+    stampOf(name) {
+        return this.#slot(name).stamp;
+    }
+
+    // A variable's value changed where the store does not see it: as setDevice() of its own buffer.
+    written(name) {
+        const entry = this.#slot(name);
+        entry.stamp = restamp(entry.stamp);
     }
 
     // The current values if the host has them; see hostData() otherwise.
@@ -198,7 +220,19 @@ export class DeviceVariableStore {
         this.#write(entry, data);
         entry.host = null;
         entry.onDevice = true;
-        entry.version++;
+        entry.stamp = restamp(entry.stamp);
+    }
+
+    // Frees a variable's memory and forgets its values: it starts again as a new one would.
+    forget(name) {
+        const entry = this.#entries.get(name);
+        if (entry !== undefined) {
+            if (entry.buffer) {
+                this.#device.free(entry.buffer);
+            }
+            retire(entry.stamp);
+            this.#entries.delete(name);
+        }
     }
 
     // Frees the device's copies. The store cannot be used afterwards.
@@ -209,6 +243,7 @@ export class DeviceVariableStore {
                 this.#device.free(entry.buffer);
                 entry.buffer = null;
             }
+            retire(entry.stamp);
         }
         this.#entries.clear();
     }

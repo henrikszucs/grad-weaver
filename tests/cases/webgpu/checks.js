@@ -320,8 +320,9 @@ export const gpuBackend = { "name": "webgpu" };
  */
 export const gpuKernel = (name) => `${gpuBackend.name}.${name}`;
 
-// A list of cases, and add(name, run), which adds one: { name, run(devices) }.
+// A list of cases, and add(name, run, marks), which adds one: { name, run(devices), ...marks }, the
+// marks what a runner may look at (`ownResource`: the case opens a resource of its own).
 export function caseList() {
     const cases = [];
-    return { cases, "add": (name, run) => cases.push({ name, run }) };
+    return { cases, "add": (name, run, marks = {}) => cases.push({ name, run, ...marks }) };
 }

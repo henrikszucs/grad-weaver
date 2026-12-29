@@ -49,6 +49,15 @@ export class LocalVariables {
         this.#storeOf(name).setDevice(name, buffer);
     }
 
+    // The stamp of a variable's value, as the store that holds it gives it (stamps.js).
+    stampOf(name) {
+        return this.#storeOf(name).stampOf?.(name);
+    }
+
+    written(name) {
+        this.#storeOf(name).written?.(name);
+    }
+
     // See DeviceVariableStore.unpacking() and releaseUnpacked().
     async unpacking(names) {
         await this.#shared.unpacking?.(names.filter((name) => !this.#names.has(name)));

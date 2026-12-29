@@ -139,6 +139,9 @@ export const COVERS = [
     { "prefix": "src/core/compiler/statistics.js", "run": ["unit/compiler", "gpu/webgpu-statistics.test.js", "vulkan/vulkan-statistics.test.js", "cuda/cuda-statistics.test.js", "browser/browser-webgpu.test.js"] },
     // Slices read where they are used run on the GPUs alone: their element-wise groups (cases/webgpu/elementwise.js).
     { "prefix": "src/core/compiler/views.js", "run": ["unit/compiler", "unit/backends/gpu-views.test.js", "gpu/webgpu-elementwise.test.js", "gpu/webgpu-batch-sizes.test.js", "vulkan/vulkan-elementwise-shared.test.js", "cuda/cuda-elementwise-shared.test.js", "browser/browser-webgpu.test.js"] },
+    // The work on weights kept between a step's runs: the split, and the stores' stamps, which say when it is done again.
+    { "prefix": "src/core/compiler/hoist.js", "run": ["unit/compiler", "unit/model", "gpu/webgpu-kept-work.test.js", "vulkan/vulkan-kept-work.test.js", "cuda/cuda-kept-work.test.js", "browser/browser-webgpu.test.js", "browser/browser-webgl.test.js"] },
+    { "prefix": "src/core/runtime/variables/", "run": ["unit", "conformance", "gpu/webgpu-kept-work.test.js", "gpu/webgpu-step-edge-cases.test.js", "vulkan/vulkan-kept-work.test.js", "vulkan/vulkan-step-edge-cases.test.js", "cuda/cuda-kept-work.test.js", "cuda/cuda-step-edge-cases.test.js"] },
     // Steps fed and read on a device: what a resource keeps between runs, and when a submit waits.
     { "prefix": "src/core/runtime/executable/", "run": ["unit", "conformance", "gpu", "vulkan", "cuda", "browser/browser-webgpu.test.js", "browser/browser-webgl.test.js", "browser/browser-conformance.test.js"] },
     { "prefix": "src/ops/", "run": ["unit", "conformance", "reference/pytorch-ops.test.js"] },
