@@ -2,16 +2,18 @@
 // and conv2dKernelGradient (see ops/definitions/conv.js), directly, of any groups. Images are
 // [batch, height, width, channels], kernels [height, width, in / groups, out]. Inputs are read
 // into the type the result is calculated in, multiplied and added there, and rounded once at the
-// end, as in matmul. Padding adds nothing.
+// end, as in matmul. Padding adds nothing. The forward and transposed ones can be finished by the
+// element-wise work that alone reads their result (finish.js).
 
 import { convolutionGeometry } from "../../gpu/geometry.js";
 import { perElement, shaderFor, treeCombine, WORKGROUP, ZERO } from "../wgsl/index.js";
-import { stored } from "./stored.js";
+import { finished, productBuffers, storeLine } from "./stored.js";
 
 // One invocation per result element: its kernel row, kernel column, then input channel of its
-// group.
-export function conv2dShader(node, target) {
+// group. With `finish` (finish.js), finished by the work it gives, bound after the inputs.
+export function conv2dShader(node, target, finish = null) {
     const shader = shaderFor(target);
+    const finishing = finished(shader, finish);
     const [x, kernel] = node.inputs;
     const { dtype } = node.output;
     const [batch, height, width, inChannels] = x.shape;
@@ -23,7 +25,7 @@ export function conv2dShader(node, target) {
     const main = perElement(count, shader.maxWorkgroups, "index");
     const type = shader.computeOf(dtype);
     const lines = [
-        ...shader.buffers(node.inputs.map((input) => input.dtype), [dtype]),
+        ...productBuffers(shader, node, finishing),
         "",
         ...main.lines,
         `    let o = index % ${outChannels}u;`,
@@ -51,16 +53,17 @@ export function conv2dShader(node, target) {
         "            }",
         "        }",
         "    }",
-        `    output0[index] = ${stored(shader, node, "sum", "o")};`,
+        `    ${storeLine(shader, node, "index", "sum", "o", finishing)}`,
         "}"
     ];
     return { "source": shader.source(lines), "workgroups": main.workgroups, count };
 }
 
 // One invocation per result element (the convolution's input side): kernel row, kernel column,
-// then output channel of its group.
-export function conv2dTransposeShader(node, target) {
+// then output channel of its group. With `finish`, as conv2dShader().
+export function conv2dTransposeShader(node, target, finish = null) {
     const shader = shaderFor(target);
+    const finishing = finished(shader, finish);
     const [x, kernel] = node.inputs;
     const { dtype } = node.output;
     const [, inHeight, inWidth, outChannels] = x.shape;
@@ -72,7 +75,7 @@ export function conv2dTransposeShader(node, target) {
     const main = perElement(count, shader.maxWorkgroups, "index");
     const type = shader.computeOf(dtype);
     const lines = [
-        ...shader.buffers([x.dtype, kernel.dtype], [dtype]),
+        ...productBuffers(shader, node, finishing),
         "",
         ...main.lines,
         `    let c = index % ${channels}u;`,
@@ -102,7 +105,7 @@ export function conv2dTransposeShader(node, target) {
         "            }",
         "        }",
         "    }",
-        `    output0[index] = ${shader.store(shader.round("sum", dtype), dtype)};`,
+        `    ${storeLine(shader, node, "index", "sum", "c", finishing)}`,
         "}"
     ];
     return { "source": shader.source(lines), "workgroups": main.workgroups, count };

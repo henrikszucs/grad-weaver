@@ -50,8 +50,8 @@ export function blocksOf(lines) {
     return blocks;
 }
 
-// The labels a block goes to.
-const successors = ({ term }) => (term.end ? [] : (term.pred === undefined ? [term.target] : [term.target, term.next]));
+/** The labels a block goes to: none at the end, its target, and after a branch the block after it. */
+export const successors = ({ term }) => (term.end ? [] : (term.pred === undefined ? [term.target] : [term.target, term.next]));
 
 /** The labels of the blocks that go to each block (the first block's list holds null too: the kernel starts there). */
 export function predecessorsOf(blocks) {

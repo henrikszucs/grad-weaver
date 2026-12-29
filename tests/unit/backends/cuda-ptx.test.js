@@ -3,9 +3,10 @@
 // functions inlined, its float arithmetic IEEE's; cooperative matrices as the tensor cores'
 // ldmatrix and mma.sync, work on their elements in their registers; atomics and fences of PTX's
 // memory model (or volatile ones before it); addresses, an index multiplied wide and a constant
-// added to a signed one in the offset; and the ISA a kernel is written at. That the driver
-// compiles and runs what it writes, as "vulkan" runs the SPIR-V, is the GPU cases'
-// (tests/cuda/: the conformance sweep, the compiler's and the element-wise cases).
+// added to a signed one in the offset; and the ISA a kernel is written at (its small branches:
+// cuda-ptx-branches.test.js). That the driver compiles and runs what it writes, as "vulkan" runs
+// the SPIR-V, is the GPU cases' (tests/cuda/: the conformance sweep, the compiler's and the
+// element-wise cases).
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -54,50 +55,6 @@ test("functions are inlined where they are called, and a loop's phis are set thr
     assert.doesNotMatch(ptx, /\.func|\bcall\b/, "no functions of PTX");
     assert.equal((ptx.match(/add\.u32 %r\d+, (%r\d+), \1;/g) ?? []).length, 1, "twice(), inlined once where it is called");
     assert.match(ptx, /\$L\d+:\n(    mov\.b32 %r\d+, %r\d+;\n)+/, "a block that starts by setting its phis from their temporaries");
-});
-
-test("a small branch becomes its instructions: speculated, a load of global memory from the fallback array where its predicate fails, a store under it", () => {
-    const source = [
-        "@group(0) @binding(0) var<storage, read> input0: array<f32>;",
-        "@group(0) @binding(1) var<storage, read_write> output0: array<f32>;",
-        "var<workgroup> tile: array<f32, 64>;",
-        "@compute @workgroup_size(64)",
-        "fn main(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_index) local: u32) {",
-        "    var value = 0.0;",
-        "    if (id.x < 1000u) { value = input0[id.x * 3u] * 2.0; }",
-        "    tile[local] = value;",
-        "    workgroupBarrier();",
-        "    if (id.x % 2u == 0u) { output0[id.x] = tile[63u - local]; }",
-        "}"
-    ].join("\n");
-    const { ptx } = writePtx(compileWgsl(source, TARGET).words, RTX_3090);
-    assert.match(ptx, /\n\.global \.align 16 \.b8 fallback\[64\];\n/, "the fallback array, of the module");
-    assert.equal((ptx.match(/\bbra\b/g) ?? []).length, 0, "no branches");
-    assert.match(ptx, /selp\.b64 (%rd\d+), %rd\d+, %rd\d+, %p\d+;\n    ld\.global\.f32 %f\d+, \[\1\];/, "the load, unguarded, from an address chosen by the predicate");
-    assert.match(ptx, /\n    mul\.rn\.f32 %f\d+, %f\d+, 0f40000000;/, "the product, speculated");
-    assert.match(ptx, /@!?%p\d+ mov\.b32 %f\d+, %f\d+;/, "the variable, set under the predicate");
-    assert.match(ptx, /@!?%p\d+ ld\.shared\.f32 /, "a load of shared memory, under its predicate");
-    assert.match(ptx, /@!?%p\d+ st\.global\.f32 /, "the store, under its predicate");
-    assert.match(ptx, /\n    bar\.sync 0;/, "the barrier, as it was");
-});
-
-test("a branch around a barrier, or around more instructions than a few, stays a branch", () => {
-    const source = [
-        "@group(0) @binding(0) var<storage, read_write> data: array<f32>;",
-        "var<workgroup> tile: array<f32, 64>;",
-        "@compute @workgroup_size(64)",
-        "fn main(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_index) local: u32) {",
-        "    if (data[0] > 0.0) { tile[local] = 1.0; workgroupBarrier(); }",
-        "    var x = data[id.x];",
-        "    if (x > 1.0) {",
-        ...Array.from({ "length": 40 }, (_, k) => `        x = x * ${k + 2}.0 + data[id.x + ${k + 1}u];`),
-        "    }",
-        "    data[id.x] = x + tile[local];",
-        "}"
-    ].join("\n");
-    const { ptx } = writePtx(compileWgsl(source, TARGET).words, RTX_3090);
-    assert.match(ptx, /@!?%p\d+ bra \$\w+;\n(.*\n)*?    bar\.sync 0;/, "the barrier, behind its branch");
-    assert.equal((ptx.match(/@!?%p\d+ bra\b/g) ?? []).length, 2, "the barrier's branch, and the long side's");
 });
 
 test("a kernel is written at the oldest PTX ISA that has the GPU's target, 7.0 at least, and refused above the driver's", () => {

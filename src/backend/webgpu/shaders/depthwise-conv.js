@@ -9,11 +9,11 @@
 // channels. A run whose columns are all in the image reads them without a test; one at its edge
 // tests each, and the padding adds nothing, as in the direct kernels (0 times an infinite weight
 // would add NaN). Sums in the order of the kernel's rows, then its columns, as the direct kernels
-// add them.
+// add them. It can be finished by the element-wise work that alone reads its result (finish.js).
 
 import { convolutionGeometry } from "../../gpu/geometry.js";
 import { perElement, shaderFor, ZERO } from "../wgsl/index.js";
-import { stored } from "./stored.js";
+import { finished, productBuffers, storeLine } from "./stored.js";
 
 // The positions of a run: the most of these that divides the row, else the first.
 const RUNS = [8, 7, 6, 5, 4];
@@ -34,10 +34,12 @@ export function depthwiseConvTakes(node) {
 /**
  * The shader of a depthwise convolution (depthwiseConvTakes()): { source, workgroups, count }.
  * Of conv2d (and conv2dBias), result channel o reads input channel o / multiplier; of
- * conv2dTranspose, channel c of x and of the result.
+ * conv2dTranspose, channel c of x and of the result. With `finish` (finish.js), finished by the
+ * work it gives, which binds after the convolution's inputs.
  */
-export function depthwiseConvShader(node, target) {
+export function depthwiseConvShader(node, target, finish = null) {
     const shader = shaderFor(target);
+    const finishing = finished(shader, finish);
     const transposed = node.op === "conv2dTranspose";
     const [x, kernel] = node.inputs;
     const { dtype } = node.output;
@@ -64,7 +66,7 @@ export function depthwiseConvShader(node, target) {
     const value = (at) => shader.widen(shader.load(`input0[${at}]`, x.dtype), x.dtype, type);
     const products = (term) => positions.flatMap((r) => taps.map((j) => `            sum${r} += ${term(offset(r, j), j)};`));
     const lines = [
-        ...shader.buffers(node.inputs.map((input) => input.dtype), [dtype]),
+        ...productBuffers(shader, node, finishing),
         "",
         ...main.lines,
         `    let o = index % ${outChannels}u;`,
@@ -98,7 +100,7 @@ export function depthwiseConvShader(node, target) {
         "    }",
         `    let at = ((b * ${outHeight}u + h) * ${outWidth}u + w0) * ${outChannels}u + o;`,
         ...positions.flatMap((r) => {
-            const store = `output0[at + ${r * outChannels}u] = ${stored(shader, node, `sum${r}`, "o")};`;
+            const store = storeLine(shader, node, `at + ${r * outChannels}u`, `sum${r}`, "o", finishing);
             return outWidth % run === 0 ? [`    ${store}`] : [`    if (w0 + ${r}u < ${outWidth}u) {`, `        ${store}`, "    }"];
         }),
         "}"

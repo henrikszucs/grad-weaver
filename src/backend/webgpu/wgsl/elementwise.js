@@ -183,13 +183,22 @@ export function elementwiseShader(group, values, shapes, target) {
     // then each member's result.
     const operands = new Map();
     lines.push(...inputLines(shader, group, values, shapes, resultShape, bound, operands));
-    group.members.forEach((member, position) => {
-        const dtype = values[member.output].dtype;
-        const expression = EXPRESSION[member.op](member.inputs.map((input) => operands.get(input)), dtype, shader);
-        lines.push(`    let v${position} = ${ROUNDED.has(member.op) ? expression : shader.round(expression, dtype)};`);
-        operands.set(member.output, { "name": `v${position}`, dtype });
-    });
+    lines.push(...memberLines(shader, group.members, values, operands));
     group.outputs.forEach((output, position) => lines.push(`    output${position}[i] = ${shader.store(operands.get(output).name, values[output].dtype)};`));
     lines.push("}");
     return { "source": shader.source(lines), "workgroups": main.workgroups, count };
+}
+
+/**
+ * The lines that calculate a group's members, `let v<position> = ...;`, from `operands` (value ->
+ * { name, dtype }: the group's inputs as loaded), to which each member's value is added. A kernel
+ * finished by a group's work (../shaders/finish.js) runs them in its finish().
+ */
+export function memberLines(shader, members, values, operands) {
+    return members.map((member, position) => {
+        const dtype = values[member.output].dtype;
+        const expression = EXPRESSION[member.op](member.inputs.map((input) => operands.get(input)), dtype, shader);
+        operands.set(member.output, { "name": `v${position}`, dtype });
+        return `    let v${position} = ${ROUNDED.has(member.op) ? expression : shader.round(expression, dtype)};`;
+    });
 }

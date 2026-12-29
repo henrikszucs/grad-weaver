@@ -37,27 +37,53 @@ function valuesOf({ opcode, operands }) {
     }
 }
 
-// True if every use of the variable `root` in `functions` is a load, a store into it, or an access
-// chain of constant indices whose uses are the same: then its scalars are registers.
-function inRegisters(module, functions, root) {
-    const instructions = functions.flatMap((fn) => fn.blocks.flatMap((block) => block.instructions));
-    const derived = new Set([root]);
-    for (const { opcode, operands, result } of instructions) {
-        if (opcode === Op.AccessChain && derived.has(operands[0])) {
-            if (!operands.slice(1).every((id) => module.constants.has(id))) {
-                return false;
+// What a function does with pointers, worked out once a function: `chains`, the access chains of
+// each base as [result, true if its indices are constants], and `used`, the ids it uses otherwise
+// than as a load's pointer, the pointer a store writes through or an access chain's base. Each
+// variable's own pass over the function took a kernel finished by MobileNet's hardswish (64 of it
+// inlined, a variable or two each) a quarter of its writing.
+const pointerUses = new WeakMap();
+
+function pointerUsesOf(module, fn) {
+    if (!pointerUses.has(fn)) {
+        const chains = new Map();
+        const used = new Set();
+        for (const instruction of fn.blocks.flatMap((block) => block.instructions)) {
+            const { opcode, operands, result } = instruction;
+            if (opcode === Op.AccessChain) {
+                if (!chains.has(operands[0])) {
+                    chains.set(operands[0], []);
+                }
+                chains.get(operands[0]).push([result, operands.slice(1).every((id) => module.constants.has(id))]);
+            } else if (opcode === Op.Store) {
+                used.add(operands[1]);
+            } else if (opcode !== Op.Load) {
+                valuesOf(instruction).forEach((id) => used.add(id));
             }
-            derived.add(result);
+        }
+        pointerUses.set(fn, { chains, used });
+    }
+    return pointerUses.get(fn);
+}
+
+// True if every use of the variable `root` in `functions` is a load, a store into it, or an access
+// chain of constant indices whose uses are the same: then its scalars are registers. (A chain's
+// base comes before it: SPIR-V orders a function's blocks so that each follows those that
+// dominate it.)
+function inRegisters(module, functions, root) {
+    const uses = functions.map((fn) => pointerUsesOf(module, fn));
+    const derived = [root];
+    for (let k = 0; k < derived.length; k++) {
+        for (const { chains } of uses) {
+            for (const [result, constant] of chains.get(derived[k]) ?? []) {
+                if (!constant) {
+                    return false;
+                }
+                derived.push(result);
+            }
         }
     }
-    // The ids each instruction uses but may not be such a pointer (a load's literals are left out).
-    const used = (instruction) => {
-        if (instruction.opcode === Op.Load || instruction.opcode === Op.AccessChain) {
-            return [];
-        }
-        return instruction.opcode === Op.Store ? [instruction.operands[1]] : valuesOf(instruction);
-    };
-    return instructions.every((each) => !used(each).some((id) => derived.has(id)));
+    return !derived.some((id) => uses.some(({ used }) => used.has(id)));
 }
 
 // Runs `write` with the writer's lines being its preamble's, which runs first.

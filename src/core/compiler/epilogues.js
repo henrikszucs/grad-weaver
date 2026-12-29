@@ -2,11 +2,14 @@
 // product whose result only one fused unit reads, and nothing else (no fetch, no assignment),
 // becomes one unit with it, which the backend's kernel computes as it stores the product's results:
 // the result is never written to memory and read back. A dense layer's bias and activation, the
-// residual added after a projection, an activation's gradient after the product of the gradient:
-// each a pass over the product's result less, and its write. The backend's generator decides which
-// products it finishes (its canFinish(); "vulkan" and "cuda": backend/vulkan/kernels/
-// finished-products.js), and at each batch size whether its kernel takes the sizes (finishes()):
-// where not, the plan runs the two apart (core/runtime/executable/units.js).
+// residual added after a projection, an activation's gradient after the product of the gradient,
+// a batch normalization of a prediction after a convolution: each a pass over the product's result
+// less, and its write. The backend's generator decides which products it finishes (its
+// canFinish(): the convolutions of float32 on "webgpu", "vulkan" and "cuda",
+// backend/webgpu/kernels/finished.js; the products of 16-bit floats on the matrix units of
+// "vulkan" and "cuda", backend/vulkan/kernels/finished-products.js), and at each batch size
+// whether its kernel takes the sizes (finishes()): where not, the plan runs the two apart
+// (core/runtime/executable/units.js).
 
 /**
  * Returns the program with each product that `canFinish(product, unit)` allows joined with the

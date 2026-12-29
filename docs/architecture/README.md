@@ -184,11 +184,14 @@ src/
                            recurrent-activations.js: the activations of both, as their ops calculate them;
                            sort.js: argSort's bitonic network, rows in workgroup memory, longer ones in passes;
                            depthwise.js: a depthwise convolution's kernel gradient by partial sums,
-                           depthwise-conv.js: its forward and transposed ones by runs of positions);
+                           depthwise-conv.js: its forward and transposed ones by runs of positions;
+                           stored.js: what a product stores, or the call of its finish, finish.js: the
+                           element-wise work that finishes a convolution's results);
                            kernels/ (index.js registers every kernel, list.js: those of the ops that are not
                            element-wise, which "vulkan" registers too, helpers.js: kernels of one shader or
                            several, batch-sizes.js: shaders that serve any batch size, statistics.js: the
-                           generator's kernel of a value's mean and variance)
+                           generator's kernel of a value's mean and variance, finished.js: convolutions
+                           finished by the work after them, which ones and on which kernel, "vulkan"'s too)
         webgl/             index.js (both backends), context.js (contexts, their limits, software renderers),
                            probe.js (the probe's shader in either dialect),
                            dtypes.js (the dtypes each kind of texels holds, and their conversions),
@@ -269,7 +272,8 @@ src/
                            matrix-template.js: the products on the matrix units, matrix-passes.js: their
                            split sums, matrix-results.js: their
                            results written out, finished-products.js: products finished by the
-                           element-wise work after them, reduction-prologues.js: split sums that work
+                           element-wise work after them, finished-convolutions.js: the convolutions of
+                           float32 so finished, on WebGPU's kernels, reduction-prologues.js: split sums that work
                            out the element-wise work before them, statistics.js: a value's mean and
                            variance in one pass, matrix-product.js and
                            conv-matrices.js: matmul and the convolutions on it, conv-phases-matrices.js:

@@ -10,7 +10,8 @@
 // `matmul` and the convolutions (as products, conv-tiled.js) work in tiles in workgroup memory;
 // the others are memory-bound and kept simple, and conv.js keeps the convolutions' first, direct
 // shaders. Narrow dtypes are read into the type they are calculated in, summed there, and rounded
-// once at the end, as on the host.
+// once at the end, as on the host. The convolutions' kernels can be finished by the element-wise
+// work that alone reads their result (finish.js).
 
 export { addAlongShader, takeAlongShader } from "./along.js";
 export { argSortPasses } from "./sort.js";
@@ -24,6 +25,7 @@ export { attentionTilesPasses, attentionTilesTake } from "./attention-tiles.js";
 export { conv2dKernelGradientShader, conv2dShader, conv2dTransposeShader } from "./conv.js";
 export { depthwiseConvShader, depthwiseConvTakes } from "./depthwise-conv.js";
 export { depthwiseKernelGradientPasses, depthwiseTakes } from "./depthwise.js";
+export { finishOf } from "./finish.js";
 export { classValueShader, gatherRowsShader, scatterAddListedPasses, scatterAddListsPay, scatterAddShader } from "./gather.js";
 export { matmulFewRows, matmulRowsShader, matmulShader, matmulSplitPasses, matmulSplitPays } from "./matmul.js";
 export { reduceMaxGradShader } from "./max-grad.js";

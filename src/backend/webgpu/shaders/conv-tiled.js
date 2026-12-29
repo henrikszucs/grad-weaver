@@ -18,7 +18,7 @@ import { convolutionGeometry } from "../../gpu/geometry.js";
 import { shaderFor, ZERO } from "../wgsl/index.js";
 import { productShaders } from "./products.js";
 import { splitProduct, splitting } from "./split-product.js";
-import { stored } from "./stored.js";
+import { storeLine } from "./stored.js";
 
 // The kernel gradient's chunks each add up at least SHORTEST_CHUNK terms, whose loads unfold the
 // image, and make up to WORKGROUP_FACTOR times the device's splitWorkgroups (else its
@@ -78,8 +78,9 @@ function sizesOf(node) {
 }
 
 // conv2d, and conv2dBias with its bias and activation (stored.js), as a product: { product,
-// store }, the options of tiledProduct() and the lines that store `sum`.
-function conv2dProductOf(shader, node) {
+// store }, the options of tiledProduct() and the lines that store `sum`, or finish it
+// (`finishing`, stored.js's finished()).
+function conv2dProductOf(shader, node, finishing = null) {
     const [x, kernel] = node.inputs;
     const { dtype } = node.output;
     const [, height, width, inChannels] = x.shape;
@@ -117,12 +118,12 @@ function conv2dProductOf(shader, node) {
             "loadB": [`let value = ${shader.load(`input1[k * ${N}u + n]`, kernel.dtype)};`, `return ${shader.widen("value", kernel.dtype, type)};`],
             "bAlongN": true
         },
-        "store": [`output0[m * ${N}u + n] = ${stored(shader, node, "sum", "n")};`]
+        "store": [storeLine(shader, node, `m * ${N}u + n`, "sum", "n", finishing)]
     };
 }
 
 // conv2dTranspose, the gradient of conv2d with respect to its image, as a product (see above).
-function conv2dTransposeProductOf(shader, node) {
+function conv2dTransposeProductOf(shader, node, finishing = null) {
     const [x, kernel] = node.inputs;
     const { dtype } = node.output;
     const [, inHeight, inWidth, outChannels] = x.shape;
@@ -171,14 +172,16 @@ function conv2dTransposeProductOf(shader, node) {
             "loadB": valueAt(shader, "input1", kernel.dtype, type, point ? `n * ${outChannels}u + k` : `((k / ${outChannels}u) * ${channels}u + n) * ${outChannels}u + k % ${outChannels}u`),
             "bAlongN": false
         },
-        "store": [`output0[m * ${N}u + n] = ${shader.store(shader.round("sum", dtype), dtype)};`]
+        "store": [storeLine(shader, node, `m * ${N}u + n`, "sum", "n", finishing)]
     };
 }
 
-const productOf = (shader, node) => (node.op === "conv2dTranspose" ? conv2dTransposeProductOf : conv2dProductOf)(shader, node);
+const productOf = (shader, node, finishing) => (node.op === "conv2dTranspose" ? conv2dTransposeProductOf : conv2dProductOf)(shader, node, finishing);
 
 // conv2d (conv2dBias) or conv2dTranspose as a tiled product, in one pass or split, where a wide
-// layer's sums (kernel rows x columns x channels) are long (products.js).
+// layer's sums (kernel rows x columns x channels) are long (products.js); in one pass, finished by
+// the element-wise work after it where it is given that work (convTiledShader(node, target,
+// finish): finish.js).
 const shaders = productShaders(productOf, sizesOf);
 export const convTiledShader = shaders.tiled;
 export const convSplitPasses = shaders.split;

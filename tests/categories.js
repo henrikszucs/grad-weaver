@@ -131,8 +131,9 @@ export const CATEGORIES = [
 // (*.md) runs nothing wherever it is.
 export const COVERS = [
     { "prefix": "src/core/", "run": ["unit", "conformance"] },
-    // Products finished by the work after them run on "vulkan" and "cuda" alone.
-    { "prefix": "src/core/compiler/epilogues.js", "run": ["unit/compiler", "vulkan/vulkan-finished.test.js", "cuda/cuda-finished.test.js"] },
+    // Products finished by the work after them: those of the matrix units on "vulkan" and "cuda", the
+    // convolutions of float32 on the three GPU backends.
+    { "prefix": "src/core/compiler/epilogues.js", "run": ["unit/compiler", "vulkan/vulkan-finished.test.js", "cuda/cuda-finished.test.js", "gpu/webgpu-finished-convolutions.test.js", "vulkan/vulkan-finished-convolutions.test.js", "cuda/cuda-finished-convolutions.test.js", "browser/browser-webgpu.test.js"] },
     { "prefix": "src/core/compiler/siblings.js", "run": ["unit/compiler", "vulkan/vulkan-training.test.js", "cuda/cuda-training.test.js", "gpu/webgpu-training.test.js"] },
     { "prefix": "src/core/compiler/prologues.js", "run": ["unit/compiler", "vulkan/vulkan-fused-reductions.test.js", "cuda/cuda-fused-reductions.test.js"] },
     { "prefix": "src/core/compiler/statistics.js", "run": ["unit/compiler", "gpu/webgpu-statistics.test.js", "vulkan/vulkan-statistics.test.js", "cuda/cuda-statistics.test.js", "browser/browser-webgpu.test.js"] },
