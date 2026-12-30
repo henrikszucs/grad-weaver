@@ -878,7 +878,8 @@ export namespace model {
          * half of the text, so text longer than the context differs from what a window moved by
          * one token would write. A prompt is an array of tokens, or several arrays of one length;
          * resolves to the tokens written after it: an array, or one per prompt. Runs on the
-         * primary resource.
+         * primary resource. With `beams`, a beam search writes what transformers' `generate()`
+         * with `num_beams` writes: each prompt's best finished sequence.
          */
         generate(prompt: ArrayLike<number>, options: GenerateOptions<number>): Promise<number[]>;
         generate(prompts: ArrayLike<number>[], options: GenerateOptions<(number | null)[]>): Promise<number[][]>;
@@ -1007,6 +1008,29 @@ export namespace model {
         topP?: number;
         /** The draws are the same for the same seed, on every backend. Default: 0. */
         seed?: number;
+        /**
+         * Beam search with this many beams, as transformers' `num_beams` without sampling: the
+         * prompt runs once, and each step keeps the best continuations of every beam by the sum
+         * of their tokens' log-probabilities, until the best finished sequences cannot improve.
+         * Resolves to each prompt's best, without its stop token. 1 (the default) draws, or takes
+         * the best token. With more, `temperature`, `topK`, `topP`, `seed` and `onToken` are
+         * refused, since nothing is drawn and a beam's tokens are known only at the end.
+         */
+        beams?: number;
+        /**
+         * Of beam search: a finished sequence's score is its sum of log-probabilities over its
+         * length (the tokens written) to this power, as transformers' `length_penalty`: above 0
+         * longer sequences are favored, below 0 shorter ones. Default: 1.
+         */
+        lengthPenalty?: number;
+        /**
+         * Of beam search, as transformers' `early_stopping`: when it ends before `length`. false
+         * (the default): once the best running beam, at its length so far, cannot beat the worst
+         * finished; true: once each prompt has `beams` finished sequences; "never": once it
+         * cannot beat them at the length that favors it most (the longest it could reach, where
+         * `lengthPenalty` is above 0).
+         */
+        earlyStopping?: boolean | "never";
         /** A token, or several, that ends a sequence; it is not part of what is written. */
         stop?: number | number[];
         /**
@@ -1057,6 +1081,16 @@ export namespace model {
          * `generation: { input }`, as `GenerateOptions.inputs`; they are held until `reset`.
          */
         feed(steps: data.Tensor | ArrayLike<number> | ArrayLike<number>[], options?: { inputs?: HeldInputs }): Promise<data.Tensor | data.Tensor[]>;
+        /**
+         * Moves the rows of what it keeps, for a search of one's own that follows several
+         * candidates (beam search): row i of the states from then on is row `rows[i]` of what
+         * they were, and so of the held inputs and of the steps a full context starts again from.
+         * Rows may repeat and be left out, and the batch becomes `rows.length`: the next feed
+         * gives as many sequences. On a GPU the states move there. A `RangeError` for rows that
+         * are not integers from 0 to the batch less one; a `TypeError` where a model in sections
+         * keeps states on another instance (a section on a "remote" resource).
+         */
+        reorder(rows: ArrayLike<number>): Promise<void>;
         /** Forgets what was fed, and the held inputs: the next step is at position 0. */
         reset(): Promise<void>;
         /** Frees the states it keeps. */

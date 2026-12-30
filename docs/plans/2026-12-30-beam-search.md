@@ -1,6 +1,6 @@
 # Plan: Beam search, and a faster choice of the next token
 
-**Status:** in progress: step 1 done (2026-12-30). The owner chose this plan on 2026-12-30, from the open questions of [porting PyTorch models](done/2026-12-25-porting-pytorch-models.md#open-questions) (1, beam search; 7, `generate()`'s top k on the device), and to carry it through. Step 1's measurements moved the sampled token's choice to fast orders on the host and kept the device's top k for beam search's step, where it pays ([Measured](#measured-step-1)). The [decisions](#decisions-proposed) are proposed, and stand until the owner changes them.
+**Status:** in progress: steps 1 to 4 done (2026-12-30). The owner chose this plan on 2026-12-30, from the open questions of [porting PyTorch models](done/2026-12-25-porting-pytorch-models.md#open-questions) (1, beam search; 7, `generate()`'s top k on the device), and to carry it through. Step 1's measurements moved the sampled token's choice to fast orders on the host and kept the device's top k for beam search's step, where it pays ([Measured](#measured-step-1)). The [decisions](#decisions-proposed) are proposed, and stand until the owner changes them.
 **Date:** 2026-12-30
 **Related:** [porting PyTorch models](done/2026-12-25-porting-pytorch-models.md) (open questions 1 and 7; step 10, `topK` and `argSort`; step 13, a model that writes one of several inputs); [the training essentials plan](done/2026-12-10-training-essentials.md) ("Text generation": `generate()`, the decoding pass, its states); [eager ops](done/2026-12-28-eager-ops.md) (a Computation, which runs a function of the op builder on tensors where they are); [the first release](2026-12-14-first-release.md) (GPT-2's example).
 
@@ -78,6 +78,22 @@ Apart from a model, each backend in a process of its own, results read to the ho
 
 At a context of 1,024, a prompt's scores take 41 to 50 to read on the GPUs, and its last step 0.2 to 0.35. On the host, by a script of the same row: `Array.prototype.sort` with the comparison function orders it in 10.1; an LSD radix sort of the scores' float32 bits gives the same order in 0.8; a binary heap gives the 50 best in 0.16; a scan gives the best in 0.03; 4 rows' log-sum-exp and their 8 best take 1.9.
 
+## Measured (steps 2 to 4)
+
+The same benchmark after steps 2 to 4, on 2026-12-30, the same machine and settings, every backend in one process as before (3 runs). GPT-2 small:
+
+| | js | wasm | webgpu | vulkan | cuda |
+|---|---|---|---|---|---|
+| a token, temperature 0 | 100.2 | 57.8 | 4.13 | 2.23 | 2.41 |
+| a token, `topK` 50 | 99.3 | 58.2 | 4.34 | 2.42 | 2.62 |
+| a token, every token drawn | 104.4 | 65.2 | 8.43 | 6.27 | 6.51 |
+| a token, 4 beams | 187.5 | 114.5 | 6.21 | 4.87 | 5.58 |
+| a decoder's step, its scores read | 100.6 | 58.3 | 4.15 | 2.22 | 2.41 |
+| the prompt and its first token, temperature 0 | 1,938 | 903 | 7.33 | 9.52 | 6.40 |
+| the prompt and its first token, 4 beams | 1,908 | 918 | 7.95 | 6.35 | 8.58 |
+
+A token drawn among the 50 best now costs a decoder's step and 0.2 more on the GPUs, where it cost 11 more: 3.5 to 5.5 times faster; every token drawn, 2.2 to 2.5 times. The host's choice takes 0.13 with temperature 0 (from 0.5), 0.30 with `topK` 50 (from 11.0), 4.0 to 4.4 with every token drawn (from 12.0), of which the radix sort is 0.8 and the rest the old arithmetic's weights of every token. The prompt's first token comes 10 to 13 sooner on the GPUs (its last step read alone); `vulkan`'s 9.52 with temperature 0 is its first case of the run, the same prompt with `topK` 50 taking 6.15. A token of 4 beams costs 1.9 to 2.6 times a token of one on the GPUs: four rows' step, the beams' step (0.4 to 0.8), and the reorder of the caches. Apart from a model, on the CPU: `topK` 50 of a row takes 0.23 on `"js"` and 0.26 on `"wasm"` (from 11.0 and 10.8), and the beam step's 4 rows 3.0 (from 15.1), on the heap of the "js" kernel of `argTopK`.
+
 What they decide:
 
 1. **A drawn token's time is the host's sort:** 11 to 12 of its 13 to 18 on a GPU. Reading the row takes 0.1 to 0.16.
@@ -149,8 +165,14 @@ Each step ends with its tests, the documents the change touches (AGENTS.md's "Wh
     - GPU cases agree with the CPU in Node and in a browser;
     - the kernel gives the reference's positions for every dtype it takes;
     - the benchmark shows what it gained.
+
+    Done on 2026-12-30: `tests/unit/model/sampling.test.js` (the old function beside the new on ten kinds of rows, float32 and float64: 2,560 settings of 8 draws each), `tests/unit/core/order.test.js`, `tests/unit/backends/cpu-top.test.js` (the kernel beside the interpreter in eight dtypes, on `"js"` and `"wasm"`); the GPU cases write the CPU's tokens on every backend, in Node and in a browser; [Measured](#measured-steps-2-to-4).
 3. **Rows.** `decoder.reorder()` and the Stepper's, in sections too. **Done when**, on every backend and in sections, a decoder reordered gives what one fed the reordered sequences gives, for every kind of model of `tests/helpers/generation-models.js` and the translator.
+
+    Done on 2026-12-30 (`tests/unit/model/generation-rows.test.js`, bit for bit on the CPU; `movedScores()` in the GPU cases). The rows go to a GPU as float32 and are cast there, since a WebGL 1 resource holds no int32. A state that stays on another instance (a section on a `"remote"` resource) is refused with a `TypeError`: moving it would need a message of its own. Found on the way and fixed: in sections, what stayed on a section was freed by the graph input it was for, so that one decoder's step freed another's states (decoders of one model could not take turns), and a decoder's last states stayed after it, its model and its resources; each value is now freed by its own stand-in, and what is left with the model (`tests/unit/model/sections-edge-cases.test.js`).
 4. **Beam search.** `beams`, `lengthPenalty` and `earlyStopping` in `generate()`, the bookkeeping in a module of its own (`beams.js`). **Done when** it writes, on `"js"` and `"wasm"`, what the test's port of transformers writes, token for token, and on the GPUs the CPU's tokens (GPU cases, in Node and in a browser).
+
+    Done on 2026-12-30: `beams.js` (the search and its step where the scores are) and `books.js` (transformers' books); `tests/unit/model/beams.test.js` writes, for every kind of model, a translator, probabilities and sections, with stop tokens, length penalties of -1.5 to 2 and each `earlyStopping`, what a plain port of transformers' loop writes on the same scores (each beam's sequence fed to a decoder of its own); three changes made to the books on purpose each fail it. The first step runs on the prompt's scores copied to its beams, as transformers' first, so that a vocabulary smaller than K takes the same candidates; a row gives at most the vocabulary's size of them.
 5. **The zoo.** GPT-2 small and the translator write with `num_beams=4` beside transformers' `generate()`, in float32 and bfloat16, on every backend (`tests/zoo/python/text.py` and `translation.py`, `harness/runs.js`, `harness/agreement.js`). **Done when** they write transformers' tokens, parting only at a near-tie of the candidates' scores.
 6. **Measure again, and the documents.** The benchmark after the steps, with 4 beams too. The declarations; `docs/architecture/model.md` and `api.md`; the website's generation page; the GPT-2 example's option of beams; AGENTS.md; this plan's record. **Done when** they are written and `npm run test:all` passes.
 

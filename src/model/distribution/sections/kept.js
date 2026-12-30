@@ -3,11 +3,29 @@
 // between tokens. So do the values held through the pass (an encoder's, model/build/held.js), made
 // once per sequence, where the one section that reads them made them; others come to the host, and
 // each step feeds them from there. The generator (model/generation/stepper.js) is given an empty
-// tensor for each value that stays, which, fed back, stands for it there. A state is freed once a
-// step has taken it, a value held once another replaces it, and either once another replaces it
-// untaken.
+// tensor for each value that stays, which, fed back, stands for it there: a state is freed once a
+// step has taken it, and either once the generator frees its stand-in (a value held that another
+// replaces, states dropped untaken), each value by its own stand-in, so that decoders of one model
+// may take turns; what is left, with the model. reorder() moves the rows of what stays where it is
+// (decoder.reorder(), beam search).
 
 import { Tensor } from "../../../core/tensor/index.js";
+
+// The generator's stand-in for a value that stays: an empty tensor whose dispose() frees the value
+// too, where no step took it.
+class StandIn extends Tensor {
+    #free;
+
+    constructor(free) {
+        super(new Float32Array(0), [0]);
+        this.#free = free;
+    }
+
+    dispose() {
+        super.dispose();
+        this.#free();
+    }
+}
 
 /**
  * Whether the value held `value`, which the step `name` of `steps` gives for the graph input
@@ -21,9 +39,9 @@ function readWhereMade(steps, name, input, value) {
 
 export class KeptValues {
     #decoding;
-    // The generator's stand-in tensor -> { section, kept }, and the latest of each graph input.
+    // The generator's stand-in tensor -> { section, kept }, and those not yet freed.
     #kept = new WeakMap();
-    #current = new Map();
+    #live = new Set();
 
     /** For a model's decoding part (model/build/decoding.js). */
     constructor(decoding) {
@@ -64,16 +82,39 @@ export class KeptValues {
         } finally {
             takenStates.forEach((state) => this.#forget(state));
         }
-        return results.map((result, index) => (index < count || !keep.has(fetches[index]) ? result : this.#standIn(given[index - count].input, result)));
+        return results.map((result, index) => (index < count || !keep.has(fetches[index]) ? result : this.#standIn(result)));
     }
 
-    // The stand-in of `result` ({ section, kept }), the latest of the graph input `input`; the one
-    // before is freed.
-    #standIn(input, result) {
-        const standIn = new Tensor(new Float32Array(0), [0]);
-        this.#forget(this.#current.get(input));
-        this.#current.set(input, result);
+    /**
+     * `tensors` that the generator holds (states, values held), with their rows moved by
+     * `gather(tensors)` (generation/rows.js's reorderRows() of the rows, which frees what it is
+     * given): a stand-in keeps standing for its value, which is gathered on its section; another
+     * tensor is given back gathered. A value that stays on another instance cannot be moved.
+     */
+    async reorder(tensors, gather) {
+        const staying = tensors.map((tensor) => this.#kept.get(tensor));
+        if (staying.some((value) => value !== undefined && !(value.kept instanceof Tensor))) {
+            throw new TypeError("reorder() cannot move the rows of states that stay on another instance (a section on a \"remote\" resource).");
+        }
+        const given = tensors.filter((_, index) => staying[index] === undefined);
+        const moved = (await gather([...given, ...staying.filter((value) => value !== undefined).map((value) => value.kept)])).values();
+        const results = tensors.map((tensor, index) => (staying[index] === undefined ? moved.next().value : tensor));
+        staying.filter((value) => value !== undefined).forEach((value) => {
+            value.kept = moved.next().value;
+        });
+        return results;
+    }
+
+    // Frees what stays and was not freed (the model's dispose()).
+    dispose() {
+        this.#live.forEach((value) => this.#forget(value));
+    }
+
+    // The stand-in of `result` ({ section, kept }).
+    #standIn(result) {
+        const standIn = new StandIn(() => this.#forget(result));
         this.#kept.set(standIn, result);
+        this.#live.add(result);
         return standIn;
     }
 
@@ -81,6 +122,7 @@ export class KeptValues {
     #forget(value) {
         if (value !== undefined && !value.freed) {
             value.freed = true;
+            this.#live.delete(value);
             value.kept.dispose();
         }
     }

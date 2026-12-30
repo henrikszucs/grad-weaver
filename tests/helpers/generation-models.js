@@ -1,13 +1,14 @@
 // Small models that generate (`generation: true`), for the tests of generation on the CPU and on a
 // GPU: free of Node. `decodingAgrees()` checks the decoding pass against predict() at every
-// position, token by token and with a prompt at once; `generationAgrees()` that and the scores
-// on a GPU beside the CPU's, of these models and of the translator of translator-models.js;
-// `rotaryTrainingAgrees()` the training of the model with rotary positions and a tied output layer
-// on a GPU beside the CPU's.
+// position, token by token and with a prompt at once; `movedScores()` a decoder whose rows are
+// moved (decoder.reorder()) beside one fed those rows from the start; `generationAgrees()` those
+// and the scores on a GPU beside the CPU's, of these models and of the translator of
+// translator-models.js; `rotaryTrainingAgrees()` the training of the model with rotary positions
+// and a tied output layer on a GPU beside the CPU's.
 
 import gw from "../../src/index.js";
 import { agree, check } from "../cases/webgpu/checks.js";
-import { heldDecodingAgrees, translatedScores, translatorModel } from "./translator-models.js";
+import { heldDecodingAgrees, SOURCES, TARGETS, translatedScores, translatorModel } from "./translator-models.js";
 
 // The context and the tokens of the models.
 export const STEPS = 8;
@@ -113,26 +114,87 @@ export async function decodingAgrees(model, tolerance = 1e-5) {
     }
 }
 
+// Feeds `decoder` the steps `from` to `to` of `sequences` (arrays of tokens), at once or token by
+// token, the options `given` with the first: the scores after each feed, as arrays of numbers.
+async function steps(decoder, sequences, from, to, atOnce, given) {
+    const scores = [];
+    for (let at = from; at < to; at = atOnce ? to : at + 1) {
+        const result = await decoder.feed(sequences.map((tokens) => tokens.slice(at, atOnce ? to : at + 1)), at === from ? given : undefined);
+        scores.push(Array.from(await result.data()));
+        result.dispose();
+    }
+    return scores;
+}
+
+/**
+ * The scores of a decoder of `model` fed the first `before` steps of `sequences` (at once where
+ * `atOnce`, else token by token), its rows then moved to `rows` (decoder.reorder()) and fed those
+ * rows' steps up to `after` token by token; beside those of a new decoder fed the moved sequences
+ * from the start the same way: { moved, fresh }, the scores of each feed after the move.
+ * `held(rows)` gives feed()'s options with the first steps of those rows (a translator's sources).
+ */
+export async function movedScores(model, { rows, before, after, atOnce = false, sequences = TOKENS, held = () => undefined }) {
+    const [first, second] = [model.decoder(), model.decoder()];
+    const order = rows.map((row) => sequences[row]);
+    try {
+        await steps(first, sequences, 0, before, atOnce, held(sequences.map((_, row) => row)));
+        await first.reorder(rows);
+        const moved = await steps(first, order, before, after, false);
+        await steps(second, order, 0, before, atOnce, held(rows));
+        return { moved, "fresh": await steps(second, order, before, after, false) };
+    } finally {
+        await first.dispose();
+        await second.dispose();
+    }
+}
+
+// What generate() writes after the first five tokens of each of TOKENS: the best tokens, tokens
+// drawn from a seed among the k best and among every token, and by beam search (past the context,
+// with a stop token too).
+async function writtenBy(model) {
+    const prompts = TOKENS.map((tokens) => tokens.slice(0, 5));
+    return [
+        await model.generate(prompts, { "length": 3, "temperature": 0 }),
+        await model.generate(prompts, { "length": 3, "topK": 4, "seed": 5 }),
+        await model.generate(prompts[0], { "length": 3, "seed": 9, "temperature": 0.8 }),
+        await model.generate(prompts, { "length": 3, "beams": 3 }),
+        await model.generate(prompts, { "length": 5, "beams": 2, "stop": [8], "earlyStopping": true })
+    ];
+}
+
+// What the translator writes by beam search after the first two tokens of each target.
+const translatedBy = (model) => model.generate(TARGETS.map((tokens) => tokens.slice(0, 2)), { "length": 4, "beams": 3, "inputs": [SOURCES, null] });
+
+// feed()'s options with the first steps of the translator: the sources of `rows`.
+const heldSources = (rows) => ({ "inputs": [rows.map((row) => SOURCES[row]), null] });
+
 /**
  * Checks that models of attention, of rotary positions and of recurrent layers, and the translator
  * that writes one of its two inputs, decode on a GPU (a resource) as predict() gives there, and
- * predict there as on the CPU (`cpu`), within float32 precision.
+ * predict there as on the CPU (`cpu`), within float32 precision; that a decoder whose rows are
+ * moved goes on as one fed those rows' sequences from the start; and that generate() writes the
+ * CPU's tokens there, drawn and by beam search.
  */
 export async function generationAgrees(cpu, gpu) {
     const { tensors } = gw.memory();
     for (const kind of ["attention", "rotary", "recurrent", "translator"]) {
         const translator = kind === "translator";
         const scores = [];
+        const written = [];
         for (const resource of [cpu, gpu]) {
             const model = await (translator ? translatorModel({ "resources": [resource] }) : generationModel(kind, { "resources": [resource] }));
             try {
                 await (translator ? heldDecodingAgrees(model, 1e-4) : decodingAgrees(model, 1e-4));
+                const { moved, fresh } = await movedScores(model, { "rows": [1, 0, 1], "before": 3, "after": 6, "atOnce": true, ...(translator ? { "sequences": TARGETS, "held": heldSources } : {}) });
+                agree(moved.flat(), fresh.flat(), "float32", 1e-4, `${kind}: the rows moved`);
                 scores.push((await (translator ? translatedScores(model) : predictedScores(model))).flat(2));
+                written.push(await (translator ? translatedBy(model) : writtenBy(model)));
             } finally {
                 await model.dispose();
             }
         }
         agree(scores[1], scores[0], "float32", 1e-4, `${kind}: the scores of the GPU`);
+        check(JSON.stringify(written[1]) === JSON.stringify(written[0]), `${kind}: generate() wrote ${JSON.stringify(written[1])} on the GPU, ${JSON.stringify(written[0])} on the CPU`);
     }
     check(gw.memory().tensors === tensors, `${gw.memory().tensors - tensors} tensor(s) left behind`);
 }

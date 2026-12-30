@@ -156,6 +156,16 @@ export class Sections {
         return this.#kept.step(name, feeds, this.#steps, (kept) => this.#run(name, feeds, stores ?? this.#replicas.map((replica) => replica.variables), first?.shape[0], 0, kept));
     }
 
+    // Rows of what generation holds moved, those that stay on the sections there (kept.js).
+    reorderKept(tensors, gather) {
+        return this.#kept.reorder(tensors, gather);
+    }
+
+    // Frees what generation left on the sections (the model's dispose()).
+    disposeKept() {
+        this.#kept?.dispose();
+    }
+
     /**
      * Runs a step, stage by stage. Resolves to its results, tensors on the host; with `keep` (names
      * of results), those stay where they were made, as { section, kept }; `held` (input name ->

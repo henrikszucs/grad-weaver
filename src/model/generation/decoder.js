@@ -1,7 +1,8 @@
 // model.decoder(): the steps of generation without the choice of tokens, for the caller's own
 // (beam search, constrained output). A Decoder feeds steps and gives the model outputs after the
 // last, and of a model that writes one of several inputs takes the held inputs with the first
-// steps (held.js); its calls run in the model's call queue, in order with the model's others.
+// steps (held.js); reorder() moves the rows of its states, for a search that follows its beams.
+// Its calls run in the model's call queue, in order with the model's others.
 
 import { requireOptions } from "../../core/options.js";
 import { Tensor } from "../../core/tensor/index.js";
@@ -15,7 +16,7 @@ export class Decoder {
 
     /** Use model.decoder(). */
     constructor(built, runner, queue) {
-        this.#stepper = new Stepper(built, runner);
+        this.#stepper = new Stepper(built, runner.generation);
         this.#queue = queue;
     }
 
@@ -38,6 +39,14 @@ export class Decoder {
             const outputs = (await this.#stepper.feed(values, count, options.inputs, "feed()")).map(({ data, shape, dtype }) => new Tensor(data, shape, { dtype }));
             return outputs.length === 1 ? outputs[0] : outputs;
         });
+    }
+
+    /**
+     * Row i of every state from now on is row rows[i] of what it was, for a search of one's own
+     * that follows its beams: the batch becomes rows.length, and rows may repeat and drop.
+     */
+    reorder(rows) {
+        return this.#enqueue(() => this.#stepper.reorder(rows, "reorder()"));
     }
 
     // Forgets what was fed, and frees the states: the next feed starts at position 0.

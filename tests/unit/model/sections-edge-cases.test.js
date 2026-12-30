@@ -2,7 +2,10 @@
 // section's weights went to the first section, and every part's gradients went through the host to
 // be averaged there (2026-12-16, found beside PyTorch's pipeline by tests/bench/distributed/distributed-compare.mjs);
 // the parts now add their gradients up on their sections, which a batch that failed midway must not
-// leave half added.
+// leave half added. In generation, what stayed on a section was freed by the graph input it was
+// for, so that a decoder's step freed another decoder's states, and a decoder's last states stayed
+// after it, its model and its resources were gone (2026-12-30, found by reorder()'s tests): each
+// value is now freed by its own stand-in.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -10,6 +13,7 @@ import gw from "../../../src/index.js";
 import { buildModel } from "../../../src/model/build/index.js";
 import { trainInParts } from "../../../src/model/distribution/sections/microbatches.js";
 import { placeNodes } from "../../../src/model/distribution/sections/place.js";
+import { generationModel, TOKENS } from "../../helpers/generation-models.js";
 import { linkedChannels } from "../../helpers/links.js";
 import { arrayDataset } from "../../helpers/models.js";
 
@@ -116,4 +120,45 @@ test("sections placed by hand that do not fit on their resources are refused by 
         "distribution": { "mode": "sections", "batch": 4, "layers": { "hidden": resources[0], "out": resources[1] } }
     }), /does not fit on its resources in the sections that "distribution.layers" gives: the section on "[^"]+" needs/);
     await Promise.all(resources.map((id) => gw.backend.removeResource(id)));
+});
+
+test("decoders of one model in sections take turns, and what stayed on the sections goes with each decoder", async () => {
+    const ids = [await gw.backend.addResource({ "backend": "js" }), await gw.backend.addResource({ "backend": "js" })];
+    const { tensors } = gw.memory();
+    // Two decoders fed in turns, then each alone: the same scores.
+    const scores = async (model, together) => {
+        const decoders = [model.decoder(), model.decoder()];
+        const all = [[], []];
+        const feed = async (index, at) => {
+            const result = await decoders[index].feed(TOKENS.map((tokens) => [tokens[at + index]]));
+            all[index].push(Array.from(await result.data()));
+            result.dispose();
+        };
+        for (const order of together ? [[0, 1]] : [[0], [1]]) {
+            for (let at = 0; at < 4; at++) {
+                for (const index of order) {
+                    await feed(index, at);
+                }
+            }
+        }
+        for (const decoder of decoders) {
+            await decoder.dispose();
+        }
+        return all;
+    };
+    const model = await generationModel("attention", { "resources": ids, "distribution": { "mode": "sections", "layers": { "embedding": ids[0], "positions": ids[0], "attention": ids[1] } } });
+    assert.deepEqual(await scores(model, true), await scores(model, false));
+    // Their states went with them, not with the model.
+    assert.equal(gw.memory().tensors - tensors, 0, "tensors left after the decoders");
+    // A decoder's states that it still holds go with the model: of it, only its empty stand-ins are left.
+    const decoder = model.decoder();
+    (await decoder.feed(TOKENS.map((tokens) => tokens.slice(0, 3)))).dispose();
+    await model.dispose();
+    assert.equal(gw.memory().tensors - tensors, 2, "the attention's keys and values, as stand-ins");
+    assert.equal(gw.memory().bytes[ids[1]] ?? 0, 0, "bytes left on the attention's section");
+    await decoder.dispose();
+    assert.equal(gw.memory().tensors, tensors, "tensors left after the decoder");
+    for (const id of ids) {
+        await gw.backend.removeResource(id);
+    }
 });

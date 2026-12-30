@@ -47,6 +47,8 @@ defineOp({
     "shape": (shapes, attrs) => topShape(shapes, attrs, "argTopK"),
     "dtype": () => "int32",
     "decompose": (ops, [x], { k, axis, largest }) => ops.slice(ops.argSort(x, axis, largest), axis, 0, k),
+    // A kernel of its own (the CPU's heap, backend/js/kernels/top.js) takes a value of any dtype.
+    "kernelInputs": () => true,
     "grad": () => [null]
 });
 

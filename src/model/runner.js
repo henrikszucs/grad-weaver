@@ -8,6 +8,8 @@ import { averagedNames, averagedStores, averagedView } from "./averages.js";
 import { AGAIN } from "./distribution/balanced.js";
 import { passOver } from "./model-pass.js";
 import { dropRemoved } from "./replicas.js";
+import { RunnerGeneration } from "./runner-generation.js";
+import { planOf, reportOf } from "./runner-reports.js";
 import { shareAmong } from "./sharing.js";
 import { Single } from "./single.js";
 import { predictOn } from "./steps.js";
@@ -44,6 +46,8 @@ export class Runner {
         }
         const { step = 0, epoch = 0, rateScale = 1 } = built.training ?? {};
         Object.assign(this.#counters, { step, epoch, rateScale });
+        // What generation runs and keeps (runner-generation.js).
+        this.generation = new RunnerGeneration({ sharing, "primary": () => this.#primary, "counters": this.#counters });
     }
 
     // The variables start from what a file held.
@@ -100,10 +104,7 @@ export class Runner {
 
     // What model.distribution() gives: { mode, resources }, per resource what it does.
     report() {
-        const mode = this.#distribution?.mode === "sections" ? "sections" : (this.#replicas.length > 1 ? "replicas" : "single");
-        const each = this.#sharing.report?.() ?? [{}];
-        const { estimates } = this.#distribution ?? {};
-        return { mode, "resources": this.#replicas.map((replica, index) => ({ "resource": replica.resource, ...each[index] })), ...(estimates ? { estimates } : {}) };
+        return reportOf({ "replicas": this.#replicas, "sharing": this.#sharing, "distribution": this.#distribution });
     }
 
     // The training counters: a checkpoint saves `step`, `epoch` and `rateScale`.
@@ -124,13 +125,7 @@ export class Runner {
     // The plan of the training (or gradient) step on a resource, else its prediction or evaluation
     // step, for its share of the batch size of the last training step.
     plan(resource) {
-        const index = this.#replicas.findIndex((replica) => replica.resource === resource);
-        const replica = this.#replicas[index];
-        if (this.#sharing.plan) {
-            return this.#sharing.plan(index, this.#counters.lastBatch);
-        }
-        const name = ["train", "train:0", "gradients", "gradients:0", "predict", "evaluate"].find((step) => replica.has(step));
-        return replica.plan(name, Math.max(1, this.#sharing.shareOf?.(index, this.#counters.lastBatch) ?? this.#counters.lastBatch));
+        return planOf({ "replicas": this.#replicas, "sharing": this.#sharing, "counters": this.#counters }, resource);
     }
 
     // Counts an epoch whose steps have all run.
@@ -199,16 +194,6 @@ export class Runner {
         return predictOn(this.#sharing.variables ? null : this.#primary, step, inputs, this.#parts);
     }
 
-    // Runs a step of generation (model/generation/) on the primary, its results kept on its GPU;
-    // of a model in sections, stage by stage on them. `stores`: averagedStores()'s, or null.
-    decodeStep(name, feeds, stores = null) {
-        if (this.#sharing.decode) {
-            return this.#sharing.decode(name, feeds, stores);
-        }
-        const primary = this.#primary;
-        return primary.run(name, { feeds, "variables": stores?.[0] ?? primary.variables, "keep": primary.onDevice }, this.#counters.step);
-    }
-
     /**
      * One pass over a dataset: an epoch of training, or an evaluation (model-pass.js, with its
      * options). Resolves to { losses, metrics } (means over all samples), or null if it was
@@ -238,9 +223,10 @@ export class Runner {
         return this.pass(dataset, options);
     }
 
-    // Frees the steps and the variables on every resource.
+    // Frees the steps and the variables on every resource, and what generation kept.
     dispose() {
         this.#replicas.forEach((replica) => replica.dispose());
+        this.generation.dispose();
     }
 
     // The replica on a resource.

@@ -14,7 +14,7 @@ export { Decoder } from "./decoder.js";
  */
 export async function generateOn(built, runner, prompt, options) {
     let read = null;
-    const stepper = new Stepper(built, { "decodeStep": (name, feeds) => runner.decodeStep(name, feeds, read?.stores ?? null) });
+    const stepper = new Stepper(built, runner.generation, () => read?.stores ?? null);
     try {
         const { weights = "declared" } = options ?? {};
         if (weights !== "declared" && weights !== "average") {
@@ -22,7 +22,7 @@ export async function generateOn(built, runner, prompt, options) {
         }
         const averaged = await runner.averagedFor(weights, "generate()");
         read = averaged === null ? null : await runner.averagedStores(averaged);
-        return await generate(stepper, prompt, options);
+        return await generate(stepper, prompt, options, runner.generation);
     } finally {
         stepper.dispose();
         read?.dispose();

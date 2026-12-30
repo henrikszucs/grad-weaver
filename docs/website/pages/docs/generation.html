@@ -69,6 +69,9 @@ const model = await gw.model.create({
             <tr><td><code>onToken</code></td><td>Called with each token as it is written, and its index; awaited.</td></tr>
             <tr><td><code>weights</code></td><td><code>"average"</code> writes with the <a class="link" href="#/docs/models/averages">averaged weights</a> of a model whose optimizer keeps them (<code>ema</code>). Default: <code>"declared"</code>, the weights themselves.</td></tr>
             <tr><td><code>inputs</code></td><td>The held inputs of a model that writes one of several (Encoder–decoders, below): one entry per model input, <code>null</code> in the place of the one written.</td></tr>
+            <tr><td><code>beams</code></td><td>Beam search with this many beams (Beam search, below). Default 1: draws, or takes the best token.</td></tr>
+            <tr><td><code>lengthPenalty</code></td><td>Of beam search: a finished text's score is its sum of log-probabilities over its length to this power; above 0 favors longer texts, below 0 shorter. Default 1.</td></tr>
+            <tr><td><code>earlyStopping</code></td><td>Of beam search: <code>false</code> (the default) ends once the best running beam cannot beat the worst finished at its length so far, <code>true</code> once each prompt has as many finished texts as beams, <code>"never"</code> once it cannot beat them at the length that favors it most.</td></tr>
         </tbody>
     </table>
 </div>
@@ -82,6 +85,23 @@ const model = await gw.model.create({
     get one array of tokens per prompt (<code>onToken</code> then gets one token per prompt, null
     for those that have stopped). Generation runs on the model's primary resource.
 </p>
+
+<h2 class="h6" id="beams">Beam search</h2>
+<p>
+    With <code>beams</code>, <code>generate()</code> keeps several texts at each step, the
+    likeliest by the sum of their tokens' log-probabilities, and gives each prompt's best that
+    ended (at a <code>stop</code> token, or at <code>length</code>). It writes what transformers'
+    <code>generate()</code> writes with <code>num_beams</code> and no sampling, with its
+    <code>length_penalty</code> and <code>early_stopping</code>. The prompt runs once, and its
+    caches are copied to the beams; each step's log-probabilities and best continuations are
+    worked out where the scores are, so only a few numbers a beam come back from a GPU. Nothing is
+    drawn, so <code>temperature</code>, <code>topK</code>, <code>topP</code> and
+    <code>seed</code> are refused with it, and so is <code>onToken</code>: a beam's tokens are known
+    only at the end.
+</p>
+<pre><code class="language-js">const best = await model.generate(encode("ROMEO:"), {
+    "length": 40, "beams": 4, "stop": encode("\n")
+});</code></pre>
 
 <h2 class="h6" id="held">Encoder–decoders</h2>
 <p>
@@ -140,6 +160,13 @@ const translation = await model.generate([START], { "length": 32, "temperature":
     <code>dispose()</code> frees the caches. Of a model that holds inputs, the first
     <code>feed()</code>, and the first after <code>reset()</code>, takes them too:
     <code>feed(tokens, { "inputs": [source, null] })</code>.
+</p>
+<p>
+    A search that follows several candidates moves the caches' rows with them:
+    <code>reorder(rows)</code> makes row <code>i</code> what row <code>rows[i]</code> was. Rows may
+    repeat and be left out, and the next <code>feed()</code> gives as many sequences:
+    <code>await decoder.reorder([0, 0, 2])</code> goes on with two copies of the first and the
+    third. On a GPU the caches move there.
 </p>
 <pre><code class="language-js">const decoder = model.decoder();
 let scores = await decoder.feed(encode("ROMEO:"));

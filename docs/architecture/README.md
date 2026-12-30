@@ -52,7 +52,9 @@ src/
                            exchange.js (pixels and GPU buffers in and out), pixels.js (images and targets,
                            and the host's way), resize.js (fromPixels()'s size and fit)
         random.js, memory.js, naming.js, options.js (unknown options refused: of functions and
-                           methods by a list of names, of the built-in classes by what each declares)
+                           methods by a list of names, of the built-in classes by what each declares),
+                           order.js (argSort's order of a row on the host: a scan, a heap of the k best,
+                           a radix sort of float32 bits)
         graph/             graph.js (Graph, SymbolicTensor, Variable), builder.js (the op builder), shape.js,
                            batch.js; serialize.js with encoding.js and codebooks.js; decomposition.js (a
                            composite op's decomposition, as a graph of its own)
@@ -147,8 +149,8 @@ src/
                            kernel gradient), softmax.js,
                            normalize.js and max-grad.js with groups.js (walking a reduction's groups),
                            attention.js with attention-heads.js (a head's loops),
-                           resample.js, composite.js; dtypes.js (what they declare of
-                           their dtypes; "wasm"'s too)
+                           resample.js, top.js (argTopK: a heap of each row's k best), composite.js;
+                           dtypes.js (what they declare of their dtypes; "wasm"'s too)
         wasm/              index.js (the backend), device.js (WasmDevice), memory.js (WasmMemory: the arena),
                            memories.js (WasmMemories: a device's memories, beyond the 4 GiB of one),
                            outside.js (the values larger than a memory, in buffers of their own),
@@ -313,8 +315,10 @@ src/
                            its size), connection.js (the handshake, requests and their answers), link.js
                            (the link's bandwidth and latency, from the times the answers carry)
     model/                 index.js (create, load), model.js (Model), fit.js (fit()'s epochs), monitor.js
-                           (early stopping, reduceOnPlateau), queue.js (the order of calls), runner.js (passes, counters), steps.js (starting a step or a
-                           prediction), sharing.js (how the resources share the work), replicas.js (making a model's
+                           (early stopping, reduceOnPlateau), queue.js (the order of calls), runner.js (passes,
+                           counters) with runner-reports.js (distribution() and plan()) and runner-generation.js
+                           (generation's steps, the Computations it keeps, rows moved), steps.js (starting a step
+                           or a prediction), sharing.js (how the resources share the work), replicas.js (making a model's
                            replicas, dropping removed ones), replica.js (a resource's steps and variables),
                            single.js (one resource), parallel.js (several resources), share-runs.js (a step on the
                            shares of a batch), phase-steps.js (the phases' steps in turn on one replica),
@@ -331,8 +335,10 @@ src/
                            notes.js (what diagnostics() lists)
         generation/        text generation: index.js (generate()), stepper.js (the decoding pass token by
                            token, the prompt at once, a full context), steps.js (the steps it runs, prompts
-                           and states as tensors), held.js (the held inputs given), decoder.js
-                           (model.decoder()), generate.js, sampling.js (temperature, topK, topP)
+                           and states as tensors), held.js (the held inputs given), rows.js (the rows of what
+                           it holds moved: reorder()), decoder.js (model.decoder()), generate.js, sampling.js
+                           (temperature, topK, topP, on core/order.js), beams.js (beam search: its candidates
+                           taken on the device, its loop), books.js (its bookkeeping, as transformers')
         remote/            remote peers: remote-replica.js (a replica whose steps run on another instance),
                            peer.js (offerResources: answering that instance), peer-replica.js (its replica here),
                            remote-store.js (its variables, and values its stages keep there)
