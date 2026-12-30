@@ -85,7 +85,8 @@ src/
                            variables), fallback.js (units on the fallback resource, each a step of its own)
             variables/     store.js (VariableStore), memory-store.js (MemoryVariableStore: in a "wasm" device's
                            memory), device-store.js (DeviceVariableStore), local.js (withOwn), renamed.js
-                           (a view under other names: the averages), values.js (starting values), stamps.js
+                           (a view under other names: the averages), joined.js (a view of several stores
+                           under prefixes: a Computation's models), values.js (starting values), stamps.js
                            (the stamps of variables' values, a new one at each write)
     ops/
         registry.js, attributes.js, rewrites.js; define.js (gw.ops.define: ops of the user's own)
@@ -94,7 +95,10 @@ src/
                            computation.js (gw.ops.Computation), step.js (a call's graph and its Executable),
                            signature.js (what a step is compiled for, and where a call runs), cache.js
                            (StepCache: the steps kept, by signature), gradients.js (ops.gradients of a
-                           Computation's call(): autodiff on its graph)
+                           Computation's call(): autodiff on its graph), models.js (a Computation's option
+                           `models`: what it reads of each, where it runs them, their call queues, the view
+                           of their stores), predict.js (ops.predict: a model's prediction pass copied into
+                           the call's graph)
         definitions/       one file per family of ops (math.js: pow, sin, rounding, erf, ...; logical.js:
                            equal, the logical ops, isNaN; pick.js: indexSelect, indexAdd, indexMax; along.js: takeAlong,
                            addAlong; sort.js: argSort; reduce.js: the reductions, argMax; scan.js: cumulativeSum; conv.js with
@@ -315,7 +319,8 @@ src/
                            its size), connection.js (the handshake, requests and their answers), link.js
                            (the link's bandwidth and latency, from the times the answers carry)
     model/                 index.js (create, load), model.js (Model), fit.js (fit()'s epochs), monitor.js
-                           (early stopping, reduceOnPlateau), queue.js (the order of calls), runner.js (passes,
+                           (early stopping, reduceOnPlateau), queue.js (the order of calls), computation-side.js
+                           (what a Computation reads of a model, ops.predict()), runner.js (passes,
                            counters) with runner-reports.js (distribution() and plan()) and runner-generation.js
                            (generation's steps, the Computations it keeps, rows moved), steps.js (starting a step
                            or a prediction), sharing.js (how the resources share the work), replicas.js (making a model's

@@ -146,7 +146,7 @@ export const COVERS = [
     { "prefix": "src/core/runtime/executable/", "run": ["unit", "conformance", "gpu", "vulkan", "cuda", "browser/browser-webgpu.test.js", "browser/browser-webgl.test.js", "browser/browser-conformance.test.js"] },
     { "prefix": "src/ops/", "run": ["unit", "conformance", "reference/pytorch-ops.test.js"] },
     // Ops on tensors (gw.ops.eager) and Computations, on every backend; the sweep runs each op eagerly too.
-    { "prefix": "src/ops/eager/", "run": ["unit/ops", "unit/api", "conformance", "gpu/webgpu-computations.test.js", "gpu/webgpu-handed-steps.test.js", "gpu/webgpu-conformance.test.js", "vulkan/vulkan-computations.test.js", "vulkan/vulkan-conformance.test.js", "cuda/cuda-computations.test.js", "cuda/cuda-conformance.test.js", "browser/browser-webgpu.test.js", "browser/browser-webgl.test.js", "browser/browser-conformance.test.js"] },
+    { "prefix": "src/ops/eager/", "run": ["unit/ops", "unit/api", "conformance", "gpu/webgpu-computations.test.js", "gpu/webgpu-computation-models.test.js", "gpu/webgpu-handed-steps.test.js", "gpu/webgpu-conformance.test.js", "vulkan/vulkan-computations.test.js", "vulkan/vulkan-computation-models.test.js", "vulkan/vulkan-conformance.test.js", "cuda/cuda-computations.test.js", "cuda/cuda-computation-models.test.js", "cuda/cuda-conformance.test.js", "browser/browser-webgpu.test.js", "browser/browser-webgl.test.js", "browser/browser-conformance.test.js"] },
     { "prefix": "src/dtypes/", "run": ["unit", "conformance"] },
     { "prefix": "src/backend/", "run": ["unit", "conformance", "gpu", "vulkan", "cuda"] },
     { "prefix": "src/backend/cpu/", "run": ["unit", "conformance"] },
@@ -170,6 +170,8 @@ export const COVERS = [
     { "prefix": "src/metrics/", "run": ["unit/training", "unit/layers", "unit/model"] },
     { "prefix": "src/optimizers/", "run": ["unit/training", "unit/model", "reference/keras-optimizers.test.js", "reference/pytorch-optimizers.test.js", "zoo"] },
     { "prefix": "src/model/", "run": ["unit"] },
+    // What a Computation reads of a model (ops.predict()), on the CPU and the GPUs.
+    { "prefix": "src/model/computation-side.js", "run": ["unit/ops", "gpu/webgpu-computation-models.test.js", "vulkan/vulkan-computation-models.test.js", "cuda/cuda-computation-models.test.js", "browser/browser-webgpu.test.js", "browser/browser-webgl.test.js"] },
     { "prefix": "src/model/distribution/", "run": ["unit/model", "unit/api", "gpu/webgpu-distribution.test.js"] },
     { "prefix": "src/model/pytorch/", "run": ["unit/model", "unit/api", "reference/pytorch.test.js", "reference/pytorch-recurrent.test.js", "reference/pytorch-import.test.js"] },
     { "prefix": "src/model/safetensors/", "run": ["unit/model", "unit/api", "reference/pytorch.test.js", "reference/pytorch-import.test.js", "reference/keras-import.test.js"] },

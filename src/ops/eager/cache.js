@@ -43,6 +43,11 @@ export class StepCache {
         return this.#bytes;
     }
 
+    /** The steps kept, oldest first (for tests and tools: their executables' plans). */
+    steps() {
+        return [...this.#steps.values()];
+    }
+
     /** The step of `key`, now the newest; undefined if none is kept. */
     get(key) {
         const step = this.#steps.get(key);
