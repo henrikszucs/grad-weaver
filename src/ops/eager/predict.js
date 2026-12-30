@@ -1,47 +1,32 @@
 // ops.predict(model, inputs, options) of a Computation's call()
 // (docs/plans/done/2026-12-30-models-in-computations.md): a model's prediction pass, copied node by node
-// into the call's graph with the batch made concrete, its inputs the values given, its weights
-// variables of the call's graph under names of its own ("<place>/<name>", "<place>:average/<name>"
-// for options.weights "average"), which the step reads from the model's store (models.js
-// storesOf()). It gives what predict() gives: the first output for one value, every output for an
-// array.
+// into the call's graph with the batch made concrete (copy.js), its inputs the values given, its
+// weights variables of the call's graph under names of its own ("<place>/<name>",
+// "<place>:average/<name>" for options.weights "average"; record.js), which the step reads from
+// the model's store (models.js storesOf()). It gives what predict() gives: the first output for one
+// value, every output for an array. With { "training": true }, the training pass, as fit() runs it
+// (docs/plans/2026-12-30-training-loops-over-models.md): dropout on, batch normalization on the
+// batch's statistics, which the call assigns when its run ends.
 
-import { SymbolicTensor } from "../../core/graph/graph.js";
-import { formatShape, resolveShape } from "../../core/graph/shape.js";
 import { requireOptions } from "../../core/options.js";
-import { getOp } from "../registry.js";
-import { describeArgument } from "./signature.js";
+import { batchOf, copyNodes, inputsOf } from "./copy.js";
+import { cachedRead, declare, feedInput, placeOf, prefixOf } from "./record.js";
 
-/**
- * What the ops.predict() calls of one call() made, for its step: `reads`, prefix -> { side, weights,
- * prefix } per model and choice of weights read; `feeds`, the inputs it made, [{ name, side }], each
- * fed the model's training step count; `variables`, the names of the variables it declared.
- */
-export function predictions() {
-    return { "reads": new Map(), "feeds": [], "variables": new Set(), "values": new Map(), "randoms": new Map() };
-}
-
-/** The op builder of a Computation's call(): `ops`, with predict() for the models of `sides`. */
-export function withPredict(graph, ops, sides, record) {
-    return Object.freeze({ ...ops, "predict": (model, inputs, options) => predictOf(graph, sides, record, model, inputs, options) });
-}
-
-function predictOf(graph, sides, record, model, given, options = {}) {
-    const place = sides.findIndex((side) => side.model === model);
-    if (place === -1) {
-        throw new TypeError(sides.length === 0
-            ? "ops.predict() runs a model that the Computation names in its option \"models\": new gw.ops.Computation({ \"models\": [model], call })."
-            : "ops.predict(): this model is not one of the Computation's \"models\": a Computation names every model that its call() runs.");
+/** ops.predict() of a call: `sides`, the Computation's models; `record`, the call's (record.js). */
+export function predictOf(graph, sides, record, model, given, options = {}) {
+    const place = placeOf(sides, model, "ops.predict()");
+    const { weights = "declared", training = false } = requireOptions(options, ["weights", "training"], "The options of ops.predict()");
+    if (typeof training !== "boolean") {
+        throw new TypeError("\"training\" of ops.predict() must be true or false.");
     }
-    const { weights = "declared" } = requireOptions(options, ["weights"], "The options of ops.predict()");
+    if (training && weights !== "declared") {
+        throw new TypeError(`ops.predict(): the training pass calculates with the declared weights, as fit() does: "training": true takes no "weights": "${weights}".`);
+    }
     const side = sides[place];
-    const pass = side.pass(weights);
-    const values = inputsOf(graph, pass, given);
-    const batch = batchOf(pass, values);
-    const prefix = weights === "average" ? `${place}:average/` : `${place}/`;
-    if (!record.reads.has(prefix)) {
-        record.reads.set(prefix, { side, weights, prefix });
-    }
+    const pass = training ? side.trainingPass() : side.pass(weights);
+    const values = inputsOf(graph, pass, given, "ops.predict()");
+    const batch = batchOf(values, "ops.predict()");
+    const prefix = prefixOf(record, side, place, weights);
     // The model's values -> the call's.
     const copied = new Map();
     pass.inputs.forEach(({ input }, position) => {
@@ -50,113 +35,48 @@ function predictOf(graph, sides, record, model, given, options = {}) {
         }
     });
     if (pass.random !== null) {
-        copied.set(pass.random, randomInput(graph, record, side, place, pass.random));
+        copied.set(pass.random, feedInput(graph, record, side, place, "random", pass.random));
     }
-    const scope = graph.scope;
-    try {
-        for (const node of pass.nodes) {
-            graph.scope = node.scope;
-            const outputs = node.op === "read"
-                ? [readOf(graph, record, pass.graph, prefix, node.attrs.variable)]
-                : copyNode(graph, node, node.inputs.map((value) => copied.get(value)), batch);
-            node.outputs.forEach((value, index) => copied.set(value, outputs[index]));
-        }
-    } finally {
-        graph.scope = scope;
-    }
-    const outputs = pass.fetches.map((fetch) => copied.get(fetch));
+    const outputs = training
+        ? trainingPass(graph, record, { place, pass, prefix, copied, batch })
+        : inferencePass(graph, record, { pass, prefix, copied, batch });
     return Array.isArray(given) ? outputs : outputs[0];
 }
 
-// The values given, one per model input (null where none is given), checked: predict()'s forms,
-// each value of the call, of the input's shape after a batch dimension and of its dtype.
-function inputsOf(graph, pass, given) {
-    const { inputs } = pass;
-    const label = (position) => `"${inputs[position].name}"`;
-    let values;
-    if (Array.isArray(given)) {
-        if (given.length !== inputs.length) {
-            throw new RangeError(`ops.predict(): the model has ${inputs.length} input(s), but got an array of ${given.length}. An input that its outputs do not depend on may be null.`);
-        }
-        values = [...given];
-    } else {
-        const wanted = inputs.length === 1 ? [0] : inputs.flatMap((input, position) => (input.needed ? [position] : []));
-        if (wanted.length !== 1) {
-            throw new RangeError(`ops.predict(): the model's outputs depend on the inputs ${wanted.map(label).join(", ")}: give them as an array, a value or null per model input.`);
-        }
-        values = inputs.map((_, position) => (position === wanted[0] ? given : null));
-    }
-    values.forEach((value, position) => {
-        const { input, needed } = inputs[position];
-        if (value === null || value === undefined) {
-            if (needed) {
-                throw new TypeError(`ops.predict(): model input ${label(position)} (position ${position}) is ${String(value)}, but the outputs depend on it.`);
-            }
-            values[position] = null;
-            return;
-        }
-        if (!(value instanceof SymbolicTensor) || value.graph !== graph) {
-            throw new TypeError(`ops.predict(): model input ${label(position)} is ${value instanceof SymbolicTensor ? "a value of another graph" : describeArgument(value)}, but it must be a value of this call.`);
-        }
-        const expected = input.shape.slice(1);
-        if (value.shape.length !== input.shape.length || value.shape.slice(1).some((dimension, axis) => dimension !== expected[axis])) {
-            throw new RangeError(`ops.predict(): model input ${label(position)} takes values of shape [batch${expected.map((dimension) => `, ${dimension}`).join("")}], but got ${formatShape(value.shape)}.`);
-        }
-        if (value.dtype !== input.dtype) {
-            throw new TypeError(`ops.predict(): model input ${label(position)} takes "${input.dtype}", but got "${value.dtype}": ops.cast() converts a value.`);
-        }
-    });
-    return values;
+// The prediction pass: each variable read once in the call, whatever the number of passes.
+function inferencePass(graph, record, { pass, prefix, copied, batch }) {
+    copyNodes(graph, pass.nodes, copied, batch, { "read": (name) => cachedRead(graph, record, prefix, pass.graph.getVariable(name)) });
+    return pass.fetches.map((fetch) => copied.get(fetch));
 }
 
-// The batch size of the values given: their first dimension, the same for each.
-function batchOf(pass, values) {
-    const sizes = values.flatMap((value) => (value === null ? [] : [value.shape[0]]));
-    if (sizes.length === 0) {
-        throw new TypeError("ops.predict() needs a value for at least one model input, whose first dimension is the batch.");
+/**
+ * The training pass, as fit()'s: each read of a trained weight a read of its own, as in the
+ * model's graph, so that the gradients of its reads add up in fit()'s order (weights.js); a
+ * variable that an earlier training pass of the call assigned (batch normalization's statistics)
+ * read as that pass left it, so that the updates chain as a second forward pass's do in PyTorch;
+ * the random streams of each pass after the first its own. Records the pass: its outputs, its
+ * values, the terms its layers add to the objective (`extras`), and what it assigns.
+ */
+function trainingPass(graph, record, { place, pass, prefix, copied, batch }) {
+    const passes = record.trainings.get(place) ?? [];
+    record.trainings.set(place, passes);
+    // The sums of the model's products, as its compile option `accumulate` has them (fit()'s gradients too).
+    if (pass.accumulate !== null && graph.accumulate === null) {
+        graph.accumulate = pass.accumulate;
     }
-    const differs = sizes.find((size) => size !== sizes[0]);
-    if (differs !== undefined) {
-        throw new RangeError(`ops.predict(): the values given have batches of ${sizes[0]} and ${differs}: each model input takes the same batch.`);
-    }
-    if (sizes[0] < 1) {
-        throw new RangeError("ops.predict(): the batch, the values' first dimension, must hold at least one sample.");
-    }
-    return sizes[0];
-}
-
-// A node of the model's pass added to the call's graph, on `inputs`, its shapes concrete at `batch`.
-function copyNode(graph, node, inputs, batch) {
-    const op = getOp(node.op, node.version);
-    const attrs = { ...node.attrs };
-    for (const [name, spec] of Object.entries(op.attrs)) {
-        if (spec.type === "shape" && Array.isArray(attrs[name])) {
-            attrs[name] = resolveShape(attrs[name], batch);
+    const read = (name) => {
+        const variable = pass.graph.getVariable(name);
+        const named = declare(graph, record, prefix, variable);
+        if (record.pending.has(named)) {
+            return record.pending.get(named);
         }
+        return variable.trainable ? graph.addNode("read", [], { "variable": named })[0] : cachedRead(graph, record, prefix, variable);
+    };
+    copyNodes(graph, pass.nodes, copied, batch, { read, "stream": passes.length === 0 ? null : `/${passes.length + 1}` });
+    for (const { variable, value } of pass.assigns) {
+        record.pending.set(declare(graph, record, prefix, pass.graph.getVariable(variable)), copied.get(value));
     }
-    const add = () => graph.addNode(node.op, inputs, attrs, node.version);
-    return node.recomputed ? graph.recompute(add) : add();
-}
-
-// The value of variable `name` of the model's graph, read in the call's: declared there once per
-// prefix, read once.
-function readOf(graph, record, modelGraph, prefix, name) {
-    const named = `${prefix}${name}`;
-    if (!record.values.has(named)) {
-        const variable = modelGraph.getVariable(name);
-        graph.addVariable(named, variable.shape, { "dtype": variable.dtype, "masterDType": variable.masterDType, "trainable": variable.trainable });
-        record.variables.add(named);
-        record.values.set(named, graph.addNode("read", [], { "variable": named })[0]);
-    }
-    return record.values.get(named);
-}
-
-// The input of the step that a model's pass drawing random numbers reads its step count from, made once per model.
-function randomInput(graph, record, side, place, random) {
-    if (!record.randoms.has(place)) {
-        const name = `model${place}:random:step`;
-        record.randoms.set(place, graph.addNode("input", [], { name, "shape": [...random.shape], "dtype": random.dtype })[0]);
-        record.feeds.push({ name, side });
-    }
-    return record.randoms.get(place);
+    const outputs = pass.fetches.map((fetch) => copied.get(fetch));
+    passes.push({ outputs, copied, "extras": pass.extras.map((extra) => copied.get(extra)), batch, prefix });
+    return outputs;
 }

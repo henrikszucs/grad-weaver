@@ -97,8 +97,13 @@ src/
                            (StepCache: the steps kept, by signature), gradients.js (ops.gradients of a
                            Computation's call(): autodiff on its graph), models.js (a Computation's option
                            `models`: what it reads of each, where it runs them, their call queues, the view
-                           of their stores), predict.js (ops.predict: a model's prediction pass copied into
-                           the call's graph)
+                           of their stores), model-ops.js (the model ops of a call, and its pending writes),
+                           record.js (what they make in one call: the variables, reads, inputs fed at each
+                           run, training passes, writes), copy.js (a pass's nodes copied into the call's
+                           graph at its batch), predict.js (ops.predict: a model's prediction or training
+                           pass), weights.js (ops.weights: the trained weights, and the reads a gradient
+                           goes through), loss.js (ops.loss: fit()'s objective of a training pass),
+                           update.js (ops.update: the model's optimizer, its state the model's)
         definitions/       one file per family of ops (math.js: pow, sin, rounding, erf, ...; logical.js:
                            equal, the logical ops, isNaN; pick.js: indexSelect, indexAdd, indexMax; along.js: takeAlong,
                            addAlong; sort.js: argSort; reduce.js: the reductions, argMax; scan.js: cumulativeSum; conv.js with
@@ -320,8 +325,9 @@ src/
                            (the link's bandwidth and latency, from the times the answers carry)
     model/                 index.js (create, load), model.js (Model), fit.js (fit()'s epochs), monitor.js
                            (early stopping, reduceOnPlateau), queue.js (the order of calls), computation-side.js
-                           (what a Computation reads of a model, ops.predict()), runner.js (passes,
-                           counters) with runner-reports.js (distribution() and plan()) and runner-generation.js
+                           (what a Computation reads of a model, ops.predict()) with computation-training.js
+                           (what a loop of one's own over it takes: the training pass, the objective, the
+                           optimizer's update, its count), runner.js (passes, counters: counters.js) with runner-reports.js (distribution() and plan()) and runner-generation.js
                            (generation's steps, the Computations it keeps, rows moved), steps.js (starting a step
                            or a prediction), sharing.js (how the resources share the work), replicas.js (making a model's
                            replicas, dropping removed ones), replica.js (a resource's steps and variables),

@@ -123,8 +123,53 @@ const [moved, saliency] = await attack.run([images, labels, 0.1]);</code></pre>
     from a callback of <code>fit()</code>. The option <code>weights</code> of
     <code>ops.predict()</code> takes <code>predict()</code>'s: <code>"declared"</code>,
     <code>"master"</code> or <code>"average"</code>. Several models can run in one call, one
-    model's outputs another's inputs. Only the prediction pass runs: dropout is off, and batch
-    normalization uses its running statistics.
+    model's outputs another's inputs. By default the prediction pass runs: dropout is off, and
+    batch normalization uses its running statistics.
+</p>
+
+<h2 class="h6" id="training">A training loop of one's own</h2>
+<p>
+    A Computation can train its models too, with a loss that <code>fit()</code> cannot express:
+    adversarial training, a gradient penalty, two views of one image, a teacher and a student in
+    one step. <code>ops.predict(model, inputs, { "training": true })</code> runs the training
+    pass, as <code>fit()</code> does: dropout on, and batch normalization on the batch's
+    statistics, which the run updates. <code>ops.weights(model)</code> gives the weights that the
+    model's optimizer trains, by the names <code>getWeights()</code> gives them, and
+    <code>ops.gradients()</code> takes their gradients through every pass of the call.
+    <code>ops.loss(model, outputs, targets)</code> gives what <code>fit()</code> minimizes, its
+    regularizers included, and <code>ops.update(model, gradients)</code> applies the model's own
+    optimizer: its learning rate and schedule, clipping, weight decay and state.
+</p>
+<pre><code class="language-js">// Adversarial training: each batch trains on its images and on copies moved against the model.
+const train = new gw.ops.Computation({
+    "models": [classifier],
+    "call": (ops, images, labels, epsilon) =&gt; {
+        const crossEntropy = (scores) =&gt; ops.neg(ops.reduceMean(ops.reduceSum(ops.mul(ops.logSoftmax(scores), labels), [1])));
+        const [toward] = ops.gradients(crossEntropy(ops.predict(classifier, images)), [images]);
+        const moved = ops.stopGradient(ops.clip(ops.add(images, ops.mul(ops.sign(toward), epsilon)), 0, 1));
+        const loss = ops.mul(ops.add(
+            crossEntropy(ops.predict(classifier, images, { "training": true })),
+            crossEntropy(ops.predict(classifier, moved, { "training": true }))
+        ), 0.5);
+        ops.update(classifier, ops.gradients(loss, ops.weights(classifier)));
+        return loss;
+    }
+});
+for (const [images, labels] of batches) {
+    using loss = await train.run([images, labels, 0.1]);
+}</code></pre>
+<p>
+    The weights and the optimizer's state are read and written where the model keeps them, so
+    <code>fit()</code>, <code>predict()</code> and a checkpoint go on from where the loop left
+    the model. The writes land when the run ends: every read in the call sees the weights as they
+    were when it started. A run that updates a model counts as one of its training steps, so its
+    schedule and its dropout masks follow <code>fit()</code>'s, and a loop that writes out
+    <code>fit()</code>'s own step, <code>ops.loss()</code> of one training pass, gives
+    <code>fit()</code>'s weights exactly on the CPU. Weights whose gradients are left out are
+    not updated. A model imported with an optimizer and no losses trains this way with a loss of
+    one's own. Not yet: a model trained in phases, an optimizer with
+    <code>accumulationSteps</code> or one that scales its loss (float16), and a model on several
+    resources.
 </p>
 
 <h2 class="h6" id="gpu">Loops on a GPU</h2>

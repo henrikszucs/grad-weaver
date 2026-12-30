@@ -172,6 +172,8 @@ export const COVERS = [
     { "prefix": "src/model/", "run": ["unit"] },
     // What a Computation reads of a model (ops.predict()), on the CPU and the GPUs.
     { "prefix": "src/model/computation-side.js", "run": ["unit/ops", "gpu/webgpu-computation-models.test.js", "vulkan/vulkan-computation-models.test.js", "cuda/cuda-computation-models.test.js", "browser/browser-webgpu.test.js", "browser/browser-webgl.test.js"] },
+    // What a training loop over a model in a Computation reads and writes of it (ops.update()).
+    { "prefix": "src/model/computation-training.js", "run": ["unit/ops"] },
     { "prefix": "src/model/distribution/", "run": ["unit/model", "unit/api", "gpu/webgpu-distribution.test.js"] },
     { "prefix": "src/model/pytorch/", "run": ["unit/model", "unit/api", "reference/pytorch.test.js", "reference/pytorch-recurrent.test.js", "reference/pytorch-import.test.js"] },
     { "prefix": "src/model/safetensors/", "run": ["unit/model", "unit/api", "reference/pytorch.test.js", "reference/pytorch-import.test.js", "reference/keras-import.test.js"] },

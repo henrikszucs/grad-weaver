@@ -5,6 +5,7 @@
 // what runs when.
 
 import { averagedNames, averagedStores, averagedView } from "./averages.js";
+import { countStep, newCounters } from "./counters.js";
 import { AGAIN } from "./distribution/balanced.js";
 import { passOver } from "./model-pass.js";
 import { dropRemoved } from "./replicas.js";
@@ -21,10 +22,8 @@ export class Runner {
     // How the replicas share a step: a Single, a Parallel, a Balanced or a Sections.
     #sharing;
     #distribution;
-    // step and epoch: of training so far (a schedule's step; a shuffled dataset's epoch, over all
-    // calls of fit()); rateScale: the learning rate's factor (monitor.js); lastBatch, learningRate:
-    // of the last training step, for plan() and fit()'s logs.
-    #counters = { "step": 0, "epoch": 0, "rateScale": 1, "lastBatch": 1, "learningRate": null };
+    // The training counters (counters.js).
+    #counters;
     // Passes over a dataset running (replicas are dropped only between them); true while one trains
     // (predictions then run on the primary, whose weights count).
     #passes = 0;
@@ -44,8 +43,7 @@ export class Runner {
         if (!sharing.ready) {
             this.#takeInitial();
         }
-        const { step = 0, epoch = 0, rateScale = 1 } = built.training ?? {};
-        Object.assign(this.#counters, { step, epoch, rateScale });
+        this.#counters = newCounters(built.training);
         // What generation runs and keeps (runner-generation.js).
         this.generation = new RunnerGeneration({ sharing, "primary": () => this.#primary, "counters": this.#counters });
     }
@@ -152,6 +150,11 @@ export class Runner {
         this.#counters.rateScale *= factor;
     }
 
+    // Counts a training step that runs outside fit(), a Computation's that updates the model (counters.js).
+    countStep() {
+        return countStep(this.#counters, this.#built.optimizer);
+    }
+
     // Fails once a resource was removed or lost (before every call, queue.js, and step). Another
     // than the primary fails until the application removes it (gw.backend.removeResource()); then
     // the model goes on without it at the next call outside a pass. With "replicas" it goes on
@@ -169,12 +172,6 @@ export class Runner {
     // The primary's variables changed outside a step (Model.setWeights()): the others get them too.
     weightsChanged() {
         this.#sharing.weightsChanged();
-    }
-
-    // The step of evaluate() or predict() (`kind`) for options.weights (without masters, the
-    // declared weights are the masters).
-    stepFor(kind, weights) {
-        return weights === "master" && this.#built.master ? `${kind}Master` : kind;
     }
 
     // The view of the model's store that getWeights() and export() read the weights' averages through.

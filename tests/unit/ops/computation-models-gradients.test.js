@@ -1,4 +1,4 @@
-// Gradients through ops.predict() (src/ops/eager/predict.js) with respect to a model's inputs, on
+// Gradients through ops.predict() (src/ops/eager/predict.js, model-ops.js) with respect to a model's inputs, on
 // the CPU: the interpreter's, bit for bit, on the graph that the call emits; within 1e-6 of central
 // differences in float64, for models of float64 layers of every kind; second derivatives, a
 // gradient penalty's; and an input moved along its gradient, as an adversarial example is made.
@@ -12,7 +12,8 @@ import { run } from "../../../src/core/runtime/interpreter.js";
 import { JoinedVariables } from "../../../src/core/runtime/variables/joined.js";
 import { withGradients } from "../../../src/ops/eager/gradients.js";
 import { MODEL_SIDE } from "../../../src/ops/eager/models.js";
-import { predictions, withPredict } from "../../../src/ops/eager/predict.js";
+import { withModels } from "../../../src/ops/eager/model-ops.js";
+import { callRecord } from "../../../src/ops/eager/record.js";
 import { inputsOf, KINDS, trainedModel } from "../../helpers/computation-models.js";
 import { assertClose, assertSameValues } from "../../helpers/helpers.js";
 
@@ -32,7 +33,8 @@ test("the gradients through a model are the interpreter's, bit for bit, on the g
         // The interpreter, on the graph the call emits, reading the model's store as the step does.
         const side = model[MODEL_SIDE]();
         const graph = new Graph();
-        const ops = withPredict(graph, withGradients(graph, createBuilder(graph)), [side], predictions());
+        const record = callRecord();
+        const ops = withModels(graph, withGradients(graph, createBuilder(graph), record), [side], record);
         const symbols = inputs.map((tensor, position) => ops.input(`input${position}`, [...tensor.shape], tensor.dtype));
         const read = await side.storeOf("declared");
         const expected = run(graph, { "feeds": Object.fromEntries(inputs.map((tensor, position) => [`input${position}`, tensor])), "fetches": call(ops, ...symbols), "variables": new JoinedVariables([["0/", read.store]]) });

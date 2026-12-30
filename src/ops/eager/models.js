@@ -1,7 +1,8 @@
-// The models a Computation names (its option `models`; docs/plans/done/2026-12-30-models-in-computations.md):
-// what it reads of each, through MODEL_SIDE, which a model implements (model/computation-side.js),
-// so that nothing here imports the model's modules; where a run of them goes, the models' primary
-// resource; a run in every model's call queue; and the view of their stores that its step reads.
+// The models a Computation names (its option `models`; docs/plans/done/2026-12-30-models-in-computations.md,
+// docs/plans/2026-12-30-training-loops-over-models.md): what it reads of each, through MODEL_SIDE,
+// which a model implements (model/computation-side.js), so that nothing here imports the model's
+// modules; where a run of them goes, the models' primary resource; a run in every model's call
+// queue; and the view of their stores that its step reads and writes.
 
 import { JoinedVariables } from "../../core/runtime/variables/joined.js";
 
@@ -14,7 +15,7 @@ export function sidesOf(models) {
         return [];
     }
     if (!Array.isArray(models)) {
-        throw new TypeError("\"models\" of a Computation must be an array of models, those its call() runs with ops.predict().");
+        throw new TypeError("\"models\" of a Computation must be an array of models, those its call() runs with ops.predict() and trains with ops.update().");
     }
     models.forEach((model, place) => {
         if (typeof model?.[MODEL_SIDE] !== "function") {
@@ -47,19 +48,20 @@ export function resourceOfModels(sides, named) {
 
 /**
  * Runs `task` in the call queue of every model, as predict() runs: after the calls made on them
- * before. Their queues are taken in one order, the same for every run, so that two runs that name
- * the same models never wait for each other.
+ * before; one that `writes` their variables alone, as fit() runs. Their queues are taken in one
+ * order, the same for every run, so that two runs that name the same models never wait for each
+ * other.
  */
-export function inTurns(sides, task) {
+export function inTurns(sides, task, writes = false) {
     const ordered = [...sides].sort((a, b) => a.order - b.order);
-    const enter = (position) => (position === ordered.length ? task() : ordered[position].turn(() => enter(position + 1)));
+    const enter = (position) => (position === ordered.length ? task() : ordered[position].turn(() => enter(position + 1), writes));
     return enter(0);
 }
 
 /**
- * Resolves to { store, dispose() }: the view of the stores that a step's variables are read from,
- * under the names that ops.predict() gave them (`reads`: [{ side, weights, prefix }], one per model
- * and choice of weights that the step reads).
+ * Resolves to { store, dispose() }: the view of the stores that a step's variables are read from
+ * and written to, under the names that the model ops gave them (`reads`: [{ side, weights, prefix }],
+ * one per model and choice of weights that the step reads).
  */
 export async function storesOf(reads) {
     const made = [];

@@ -1,14 +1,16 @@
 // What a Computation that names a model reads of it (ops/eager/models.js, predict.js;
 // docs/plans/done/2026-12-30-models-in-computations.md): the nodes of its prediction pass, for a choice
 // of weights; where its weights are, the primary's resource; its turn in the model's call queue,
-// as predict() takes one; the store its weights are read from (or the view of their averages); and
-// the training step count that a pass drawing random numbers is fed, as predict() feeds it.
+// as predict() takes one, or as fit() does for a run that writes; the store its weights are read
+// from (or the view of their averages); the training step count that a pass drawing random
+// numbers is fed, as predict() feeds it; and what training it takes (computation-training.js).
 
 import { getResource } from "../backend/resources.js";
 import { RANDOM_STEP } from "./build/index.js";
 import { weightsOf } from "./checks.js";
 import { fallbackResource } from "./compile.js";
 import { neededNodes } from "../core/runtime/step.js";
+import { trainingSide } from "./computation-training.js";
 
 const INPUT = "input:";
 // Per model, a number that orders the models whose call queues one run takes (models.js inTurns()).
@@ -38,11 +40,12 @@ export function computationSide(model, { built, runner, queue, compile }) {
         "resource": () => resourceOf(runner),
         // The resource of its compile.fallback, or null for "error".
         "fallback": () => fallbackResource(compile.fallback),
-        // Runs `task` in the model's call queue, as predict() runs.
-        "turn": (task) => queue.enqueue(task, { "beside": runner.beside }),
+        // Runs `task` in the model's call queue, as predict() runs; one that `writes` alone, as fit() runs.
+        "turn": (task, writes = false) => queue.enqueue(task, { "beside": !writes && runner.beside }),
         "storeOf": (weights) => storeOf(runner, weights),
         "randomStep": () => runner.counters.step,
-        "onDisposed": (listener) => queue.onDisposed(listener)
+        "onDisposed": (listener) => queue.onDisposed(listener),
+        ...trainingSide(built, runner)
     });
 }
 

@@ -965,9 +965,30 @@ export namespace ops {
          * averages of its optimizer's `ema`.
          */
         weights?: "declared" | "master" | "average";
+        /**
+         * The training pass, as `fit()` runs it, in place of the prediction pass: dropout on,
+         * batch normalization on the batch's statistics, its moving statistics written when the
+         * run ends (a second training pass of the model in the call reads what the first
+         * assigned). Its random numbers are those of `fit()`'s batch at the model's count of
+         * training steps; a further training pass in the call draws numbers of its own. With the
+         * declared weights only. Default: false.
+         */
+        training?: boolean;
     }
 
-    /** The op builder of a Computation's `call()`: every op of the builder, `gradients` and `predict`. */
+    /** The options of `ops.loss()` in a Computation's `call()`. */
+    export interface ComputationLossOptions {
+        /**
+         * One weight per sample, a value of the call of shape [batch] and dtype "float32", as
+         * `fit()`'s sample weights: of a model created with `sampleWeights: true`. Default: 1 each.
+         */
+        sampleWeight?: SymbolicTensor;
+    }
+
+    /**
+     * The op builder of a Computation's `call()`: every op of the builder, `gradients`, and with
+     * the Computation's `models` `predict`, `weights`, `loss` and `update`.
+     */
     export interface ComputationOps extends OpBuilder {
         /**
          * The gradients of `target`, a scalar of a float dtype that the call made (a loss), with
@@ -990,6 +1011,14 @@ export namespace ops {
          * ```
          */
         gradients(target: SymbolicTensor, sources: SymbolicTensor[]): SymbolicTensor[];
+        /**
+         * The same, of a record of sources by name, as `ops.weights()` gives a model's weights:
+         * a record of the gradients of those that `target` depends on, by the same names (those it
+         * does not depend on are left out). A weight's value stands for the weight: its gradient
+         * is taken through every read of it in the call before `target`, every training pass's,
+         * added up in their order, as `fit()` adds them.
+         */
+        gradients(target: SymbolicTensor, sources: Record<string, SymbolicTensor>): Record<string, SymbolicTensor>;
         /**
          * A model's prediction pass on values of the call: what `predict()` gives, its weights read
          * where the model keeps them, without a copy, as they are at each run. The model is one of
@@ -1014,6 +1043,52 @@ export namespace ops {
          */
         predict(model: model.Model, input: SymbolicTensor, options?: ComputationPredictOptions): SymbolicTensor;
         predict(model: model.Model, inputs: (SymbolicTensor | null)[], options?: ComputationPredictOptions): SymbolicTensor[];
+        /**
+         * The weights that a model's optimizer trains (`trainable`), as values of the call, by
+         * `getWeights()`'s names and in its order: a weight kept with a float32 master gives its
+         * master, which the optimizer reads. Each stands for its weight in `ops.gradients()`.
+         * Only a Computation's builder has it, of one of its `models`.
+         */
+        weights(model: model.Model): Record<string, SymbolicTensor>;
+        /**
+         * `fit()`'s objective for the outputs of a training pass of the model in the call
+         * (`ops.predict(model, inputs, { "training": true })`, every output, as its array form gives
+         * them, or the one value of a model with one output), a float32 scalar: the model's losses
+         * on `targets` (one per output that has a loss, of the shape and dtype that `fit()` takes
+         * for it, an array or the one value), weighted as in `fit()`, plus what the layers of that
+         * pass add (regularizers, `addLoss()`). A model without losses takes no targets and gives
+         * what its layers add, 0 where they add nothing, so that a loss of one's own keeps them.
+         * Throws a TypeError for outputs that are not a training pass's of that model, targets of
+         * the wrong count, shape or dtype, and a model trained in phases. Only a Computation's
+         * builder has it.
+         */
+        loss(model: model.Model, outputs: SymbolicTensor | SymbolicTensor[], targets?: SymbolicTensor | SymbolicTensor[], options?: ComputationLossOptions): SymbolicTensor;
+        /**
+         * Applies a model's own optimizer to the weights whose gradients are given (a record by
+         * `getWeights()`'s names, as `ops.gradients(loss, ops.weights(model))` gives it; each of
+         * its weight's shape, of a float dtype), as `fit()` does: its schedule, clipping, weight
+         * decay, averages and master weights, its state the model's. The weights left out are not
+         * written, nor their state. The weights and the state are written when the run ends: every
+         * read of the call sees them as they were when it started. A run that updates a model is
+         * one of its training steps: it counts, and moves its schedule and the random numbers of
+         * its training passes; it takes its turn in the model's calls alone, as a batch of `fit()`
+         * does. Throws a TypeError for a model without an optimizer, two updates of one model in a
+         * call, a name that is not a trained weight, and, for now, a model trained in phases, an
+         * optimizer with `accumulationSteps` above 1 or that scales its loss (`lossScale`), and a
+         * model on several resources. Only a Computation's builder has it.
+         *
+         * ```js
+         * using step = new gw.ops.Computation({
+         *     "models": [model],
+         *     "call": (ops, x, y) => {
+         *         const loss = ops.loss(model, ops.predict(model, x, { "training": true }), y);
+         *         ops.update(model, ops.gradients(loss, ops.weights(model)));
+         *         return loss;
+         *     }
+         * });
+         * ```
+         */
+        update(model: model.Model, gradients: Record<string, SymbolicTensor>): void;
     }
 
     /** The options of a Computation. */
@@ -1021,9 +1096,10 @@ export namespace ops {
         /**
          * The computation, written with the op builder as a layer's `call()` is: given a symbolic
          * tensor for each input of `run()` (a number given there is a scalar of "float32"), it
-         * returns a value, or an array of values. It has no inputs (`ops.input()`) and no
-         * variables (`ops.read()`, `ops.assign()`) of its own. Its builder also takes gradients
-         * (`ops.gradients()`), and runs the Computation's `models` (`ops.predict()`).
+         * returns a value, or an array of values (empty where it updates a model). It has no inputs
+         * (`ops.input()`) and no variables (`ops.read()`, `ops.assign()`) of its own. Its builder
+         * also takes gradients (`ops.gradients()`), runs the Computation's `models`
+         * (`ops.predict()`) and trains them (`ops.weights()`, `ops.loss()`, `ops.update()`).
          */
         call(ops: ComputationOps, ...inputs: SymbolicTensor[]): R;
         /**
@@ -1040,12 +1116,14 @@ export namespace ops {
          */
         fallback?: "error" | `resource:${string}`;
         /**
-         * The models that `call()` runs, with `ops.predict()`. The Computation then runs where their
-         * weights are: each model's primary resource, one for all of them (a `resource` named
-         * must be it; tensors on the host are moved there). A run takes its turn in each model's
-         * calls, as `predict()` does: after a `fit()` made before it, and at once from a callback
-         * of `fit()`. A model in sections, or whose primary is another instance's, is refused. A
-         * model disposed lets go of the steps that run it, and the Computation runs no more.
+         * The models that `call()` runs, with `ops.predict()`, and trains, with `ops.update()`.
+         * The Computation then runs where their weights are: each model's primary resource, one
+         * for all of them (a `resource` named must be it; tensors on the host are moved there). A
+         * run takes its turn in each model's calls, as `predict()` does: after a `fit()` made
+         * before it, and at once from a callback of `fit()`; one that updates a model, alone, as a
+         * batch of `fit()` does. A model in sections, or whose primary is another instance's, is
+         * refused. A model disposed lets go of the steps that run it, and the Computation runs no
+         * more.
          */
         models?: model.Model[];
         /**
@@ -1061,7 +1139,8 @@ export namespace ops {
      * there, or on the CPU. Its ops are one step, fused as a model's are, with no tensors made
      * between them. For loops on tensors: a sampler's step, a schedule's arithmetic, a metric of
      * one's own, and with `ops.gradients()` a training loop of one's own; with `models`, trained
-     * models in the step too (`ops.predict()`), and gradients through them. Free it with
+     * models in the step too (`ops.predict()`), gradients through them, and a training loop of
+     * one's own over them (`ops.update()`), with the model's own optimizer. Free it with
      * `dispose()` or `using`.
      *
      * ```js

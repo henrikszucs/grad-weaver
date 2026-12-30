@@ -1,6 +1,6 @@
 // gw.ops.eager and gw.ops.Computation (docs/plans/done/2026-12-28-eager-ops.md): every op of the op
 // builder on tensors, each call a kept step of one op (eager.js), but the five that make a graph's
-// own values, and gradients and predict (a Computation's, gradients.js and predict.js); and
+// own values, and gradients and the model ops (a Computation's, gradients.js and model-ops.js); and
 // functions of the builder, compiled per signature (computation.js). The eager ops are the
 // builder's methods as they are when asked for, so that an op defined later (ops.define) is one too.
 
@@ -19,7 +19,10 @@ const REFUSED = {
     "assign": "variables are a model's, assigned by its optimizer",
     "dim": "a tensor's shape holds its dimensions: tensor.shape[axis]",
     "gradients": "gradients are taken in a Computation, by ops.gradients(target, sources) in its call()",
-    "predict": "a model predicts with model.predict(), and in a Computation's call() with ops.predict(model, inputs), the model in its option \"models\""
+    "predict": "a model predicts with model.predict(), and in a Computation's call() with ops.predict(model, inputs), the model in its option \"models\"",
+    "weights": "a model's weights are read with model.getWeights(), and in a Computation's call() with ops.weights(model)",
+    "loss": "a model's loss is fit()'s, and in a Computation's call() ops.loss(model, outputs, targets)",
+    "update": "a model trains with fit(), and in a Computation's call() with ops.update(model, gradients)"
 };
 
 // The names of the builder's methods, found again when ops are defined.

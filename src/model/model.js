@@ -5,7 +5,7 @@
 // and setting them in weights.js, the summary in summary.js, the diagnostics in notes.js, and
 // generation in generation/.
 
-import { requireDataset, requireLosses, requireResourceId, requireTraining, weightsOf } from "./checks.js";
+import { requireDataset, requireLosses, requireResourceId, requireTraining, stepFor, weightsOf } from "./checks.js";
 import { fit } from "./fit.js";
 import { Decoder, generateOn } from "./generation/index.js";
 import { importWeights } from "./import-model.js";
@@ -75,7 +75,7 @@ export class Model {
             requireLosses(this.#built, "evaluate()");
             const weights = weightsOf(options, "evaluate()");
             const averaged = await this.#runner.averagedFor(weights, "evaluate()");
-            const result = await this.#runner.pass(dataset, { "evaluation": this.#runner.stepFor("evaluate", weights), averaged, "stopped": () => this.#stopped() });
+            const result = await this.#runner.pass(dataset, { "evaluation": stepFor(this.#built, "evaluate", weights), averaged, "stopped": () => this.#stopped() });
             if (result === null) {
                 // Without a signal, only dispose() stops a pass: from a callback of fit(),
                 // while this evaluation was waiting for its data.
@@ -95,7 +95,7 @@ export class Model {
     predict(input, options = {}) {
         return this.#queue.enqueue(async () => {
             const weights = weightsOf(options, "predict()");
-            const step = this.#runner.stepFor("predict", weights);
+            const step = stepFor(this.#built, "predict", weights);
             const inputs = predictInputs(this.#built, step, input);
             const outputs = await this.#runner.predict(step, inputs, await this.#runner.averagedFor(weights, "predict()"));
             return predictOutputs(input, outputs);

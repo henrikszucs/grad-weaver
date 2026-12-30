@@ -22,11 +22,12 @@ import { chainedAssigns } from "./updates.js";
 
 export { BATCH_WEIGHT } from "./accumulate.js";
 export { DECODE_POSITION, modelInputOf } from "./decoding.js";
-export { LEARNING_RATE } from "./finish.js";
+export { divisorOf, LEARNING_RATE, objectiveOf } from "./finish.js";
 export { objectiveWeightInput } from "./phases.js";
 export { RANDOM_STEP } from "./forward.js";
 export { checkImportOptions, requireOptimizer } from "./options.js";
 export { rebuildModel, saveParts } from "./saved.js";
+export { optimizerUpdate } from "./scope.js";
 
 // The plan speaks of a training graph and an inference graph. Here both live in one Graph
 // object and share its variables and inputs; a run only executes the nodes its fetches and

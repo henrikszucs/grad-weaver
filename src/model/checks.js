@@ -30,6 +30,10 @@ export function weightsOf(options, what, known = ["weights"]) {
     return weights;
 }
 
+// The step of evaluate() or predict() (`kind`) for options.weights: without masters, the declared
+// weights are the masters.
+export const stepFor = (built, kind, weights) => (weights === "master" && built.master ? `${kind}Master` : kind);
+
 /**
  * Throws where a model has no losses (`built`: what model/build made of it): one created or
  * imported to predict, which `method` ("fit()", "evaluate()") cannot run.

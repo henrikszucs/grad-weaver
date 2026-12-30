@@ -1,7 +1,9 @@
 // gw.ops.Computation: a function of the op builder, compiled for each signature that it runs with
 // and kept, run on tensors where they are, a GPU's memory included (docs/plans/done/2026-12-28-eager-ops.md);
 // with `models`, it runs those models too, with ops.predict(), where their weights are, each run in
-// their call queues (models.js; docs/plans/done/2026-12-30-models-in-computations.md).
+// their call queues (models.js; docs/plans/done/2026-12-30-models-in-computations.md), and trains them
+// with ops.update(), a run that updates a model one of its training steps
+// (docs/plans/2026-12-30-training-loops-over-models.md).
 
 import { defaultResource } from "../../backend/registry.js";
 import { getResource } from "../../backend/resources.js";
@@ -47,6 +49,22 @@ export function fallbackOn(id, resource) {
         throw new TypeError(`The fallback, resource "${id}", is another instance's ("remote"): a fallback runs on a resource of this one.`);
     }
     return { "resource": id, "backend": target.backend, "device": target.device };
+}
+
+/**
+ * The values of the inputs that a step's model ops made (`feeds`, record.js), by name: a model's count
+ * of training steps where its pass draws random numbers, as predict() and fit() feed it (the count
+ * that its update runs at, where the run updates it: `counted`, place -> countStep()'s); the
+ * learning rate of its update.
+ */
+function feedsOf(feeds, counted) {
+    return Object.fromEntries(feeds.map(({ name, side, place, kind }) => {
+        const count = counted.get(place);
+        if (kind === "rate") {
+            return [name, new Tensor([count.learningRate], [], { "dtype": "float64" })];
+        }
+        return [name, new Tensor([(count?.step ?? side.randomStep()) % 2 ** 32], [], { "dtype": "uint32" })];
+    }));
 }
 
 export class Computation {
@@ -123,24 +141,37 @@ export class Computation {
         });
         if (this.#models.length > 0) {
             requireModels(this.#models);
-            return inTurns(this.#models, () => this.#runModels(inputs));
+            // A run that writes the models' variables takes their turns alone, as fit() does.
+            const { writes } = this.#modelStep(inputs);
+            return inTurns(this.#models, () => this.#runModels(inputs), writes);
         }
         const { "resource": placed, onDevice } = placeOf(inputs, this.#resource, onGpu, "This Computation");
         const resource = placed ?? await defaultResource();
         return runStep(this.#stepFor(inputs, resource, onDevice, this.#fallback ?? null), inputs);
     }
 
-    // A run with models, in their turn: on their resource, reading their weights where they are.
-    async #runModels(inputs) {
+    // The step of a run with models, on their resource: where their weights are now.
+    #modelStep(inputs) {
         const resource = resourceOfModels(this.#models, this.#resource);
         const { onDevice } = placeOf(inputs, resource, onGpu, "This Computation");
         const fallback = this.#fallback !== undefined ? this.#fallback : this.#models.map((side) => side.fallback()).find((id) => id !== null) ?? null;
-        const step = this.#stepFor(inputs, resource, onDevice, fallback);
+        return this.#stepFor(inputs, resource, onDevice, fallback);
+    }
+
+    // A run with models, in their turn: on their resource, reading and writing their weights where
+    // they are. Each model that it updates counts it as one of its training steps, taken back where
+    // it fails.
+    async #runModels(inputs) {
+        const step = this.#modelStep(inputs);
         const read = await storesOf(step.reads);
-        // A model's pass that draws random numbers is fed its training step count, as predict() feeds it.
-        const fed = Object.fromEntries(step.feeds.map(({ name, side }) => [name, new Tensor([side.randomStep() % 2 ** 32], [], { "dtype": "uint32" })]));
+        const counted = new Map(step.updates.map((place) => [place, this.#models[place].countStep()]));
+        let fed = {};
         try {
+            fed = feedsOf(step.feeds, counted);
             return await runStep(step, inputs, { "variables": read.store, fed });
+        } catch (error) {
+            counted.forEach((count) => count.undo());
+            throw error;
         } finally {
             read.dispose();
             Object.values(fed).forEach((tensor) => tensor.dispose());

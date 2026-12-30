@@ -1,7 +1,7 @@
 // A view of several variable stores as one, each under a prefix of its own: asked for
 // "<prefix><name>", it gives variable <name> of the store of that prefix. A Computation's step
-// that runs models (ops/eager/predict.js) reads their weights through one, where each model keeps
-// them, under the names its graph declared for them. For reading: nothing assigns through it.
+// that runs models (ops/eager/model-ops.js) reads their weights through one, where each model keeps
+// them, under the names its graph declared for them, and writes what it assigns them (ops.update()).
 
 // Has the methods of the stores it views (see LocalVariables, local.js), except withOwn() and tensor().
 export class JoinedVariables {
