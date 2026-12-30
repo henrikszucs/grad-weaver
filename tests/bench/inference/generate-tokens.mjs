@@ -6,7 +6,7 @@
 // reading a row of scores, choosing there (argMax, topK, argSort, a beam step's top of 4 rows) with
 // the results read, and a prompt's scores read whole or at its last step. The models: GPT-2 small's port
 // (tests/zoo/models/gpt2.js) at made-up weights, and "tiny", the same with two blocks of width 64,
-// whose token is mostly its scores. Step 1 of docs/plans/2026-12-30-beam-search.md.
+// whose token is mostly its scores. Step 1 of docs/plans/done/2026-12-30-beam-search.md.
 //
 //   node tests/bench/inference/generate-tokens.mjs                   every backend at hand, both models
 //   node tests/bench/inference/generate-tokens.mjs --backends cuda,vulkan --models tiny

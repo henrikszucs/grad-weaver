@@ -1,4 +1,4 @@
-// Rows of a decoder moved (decoder.reorder(), step 3 of docs/plans/2026-12-30-beam-search.md): a
+// Rows of a decoder moved (decoder.reorder(), step 3 of docs/plans/done/2026-12-30-beam-search.md): a
 // decoder whose rows are moved goes on bit for bit as one fed those rows' sequences from the
 // start, for every kind of state (attention's keys and values, grouped and rotary attention,
 // recurrent layers), after a prompt at once or token by token, across a full context's restart,

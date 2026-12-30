@@ -1,4 +1,4 @@
-"""transformers' beam search for the zoo (zoo.py; docs/plans/2026-12-30-beam-search.md, step 5):
+"""transformers' beam search for the zoo (zoo.py; docs/plans/done/2026-12-30-beam-search.md, step 5):
 the loop of transformers 5.27.1's GenerationMixin._beam_search over a model's scores of the next
 token, batch 1, each decision by transformers' own helpers, the model run on the whole sequences at
 each step. It searches for a model that generate() does not take (the translator), and it records

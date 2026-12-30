@@ -1,4 +1,4 @@
-// Beam search (generate() with `beams`, step 4 of docs/plans/2026-12-30-beam-search.md): on the
+// Beam search (generate() with `beams`, step 4 of docs/plans/done/2026-12-30-beam-search.md): on the
 // CPU it writes token for token what a plain port of transformers 5.27.1's `_beam_search` writes on
 // the same scores, for every kind of model, a translator, scores that are probabilities and a
 // model in sections, with stop tokens, length penalties and each way of stopping early; and what

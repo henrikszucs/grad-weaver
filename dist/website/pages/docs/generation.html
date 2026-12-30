@@ -89,7 +89,9 @@ With <code>beams</code>, <code>generate()</code> keeps several texts at each ste
 likeliest by the sum of their tokens' log-probabilities, and gives each prompt's best that
 ended (at a <code>stop</code> token, or at <code>length</code>). It writes what transformers'
 <code>generate()</code> writes with <code>num_beams</code> and no sampling, with its
-<code>length_penalty</code> and <code>early_stopping</code>. The prompt runs once, and its
+<code>length_penalty</code> and <code>early_stopping</code>; where two candidates' scores
+lie within rounding of each other, another arithmetic (bfloat16's above all) may keep the
+other, as PyTorch's own does. The prompt runs once, and its
 caches are copied to the beams; each step's log-probabilities and best continuations are
 worked out where the scores are, so only a few numbers a beam come back from a GPU. Nothing is
 drawn, so <code>temperature</code>, <code>topK</code>, <code>topP</code> and

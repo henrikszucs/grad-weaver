@@ -3,7 +3,7 @@
 // from the softmax of the scores divided by the temperature, among the `topK` best (0: all) and
 // the fewest best whose probabilities add up to `topP`. Draws come from a Random (core/random.js),
 // so that a seed gives the same text every time. The candidates' order comes from core/order.js
-// (docs/plans/2026-12-30-beam-search.md, step 2).
+// (docs/plans/done/2026-12-30-beam-search.md, step 2).
 
 import { bestOf, orderOf, topOf } from "../../core/order.js";
 import { requireSeed } from "../../core/random.js";

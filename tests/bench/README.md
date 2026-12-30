@@ -327,7 +327,7 @@ node tests/bench/inference/generation.mjs --backends wasm --threads 8 --contexts
 GALLIUM_DRIVER=d3d12 node tests/bench/inference/generation.mjs --backends webgpu --api opengl
 ```
 
-Where a token's time goes in `generate()` with GPT-2's vocabulary (the sources, not the build): a token and a prompt by the way of choosing, beside a decoder's step and the host's choice, then the read and the choice apart on each resource. Step 1 of [the beam search plan](../../docs/plans/2026-12-30-beam-search.md#measured-step-1) has the numbers: a drawn token took 13 to 18 ms on the GPUs, 11 to 12 of them the host's sort of the row, and a prompt's scores 10.7 to 13.8 ms to read at a context of 256. Time each GPU backend in a process of its own:
+Where a token's time goes in `generate()` with GPT-2's vocabulary (the sources, not the build): a token and a prompt by the way of choosing, beside a decoder's step and the host's choice, then the read and the choice apart on each resource. Step 1 of [the beam search plan](../../docs/plans/done/2026-12-30-beam-search.md#measured-step-1) has the numbers: a drawn token took 13 to 18 ms on the GPUs, 11 to 12 of them the host's sort of the row, and a prompt's scores 10.7 to 13.8 ms to read at a context of 256. Time each GPU backend in a process of its own:
 
 ```sh
 node tests/bench/inference/generate-tokens.mjs                       # every backend, both models, 1 CPU thread

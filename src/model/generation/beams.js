@@ -1,4 +1,4 @@
-// Beam search (step 4 of docs/plans/2026-12-30-beam-search.md): generate() with `beams` writes what
+// Beam search (step 4 of docs/plans/done/2026-12-30-beam-search.md): generate() with `beams` writes what
 // transformers 5.27.1's beam search writes without sampling (`_beam_search`). A prompt runs once,
 // and its states are copied to its beams (the Stepper's reorder()). After each step, where the
 // scores are, a Computation takes each row's log-probabilities plus its running score and their

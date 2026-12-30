@@ -2,9 +2,9 @@
 
 GPT-2 small, the language model that OpenAI published in 2019, built from GradWeaver's layers and run with its published weights: 12 Transformer blocks of 768 numbers per position with 12 heads each, 50,257 tokens, 124 million weights. Nothing is trained here: the tutorial builds the network, copies the weights in, shows the likeliest next tokens of a sentence, and writes text. The [Shakespeare](../shakespeare/) tutorial trains the same kind of network, a thousand times smaller, from nothing.
 
-Run it: `node examples/nlp/gpt2/main.mjs`, or with a text of your own to continue: `node examples/nlp/gpt2/main.mjs "Once upon a time"`. The first run downloads the weights (548 MB). On a GPU (in Node, the `webgpu` package must be installed: `npm install webgpu`) it takes about 5 seconds, and a token 10 to 20 milliseconds. On the CPU it takes about 35 seconds: 7 before the first token of a text, then about 150 milliseconds a token.
+Run it: `node examples/nlp/gpt2/main.mjs`, or with a text of your own to continue: `node examples/nlp/gpt2/main.mjs "Once upon a time"`. The first run downloads the weights (548 MB). On a GPU (in Node, the `webgpu` package must be installed: `npm install webgpu`) it takes about 5 seconds, and a token 10 to 20 milliseconds. On the CPU it takes about 40 seconds: 6 before the first token of a text, then about 120 milliseconds a token, 240 a token of 4 beams.
 
-- [main.mjs](main.mjs): the tutorial: GPT-2's tokenizer (`gw.data.tokenizers.BytePair`), the scores of the next token from `predict()`, and `generate()`: the likeliest token every time, or drawn with a temperature among the 40 best, written as it comes through the tokenizer's stream decoder (`onToken`)
+- [main.mjs](main.mjs): the tutorial: GPT-2's tokenizer (`gw.data.tokenizers.BytePair`), the scores of the next token from `predict()`, and `generate()`: the likeliest token every time, the likeliest of 4 beams (a beam search, as transformers' `num_beams`), or drawn with a temperature among the 40 best, written as it comes through the tokenizer's stream decoder (`onToken`)
 - [model.mjs](model.mjs): the network (`createGpt2`) and the copy of the weights into it (`loadGpt2Weights`)
 
 ## The network

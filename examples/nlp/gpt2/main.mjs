@@ -5,14 +5,15 @@
 // published model (model.mjs), weights from a safetensors file as PyTorch saved them
 // (importWeights() with PyTorch's layout), GPT-2's tokenizer (text to tokens and back, also
 // while the text is being written), the scores of the next token, and generate() with its
-// choices: the best token every time, or drawn with a temperature.
+// choices: the best token every time, the likeliest of several beams, or drawn with a
+// temperature.
 //
 // Run it:  node examples/nlp/gpt2/main.mjs
 //          node examples/nlp/gpt2/main.mjs "A text of your own to continue"
 //
 // The weights (548 MB) and the tokenizer's files (2.7 MB) come from the repository's datasets/
 // folder (see datasets/README.md); what is missing is downloaded, once. Nothing is trained. On a
-// GPU a token takes 10 to 20 milliseconds; on the CPU about 150, and the first one several seconds.
+// GPU a token takes 10 to 20 milliseconds; on the CPU about 120, and the first one several seconds.
 
 import gw from "gradweaver";
 import { loadGpt2Tokenizer, loadGpt2Weights as loadWeightsFile } from "../../../datasets/index.mjs";
@@ -112,6 +113,19 @@ const length = onCpu ? 40 : 120;
 // continuation of a repeated sentence is the sentence again.
 console.log("\nThe likeliest token every time (temperature 0):");
 await write(prompt, { "length": 24, "temperature": 0 });
+
+// A beam search keeps the 4 likeliest beginnings of the text at every step, not one: each grows
+// by every token, and the 4 best of all those (by the sum of their tokens' log-probabilities) go
+// on. The text it ends with is the likeliest it found, which taking the best token each time can
+// miss: a less likely token may lead to likelier ones. It is the search of transformers'
+// generate() with num_beams=4. Which beam wins is known only at the end, so there is no
+// "onToken": the text comes at once.
+console.log("\nThe likeliest of 4 beams:");
+{
+    const begun = performance.now();
+    const written = await model.generate(tokenizer.encode(prompt), { "length": 24, "beams": 4, "stop": tokenizer.id("<|endoftext|>") });
+    console.log(`${prompt}${tokenizer.decode(written)}\n(${written.length} tokens in ${((performance.now() - begun) / 1000).toFixed(1)} s)`);
+}
 
 // Drawing the token instead, by the probabilities, gives livelier text. A temperature below 1
 // makes the likely tokens likelier, and "topK" leaves all but the 40 best out, so that none of

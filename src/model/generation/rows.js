@@ -1,4 +1,4 @@
-// Rows of what generation holds between steps, moved (step 3 of docs/plans/2026-12-30-beam-search.md):
+// Rows of what generation holds between steps, moved (step 3 of docs/plans/done/2026-12-30-beam-search.md):
 // row i of each value from then on is row rows[i] of what it was, for decoder.reorder() and beam
 // search's beams. Rows may repeat and drop, so the batch becomes rows.length. Tensors on a GPU are
 // gathered there, a resource's together by one Computation that the model keeps; tensors on the

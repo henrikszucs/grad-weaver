@@ -1,6 +1,6 @@
 // generate()'s choice (src/model/generation/sampling.js) against the function it replaced, which
 // sorted the whole row with a comparison function (copied below as it was before step 2 of
-// docs/plans/2026-12-30-beam-search.md): the same token for every option and seed, on rows made to
+// docs/plans/done/2026-12-30-beam-search.md): the same token for every option and seed, on rows made to
 // tie, with -0 beside +0, infinities, every probability 0, float32s and float64s; and the same
 // errors for a NaN score and a probability below 0.
 
