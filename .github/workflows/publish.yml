@@ -1,0 +1,140 @@
+name: Publish
+
+# Stages the package on npm from a tag of its version: `git push origin v0.2.0`, once the tag names a
+# commit whose checks passed (AGENTS.md, "Branches"; the release's steps in
+# docs/plans/2026-12-14-first-release.md, "What the owner runs"). Nothing goes out until the owner
+# approves it: a staged version is not public until it is approved with 2FA, on npmjs.com (the
+# package's "Staged Packages" tab) or with `npm stage approve <id>`.
+#
+# Two jobs, so that what npm install brings never runs where npm can be reached with a right to
+# publish:
+# - pack: checks that the tag is package.json's version and that npm does not have it yet, runs the
+#   development tests, packs the tarball (its prepack is the build, whose bundles must come out as
+#   committed) and compares each file in it with git's (.github/scripts/same-as-git.sh);
+# - stage: installs nothing; compares the tarball with git's files again, and stages it, with npm's
+#   provenance: a signed, public record that the package was built here, from this commit.
+#
+# npm's side, set once by the owner on npmjs.com, the package's Settings, "Trusted Publisher", GitHub
+# Actions: the user henrikszucs, the repository grad-weaver, the workflow publish.yml and the
+# environment npm. npm then accepts this workflow's OIDC token in place of a password (trusted
+# publishing): no token is stored anywhere. Without it, the stage job fails with ENEEDAUTH (a token
+# in the repository's secrets as NPM_TOKEN would serve in its place). The environment "npm", which
+# GitHub creates when the job first runs, can be given protection rules in the repository's
+# settings: a reviewer, or only tags v*.
+on:
+    push:
+        tags: ["v*"]
+
+permissions:
+    contents: read
+
+# One release at a time, and never stopped half-way.
+concurrency:
+    group: publish
+    cancel-in-progress: false
+
+defaults:
+    run:
+        # As in ci.yml: a step that fails posts what failed as an error annotation.
+        shell: bash .github/scripts/annotate.sh {0}
+
+jobs:
+    pack:
+        name: pack and check
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        outputs:
+            version: ${{ steps.version.outputs.version }}
+            prerelease: ${{ steps.version.outputs.prerelease }}
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  # npm's advice: no caches in a release's build.
+                  package-manager-cache: false
+            - name: The tag is the package's version
+              id: version
+              run: |
+                  version="$(node -p 'require("./package.json").version')"
+                  if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+                      echo "::error::The tag $GITHUB_REF_NAME is not v$version, the version of package.json."
+                      exit 1
+                  fi
+                  # A prerelease (0.3.0-rc.1) is staged under the dist-tag next; a release under latest,
+                  # which npm refuses where a higher version has it already.
+                  case "$version" in *-*) prerelease=true ;; *) prerelease=false ;; esac
+                  echo "version=$version" >> "$GITHUB_OUTPUT"
+                  echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+            - name: npm does not have the version yet
+              run: |
+                  version="${GITHUB_REF_NAME#v}"
+                  if answer="$(npm view "gradweaver@$version" version 2>&1)"; then
+                      echo "::error::gradweaver $version is on npm already."
+                      exit 1
+                  fi
+                  # Anything but "not found" (the registry out of reach, say) stops here too.
+                  grep -q "E404" <<< "$answer" || { echo "$answer"; exit 1; }
+            # package-lock.json is not committed, so "npm ci" cannot be used; Rollup and UglifyJS, which
+            # the build uses, are pinned to exact versions in package.json.
+            - run: npm install
+            - run: npm test
+            # npm pack runs prepack, the build.
+            - run: npm pack
+            - name: The build is the committed dist/
+              run: |
+                  git diff --stat --exit-code -- dist/ docs/website/lib/ || { echo "::error::The tag's dist/ or docs/website/lib/ is not what its sources build to."; exit 1; }
+                  untracked="$(git ls-files --others --exclude-standard -- dist/ docs/website/lib/)"
+                  [ -z "$untracked" ] || { echo "$untracked"; echo "::error::The build wrote files into dist/ or docs/website/lib/ that the tag does not have."; exit 1; }
+            - name: Every file of the tarball is git's
+              run: bash .github/scripts/same-as-git.sh "gradweaver-${{ steps.version.outputs.version }}.tgz" HEAD
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: tarball
+                  path: gradweaver-${{ steps.version.outputs.version }}.tgz
+                  if-no-files-found: error
+                  retention-days: 30
+
+    stage:
+        name: stage on npm
+        needs: pack
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        environment: npm
+        permissions:
+            contents: read
+            # For trusted publishing and provenance: an OIDC token of this run, which npm checks.
+            id-token: write
+        env:
+            VERSION: ${{ needs.pack.outputs.version }}
+            PRERELEASE: ${{ needs.pack.outputs.prerelease }}
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  package-manager-cache: false
+            - uses: actions/download-artifact@v8
+              with:
+                  name: tarball
+            - name: Every file of the tarball is git's, once more
+              run: bash .github/scripts/same-as-git.sh "gradweaver-$VERSION.tgz" HEAD
+            - name: npm can stage
+              run: |
+                  # npm stage publish needs npm 11.15.0 or later (trusted publishing, 11.5.1).
+                  node -e 'const [major, minor] = process.argv[1].split(".").map(Number); process.exit(major > 11 || (major === 11 && minor >= 15) ? 0 : 1);' "$(npm -v)" \
+                      || { echo "::error::npm $(npm -v) cannot stage: npm stage publish needs 11.15.0 or later."; exit 1; }
+            - name: Stage
+              env:
+                  NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+                  ANNOTATE_NOTICE: "Staged on npm: approve it with 2FA to publish it"
+              run: |
+                  if [ -n "$NPM_TOKEN" ]; then
+                      echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" > "$HOME/.npmrc"
+                  fi
+                  flags=(--provenance)
+                  if [ "$PRERELEASE" = "true" ]; then
+                      flags+=(--tag next)
+                  fi
+                  npm stage publish "gradweaver-$VERSION.tgz" "${flags[@]}"
+                  echo "gradweaver $VERSION is staged. To publish it, approve it with 2FA on npmjs.com (the package's Staged Packages tab) or with npm stage approve <id>; npm stage list gradweaver lists it."

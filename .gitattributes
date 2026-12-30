@@ -1,3 +1,9 @@
+# LF line ends in every checkout, whatever core.autocrlf says, for every file git takes for text (the
+# minified bundles, which it takes for binary, it leaves as they are): so that a package packed from
+# any checkout has git's bytes. 0.1.0's tarball, packed where core.autocrlf was true, gave its
+# README.md, package.json and 16 of its declarations CRLF line ends (docs/plans/2026-12-14-first-release.md).
+* text=auto eol=lf
+
 # dist/ is build output, committed so that the repository works without a build. Diffs and
 # GitHub leave it out: the bundles are minified, and the sources in src/ are what to review.
 dist/** -diff linguist-generated=true
