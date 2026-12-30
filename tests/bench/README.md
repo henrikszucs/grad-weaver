@@ -35,6 +35,7 @@ How fast they predict, beside PyTorch, ONNX Runtime, TensorFlow and TensorFlow.j
 | --- | --- |
 | `inference/inference.mjs` | the same models predicting in GradWeaver, PyTorch, ONNX Runtime, TensorFlow and TensorFlow.js (`inference_reference.py`, `inference-tfjs.mjs`), at batch sizes of 1 and the benchmark's |
 | `inference/generation.mjs` | the time of writing a token with shakespeare's network at contexts of 64 and 256: by `predict()` on the whole context, and by a step of the decoding pass (`generation: true`); and a prompt of the whole context fed at once and token by token; on `"js"`, `"wasm"` and WebGPU |
+| `inference/generate-tokens.mjs` | the time of a token and of a prompt of `generate()` with GPT-2's vocabulary of 50,257 (GPT-2 small's port at made-up weights, and a model of two blocks of width 64): with temperature 0, `topK` 50, every token drawn and 4 beams, beside a decoder's step with its scores read and the host's choice on a row; and on each resource apart from a model, a row's read, `argMax`, `topK`, `argSort`, a beam step's top of 4 rows, and a prompt's scores read whole or at its last step; on every backend |
 | `inference/quantized.mjs` | the accuracy of models trained in float32 and of their files with int8 and int4 weights (`export({ quantize })`), and with `--finetune` of the same models fine-tuned through int8 and int4 plans, on the CPU |
 
 ### large/
@@ -324,6 +325,14 @@ What a token costs with generation (`generation: true`, the sources, not the bui
 node tests/bench/inference/generation.mjs                            # "js" and "wasm", 1 thread, contexts 64 and 256
 node tests/bench/inference/generation.mjs --backends wasm --threads 8 --contexts 256,512 --runs 40
 GALLIUM_DRIVER=d3d12 node tests/bench/inference/generation.mjs --backends webgpu --api opengl
+```
+
+Where a token's time goes in `generate()` with GPT-2's vocabulary (the sources, not the build): a token and a prompt by the way of choosing, beside a decoder's step and the host's choice, then the read and the choice apart on each resource. Step 1 of [the beam search plan](../../docs/plans/2026-12-30-beam-search.md#measured-step-1) has the numbers: a drawn token took 13 to 18 ms on the GPUs, 11 to 12 of them the host's sort of the row, and a prompt's scores 10.7 to 13.8 ms to read at a context of 256. Time each GPU backend in a process of its own:
+
+```sh
+node tests/bench/inference/generate-tokens.mjs                       # every backend, both models, 1 CPU thread
+node tests/bench/inference/generate-tokens.mjs --backends cuda --models gpt2 --cases greedy,topk,sample,beams
+node tests/bench/inference/generate-tokens.mjs --backends wasm --threads 8 --context 1024 --runs 3
 ```
 
 What quantized files cost (after `npm run build`; on the CPU, `"wasm"` by default, whose results are `"js"`'s). Each model trains in float32 on its whole training set, then is exported with `quantize: "int8"` and `"int4"` and loaded again; all three are measured on the whole test set: accuracy, mean loss, and the test samples a file gives another class than the float32 model. The models: the classifier of [08-smaller-models.mjs](../../examples/getting-started/08-smaller-models.mjs) (`tutorial`, on its made-up data), and the benchmarks on images:

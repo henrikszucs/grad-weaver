@@ -484,7 +484,7 @@ Steps 10, 11 and 13 need the PyTorch environment (`.venvs/pytorch`); every step 
 
 ## Open questions
 
-1. **Beam search**: a `Decoder.reorder(rows)` that moves each state's rows (a beam's choice), and `generate({ beams })` on it, as transformers' `num_beams`, its top k of beams × tokens on the device. In this plan after step 13, or a plan of its own? Taken up by [beam search, and the next token chosen on the device](../2026-12-30-beam-search.md) (2026-12-30), with open question 7.
+1. **Beam search**: a `Decoder.reorder(rows)` that moves each state's rows (a beam's choice), and `generate({ beams })` on it, as transformers' `num_beams`, its top k of beams × tokens on the device. In this plan after step 13, or a plan of its own? Taken up by [beam search, and a faster choice of the next token](../2026-12-30-beam-search.md) (2026-12-30), with open question 7.
 2. **ViT's positions at another size**: should the import interpolate them (bicubic, as transformers does), or the port's script, as the zoo's does?
 3. **Resize's PyTorch modes as options** (`F.interpolate`'s "nearest", which picks other pixels than ours; its bicubic's −0.75; `align_corners`), and PixelShuffle's order of channels: the zoo met none of them, but super-resolution and diffusion ports would.
 4. **A published encoder–decoder in the zoo**: BART-base, whose tokenizer is GPT-2's byte-pair (to be checked), writing beside transformers' `generate()`. Marian and T5 wait for SentencePiece.

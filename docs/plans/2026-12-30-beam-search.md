@@ -1,13 +1,13 @@
-# Plan: Beam search, and the next token chosen on the device
+# Plan: Beam search, and a faster choice of the next token
 
-**Status:** in progress. The owner chose this plan on 2026-12-30, from the open questions of [porting PyTorch models](done/2026-12-25-porting-pytorch-models.md#open-questions) (1, beam search; 7, `generate()`'s top k on the device), and to carry it through. The [decisions](#decisions-proposed) are proposed, and stand until the owner changes them.
+**Status:** in progress: step 1 done (2026-12-30). The owner chose this plan on 2026-12-30, from the open questions of [porting PyTorch models](done/2026-12-25-porting-pytorch-models.md#open-questions) (1, beam search; 7, `generate()`'s top k on the device), and to carry it through. Step 1's measurements moved the sampled token's choice to fast orders on the host and kept the device's top k for beam search's step, where it pays ([Measured](#measured-step-1)). The [decisions](#decisions-proposed) are proposed, and stand until the owner changes them.
 **Date:** 2026-12-30
 **Related:** [porting PyTorch models](done/2026-12-25-porting-pytorch-models.md) (open questions 1 and 7; step 10, `topK` and `argSort`; step 13, a model that writes one of several inputs); [the training essentials plan](done/2026-12-10-training-essentials.md) ("Text generation": `generate()`, the decoding pass, its states); [eager ops](done/2026-12-28-eager-ops.md) (a Computation, which runs a function of the op builder on tensors where they are); [the first release](2026-12-14-first-release.md) (GPT-2's example).
 
 ## Goal
 
 1. **Beam search.** `model.generate(prompt, { length, beams: 4 })` writes the continuation that transformers' `generate(num_beams=4)` writes, with its `length_penalty` and `early_stopping`. And `decoder.reorder(rows)` moves the rows of a decoder's states, so that a search of one's own can follow its beams.
-2. **The next token chosen on the device.** `generate()` reads back what its choice needs instead of the vocabulary's whole row: the best token and its score with temperature 0, the k best with `topK`, the row in its order otherwise. A prompt's pass reads one step, not every step of the context. The tokens stay the same for the same seed. They come faster where the scores are on a GPU, and the host no longer sorts a row of 50,257 scores in JavaScript for every token drawn.
+2. **A faster choice of the next token.** `generate()` no longer sorts the vocabulary's whole row in JavaScript with a comparison function for every token drawn. It takes the old order by faster means: the best by a scan, the k best by a heap, the whole row by a radix sort. The tokens stay the same for the same seed. A prompt's pass reads its last step, selected where the scores are, not every step of the context. Beam search's step takes each row's best candidates on the device.
 
 ```js
 const best = await model.generate(encode("ROMEO:"), { "length": 32, "beams": 4, "stop": endOfText });
@@ -47,19 +47,64 @@ const best = await model.generate(encode("ROMEO:"), { "length": 32, "beams": 4, 
     - **The result.** It is the best finished sequence, which holds its end token.
     - Every score is float32; the length penalty divides in float32.
 
+## Measured (step 1)
+
+`tests/bench/inference/generate-tokens.mjs` on 2026-12-30: an RTX 3090, Node 26.13, 8 CPU threads; GPT-2's vocabulary (50,257), a context of 256, a prompt of 32 tokens; GPT-2 small's port and a model of two blocks of width 64 ("tiny"), at made-up weights. Medians in milliseconds.
+
+A token and a prompt of `generate()`, GPT-2 small, every backend in one process:
+
+| | js | wasm | webgpu | vulkan | cuda |
+|---|---|---|---|---|---|
+| a token, temperature 0 | 98.9 | 57.7 | 4.49 | 2.61 | 3.01 |
+| a token, `topK` 50 | 110.1 | 66.9 | 15.1 | 13.2 | 13.5 |
+| a token, every token drawn | 111.0 | 73.3 | 18.2 | 15.6 | 16.1 |
+| a decoder's step, its scores read | 100.0 | 58.2 | 4.12 | 2.26 | 2.69 |
+| the prompt and its first token, temperature 0 | 1,912 | 908 | 20.5 | 17.8 | 16.1 |
+
+The host's choice on a row (`sampleToken()`): 0.5 with temperature 0, 11.0 with `topK` 50, 12.0 with every token drawn. The tiny model's token takes 0.85 to 1.35 with temperature 0 on the GPUs and 11.5 to 13.1 drawn.
+
+Apart from a model, each backend in a process of its own, results read to the host:
+
+| | js | wasm | webgpu | vulkan | cuda |
+|---|---|---|---|---|---|
+| a row of scores read | 0.05 | 0.04 | 0.16 | 0.11 | 0.10 |
+| its `argMax` and score | 0.11 | 0.16 | 4.31 | 8.20 | 3.77 |
+| its `topK` 50 and `argTopK` | 11.0 | 10.8 | 0.70 | 0.82 | 0.26 |
+| its `argSort` and `sort` | 11.3 | 11.2 | 0.87 | 0.95 | 0.40 |
+| 4 rows read | 0.16 | 0.16 | 0.32 | 0.27 | 0.22 |
+| 4 rows: the 8 best of `logSoftmax` plus a score | 15.1 | 15.1 | 0.87 | 1.05 | 0.37 |
+| a prompt's scores [1, 256, 50,257] read | 9.03 | 8.25 | 13.0 | 13.8 | 10.7 |
+| its last step selected (`indexSelect`) and read | 0.20 | 4.97 | 0.28 | 0.23 | 0.21 |
+
+At a context of 1,024, a prompt's scores take 41 to 50 to read on the GPUs, and its last step 0.2 to 0.35. On the host, by a script of the same row: `Array.prototype.sort` with the comparison function orders it in 10.1; an LSD radix sort of the scores' float32 bits gives the same order in 0.8; a binary heap gives the 50 best in 0.16; a scan gives the best in 0.03; 4 rows' log-sum-exp and their 8 best take 1.9.
+
+What they decide:
+
+1. **A drawn token's time is the host's sort:** 11 to 12 of its 13 to 18 on a GPU. Reading the row takes 0.1 to 0.16.
+2. **The device's choice does not pay for a row.** Its top 50 takes 0.26 to 0.82 with the read: a bitonic network over 65,536 places, and one more submission. The row's read and a heap on the host take 0.26 to 0.32. Its `argMax` walks the row in one invocation, 3.8 to 8.2. So the token is chosen on the host, from its row, by faster orders that are the old one. This also decides the third case: the whole row is ordered on the host, by the radix sort.
+3. **A prompt's read of every step is the next cost:** 10.7 to 13.8 at a context of 256, against 0.2 to 0.3 for its last step selected on the device. On the host, the copy of the whole result is 9 of it.
+4. **A beam step's top of the rows pays on the device:** 0.37 to 1.05 with the read, against 0.22 to 0.32 for reading 4 rows plus 1.9 of log-sum-exp and heaps on the host. On the CPU the same Computation takes 15, since `argSort` there is the reference's sort with a comparison function. A "js" kernel of `argTopK`, a heap of the k best, makes it about 2, and every model's `topK` on the CPU faster.
+
 ## Design
 
-### The choice on the device
+### The choice of the next token
 
-After each decoding step, a step of its own chooses on the resource. It is a Computation over the outputs the decoding step kept there (`src/model/generation/choice.js`), compiled once per batch, number of tokens and k. It is not part of the decoding pass, which model files save, and whose k would then be fixed. What it gives depends on the options:
+`generate()` chooses on the host, as before, from the scores of the step's row. `sampleToken()` keeps its arithmetic: the weights, the cut of `topP` and the draw, on the same candidates in the same order. What changes is how the order is found (`src/core/order.js`):
 
-- **Temperature 0:** `argMax` of each row and the score there (`takeAlong`), one token and one score per sequence.
-- **`topK` k:** `topK` and `argTopK` of each row, which the program merges into one `argSort`. That gives the k best scores and their tokens, best first, ties by token: the order the host sorted into.
-- **`topK` 0, temperature above 0:** `argSort` of each row, descending, and the scores in that order. That is the whole row in the host's order, so that the host draws without sorting. Step 1 measures whether this beats reading the row and sorting it on the host; where it does not, the row is read as before.
-- **`scores: "probabilities"`:** besides, the first token whose probability is NaN or below 0, so that the error names the token it names now.
-- **A prompt:** `indexSelect` of its last step, before the choice, so that the prompt's pass reads one step.
+- **Temperature 0:** the best by a scan: the first token of the largest score, as before.
+- **`topK` k:** the k best by a binary heap, then those k in order: best first, ties by token.
+- **Every token drawn (`topK` 0):** the whole row by an LSD radix sort of the scores' float32 bits, which is stable, so ties stay in token order. A row whose numbers are not all float32s, a float64 model's, falls back to the comparison function.
 
-The host then draws from the candidates in their order, with the arithmetic of `sampleToken()` on the same values: the same token. `sampleToken()` is split into ordering the candidates and drawing among them. The order of `argSort` is the host's: NaN above every number, -0 and +0 equal, ties by position. Where the scores are on the host (a CPU resource, a model in sections, a `"remote"` primary), the same step runs on the host's CPU resource, with the same results.
+The order is `argSort`'s and the old function's: -0 and +0 equal, ties by token. A NaN is the error it was, found by the pass that checks the row before ordering.
+
+Two cases needed the old order's argument:
+
+- **The best score is infinite.** The old function made every other score -Infinity before sorting; the new one orders the scores as they are. The tokens after those of the best score have weight 0 either way, and a draw never reaches them: `random.uniform()` is below 1, so the walk ends within the tokens of weight 1.
+- **`scores: "probabilities"`.** The order is the probabilities' own. `Math.log` is strictly increasing on distinct float32 numbers, so it is their logarithms' order too, and the logarithm is taken of the candidates alone.
+
+**A prompt's last step** is selected where the scores are, before the read. On a GPU it is a Computation of `indexSelect` along the steps, with the position a number cast to int32, so it compiles once per shape. On the host the step is read from the tensor's values, without copying the rest.
+
+**A "js" kernel of `argTopK`** takes the k best by the same heap, the reference's positions for the dtypes it takes. `"wasm"` inherits it. It is what makes beam search's step, and any model's `topK`, fast on the CPU.
 
 ### Rows of the states
 
@@ -70,7 +115,7 @@ The host then draws from the candidates in their order, with the arithmetic of `
 `generate(prompt, { length, beams, lengthPenalty, earlyStopping, stop })` follows transformers 5.27.1's `_beam_search` (above) with `stop` as the end tokens, and resolves to the best finished sequence of each prompt, without its stop token, as `generate()` writes.
 
 - **The prompt** runs once per prompt, B rows. Its states and its scores are then reordered to B × beams rows, each prompt's row `beams` times. transformers runs the prompt on B × beams rows; the results are the same, and the work is `beams` times less.
-- **Each step**, on the device, for each of the B × beams rows: `logSoftmax` of the scores (the logarithm, for `scores: "probabilities"`), plus the row's running score (fed), and the K best of the row (`topK`, `argTopK`). The host then merges a prompt's beams × K candidates by score, ties by place in beams × tokens, and keeps K, which is `torch.topk` over beams × tokens. The best K over beams × tokens are among the best K of their own rows, so nothing is lost. Each row's sum is the device's float32 addition, as torch's is.
+- **Each step**, where the scores are (step 1: 0.37 to 1.05 ms on the GPUs for 4 rows, against 2.1 to 2.2 on the host), for each of the B × beams rows: `logSoftmax` of the scores (the logarithm, for `scores: "probabilities"`), plus the row's running score (fed), and the K best of the row (`topK`, `argTopK`). It is a Computation over the step's outputs as the decoding step kept them, so that the scores are not read; on the CPU it runs on the "js" kernel of `argTopK`. The host then merges a prompt's beams × K candidates by score, ties by place in beams × tokens, and keeps K, which is `torch.topk` over beams × tokens. The best K over beams × tokens are among the best K of their own rows, so nothing is lost. Each row's sum is the device's float32 addition, as torch's is.
 - **The bookkeeping** is transformers': the running beams, the finished set, the length penalty and the end. Its float32 arithmetic is written on the host through `Math.fround`, which gives float32's sum, product and quotient exactly. Then the running beams' rows are reordered (rows in their order cost nothing), and their tokens are fed.
 - **Refused with `beams`:**
     - `temperature`, `topK`, `topP` and `seed`, since nothing is drawn (transformers' beam search without `do_sample` leaves them out);
@@ -98,8 +143,12 @@ interface Decoder {
 
 Each step ends with its tests, the documents the change touches (AGENTS.md's "What to update together"), a rebuilt `dist/` where `src/` changed, and a commit to `dev`.
 
-1. **Measure** where a token's time goes in `generate()`. A new benchmark, `tests/bench/inference/generate-tokens.mjs`, in the catalog, times a token and a prompt per backend. It uses GPT-2 small's port (the zoo's, at made-up weights, its vocabulary of 50,257) and a small model of that vocabulary, with temperature 0, `topK` 50 and every token drawn. It times the decoding step, the read and the choice apart. **Done when** the times are in this plan, and they decide the third case of the choice (the row ordered on the device or on the host).
-2. **The choice on the device.** `choice.js`, the split of `sampleToken()`, and the prompt's last step selected on the device. **Done when** the drawn tokens are the old function's on rows made to tie, with -0, NaN, ±Infinity and every option. Also: `generate()` writes as before on `"js"` and `"wasm"` for every option, GPU cases agree with the CPU in Node and in a browser, and the benchmark shows what it gained.
+1. **Measure** where a token's time goes in `generate()`. A new benchmark, `tests/bench/inference/generate-tokens.mjs`, in the catalog, times a token and a prompt per backend. It uses GPT-2 small's port (the zoo's, at made-up weights, its vocabulary of 50,257) and a small model of that vocabulary, with temperature 0, `topK` 50 and every token drawn. It times the decoding step, the read and the choice apart. **Done when** the times are in this plan, and they decide the third case of the choice (the row ordered on the device or on the host). Done on 2026-12-30: [Measured](#measured-step-1).
+2. **The choice.** `src/core/order.js` (the scan, the heap, the radix sort), `sampleToken()` on it, the prompt's last step selected where the scores are, and the "js" kernel of `argTopK`. **Done when** the drawn tokens are the old function's (a copy of it in the test) on rows made to tie, with -0, NaN, ±Infinity and every option. Also:
+    - `generate()` writes as before on `"js"` and `"wasm"` for every option;
+    - GPU cases agree with the CPU in Node and in a browser;
+    - the kernel gives the reference's positions for every dtype it takes;
+    - the benchmark shows what it gained.
 3. **Rows.** `decoder.reorder()` and the Stepper's, in sections too. **Done when**, on every backend and in sections, a decoder reordered gives what one fed the reordered sequences gives, for every kind of model of `tests/helpers/generation-models.js` and the translator.
 4. **Beam search.** `beams`, `lengthPenalty` and `earlyStopping` in `generate()`, the bookkeeping in a module of its own (`beams.js`). **Done when** it writes, on `"js"` and `"wasm"`, what the test's port of transformers writes, token for token, and on the GPUs the CPU's tokens (GPU cases, in Node and in a browser).
 5. **The zoo.** GPT-2 small and the translator write with `num_beams=4` beside transformers' `generate()`, in float32 and bfloat16, on every backend (`tests/zoo/python/text.py` and `translation.py`, `harness/runs.js`, `harness/agreement.js`). **Done when** they write transformers' tokens, parting only at a near-tie of the candidates' scores.
@@ -108,8 +157,8 @@ Each step ends with its tests, the documents the change touches (AGENTS.md's "Wh
 ## Decisions (proposed)
 
 1. **transformers 5.27.1's beam search, exactly:** its candidates, its bookkeeping and its defaults (`length_penalty` 1, `early_stopping` False), in float32. A port that compares token for token needs its arithmetic, not an approximation of it.
-2. **The choice is a step of its own,** a Computation after the decoding step, not part of the decoding pass. The pass is saved in model files, and k changes from call to call. It costs one more small step per token; step 1 measures it.
-3. **The same tokens as before** for every option and seed: the device gives the candidates in the host's order, and the host draws with its arithmetic. No faster sampling that changes the text.
+2. **The token is chosen on the host, from its row; the device selects a prompt's last step and takes beam search's candidates.** Step 1 measured the device's top k of one row at 0.26 to 0.82 ms, against 0.26 to 0.32 for the row's read and a heap on the host. The selection and the beam step are Computations after the decoding step, not part of the decoding pass, which model files save.
+3. **The same tokens as before** for every option and seed: the faster orders give the old order, and the host draws with the old arithmetic. No faster sampling that changes the text.
 4. **A prompt runs once per prompt** and is copied to its beams, not run on every beam.
 5. **The reorder is a gather of its own** after each step, as transformers' `_reorder_cache`, not a part of the decoding pass, which would change saved models.
 6. **Not offered with `beams`:** drawing among beams (transformers' `do_sample` with beams), several sequences per prompt (`num_return_sequences`), and `onToken`.
@@ -119,13 +168,14 @@ Each step ends with its tests, the documents the change touches (AGENTS.md's "Wh
 1. **Several sequences per prompt** (`num_return_sequences`), and the finished sequences' scores (`sequences_scores`): a return value of another shape.
 2. **Drawing among beams** (beam sampling, transformers' `do_sample` with beams).
 3. **The reorder inside the decoding step:** each step already reads and writes every cache whole, through a `select`. A `rows` input gathering the caches there would save the reorder's read and write. It changes the decoding pass of every model that generates, and so model files.
-4. **A top-k kernel of its own** (a selection rather than a sort of the whole row), if `argSort`'s cost shows in step 1 or 6.
+4. **A top-k kernel of its own on the GPUs:** a selection rather than a sort of the whole row, such as a histogram of the scores' bits, then the few above the threshold sorted. The bitonic network's top 50 takes 0.26 to 0.82 ms with the read (step 1), more than the row's read and the host's heap. A selection of some tens of microseconds would move the drawn token's choice to the device.
+5. **`argMax` of few long rows** walks each row in one invocation on the GPUs: 3.8 to 8.2 ms for one row of 50,257 (step 1). A workgroup per row, as softmax's "shared" kernels have, would make it a few microseconds. This plan no longer uses it; a greedy loop of one's own through a Computation does.
 
 ## Risks
 
 - **Near-ties.** Beam search compares sums of log-probabilities across beams. Another arithmetic than PyTorch's (our GPU kernels, bfloat16) can choose another beam where two candidates are within its rounding. The zoo's comparison has to tell a near-tie from a fault, from the reference's own scores.
 - **The reorder's cost.** GPT-2 small's caches are 75 MB a sequence at its full context: with 4 beams, a reorder reads and writes 300 MB per token. That is as much as the decoding step's own `select`, and what transformers does too.
-- **A whole row's sort on the device** may cost more than it saves where the GPU is slow at it (WebGL), or on the CPU, whose `argSort` sorts as the host did. Step 1 decides where it is used.
+- **A whole row's sort on the device** may cost more than it saves where the GPU is slow at it (WebGL), or on the CPU, whose `argSort` sorts as the host did. Step 1 decided: the row is ordered on the host, and only beam search's step sorts on the device, on the "js" kernel of `argTopK` on the CPU.
 
 ## Not in this plan
 
