@@ -127,6 +127,28 @@ async function sumsAlong(model, prompt, candidates, inputs) {
     return sums;
 }
 
+// The gradient, in inference mode, of the sum of each image's score of class `sample % classes` with
+// respect to `images` (an array): through ops.predict() in a Computation
+// (docs/plans/2026-12-30-models-in-computations.md), in float64.
+async function gradientOf(model, images, classes) {
+    const x = tensorOf(images);
+    const [batch] = images.shape;
+    const picks = new gw.data.Tensor(Array.from({ "length": batch * classes }, (_, index) => (index % classes === Math.floor(index / classes) % classes ? 1 : 0)), [batch, classes], { "dtype": x.dtype });
+    const computation = new gw.ops.Computation({
+        "models": [model],
+        "call": (ops, given, chosen) => ops.gradients(ops.reduceSum(ops.mul(ops.cast(ops.predict(model, given), chosen.dtype), chosen)), [given])[0]
+    });
+    try {
+        const gradient = await computation.run([x, picks]);
+        const values = Float64Array.from(await gradient.data());
+        gradient.dispose();
+        return values;
+    } finally {
+        computation.dispose();
+        [x, picks].forEach((tensor) => tensor.dispose());
+    }
+}
+
 // How many steps loss scaling skipped in a model (model/build/loss-scale.js), or null where it does
 // not scale: each halves the scale, which no run of the zoo trains long enough to double. Read from
 // its variables between its calls, as gw.precision reads them.
@@ -157,7 +179,8 @@ async function lossesOf(model, data, batch, epochs = 1) {
  * { x }, step: { x, y }, run: { x, y } } the arrays, and `spec` the PyTorch side's (its step's
  * learning rate, its run's batch, epochs (1 by default) and optimizer, the weights whose changes it writes, and a
  * language model's: the length of what it writes, and `text`, the reference's prompt and tokens
- * written, and of a beam search its finished candidates). Gives { predictions, written, decoded,
+ * written, and of a beam search its finished candidates; `predict.gradient`, the images' gradient
+ * too). Gives { predictions, gradient, written, decoded,
  * searched, searchedAlong, loss, changes, types, state, losses, skipped }:
  * `written` the tokens written after `data.generate.x`, a prompt [1, steps] (or a list of the
  * model's inputs, the prompt at `spec.generate.input` and the others held), taking the best each
@@ -187,6 +210,9 @@ export async function runOn(resource, { make, initial, data: given, spec, precis
         const outputs = [await model.predict(input)].flat();
         result.predictions = Float64Array.from(await outputs[0].data());
         [input, outputs].flat().forEach((tensor) => tensor.dispose());
+        if (spec.predict.gradient) {
+            result.gradient = await gradientOf(model, data.predict.x, result.predictions.length / data.predict.x.shape[0]);
+        }
         if (data.generate) {
             // The prompt, and of a model of several inputs the others, held, as arrays of one sequence.
             const given = [data.generate.x].flat();

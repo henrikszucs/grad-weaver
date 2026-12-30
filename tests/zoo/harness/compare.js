@@ -1,6 +1,6 @@
 // What the zoo compares of a model on one resource (runs.js) with the PyTorch side (pytorch.js):
 // the predictions (and a language model's tokens written, the best each time and by a beam
-// search), the training step's loss and each chosen weight's change, and the run's losses, each
+// search; an image model's gradient with respect to its images), the training step's loss and each chosen weight's change, and the run's losses, each
 // against PyTorch's float64 on the CPU by the yardstick of agreement.js: PyTorch's own runs in the
 // model's precision (float64 on CUDA; float32 on the CPU and on CUDA; bfloat16 under autocast).
 
@@ -42,6 +42,9 @@ export function compareWithPyTorch(ours, pytorch, changes, precision, { conv1d =
         against("predictions", ours.predictions, reference.predictions, yardsticks.map(({ predictions }) => predictions), largestDifference),
         against("the step's loss", [ours.loss], [reference.step.loss], yardsticks.map(({ step }) => [step.loss]), largestDifference)
     ];
+    if (ours.gradient) {
+        rows.push(against("the images' gradient (ops.predict() in a Computation)", ours.gradient, reference.gradient, yardsticks.map(({ gradient }) => gradient), largestDifference));
+    }
     if (ours.written) {
         rows.push(against("the decoding pass's scores", ours.decoded, reference.decoded, yardsticks.map(({ decoded }) => decoded), largestDifference));
         rows.push(writtenAgainst("the tokens written", ours.written, reference, yardsticks));

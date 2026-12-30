@@ -29,7 +29,8 @@ function float64sOf(file) {
 /**
  * Runs the PyTorch side on `spec` (python/zoo.py says what it holds) and `arrays`, { name: { values,
  * shape } }. Gives { results, initial, steps, onnx }: results.json, each run's predictions (and a
- * language model's scores along a text, `decoded`) read from their file (a Float64Array); the
+ * language model's scores along a text, `decoded`, and the images' `gradient`) read from their
+ * file (a Float64Array); the
  * starting weights, a safetensors file's bytes; each run's
  * changes in the training step, a safetensors file's bytes by the run's name; and with
  * `spec.onnx` the model's ONNX files' bytes, { folded, unfolded }: as the exporter writes it by
@@ -58,6 +59,7 @@ export function runPyTorch(spec, arrays) {
         const results = JSON.parse(readFileSync(join(folder, "results.json"), "utf8"));
         for (const run of results.runs) {
             run.predictions = float64sOf(join(folder, run.predictions));
+            run.gradient = run.gradient && float64sOf(join(folder, run.gradient));
             run.decoded = run.decoded && float64sOf(join(folder, run.decoded));
         }
         const bytes = (file) => new Uint8Array(readFileSync(join(folder, file)));

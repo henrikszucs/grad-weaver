@@ -1,6 +1,6 @@
 # Plan: A model in a Computation
 
-**Status:** in progress. The owner asked for this plan on 2026-12-30, from open question 1 of [gradients in a Computation](done/2026-12-29-gradients-in-computations.md#open-questions), and to carry it through; the [decisions](#decisions-proposed) stand as proposed. Step 1 done (2026-12-30): `ops.predict` on the CPU, `predict()`'s values bit for bit on `"js"` and on `"wasm"` for every kind of model below at batches 1, 3 and 7, in bfloat16 and float16 (declared and master), with an int8 plan, imported, quantized to int8 and int4, averaged, phased and generating; its tests in three files of `tests/unit/ops/` (`computation-models.test.js`, `-gradients`, `-runs`), the models in `tests/helpers/computation-models.js`. Step 2 done (2026-12-30): a group of the GPU cases, `tests/cases/webgpu/computation-models.js`, passes in Node on `"webgpu"`, `"vulkan"` and `"cuda"` (the RTX 3090), and in Edge on WebGPU and WebGL (`"webgl2"`, `"webgl"`, in the last configuration alone, as each case opens a resource), on the GPU and on SwiftShader: `predict()`'s values and the CPU's within float32 for every kind of model, the input's gradient and a second derivative, a model in bfloat16 compiled to `predict()`'s very kernels (the matrix units on `"vulkan"` and `"cuda"`; its plan equal to `predict()`'s, its kept part's casts of the weights too), no copy of the weights held (a step of a model of 96 MiB of weights holds less than them, counted where the GPU's memory is made), and the weights read as `fit()` and `setWeights()` leave them. A Computation's step cache lists its steps (`steps()`), for the plan of a step.
+**Status:** in progress. The owner asked for this plan on 2026-12-30, from open question 1 of [gradients in a Computation](done/2026-12-29-gradients-in-computations.md#open-questions), and to carry it through; the [decisions](#decisions-proposed) stand as proposed. Step 1 done (2026-12-30): `ops.predict` on the CPU, `predict()`'s values bit for bit on `"js"` and on `"wasm"` for every kind of model below at batches 1, 3 and 7, in bfloat16 and float16 (declared and master), with an int8 plan, imported, quantized to int8 and int4, averaged, phased and generating; its tests in three files of `tests/unit/ops/` (`computation-models.test.js`, `-gradients`, `-runs`), the models in `tests/helpers/computation-models.js`. Step 2 done (2026-12-30): a group of the GPU cases, `tests/cases/webgpu/computation-models.js`, passes in Node on `"webgpu"`, `"vulkan"` and `"cuda"` (the RTX 3090), and in Edge on WebGPU and WebGL (`"webgl2"`, `"webgl"`, in the last configuration alone, as each case opens a resource), on the GPU and on SwiftShader: `predict()`'s values and the CPU's within float32 for every kind of model, the input's gradient and a second derivative, a model in bfloat16 compiled to `predict()`'s very kernels (the matrix units on `"vulkan"` and `"cuda"`; its plan equal to `predict()`'s, its kept part's casts of the weights too), no copy of the weights held (a step of a model of 96 MiB of weights holds less than them, counted where the GPU's memory is made), and the weights read as `fit()` and `setWeights()` leave them. A Computation's step cache lists its steps (`steps()`), for the plan of a step. Step 3 done (2026-12-30, [what was found](#step-3-real-models-and-the-time-what-was-found-2026-12-30)): ResNet-18's and DeiT-tiny's gradients with respect to their images agree with PyTorch's in the zoo on every backend and precision, within 0.14 to 2.0 times PyTorch's own distance from float64; `tests/bench/inference/input-gradients.mjs` times them.
 **Date:** 2026-12-30
 **Related:** [gradients in a Computation](done/2026-12-29-gradients-in-computations.md) (open question 1, this plan; open question 3, optimizers outside a model); [eager ops](done/2026-12-28-eager-ops.md) (a Computation: its signatures, where it runs, its kept steps); [the work on weights kept](done/2026-12-29-work-on-weights-kept.md) (a step's work on its weights alone, kept until a weight is written; open question 3, one kept part for several steps); [the model formats plan](done/2026-12-12-model-formats.md) (imported models, and `predictions`); [core architecture](2026-11-27-core-architecture.md) ("Automatic differentiation").
 
@@ -193,6 +193,33 @@ Each step ends with its tests, the documents the change touches (AGENTS.md's "Wh
     - `examples/README.md` and the image examples' README;
     - the gradients plan's open question 1, answered; the core plan's Status line;
     - this plan's record, with `npm run test:all` passing.
+
+### Step 3: real models and the time, what was found (2026-12-30)
+
+- **The zoo.** ResNet-18 and DeiT-tiny compare the gradient of the sum of each image's score of class `sample % classes` with respect to the images (`predict.gradient` of the spec; `tests/zoo/python/gradients.py` beside `gradientOf()` of `harness/runs.js`, through `ops.predict()`), by the zoo's yardstick: ours from PyTorch's float64 against PyTorch's own runs from it. All pass:
+
+    | Model | float64 | float32 | bfloat16 | float16 |
+    |---|---|---|---|---|
+    | ResNet-18 | 0.73 to 1.05 times PyTorch's | 0.14 to 0.43 | 0.80 | 0.71 |
+    | DeiT-tiny | 1.35 to 1.64 | 0.22 to 0.38 | 1.60 to 2.02 | (not compared) |
+
+    The three GPU backends give the same distances in bfloat16 and float16 to three digits: the same kernels' arithmetic.
+- **The time** (`node tests/bench/inference/input-gradients.mjs`, ResNet-18 on 32 × 32 images in float32, on the RTX 3090 and 8 threads of the CPU; ms of a call, its results read on the host):
+
+    | | `predict()`, 1 | `ops.predict()`, 1 | and the gradient, 1 | `predict()`, 32 | `ops.predict()`, 32 | and the gradient, 32 |
+    |---|---|---|---|---|---|---|
+    | `"js"` | 9.49 | 9.02 | 18.54 | 77.64 | 76.73 | 157.14 |
+    | `"wasm"` | 3.01 | 2.91 | 30.68 | 25.20 | 25.29 | 87.65 |
+    | `"webgpu"` | 0.94 | 1.06 | 5.80 | 1.51 | 1.35 | 3.46 |
+    | `"vulkan"` | 1.10 to 1.19 | 1.10 to 1.43 | 2.50 to 2.64 | 1.23 to 1.38 | 1.35 to 1.60 | 3.32 to 3.45 |
+    | `"cuda"` | 0.59 | 0.61 | 1.38 | 0.64 | 0.66 | 1.69 |
+    | PyTorch, CPU | 1.85 | | 5.18 | 10.25 | | 22.32 |
+    | PyTorch, CUDA | 1.68 | | 3.33 | 3.40 | | 5.75 |
+
+    - **`ops.predict()` takes `predict()`'s time,** within the runs' spread, on every backend but `"vulkan"`, where it took up to 0.24 ms longer in two runs of three and the same in the third: a Computation's results stay on the GPU, and their read is a transfer of its own, which `predict()` makes a part of its step.
+    - **A prediction and its gradient** take 2.4 times PyTorch's speed on `"cuda"` at a batch of 1, and 3.4 times at 32.
+    - **On the CPU they are slower than PyTorch's:** 3.6 times on `"js"`. On `"wasm"`, the gradient's convolutions take longer than on `"js"` (30.68 ms against 18.54 at a batch of 1): a speed this plan does not chase.
+    - **A first run** of `ops.predict()` alone, after `predict()` at the same batch, takes 10 to 19 ms, its kernels found where `predict()` compiled them; but on `"webgpu"` at a batch of 32, 318 ms, which compiled shaders of its own. With the gradient, the backward pass's kernels are new: 0.4 to 0.8 s on a GPU the first time, and 54 ms on `"vulkan"` in a later process, whose driver keeps its pipelines.
 
 ## Decisions (proposed)
 

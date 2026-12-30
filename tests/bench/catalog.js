@@ -33,6 +33,7 @@ const ENTRIES = [
     ["inference/generation", "a token by predict() and by a step of the decoding pass", [], 3, ["--runs", "3"]],
     ["inference/generate-tokens", "a token and a prompt of generate() with GPT-2's vocabulary by the way of choosing, beside a decoder's step and the host's choice; the read and the choice apart, on each resource", [], 8, ["--models", "tiny", "--tokens", "4", "--runs", "1"]],
     ["inference/eager", "ops on tensors outside a model, eager and as one Computation, on every backend beside TensorFlow.js and PyTorch", [], 6, ["--quick"]],
+    ["inference/input-gradients", "a model in a Computation: ResNet-18's prediction by predict() and by ops.predict(), and with its images' gradient, on every backend beside PyTorch's torch.autograd.grad", [], 6, ["--quick"]],
     ["inference/quantized", "accuracy of trained models and of their int8 and int4 files", ["build", "datasets"], 20, ["--seeds", "1"]],
     ["large/large", "ResNet-50 and GPT-2 small: build, steps, predictions, memory", ["gpu"], 10, ["--runs", "1"]],
     ["large/large-clock", "ResNet-50's and GPT-2's training step (a fit() of many batches) and prediction by the clock in bfloat16, as the plans compare them; a step's kernels (--kernels)", ["gpu"], 6, ["--batches", "10", "--runs", "1"]],

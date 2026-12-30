@@ -13,8 +13,10 @@ which writes into it initial.safetensors (the starting weights, float32), predic
 (the predictions, float64 values one after another), step-<run>.safetensors (each tensor's change
 in the training step, in float64), with `onnx` model.onnx (the model in inference mode, as
 PyTorch's exporter writes it by default, its batch normalizations folded into the convolutions)
-and model-unfolded.onnx (exported with optimize=False, which keeps them apart), and results.json:
-{ versions, runs: [{ name, predictions (the file), step: { loss, inferenceLoss (the step's batch's
+and model-unfolded.onnx (exported with optimize=False, which keeps them apart), with
+predict.gradient gradient-<run>.bin (the gradient of the predictions' scores with respect to the
+images, gradients.py, float64 values channels last), and results.json:
+{ versions, runs: [{ name, predictions (the file), gradient (the file, with predict.gradient), step: { loss, inferenceLoss (the step's batch's
 loss in inference mode), file }, losses, skipped (of float16: the steps GradScaler skipped, { step,
 run }), fineTuning (with `onnx`, of the float64 and float32
 runs: the losses of `rounds` steps of SGD at `learningRate` on the step's batch in inference mode,
@@ -25,7 +27,7 @@ model-unfolded.onnx) }, and of a beam search the reference's candidates }.
 spec.json: { model ("module.function"), options (the function's), seed, inputs ("images": channels
 last, made channels first here; "images-and-steps": those and timesteps; "tokens" and "series": as
 they are), arrays ({ name: { dtype, shape } }),
-predict: { x }, step: { x, y, learningRate }, run: { x, y, batch, optimizer: { name: "sgd" |
+predict: { x, gradient (true: the images' gradient too) }, step: { x, y, learningRate }, run: { x, y, batch, optimizer: { name: "sgd" |
 "adamw", ..., schedule? }, epochs (of its batches, 1 by default) } (a y of several names: the first is the classes, the others the
 targets the port's other losses take, which the loss here makes from them), loss ("crossEntropy":
 of each sample's classes, or of each step's of a sequence, or each pixel's; "crossEntropyDice":
@@ -63,6 +65,7 @@ from safetensors.torch import save_file
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from beams import searched_by  # noqa: E402
+from gradients import input_gradient  # noqa: E402
 
 DTYPES = {"float32": numpy.float32, "float64": numpy.float64, "int32": numpy.int32}
 
@@ -212,6 +215,11 @@ def compare(folder, spec, start, name, dtype, cast, device, reference):
     file = "predictions-" + name + ".bin"
     predictions.double().cpu().contiguous().numpy().tofile(os.path.join(folder, file))
     predictions = file
+    gradient = None
+    if spec["predict"].get("gradient"):
+        images = inputs_of(folder, spec, spec["predict"]["x"], dtype, device)[0]
+        gradient = "gradient-" + name + ".bin"
+        input_gradient(model, images, autocast(device, cast)).double().cpu().contiguous().numpy().tofile(os.path.join(folder, gradient))
 
     initial = {key: value.detach().clone().cpu() for key, value in start.state_dict().items()}
     model.train()
@@ -252,6 +260,8 @@ def compare(folder, spec, start, name, dtype, cast, device, reference):
         losses.append(loss.item())
     skipped["run"] = skipped_by(scaler)
     result = {"name": name, "predictions": predictions, "step": step, "losses": losses, "skipped": skipped}
+    if gradient is not None:
+        result["gradient"] = gradient
     if spec.get("onnx") and cast is None:
         result["fineTuning"] = fine_tuning(folder, spec, start, dtype, device)
     if spec.get("generate"):

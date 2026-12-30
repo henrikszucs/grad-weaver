@@ -1,6 +1,6 @@
 // ResNet-18 as torchvision builds it, ported (models/resnet.js), beside torchvision's own from the
 // same weights (PyTorch's initialization, seeded) on CIFAR-10's images: the predictions of 16 test
-// images, one training step of SGD (its loss and every weight's change, batch normalization's
+// images and their gradient (ops.predict() in a Computation beside torch.autograd.grad), one training step of SGD (its loss and every weight's change, batch normalization's
 // averages too), and the losses of 30 steps of SGD with momentum; in float64 and float32 on the CPU
 // backend and every GPU backend here, and in bfloat16 and float16 on the GPUs, float16 with loss
 // scaling beside PyTorch's autocast and GradScaler (the steps each skipped counted), by the zoo's
@@ -23,7 +23,7 @@ await modelTest("ResNet-18 (torchvision's) predicts, takes a training step and t
         "seed": 18,
         "inputs": "images",
         "loss": "crossEntropy",
-        "predict": { "x": "predict-x" },
+        "predict": { "x": "predict-x", "gradient": true },
         "step": { "x": "step-x", "y": "step-y", "learningRate": 0.1 },
         "run": { "x": "run-x", "y": "run-y", "batch": BATCH, "optimizer": { "name": "sgd", "learningRate": 0.02, "momentum": 0.9 } }
     },
