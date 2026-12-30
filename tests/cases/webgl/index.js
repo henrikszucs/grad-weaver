@@ -10,6 +10,7 @@ import { webgl, webgl2 } from "../../../src/backend/webgl/index.js";
 import { cases as attention } from "./attention.js";
 import { cases as composite } from "./composite.js";
 import { cases as computationModels } from "../webgpu/computation-models.js";
+import { cases as computationTraining } from "../webgpu/computation-training.js";
 import { cases as computations } from "../webgpu/computations.js";
 import { cases as dtypes } from "./dtypes.js";
 import { cases as edgeCases } from "./edge-cases.js";
@@ -44,7 +45,7 @@ const inLastConfiguration = (list) => list.map((each) => (each.ownResource ? {
 // a browser keeps only a few contexts and loses the oldest, the one of these cases' devices (WebKit
 // counts those of removed resources too, until they are collected). The kept work's last case
 // opens one of its own, and so comes last of them, in the last configuration alone.
-export const cases = [...kernels, ...composite, ...attention, ...packed, ...dtypes, ...indices, ...math, ...training, ...stepEdgeCases, ...mathEdgeCases, ...fallback, ...precision, ...inLastConfiguration(keptWork), ...models, ...shared, ...tensors, ...handedSteps, ...computations, ...inLastConfiguration(computationModels), ...pixels, ...probe, ...edgeCases];
+export const cases = [...kernels, ...composite, ...attention, ...packed, ...dtypes, ...indices, ...math, ...training, ...stepEdgeCases, ...mathEdgeCases, ...fallback, ...precision, ...inLastConfiguration(keptWork), ...models, ...shared, ...tensors, ...handedSteps, ...computations, ...inLastConfiguration(computationModels), ...inLastConfiguration(computationTraining), ...pixels, ...probe, ...edgeCases];
 
 // The backends the cases run on, by name.
 export const BACKENDS = { "webgl2": webgl2, "webgl": webgl };
