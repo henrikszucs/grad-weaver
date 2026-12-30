@@ -26,6 +26,7 @@ How fast the benchmarks' models train, alone and beside PyTorch, TensorFlow and 
 | `training/optimizers.mjs` | the time of a training step of each benchmark with SGD (with momentum), RMSprop and Adagrad beside its own optimizer (Adam), on `"js"`, `"wasm"` and WebGPU |
 | `training/rounds-accuracy.mjs` | the accuracy of each benchmark trained in rounds (`syncEvery`) on two resources beside one resource's, from the same starting weights |
 | `training/gradient-accuracy.mjs` | the accuracy of each benchmark trained on two replicas whose gradients are rounded to a smaller dtype (`gradientDType`) beside one resource's, from the same starting weights (`accuracy.mjs` holds what the two share) |
+| `training/custom-loop.mjs` | a training loop of one's own over a model (`ops.update()` in a Computation, `custom-loop-cases.mjs`): a training step of mnist-cnn, cifar10-cnn, shakespeare and ResNet-18 by `fit()` and by a loop that writes `fit()`'s step out, on every backend, beside a loop of PyTorch's own (`custom_loop_reference.py`); after a warm-up of 8 s on a GPU, the least of three rounds in turns |
 
 ### inference/
 
@@ -36,6 +37,8 @@ How fast they predict, beside PyTorch, ONNX Runtime, TensorFlow and TensorFlow.j
 | `inference/inference.mjs` | the same models predicting in GradWeaver, PyTorch, ONNX Runtime, TensorFlow and TensorFlow.js (`inference_reference.py`, `inference-tfjs.mjs`), at batch sizes of 1 and the benchmark's |
 | `inference/generation.mjs` | the time of writing a token with shakespeare's network at contexts of 64 and 256: by `predict()` on the whole context, and by a step of the decoding pass (`generation: true`); and a prompt of the whole context fed at once and token by token; on `"js"`, `"wasm"` and WebGPU |
 | `inference/generate-tokens.mjs` | the time of a token and of a prompt of `generate()` with GPT-2's vocabulary of 50,257 (GPT-2 small's port at made-up weights, and a model of two blocks of width 64): with temperature 0, `topK` 50, every token drawn and 4 beams, beside a decoder's step with its scores read and the host's choice on a row; and on each resource apart from a model, a row's read, `argMax`, `topK`, `argSort`, a beam step's top of 4 rows, and a prompt's scores read whole or at its last step; on every backend |
+| `inference/eager.mjs` | ops on tensors outside a model: eager ops and Computations on each backend, beside TensorFlow.js's and PyTorch's eager ops (`eager-cases.mjs`, `eager-tfjs.mjs`, `eager_reference.py`): a cached call, a new shape, ten element-wise ops as calls and as one Computation, Stable Diffusion's DDIM step |
+| `inference/input-gradients.mjs` | a model in a Computation: ResNet-18's prediction by `predict()` and by `ops.predict()`, and with its images' gradient, at batches of 1 and 32 on every backend, beside PyTorch's `torch.autograd.grad` (`input-gradients-cases.mjs`, `input_gradients_reference.py`) |
 | `inference/quantized.mjs` | the accuracy of models trained in float32 and of their files with int8 and int4 weights (`export({ quantize })`), and with `--finetune` of the same models fine-tuned through int8 and int4 plans, on the CPU |
 
 ### large/

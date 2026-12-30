@@ -28,6 +28,7 @@ const ENTRIES = [
     ["training/compare", "the same beside PyTorch, TensorFlow and TensorFlow.js (npm run bench:compare)", ["build", "datasets", "python"], 40, ["--steps", "10", "--runs", "1"]],
     ["training/optimizers", "a training step with SGD, RMSprop and Adagrad beside the benchmark's own", ["build", "datasets"], 10, ["--steps", "10"]],
     ["training/rounds-accuracy", "accuracy of training in rounds (syncEvery)", ["build", "datasets"], 30, ["--epochs", "1"]],
+    ["training/custom-loop", "a training loop of one's own over a model (ops.update() in a Computation): a training step of mnist-cnn, cifar10-cnn, shakespeare and ResNet-18 by fit() and by a loop, on every backend, beside a loop of PyTorch's own", [], 6, ["--quick"]],
     ["training/gradient-accuracy", "accuracy with narrower gradients (gradientDType)", ["build", "datasets"], 30, ["--epochs", "1"]],
     ["inference/inference", "prediction speed beside PyTorch, ONNX Runtime, TensorFlow and TensorFlow.js", ["build", "datasets", "python"], 30, ["--calls", "10", "--runs", "1"]],
     ["inference/generation", "a token by predict() and by a step of the decoding pass", [], 3, ["--runs", "3"]],

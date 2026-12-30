@@ -3,7 +3,8 @@
 // initialization, seeded), beside transformers' own on CIFAR-100's images made twice as large
 // (64 x 64, ImageNet's normalization; the positions' table interpolated to 4 x 4 patches on the
 // PyTorch side, as transformers does for another size): the predictions of 16 test images and
-// their gradient (ops.predict() in a Computation beside torch.autograd.grad), one training step of SGD, and 30 steps of fine-tuning with AdamW, in float64, float32 and bfloat16
+// their gradient (ops.predict() in a Computation beside torch.autograd.grad), one training step of SGD (by fit(), and through a loop of one's own, ops.update() in a
+// Computation), and 30 steps of fine-tuning with AdamW, in float64, float32 and bfloat16
 // (harness/model-test.js). Its class token and positions are ClassToken and PositionEmbedding
 // layers, which importWeights() reads at transformers' keys as published. Dropout at 0, since a
 // step that draws cannot be compared.
@@ -29,7 +30,7 @@ await modelTest("DeiT-tiny (transformers' ViT, Facebook's published weights) pre
         "inputs": "images",
         "loss": "crossEntropy",
         "predict": { "gradient": true },
-        "step": { "learningRate": 0.05 },
+        "step": { "learningRate": 0.05, "loop": true },
         "run": { "batch": BATCH, "optimizer": { "name": "adamw", "learningRate": 0.0001, "weightDecay": 0.05 } }
     },
     "data": async () => {

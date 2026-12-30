@@ -1,6 +1,7 @@
 // What the zoo compares of a model on one resource (runs.js) with the PyTorch side (pytorch.js):
 // the predictions (and a language model's tokens written, the best each time and by a beam
-// search; an image model's gradient with respect to its images), the training step's loss and each chosen weight's change, and the run's losses, each
+// search; an image model's gradient with respect to its images), the training step's loss and each chosen weight's change (by fit(), and
+// where the spec asks through a loop of one's own too), and the run's losses, each
 // against PyTorch's float64 on the CPU by the yardstick of agreement.js: PyTorch's own runs in the
 // model's precision (float64 on CUDA; float32 on the CPU and on CUDA; bfloat16 under autocast).
 
@@ -54,7 +55,22 @@ export function compareWithPyTorch(ours, pytorch, changes, precision, { conv1d =
         rows.push(against("a beam search's sums along the reference's candidates", along(ours.searchedAlong), along(reference.searchedAlong), yardsticks.map(({ searchedAlong }) => along(searchedAlong)), largestDifference));
         rows.push(searchedAgainst("the tokens of a beam search", ours.searched, reference, yardsticks));
     }
-    for (const [name, { shape, values, before }] of ours.changes) {
+    rows.push(...changeRows("in the step", ours.changes, ours, changes, [reference, ...yardsticks], conv1d));
+    // The same step through a loop of one's own (ops.update() in a Computation), where it was taken.
+    if (ours.loopChanges) {
+        rows.push(against("the step's loss through a loop", [ours.loopLoss], [reference.step.loss], yardsticks.map(({ step }) => [step.loss]), largestDifference));
+        rows.push(...changeRows("in a loop's step", ours.loopChanges, ours, changes, [reference, ...yardsticks], conv1d));
+    }
+    // The run's first steps against at least PyTorch's distance in the step's loss, rows[1].
+    rows.push(...lossesAgainst("the run's loss", ours.losses, reference.losses, yardsticks.map(({ losses }) => losses), rows[1].pytorch));
+    return rows;
+}
+
+// The rows of each weight's change (`ourChanges`, runOn()'s `changes` or `loopChanges`) `what`
+// ("in the step"), against PyTorch's `changes` of the runs `[reference, ...yardsticks]`.
+function changeRows(what, ourChanges, ours, changes, [reference, ...yardsticks], conv1d) {
+    const rows = [];
+    for (const [name, { shape, values, before }] of ourChanges) {
         const { key, kernel } = pytorchKeyOf(name, ours.types, (wanted) => changes.get(REFERENCE).has(wanted), conv1d);
         // Of several keys, their tensors one after another.
         const of = (run) => {
@@ -71,10 +87,8 @@ export function compareWithPyTorch(ours, pytorch, changes, precision, { conv1d =
         const measure = ours.state.has(name)
             ? (changed, base) => norm(changed.map((change, index) => change - base[index])) / norm(base.map((change, index) => before[index] + change))
             : normDifference;
-        rows.push(against(`a weight's change in the step, ${name}`, values, of(reference), yardsticks.map(of), measure));
+        rows.push(against(`a weight's change ${what}, ${name}`, values, of(reference), yardsticks.map(of), measure));
     }
-    // The run's first steps against at least PyTorch's distance in the step's loss, rows[1].
-    rows.push(...lossesAgainst("the run's loss", ours.losses, reference.losses, yardsticks.map(({ losses }) => losses), rows[1].pytorch));
     return rows;
 }
 

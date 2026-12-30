@@ -1,13 +1,15 @@
 // A model of the zoo on one resource, as its test describes it, each time from the PyTorch side's
 // starting weights: its predictions on a batch (and a language model's tokens written after a
 // prompt); one training step of SGD, its loss and each weight's change (in float64), of the
-// weights whose changes the PyTorch side writes (its spec's `changes`); and a short run's losses,
-// step by step, with the model's own optimizer; in float16, the steps of each that loss scaling
-// skipped. On the batches the PyTorch side takes, in the same order.
+// weights whose changes the PyTorch side writes (its spec's `changes`), by fit() and, where the
+// spec asks, through a loop of one's own (computations.js); and a short run's losses, step by step,
+// with the model's own optimizer; in float16, the steps of each that loss scaling skipped. On the
+// batches the PyTorch side takes, in the same order.
 
 import gw from "../../../src/index.js";
 import { INTERNALS } from "../../../src/model/model.js";
 import { DYNAMIC } from "../../../src/optimizers/loss-scale.js";
+import { gradientOf, stepThroughLoop } from "./computations.js";
 import { pytorchKeyOf } from "./layout.js";
 
 const DTYPES = new Map([[Float32Array, "float32"], [Float64Array, "float64"], [Int32Array, "int32"]]);
@@ -89,6 +91,12 @@ async function weightsOf(model, chosen) {
     return new Map(entries);
 }
 
+// Each weight's change from `before` to `after` (weightsOf()'s): { shape, values, before }.
+const changesOf = (before, after) => new Map([...after].map(([name, { shape, values }]) => {
+    const was = before.get(name).values;
+    return [name, { shape, "values": values.map((value, index) => value - was[index]), "before": was }];
+}));
+
 // The scores that the decoding pass gives along `text` (token ids) after its first `prompt`, one
 // step at a time: fed the prompt (with the held inputs `inputs` of a model that holds some), then
 // each token after it but the last, a row of scores after each, one after another in float64.
@@ -127,28 +135,6 @@ async function sumsAlong(model, prompt, candidates, inputs) {
     return sums;
 }
 
-// The gradient, in inference mode, of the sum of each image's score of class `sample % classes` with
-// respect to `images` (an array): through ops.predict() in a Computation
-// (docs/plans/done/2026-12-30-models-in-computations.md), in float64.
-async function gradientOf(model, images, classes) {
-    const x = tensorOf(images);
-    const [batch] = images.shape;
-    const picks = new gw.data.Tensor(Array.from({ "length": batch * classes }, (_, index) => (index % classes === Math.floor(index / classes) % classes ? 1 : 0)), [batch, classes], { "dtype": x.dtype });
-    const computation = new gw.ops.Computation({
-        "models": [model],
-        "call": (ops, given, chosen) => ops.gradients(ops.reduceSum(ops.mul(ops.cast(ops.predict(model, given), chosen.dtype), chosen)), [given])[0]
-    });
-    try {
-        const gradient = await computation.run([x, picks]);
-        const values = Float64Array.from(await gradient.data());
-        gradient.dispose();
-        return values;
-    } finally {
-        computation.dispose();
-        [x, picks].forEach((tensor) => tensor.dispose());
-    }
-}
-
 // How many steps loss scaling skipped in a model (model/build/loss-scale.js), or null where it does
 // not scale: each halves the scale, which no run of the zoo trains long enough to double. Read from
 // its variables between its calls, as gw.precision reads them.
@@ -180,15 +166,17 @@ async function lossesOf(model, data, batch, epochs = 1) {
  * learning rate, its run's batch, epochs (1 by default) and optimizer, the weights whose changes it writes, and a
  * language model's: the length of what it writes, and `text`, the reference's prompt and tokens
  * written, and of a beam search its finished candidates; `predict.gradient`, the images' gradient
- * too). Gives { predictions, gradient, written, decoded,
- * searched, searchedAlong, loss, changes, types, state, losses, skipped }:
+ * too; `step.loop`, the step through a loop as well). Gives { predictions, gradient, written,
+ * decoded, searched, searchedAlong, loss, changes, loopLoss, loopChanges, types, state, losses,
+ * skipped }:
  * `written` the tokens written after `data.generate.x`, a prompt [1, steps] (or a list of the
  * model's inputs, the prompt at `spec.generate.input` and the others held), taking the best each
  * time, `decoded` the decoding pass's scores along `spec.generate.text` after the prompt (only
  * with that prompt), `searched` the tokens a beam search of `spec.generate.beams` writes there,
  * ended by `spec.generate.stop`, and `searchedAlong` the sums of log-probabilities along each of
  * `spec.generate.candidates`, the reference's finished ones (with `beams` alone); `changes` each chosen weight's {
- * shape, values, before }, its change in the step and its values before it; `types` each layer's
+ * shape, values, before }, its change in the step and its values before it (`loopLoss` and
+ * `loopChanges` the same of the step through a loop, but in float16); `types` each layer's
  * type; `state` the weights that are not trained (batch normalization's averages, which a model
  * keeps in float32 in any precision); `skipped` { step, run }, the steps that loss scaling
  * skipped in each (null where the model does not scale, as in any precision but float16).
@@ -227,12 +215,16 @@ export async function runOn(resource, { make, initial, data: given, spec, precis
         }
         const before = await weightsOf(model, chosen);
         [result.loss] = await lossesOf(model, data.step, countOf(data.step.y));
-        const after = await weightsOf(model, chosen);
-        result.changes = new Map([...after].map(([name, { shape, values }]) => {
-            const was = before.get(name).values;
-            return [name, { shape, "values": values.map((value, index) => value - was[index]), "before": was }];
-        }));
+        result.changes = changesOf(before, await weightsOf(model, chosen));
         result.skipped = { "step": await skippedIn(model) };
+        // The same step through a loop of one's own, from the same weights: not in float16, whose
+        // loss scaling a loop does not take yet.
+        if (spec.step.loop && precision !== "float16") {
+            await importAll(model, initial, conv1d);
+            const start = await weightsOf(model, chosen);
+            result.loopLoss = await stepThroughLoop(model, data.step);
+            result.loopChanges = changesOf(start, await weightsOf(model, chosen));
+        }
     } finally {
         await model.dispose();
     }
