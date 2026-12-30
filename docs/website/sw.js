@@ -146,6 +146,7 @@ const PRECACHE = [
     "pages/learn/ring/create.html",
     "pages/news.html",
     "pages/news/gradweaver-0-1-0.html",
+    "pages/news/gradweaver-0-2-0.html",
     "pages/docs/getting-started.html",
     "pages/docs/models.html",
     "pages/docs/data.html",

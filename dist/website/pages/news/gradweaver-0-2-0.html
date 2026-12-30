@@ -1,0 +1,46 @@
+<h1 class="h4">GradWeaver 0.2.0</h1>
+<p class="lead">
+The second version is on npm. It is still an early try, and it brings a build for browsers, ops
+that run on tensors right away, beam search for writing text, and more speed on GPUs.
+</p>
+<pre><code class="language-sh">npm install gradweaver</code></pre>
+<h2 class="h6" id="browser">A build for browsers</h2>
+<p>
+A web page can load the browser build straight from a CDN, without installing anything:
+</p>
+<pre><code class="language-html">&lt;script type="module"&gt;
+    import gw from "https://cdn.jsdelivr.net/npm/gradweaver/dist/gradweaver.browser.mjs";
+&lt;/script&gt;</code></pre>
+<p>
+It is the library without <code>"vulkan"</code> and <code>"cuda"</code>, which no browser can
+run, and 16% smaller. Bundlers take it by themselves when they build for browsers
+(<a class="link" href="#/docs/getting-started/install">Installing</a>).
+</p>
+<h2 class="h6" id="tensor-ops">Ops on tensors</h2>
+<p>
+The ops that layers are written with now also run on tensors right away, outside a model: one
+at a time with <code>gw.ops.eager</code>, or many as one step with
+<code>gw.ops.Computation</code>, which can also take gradients for a training loop of your own
+(<a class="link" href="#/docs/tensor-ops">Ops on tensors</a>).
+</p>
+<h2 class="h6" id="beams">Beam search</h2>
+<p>
+<code>generate()</code> can keep several texts at each step and give the likeliest, as
+transformers' <code>num_beams</code> does (<a class="link" href="#/docs/generation/beams">Beam
+search</a>). Choosing each token is faster too: drawing one among the 50 likeliest takes 3.5 to
+5.5 times less time on GPUs.
+</p>
+<h2 class="h6" id="faster">Faster on GPUs</h2>
+<p>
+In float32, convolutions and products now do the work that comes right after them in the same
+kernel, and work on the weights alone is done once and kept between predictions. On an NVIDIA
+RTX 3090,
+MobileNet-V3 and EfficientNet predict 15 to 26% faster than before, and on
+<code>"vulkan"</code> and <code>"cuda"</code> ConvNeXt-Tiny trains in bfloat16 at PyTorch's
+pace.
+</p>
+<h2 class="h6" id="early">Still early</h2>
+<p>
+Things may still change, and some may not work yet. If you find a problem, please report it on
+<a class="link" href="https://github.com/henrikszucs/grad-weaver/issues">GitHub</a>.
+</p>

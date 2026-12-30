@@ -13,11 +13,18 @@ export const KINDS = {
 
 export const NEWS = [
     {
+        "slug": "gradweaver-0-2-0",
+        "title": "GradWeaver 0.2.0",
+        "date": "2026-12-30",
+        "kind": "release",
+        "summary": "A build for browsers, ops that run on tensors right away, beam search for writing text, and more speed on GPUs."
+    },
+    {
         "slug": "gradweaver-0-1-0",
         "title": "GradWeaver 0.1.0, the first release",
         "date": "2026-12-28",
         "kind": "release",
-        "summary": "GradWeaver is on npm: Keras-like models that train and run on the CPU, WebGPU, WebGL, Vulkan and CUDA, in browsers, Node.js, Deno and Bun."
+        "summary": "A very early first try: a library to help people learn machine learning and create their own projects on any hardware, quickly and easily."
     }
 ];
 
