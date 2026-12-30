@@ -18,6 +18,8 @@ export class CallQueue {
     #freed = false;
     #check;
     #free;
+    // Told once the model is disposed (onDisposed()).
+    #listeners = new Set();
 
     /**
      * - check(): runs before every call but dispose(), and throws if the model cannot run it
@@ -31,6 +33,15 @@ export class CallQueue {
 
     get disposed() {
         return this.#disposed;
+    }
+
+    /**
+     * Has `listener` called once the model is disposed, in dispose()'s turn: a Computation that
+     * names the model lets go of its steps (ops/eager/models.js). Returns what stops it.
+     */
+    onDisposed(listener) {
+        this.#listeners.add(listener);
+        return () => this.#listeners.delete(listener);
     }
 
     /**
@@ -66,6 +77,8 @@ export class CallQueue {
         return this.#schedule(async () => {
             this.#disposed = true;
             release();
+            this.#listeners.forEach((listener) => listener());
+            this.#listeners.clear();
             this.#freeIfIdle();
         });
     }

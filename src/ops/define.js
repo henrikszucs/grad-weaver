@@ -19,9 +19,10 @@ import { defineOfSeveral } from "./several.js";
 const FIELDS = ["name", "version", "inputs", "outputs", "attrs", "args", "shape", "dtype", "grad", "decompose", "reference"];
 
 // The op builder's own methods (core/graph/builder.js), which no op can be named after: those of
-// the ops it builds itself, and `split` and `gradients` (a Computation's, ops/eager/gradients.js),
-// which are no ops, so that only this list keeps an op of that name from being hidden by them.
-const BUILDER = new Set(["input", "constant", "read", "assign", "split", "gradients"]);
+// the ops it builds itself, and `split`, `gradients` and `predict` (a Computation's,
+// ops/eager/gradients.js and predict.js), which are no ops, so that only this list keeps an op of
+// that name from being hidden by them.
+const BUILDER = new Set(["input", "constant", "read", "assign", "split", "gradients", "predict"]);
 
 // An op's name is its method of the op builder: an identifier.
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;

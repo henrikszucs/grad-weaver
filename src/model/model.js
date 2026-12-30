@@ -12,6 +12,8 @@ import { importWeights } from "./import-model.js";
 import { diagnosticsOf } from "./notes.js";
 import { setObjectiveWeights } from "./objective-weights.js";
 import { predictInputs, predictOutputs } from "./predict-inputs.js";
+import { MODEL_SIDE } from "../ops/eager/models.js";
+import { computationSide } from "./computation-side.js";
 import { CallQueue } from "./queue.js";
 import { Runner } from "./runner.js";
 import { exportTo } from "./save.js";
@@ -180,7 +182,7 @@ export class Model {
     plan(resourceId) {
         this.#requireLive();
         requireResourceId(resourceId, "plan", " The memory it shows is for the batch size of the last training step.");
-        return this.#runner.plan(this.#resourceOf(resourceId));
+        return this.#runner.plan(this.#runner.resourceOf(resourceId));
     }
 
     /**
@@ -200,7 +202,7 @@ export class Model {
     diagnostics(resourceId) {
         this.#requireLive();
         requireResourceId(resourceId, "diagnostics", "");
-        return diagnosticsOf(this.#built, this.#runner, this.#resourceOf(resourceId));
+        return diagnosticsOf(this.#built, this.#runner, this.#runner.resourceOf(resourceId));
     }
 
     /**
@@ -221,19 +223,14 @@ export class Model {
         return this.#runner.ready();
     }
 
+    // What a Computation that names the model reads of it (ops/eager/models.js).
+    [MODEL_SIDE]() {
+        return computationSide(this, { "built": this.#built, "runner": this.#runner, "queue": this.#queue, "compile": this.#compile });
+    }
+
     // For gw.precision: the model's parts, and its queue, to read them while no step runs.
     [INTERNALS]() {
         return { "built": this.#built, "runner": this.#runner, "compile": this.#compile, "distribution": this.#distribution, "queue": this.#queue };
-    }
-
-    // The resource that plan() or diagnostics() asks about: by default the primary.
-    #resourceOf(resourceId) {
-        const { resources } = this.#runner;
-        const resource = resourceId ?? resources[0];
-        if (!resources.includes(resource)) {
-            throw new Error(`This model does not run on resource "${resource}". Its resources: ${resources.join(", ")}.`);
-        }
-        return resource;
     }
 
     // Throws once the model is disposed, for the calls that do not wait in its queue.

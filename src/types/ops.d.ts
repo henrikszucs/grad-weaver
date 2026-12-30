@@ -1,11 +1,12 @@
 // The `ops` namespace: what layers, losses, metrics, activations and optimizers are written
 // with: symbolic tensors, variables, and the op builder, which emits ops into the graph; and
-// Computations, functions of the op builder run on tensors.
+// Computations, functions of the op builder run on tensors, and on models.
 
 /// <reference lib="esnext.disposable" />
 
 import { data } from "./data.js";
 import { initializers } from "./initializers.js";
+import { model } from "./model.js";
 import { DType, DTypeLike, Shape, TypedArray } from "./shared.js";
 
 export namespace ops {
@@ -956,7 +957,17 @@ export namespace ops {
         clear(): void;
     };
 
-    /** The op builder of a Computation's `call()`: every op of the builder, and `gradients`. */
+    /** The options of `ops.predict()` in a Computation's `call()`. */
+    export interface ComputationPredictOptions {
+        /**
+         * Which weights the model calculates with, as `predict()`'s: "declared" (the default), each
+         * in its dtype; "master", the masters of narrow weights, unrounded; "average", the running
+         * averages of its optimizer's `ema`.
+         */
+        weights?: "declared" | "master" | "average";
+    }
+
+    /** The op builder of a Computation's `call()`: every op of the builder, `gradients` and `predict`. */
     export interface ComputationOps extends OpBuilder {
         /**
          * The gradients of `target`, a scalar of a float dtype that the call made (a loss), with
@@ -979,6 +990,30 @@ export namespace ops {
          * ```
          */
         gradients(target: SymbolicTensor, sources: SymbolicTensor[]): SymbolicTensor[];
+        /**
+         * A model's prediction pass on values of the call: what `predict()` gives, its weights read
+         * where the model keeps them, without a copy, as they are at each run. The model is one of
+         * the Computation's `models`. One value, for a model whose outputs depend on one input,
+         * gives the first output; an array of a value (or null, for an input that the outputs do
+         * not depend on) per model input gives every output. Each value has the model input's shape
+         * after a batch dimension, the same for all, and its dtype. The outputs are values of the
+         * call like any other: `ops.gradients()` takes gradients through them, with respect to the
+         * values given (a saliency map, an adversarial example). Throws a TypeError for a model that
+         * the Computation does not name, and for values that are not the model's inputs. Only a
+         * Computation's builder has it.
+         *
+         * ```js
+         * using saliency = new gw.ops.Computation({
+         *     "models": [classifier],
+         *     "call": (ops, images, digit) => {
+         *         const score = ops.reduceSum(ops.mul(ops.predict(classifier, images), digit));
+         *         return ops.abs(ops.gradients(score, [images])[0]);
+         *     }
+         * });
+         * ```
+         */
+        predict(model: model.Model, input: SymbolicTensor, options?: ComputationPredictOptions): SymbolicTensor;
+        predict(model: model.Model, inputs: (SymbolicTensor | null)[], options?: ComputationPredictOptions): SymbolicTensor[];
     }
 
     /** The options of a Computation. */
@@ -988,7 +1023,7 @@ export namespace ops {
          * tensor for each input of `run()` (a number given there is a scalar of "float32"), it
          * returns a value, or an array of values. It has no inputs (`ops.input()`) and no
          * variables (`ops.read()`, `ops.assign()`) of its own. Its builder also takes gradients
-         * (`ops.gradients()`).
+         * (`ops.gradients()`), and runs the Computation's `models` (`ops.predict()`).
          */
         call(ops: ComputationOps, ...inputs: SymbolicTensor[]): R;
         /**
@@ -1000,9 +1035,19 @@ export namespace ops {
         resource?: string;
         /**
          * As `compile.fallback`: "error" (default), where a step with an op that the resource has no
-         * kernel for is refused, or "resource:<id>", the resource that runs those ops.
+         * kernel for is refused, or "resource:<id>", the resource that runs those ops. With
+         * `models`, the default is the first model's `compile.fallback` that names a resource.
          */
         fallback?: "error" | `resource:${string}`;
+        /**
+         * The models that `call()` runs, with `ops.predict()`. The Computation then runs where their
+         * weights are: each model's primary resource, one for all of them (a `resource` named
+         * must be it; tensors on the host are moved there). A run takes its turn in each model's
+         * calls, as `predict()` does: after a `fit()` made before it, and at once from a callback
+         * of `fit()`. A model in sections, or whose primary is another instance's, is refused. A
+         * model disposed lets go of the steps that run it, and the Computation runs no more.
+         */
+        models?: model.Model[];
         /**
          * The most steps it keeps, one per signature (the inputs' shapes and dtypes, and the
          * resource); the oldest is let go past it. Default: 16.
@@ -1015,8 +1060,9 @@ export namespace ops {
      * run on tensors where they are: on the GPU resource that holds them, its results staying
      * there, or on the CPU. Its ops are one step, fused as a model's are, with no tensors made
      * between them. For loops on tensors: a sampler's step, a schedule's arithmetic, a metric of
-     * one's own, and with `ops.gradients()` a training loop of one's own. Free it with `dispose()`
-     * or `using`.
+     * one's own, and with `ops.gradients()` a training loop of one's own; with `models`, trained
+     * models in the step too (`ops.predict()`), and gradients through them. Free it with
+     * `dispose()` or `using`.
      *
      * ```js
      * using scaled = new gw.ops.Computation({ "call": (ops, x, s) => ops.mul(ops.sub(x, 0.5), s) });
@@ -1031,7 +1077,8 @@ export namespace ops {
          * tensors. A new signature compiles a step, kept for the next run of it; numbers that
          * change from run to run compile nothing. Rejects where its tensors are on two places (the
          * host and a GPU, or two GPUs), or where `call` cannot be built for the inputs (the error
-         * the op builder gives, or a CompileError).
+         * the op builder gives, or a CompileError); with `models`, where its tensors are on a GPU
+         * other than the models', or a model was disposed.
          */
         run(inputs: (data.Tensor | number)[]): Promise<R extends SymbolicTensor[] ? data.Tensor[] : data.Tensor>;
         /** Frees the steps it keeps. Safe to call more than once. */

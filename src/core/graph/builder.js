@@ -68,6 +68,10 @@ export function createBuilder(graph) {
     builder.gradients = () => {
         throw new TypeError("ops.gradients() takes gradients in a Computation's call() (gw.ops.Computation): a model's layers, losses, metrics and optimizers, and an op's rules, are differentiated by the model's training step.");
     };
+    // A model is run in a Computation (ops/eager/predict.js, whose builder has the method itself).
+    builder.predict = () => {
+        throw new TypeError("ops.predict() runs a model in a Computation's call() (gw.ops.Computation), the model named in its option \"models\": not in a layer, a loss, a metric, an optimizer or an op's rules.");
+    };
 
     return Object.freeze(builder);
 }

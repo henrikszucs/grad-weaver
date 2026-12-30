@@ -1,6 +1,6 @@
 # Plan: A model in a Computation
 
-**Status:** proposed, not started. The owner asked for this plan on 2026-12-30, from open question 1 of [gradients in a Computation](done/2026-12-29-gradients-in-computations.md#open-questions). The [decisions](#decisions-proposed) are proposed, and stand until the owner changes them.
+**Status:** in progress. The owner asked for this plan on 2026-12-30, from open question 1 of [gradients in a Computation](done/2026-12-29-gradients-in-computations.md#open-questions), and to carry it through; the [decisions](#decisions-proposed) stand as proposed. Step 1 done (2026-12-30): `ops.predict` on the CPU, `predict()`'s values bit for bit on `"js"` and on `"wasm"` for every kind of model below at batches 1, 3 and 7, in bfloat16 and float16 (declared and master), with an int8 plan, imported, quantized to int8 and int4, averaged, phased and generating; its tests in three files of `tests/unit/ops/` (`computation-models.test.js`, `-gradients`, `-runs`), the models in `tests/helpers/computation-models.js`. A first look on the GPUs, by hand: `"cuda"`, `"vulkan"` and `"webgpu"` gave `predict()`'s values exactly, `"cuda"` in bfloat16 too.
 **Date:** 2026-12-30
 **Related:** [gradients in a Computation](done/2026-12-29-gradients-in-computations.md) (open question 1, this plan; open question 3, optimizers outside a model); [eager ops](done/2026-12-28-eager-ops.md) (a Computation: its signatures, where it runs, its kept steps); [the work on weights kept](done/2026-12-29-work-on-weights-kept.md) (a step's work on its weights alone, kept until a weight is written; open question 3, one kept part for several steps); [the model formats plan](done/2026-12-12-model-formats.md) (imported models, and `predictions`); [core architecture](2026-11-27-core-architecture.md) ("Automatic differentiation").
 
@@ -103,7 +103,7 @@ const [saliency, adversarial] = await attack.run([images, labels, 0.1]);
     - beside other predictions, where the model is on a GPU;
     - at once, from a callback of `fit()`.
 
-    A Computation of several models takes their queues in the order the models were created. So two Computations that name the same models never wait for each other.
+    A Computation of several models takes their queues in one order for every run: the order in which the models were first named by a Computation (a number each model gets then). So two Computations that name the same models never wait for each other.
 - **Refused with a `TypeError`:**
     - models whose primary resources differ;
     - a model in sections (`distribution: "sections"`), whose weights are on several resources;
@@ -165,7 +165,7 @@ Each step ends with its tests, the documents the change touches (AGENTS.md's "Wh
         - its steps dropped with a disposed model;
         - `makeStep()` taking the variables that `ops.predict` declares, and no others.
     - **Elsewhere:** the builder's `predict` that throws, `gw.ops.eager.predict` refused, "predict" reserved in `ops.define`, and the declarations.
-    - **Tests,** in `tests/unit/ops/computation-models.test.js`, on `"js"` and under `npm run test:wasm`:
+    - **Tests,** in `tests/unit/ops/computation-models.test.js` (and `-gradients`, `-runs`), on `"js"` and under `npm run test:wasm`:
         - `predict()`'s values, bit for bit, for each kind of model under [Which models](#which-models), at several batch sizes;
         - the input's gradient: the interpreter's, and central differences in float64;
         - second derivatives (a gradient penalty's);

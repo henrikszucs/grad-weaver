@@ -102,6 +102,20 @@ export class Runner {
         return this.#sharing.jobs !== undefined || (this.#sharing instanceof Single && this.#primary.device?.hostMemory === false);
     }
 
+    // The resource that plan() or diagnostics() asks about: by default the primary.
+    resourceOf(resourceId) {
+        const resource = resourceId ?? this.resources[0];
+        if (!this.resources.includes(resource)) {
+            throw new Error(`This model does not run on resource "${resource}". Its resources: ${this.resources.join(", ")}.`);
+        }
+        return resource;
+    }
+
+    // True in sections, where each resource holds weights of its own (distribution/sections/).
+    get inSections() {
+        return this.#sharing.variables !== undefined;
+    }
+
     // What model.distribution() gives: { mode, resources }, per resource what it does.
     report() {
         return reportOf({ "replicas": this.#replicas, "sharing": this.#sharing, "distribution": this.#distribution });

@@ -2,7 +2,8 @@
 <p class="lead">
     The ops that layers are written with also run on tensors right away, outside a model: to
     prepare data, to look at values, or to run the steps of a loop on a GPU, such as the sampler
-    of a diffusion model. A Computation also takes gradients, for a training loop of your own.
+    of a diffusion model. A Computation also takes gradients, for a training loop of your own, and
+    runs trained models, so that it can take gradients through them too.
 </p>
 
 <h2 class="h6" id="eager">One op at a time</h2>
@@ -91,6 +92,39 @@ for (let step = 0; step &lt; 100; step++) {
     <a class="link" href="https://github.com/henrikszucs/grad-weaver/blob/main/examples/getting-started/15-gradients.mjs">15-gradients.mjs</a>
     trains a network on sin(x) this way, with Adam written in the step, then compares its
     derivative with cos(x) and its second derivative with -sin(x).
+</p>
+
+<h2 class="h6" id="models">Models in a Computation</h2>
+<p>
+    A Computation names the models it runs in its option <code>models</code>, and its
+    <code>call()</code> runs one with <code>ops.predict(model, inputs)</code>. That gives what
+    <code>predict()</code> gives: the first output for one value, every output for an array of a
+    value per model input. The outputs are values of the step like any other, so gradients go
+    through them: which pixels move a class's score most (a saliency map), or an input moved
+    against the model (an adversarial example). A trained network or an imported one, of any
+    precision, works the same way.
+</p>
+<pre><code class="language-js">// Pictures moved along the sign of their loss's gradient (FGSM), and how much each pixel matters.
+const attack = new gw.ops.Computation({
+    "models": [classifier],
+    "call": (ops, images, labels, epsilon) =&gt; {
+        const scores = ops.predict(classifier, images);
+        const loss = ops.neg(ops.reduceSum(ops.mul(ops.logSoftmax(scores), labels)));
+        const [gradient] = ops.gradients(loss, [images]);
+        return [ops.clip(ops.add(images, ops.mul(ops.sign(gradient), epsilon)), 0, 1), ops.abs(gradient)];
+    }
+});
+const [moved, saliency] = await attack.run([images, labels, 0.1]);</code></pre>
+<p>
+    The model's weights are read where the model keeps them, never copied, and each run reads
+    them as they are then: after <code>fit()</code> or <code>setWeights()</code>, the next run
+    has the new ones. A Computation with models runs where their weights are, and waits for its
+    turn as <code>predict()</code> does: after a <code>fit()</code> started before it, or at once
+    from a callback of <code>fit()</code>. The option <code>weights</code> of
+    <code>ops.predict()</code> takes <code>predict()</code>'s: <code>"declared"</code>,
+    <code>"master"</code> or <code>"average"</code>. Several models can run in one call, one
+    model's outputs another's inputs. Only the prediction pass runs: dropout is off, and batch
+    normalization uses its running statistics.
 </p>
 
 <h2 class="h6" id="gpu">Loops on a GPU</h2>

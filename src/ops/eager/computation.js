@@ -1,15 +1,20 @@
 // gw.ops.Computation: a function of the op builder, compiled for each signature that it runs with
-// and kept, run on tensors where they are, a GPU's memory included (docs/plans/done/2026-12-28-eager-ops.md).
+// and kept, run on tensors where they are, a GPU's memory included (docs/plans/done/2026-12-28-eager-ops.md);
+// with `models`, it runs those models too, with ops.predict(), where their weights are, each run in
+// their call queues (models.js; docs/plans/2026-12-30-models-in-computations.md).
 
 import { defaultResource } from "../../backend/registry.js";
 import { getResource } from "../../backend/resources.js";
 import { requireOptions } from "../../core/options.js";
 import { Tensor } from "../../core/tensor/index.js";
 import { StepCache } from "./cache.js";
+import { inTurns, requireModels, resourceOfModels, sidesOf, storesOf } from "./models.js";
 import { describeArgument, onGpu, placeOf, signatureKey } from "./signature.js";
 import { makeStep, runStep } from "./step.js";
 
-const OPTIONS = ["call", "resource", "fallback", "signatures"];
+const OPTIONS = ["call", "resource", "fallback", "signatures", "models"];
+// A number given to run() is a scalar of "float32".
+const float = () => "float32";
 
 // A Computation dropped without dispose() lets go of its steps once it is collected.
 const finalizer = new FinalizationRegistry((steps) => steps.close());
@@ -49,6 +54,9 @@ export class Computation {
     #resource;
     #fallback;
     #steps;
+    // The sides of its models (models.js), and what stops each one's telling it of its disposal.
+    #models;
+    #unlisten;
     #disposed = false;
 
     /**
@@ -57,12 +65,14 @@ export class Computation {
      *   builder also takes gradients with ops.gradients(target, sources) (gradients.js)
      * - resource: where it runs; tensors on the host are moved there. Default: where its tensors
      *   are, or the default CPU resource for tensors on the host
-     * - fallback: "error" (default) or "resource:<id>", as compile's
+     * - fallback: "error" (default; with models, the first one's compile.fallback) or
+     *   "resource:<id>", as compile's
      * - signatures: the most steps kept, one per signature (default 16)
+     * - models: the models that call() runs with ops.predict(); it then runs on their resource
      */
     constructor(options) {
         requireOptions(options, OPTIONS, "The options of a Computation");
-        const { call, resource, fallback = "error", signatures = 16 } = options;
+        const { call, resource, fallback, signatures = 16, models } = options;
         if (typeof call !== "function") {
             throw new TypeError("A Computation needs \"call\": a function of the op builder and its inputs, (ops, ...inputs) => a value or an array of values, written as a layer's call() is.");
         }
@@ -79,9 +89,14 @@ export class Computation {
         }
         this.#call = call;
         this.#resource = resource;
-        this.#fallback = fallbackOption(fallback, "a Computation");
-        this.#steps = new StepCache(signatures);
-        finalizer.register(this, this.#steps, this);
+        this.#fallback = fallback === undefined ? undefined : fallbackOption(fallback, "a Computation");
+        this.#models = sidesOf(models);
+        const steps = new StepCache(signatures);
+        this.#steps = steps;
+        // A model disposed takes the steps that run it along (not this Computation, which the
+        // model's queue would otherwise keep).
+        this.#unlisten = this.#models.map((side) => side.onDisposed(() => steps.clear()));
+        finalizer.register(this, steps, this);
     }
 
     get [STEPS]() {
@@ -106,22 +121,48 @@ export class Computation {
                 throw new TypeError(`run(): input ${position} is ${describeArgument(input)}, but a Computation's inputs are tensors (gw.data.Tensor) and numbers.`);
             }
         });
+        if (this.#models.length > 0) {
+            requireModels(this.#models);
+            return inTurns(this.#models, () => this.#runModels(inputs));
+        }
         const { "resource": placed, onDevice } = placeOf(inputs, this.#resource, onGpu, "This Computation");
         const resource = placed ?? await defaultResource();
-        const float = () => "float32";
+        return runStep(this.#stepFor(inputs, resource, onDevice, this.#fallback ?? null), inputs);
+    }
+
+    // A run with models, in their turn: on their resource, reading their weights where they are.
+    async #runModels(inputs) {
+        const resource = resourceOfModels(this.#models, this.#resource);
+        const { onDevice } = placeOf(inputs, resource, onGpu, "This Computation");
+        const fallback = this.#fallback !== undefined ? this.#fallback : this.#models.map((side) => side.fallback()).find((id) => id !== null) ?? null;
+        const step = this.#stepFor(inputs, resource, onDevice, fallback);
+        const read = await storesOf(step.reads);
+        // A model's pass that draws random numbers is fed its training step count, as predict() feeds it.
+        const fed = Object.fromEntries(step.feeds.map(({ name, side }) => [name, new Tensor([side.randomStep() % 2 ** 32], [], { "dtype": "uint32" })]));
+        try {
+            return await runStep(step, inputs, { "variables": read.store, fed });
+        } finally {
+            read.dispose();
+            Object.values(fed).forEach((tensor) => tensor.dispose());
+        }
+    }
+
+    // The step of a signature, made and kept where none is.
+    #stepFor(inputs, resource, onDevice, fallback) {
         const key = signatureKey(resource, "", inputs, onDevice, float);
         let step = this.#steps.get(key);
         if (step === undefined) {
-            step = makeStep((ops, symbolic) => this.#call(ops, ...symbolic), inputs, { resource, onDevice, "numberDType": float, "fallback": fallbackOn(this.#fallback, resource), "what": "A Computation's call()" });
+            step = makeStep((ops, symbolic) => this.#call(ops, ...symbolic), inputs, { resource, onDevice, "numberDType": float, "fallback": fallbackOn(fallback, resource), "what": "A Computation's call()", "models": this.#models });
             this.#steps.set(key, step);
         }
-        return runStep(step, inputs);
+        return step;
     }
 
     /** Frees the steps it keeps. Safe to call more than once. */
     dispose() {
         if (!this.#disposed) {
             this.#disposed = true;
+            this.#unlisten.forEach((stop) => stop());
             this.#steps.close();
             finalizer.unregister(this);
         }
