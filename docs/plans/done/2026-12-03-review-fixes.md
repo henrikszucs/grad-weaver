@@ -1,6 +1,6 @@
 # Plan: The fixes of the code review
 
-**Status:** implemented (2026-12-06), all eight steps, in one commit (`9483049`) rather than one per step. Open: the two items below.
+**Status:** implemented (2026-12-06), all eight steps, in one commit (`9483049`) rather than one per step. Open: the two items below, both answered since (2026-12-14).
 **Date:** 2026-12-03
 
 ## Goal
@@ -32,5 +32,5 @@ Each step is committed on its own, after lint, `npm test` and `npm run test:wasm
 
 ## Open
 
-- A shared `BatchNormalization` that works (decision 2).
-- A time limit for remote requests.
+- A shared `BatchNormalization` that works (decision 2). **Answered** by [the first release](../2026-12-14-first-release.md#the-limits-lifted-after-the-steps) (2026-12-14): a shared BatchNormalization trains, each path normalizing by its own batch and updating the moving averages in turn, as PyTorch does for a module called twice.
+- A time limit for remote requests. **Answered** by step 3 of [distributed training](../2026-12-10-distributed-training.md#steps) (2026-12-14): a remote resource's `timeout`, in seconds, loses the resource when a request outlasts it.

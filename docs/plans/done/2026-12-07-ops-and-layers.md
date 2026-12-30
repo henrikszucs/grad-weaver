@@ -420,7 +420,7 @@ Proposed with this draft:
 
 1. **Which fast kernels come first**, once steps 5 to 8 have measured: depthwise convolutions (step 5: the `"js"` kernels' grouped loops; a SIMD one on `"wasm"` is open), a direct conv3d (step 6: not on the CPU, where the decomposition is faster than a direct loop; the GPUs are not measured), pooling windows (step 7: where windows overlap, 1.5 to 4.5 times a direct loop on the CPU, 8 threads gaining little over one; and `"wasm"` reductions of three reduced blocks, for 3-D windows), or resampling.
 2. **Adaptive pooling.** Keras 3 has AdaptiveAveragePooling and AdaptiveMaxPooling in 1-D to 3-D, as PyTorch does. Their windows differ from one result position to the next, which `indexSelect` can pick. Should they join step 7?
-3. **reduceProd, cumulativeProd, topK, sort, argsort.** Their gradients and GPU kernels (a sort on a GPU) are work of their own.
-4. **A fused recurrent op**, as attention has: for sequences of thousands of steps, and for speed.
+3. **reduceProd, cumulativeProd, topK, sort, argsort.** Their gradients and GPU kernels (a sort on a GPU) are work of their own. **Answered in part** by step 10 of [porting PyTorch models](2026-12-25-porting-pytorch-models.md#steps) (2026-12-26): `argSort`, `sort`, `argTopK` and `topK` are ops, a bitonic sort on the GPUs and the values' gradient that of `takeAlong`; `reduceProd` and `cumulativeProd` are still open.
+4. **A fused recurrent op**, as attention has: for sequences of thousands of steps, and for speed. **Answered** by [recurrent layers as one op](2026-12-23-recurrent-layers-as-one-op.md) (done 2026-12-24): an LSTM's and a GRU's whole sequence as one op on the GPUs.
 5. **ConvLSTM1D/2D/3D**: a recurrent cell whose products are convolutions, after steps 5 and 10.
 6. **Resize's other options:** cropping or padding to the aspect ratio. Also, `fromPixels()`'s scaling could take the same filters (it has bilinear only), since its geometry is the same.

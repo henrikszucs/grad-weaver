@@ -178,9 +178,9 @@ Confirmed on 2026-12-08:
 
 ## Open questions
 
-1. **Gradients accumulated over several batches** (Keras's `gradient_accumulation_steps`): a large batch on a small device. The step would add its gradients to variables and update every n-th time, which needs either two kinds of training step or a `select` on a counter around every update.
-2. **A moving average of the weights** (Keras's `use_ema`), which `evaluate()` and `predict()` would use: a second copy of every weight.
-3. **Loss scaling** for training in float16, which master weights make less needed: is it needed with precision plans?
-4. **Callbacks that change the learning rate** (ReduceLROnPlateau) and early stopping: built-in callbacks, or a recipe with `callbacks.onEpochEnd`? Whether changing `optimizer.learningRate` during `fit()` takes effect at the next step needs checking first.
+1. **Gradients accumulated over several batches** (Keras's `gradient_accumulation_steps`): a large batch on a small device. The step would add its gradients to variables and update every n-th time, which needs either two kinds of training step or a `select` on a counter around every update. **Answered** by [training essentials](2026-12-10-training-essentials.md#6-gradient-accumulation) (done 2026-12-10): an optimizer's `accumulationSteps`.
+2. **A moving average of the weights** (Keras's `use_ema`), which `evaluate()` and `predict()` would use: a second copy of every weight. **Answered** by step 4 of [the first release](../2026-12-14-first-release.md#steps) (2026-12-14): an optimizer's `ema`, whose averages `predict()`, `evaluate()` and `generate()` read with `{ weights: "average" }`.
+3. **Loss scaling** for training in float16, which master weights make less needed: is it needed with precision plans? **Answered** by step 8 of [porting PyTorch models](2026-12-25-porting-pytorch-models.md#steps) (2026-12-26): an optimizer's `lossScale`, as PyTorch's GradScaler, for float16.
+4. **Callbacks that change the learning rate** (ReduceLROnPlateau) and early stopping: built-in callbacks, or a recipe with `callbacks.onEpochEnd`? Whether changing `optimizer.learningRate` during `fit()` takes effect at the next step needs checking first. **Answered** by [training essentials](2026-12-10-training-essentials.md#5-helpers-of-fit) (done 2026-12-10): `fit()`'s `earlyStopping` and `reduceOnPlateau`, built in.
 5. **More optimizers:** Lamb and Adafactor (large models; Adafactor keeps less state), Muon, Ftrl.
 6. **The CTC loss**, for speech and handwriting: a scan of log-sum-exp over time, an op of its own.

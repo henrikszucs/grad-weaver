@@ -1,6 +1,6 @@
 // What 8-bit integer products would give on "vulkan" and "cuda" (step 1 of
-// docs/plans/2026-12-17-int8-products.md): the products' template with int8 operands against itself
-// with bfloat16 ones, at GPT-2 small's shapes, and what quantizing a product's bfloat16 input per row
+// docs/plans/done/2026-12-17-int8-products.md): the products' template with int8 operands against
+// itself with bfloat16 ones, at GPT-2 small's shapes, and what quantizing a product's bfloat16 input per row
 // costs. An int8 product [M, K] x [N, K]^T has the bytes of the bfloat16 product [M, K/2] x
 // [N, K/2]^T, so its kernel is the template's bfloat16 kernel of that size with its arithmetic
 // changed: on "vulkan" the WGSL's matrix types (i8 operands of 16 x 32, i32 sums: the pipeline

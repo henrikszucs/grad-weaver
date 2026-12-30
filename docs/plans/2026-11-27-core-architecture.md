@@ -35,7 +35,7 @@ Define how GradWeaver represents computation so that:
 
 - **Op:** a hardware-neutral operation definition, such as `matmul` or `relu`: its inputs, attributes, output shape rule, gradient, and optionally how to express it with simpler ops. Ops say *what* is computed.
 - **Kernel:** one backend's implementation of one op, such as a WGSL `matmul` for WebGPU. Kernels say *how*. One op can have several kernels, even on the same backend.
-- **Backend:** one way of running computation, chosen by name with the `backend` option (`"js"`, `"wasm"`, `"webgpu"`, `"webgl2"`, `"webgl"`, `"cuda"`, `"rocm"`, `"oneapi"`, `"directx"`, `"vulkan"`, `"metal"`, `"remote"`): device management, memory and kernels. `"remote"` is the backend for distributed computing. Which are implemented and which are planned is in the README's [Backends and platforms](../../README.md#backends-and-platforms).
+- **Backend:** one way of running computation, chosen by name with the `backend` option (`"js"`, `"wasm"`, `"webgpu"`, `"webgl2"`, `"webgl"`, `"cuda"`, `"rocm"`, `"oneapi"`, `"directx"`, `"vulkan"`, `"metal"`, `"remote"`): device management, memory and kernels. `"remote"` is the backend for distributed computing. Which are implemented and which are planned is in the README's [Backends and platforms](../../README.md#backends).
 - **Resource:** a configured device registered with `backend.addResource`, such as "the first CUDA GPU".
 - **Graph:** the model as a network of op nodes; this is the IR (intermediate representation).
 - **Variable:** a named tensor that persists between steps: a weight, an optimizer slot, or other layer state.

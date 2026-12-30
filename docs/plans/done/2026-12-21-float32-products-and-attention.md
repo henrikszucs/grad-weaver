@@ -128,10 +128,10 @@ At commit `559ab4f7` on the RTX 3090 (NVIDIA's driver 621.01, Node 26.13, PyTorc
 
 These were put to the owner on 2026-12-21 and stay theirs; this plan does not decide them:
 
-1. **A recurrent cell as one op** (its decomposition the reference, a fused kernel on the GPUs): the LSTM and the GRU take about 5 times PyTorch's time, a dozen small dispatches each time step ([the zoo's gaps, open question 2](2026-12-21-zoo-gaps-and-float32.md#open-questions)).
+1. **A recurrent cell as one op** (its decomposition the reference, a fused kernel on the GPUs): the LSTM and the GRU take about 5 times PyTorch's time, a dozen small dispatches each time step ([the zoo's gaps, open question 2](2026-12-21-zoo-gaps-and-float32.md#open-questions)). **Answered** by [recurrent layers as one op](2026-12-23-recurrent-layers-as-one-op.md) (done 2026-12-24): an LSTM's and a GRU's whole sequence as one op on the GPUs.
 2. **Winograd for 3 × 3 convolutions** ([faster than PyTorch's open question 3](2026-12-16-faster-than-pytorch.md#open-questions)): less exact, what cuDNN runs; the U-Nets' float32 steps wait on those convolutions (1.6 times PyTorch's).
 3. **TF32 as an option of `compile`** ([faster than PyTorch's open question 1](2026-12-16-faster-than-pytorch.md#open-questions)): PyTorch's float32 benchmarks keep it off, so it changes no comparison, but users could ask for it.
-4. **The release**: whether "close to PyTorch" is close enough for 0.1.0 with GPT-2's float32 step where it is, or the release waits for this plan.
+4. **The release**: whether "close to PyTorch" is close enough for 0.1.0 with GPT-2's float32 step where it is, or the release waits for this plan. **Answered** by [the first release](../2026-12-14-first-release.md#what-was-published-2026-12-28): 0.1.0 was published on 2026-12-28, after this plan was done.
 5. **Attention kept whole per backend** (from [step 6](#step-6-measured-again-what-was-found-2026-12-21)): heads of 64 numbers at 128 to 512 tokens as one op where a device's kernel pays for them (`"cuda"`, `"vulkan"`: the zoo's transformers' steps 2 to 9% faster, their predictions 9 to 25%), and their decomposition where none does (`"webgpu"`, whose steps it made 2 to 7% slower), the gradient's form chosen when a step is compiled. A change of the compiler and of how kernels say where they pay, measured on every backend. The owner went with it on 2026-12-21: [attention kept whole per backend](2026-12-21-attention-per-backend.md).
 
 ## Risks

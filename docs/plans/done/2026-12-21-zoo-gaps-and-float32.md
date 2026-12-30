@@ -233,8 +233,8 @@ What it says for each part:
 
 ## Open questions
 
-1. **`sort` and `topK` as ops** on the radix sort of Part 2: here, or in a plan of their own with beam search?
-2. **A recurrent cell as one op** (its decomposition the reference, a fused kernel on the GPUs), or a whole sequence in one dispatch where its state fits a workgroup, if Part 3's fusions do not reach cuDNN's pace.
+1. **`sort` and `topK` as ops** on the radix sort of Part 2: here, or in a plan of their own with beam search? **Answered** by step 10 of [porting PyTorch models](2026-12-25-porting-pytorch-models.md#steps) (2026-12-26): `argSort`, `sort`, `argTopK` and `topK` are ops, a bitonic sort on the GPUs; beam search came after, in [a plan of its own](2026-12-30-beam-search.md) (done 2026-12-30).
+2. **A recurrent cell as one op** (its decomposition the reference, a fused kernel on the GPUs), or a whole sequence in one dispatch where its state fits a workgroup, if Part 3's fusions do not reach cuDNN's pace. **Answered** by [recurrent layers as one op](2026-12-23-recurrent-layers-as-one-op.md) (done 2026-12-24): an LSTM's and a GRU's whole sequence as one op on the GPUs.
 3. **TF32 as an option** ([faster than PyTorch's open question 1](2026-12-16-faster-than-pytorch.md#open-questions)): the float32 rows here keep float32's arithmetic, as PyTorch's do with TF32 off.
 
 ## Risks
