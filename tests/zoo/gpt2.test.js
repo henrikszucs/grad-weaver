@@ -5,9 +5,9 @@
 // pass (the changes of its first and last blocks, its last normalization, its positions' table and
 // the first 2,048 rows of its token embedding, which the output layer shares, compared); 8 steps of
 // fine-tuning with AdamW, whose rate rises for 2 steps and falls along half a cosine; 16 tokens
-// written after a prompt, the best each time, beside transformers' generate() (parting only at a
-// near-tie: harness/agreement.js); and the decoding pass's scores, a token at a time, along the
-// text float64 wrote. In float32 and bfloat16 (harness/model-test.js; not float64, which a model
+// written after a prompt, the best each time and by a beam search of 4 (ended by GPT-2's end of a
+// text), beside transformers' generate() (parting only at a near-tie: harness/agreement.js); and
+// the decoding pass's scores, a token at a time, along the text float64 wrote. In float32 and bfloat16 (harness/model-test.js; not float64, which a model
 // of token ids does not calculate in). Dropout at 0, since a step that draws cannot be compared.
 
 import { fileURLToPath } from "node:url";
@@ -40,7 +40,8 @@ await modelTest("GPT-2 small (transformers', OpenAI's published weights) predict
         },
         // 124 million changes of 4 runs in float64 are 4 GB: these are 16 million of them.
         "changes": { "keys": "^transformer\\.(h\\.(0|11)\\.|ln_f|wte|wpe)", "rows": { "transformer.wte.weight": 2048 } },
-        "generate": { "length": 16 }
+        // <|endoftext|> ends a beam search, as transformers' generate() ends it by default.
+        "generate": { "length": 16, "beams": 4, "stop": 50256 }
     },
     "data": async () => {
         const { text } = await load("tiny-shakespeare", { "download": false });

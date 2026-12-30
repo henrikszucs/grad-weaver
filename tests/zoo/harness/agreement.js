@@ -91,6 +91,38 @@ export function writtenAgainst(what, written, reference, yardsticks) {
     return { what, "ours": unwritten(written), "pytorch": Math.max(0, ...yardsticks.map(({ "written": tokens }) => unwritten(tokens))), passes };
 }
 
+/**
+ * The tokens of a beam search (`searched`) against the reference's (`reference.searched`), each
+ * without its stop token: they agree where they are the same, or where they can part at a near-tie
+ * of the reference's search (`reference.trace`, python/beams.py): a decision whose margin is within
+ * FACTOR times PyTorch's own largest difference in a sum of log-probabilities along the reference's
+ * finished candidates (its runs' `searchedAlong`). A search in another arithmetic makes the
+ * reference's decisions up to its first near-tie, and up to then the best it ends with is one of
+ * the reference's running beams or finished candidates after each step: so a near-tie must come no
+ * later than the step after the last at which `searched` is one of them (the final choice counted
+ * as a step after the last). The row's distances are the shares of the tokens not written as the
+ * reference's, from the first that differs: ours, and the largest of PyTorch's runs'.
+ */
+export function searchedAgainst(what, searched, reference, yardsticks) {
+    const best = reference.searched;
+    const same = (tokens, others) => tokens.length === others.length && tokens.every((token, index) => token === others[index]);
+    const unwritten = (tokens) => {
+        const at = best.findIndex((token, index) => tokens[index] !== token);
+        const parted = at === -1 && tokens.length > best.length ? best.length : at;
+        const most = Math.max(best.length, tokens.length, 1);
+        return parted === -1 ? 0 : (most - parted) / most;
+    };
+    let passes = same(searched, best);
+    if (!passes) {
+        const differences = (along) => along.flatMap((sums, candidate) => sums.map((sum, step) => Math.abs(sum - reference.searchedAlong[candidate][step])));
+        const error = Math.max(0, ...yardsticks.flatMap(({ searchedAlong }) => differences(searchedAlong)));
+        const { running, finished, closeness, final } = reference.trace;
+        const last = running.findLastIndex((beams, step) => beams.some((beam) => same(beam, searched.slice(0, beam.length))) || finished[step].some((candidate) => same(candidate, searched)));
+        passes = [...closeness, final].slice(0, last + 2).some((margin) => margin !== null && margin <= FACTOR * error);
+    }
+    return { what, "ours": unwritten(searched), "pytorch": Math.max(0, ...yardsticks.map(({ "searched": tokens }) => unwritten(tokens))), passes };
+}
+
 // A row as a line: what, our distance, PyTorch's, and how many times it ours is.
 const lineOf = ({ what, ours, pytorch }) => `${what}: ${ours.toExponential(2)} (PyTorch's ${pytorch.toExponential(2)}, ${pytorch === 0 ? "-" : (ours / pytorch).toFixed(2)} times)`;
 

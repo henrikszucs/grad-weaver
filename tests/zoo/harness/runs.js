@@ -109,6 +109,24 @@ async function decodedAlong(model, text, prompt, inputs) {
     return values;
 }
 
+// Each of `candidates`' sums of log-probabilities after `prompt`, token by token: the decoding
+// pass's scores along the prompt and the candidate (decodedAlong()), as a beam search adds them.
+async function sumsAlong(model, prompt, candidates, inputs) {
+    const sums = [];
+    for (const candidate of candidates) {
+        const scores = await decodedAlong(model, [...prompt, ...candidate], prompt.length, inputs);
+        const size = scores.length / candidate.length;
+        let total = 0;
+        sums.push(candidate.map((token, step) => {
+            const row = scores.subarray(step * size, (step + 1) * size);
+            const largest = row.reduce((most, score) => Math.max(most, score), -Infinity);
+            total += row[token] - largest - Math.log(row.reduce((sum, score) => sum + Math.exp(score - largest), 0));
+            return total;
+        }));
+    }
+    return sums;
+}
+
 // How many steps loss scaling skipped in a model (model/build/loss-scale.js), or null where it does
 // not scale: each halves the scale, which no run of the zoo trains long enough to double. Read from
 // its variables between its calls, as gw.precision reads them.
@@ -139,15 +157,18 @@ async function lossesOf(model, data, batch, epochs = 1) {
  * { x }, step: { x, y }, run: { x, y } } the arrays, and `spec` the PyTorch side's (its step's
  * learning rate, its run's batch, epochs (1 by default) and optimizer, the weights whose changes it writes, and a
  * language model's: the length of what it writes, and `text`, the reference's prompt and tokens
- * written). Gives { predictions, written, decoded, loss, changes, types, state, losses, skipped }:
+ * written, and of a beam search its finished candidates). Gives { predictions, written, decoded,
+ * searched, searchedAlong, loss, changes, types, state, losses, skipped }:
  * `written` the tokens written after `data.generate.x`, a prompt [1, steps] (or a list of the
  * model's inputs, the prompt at `spec.generate.input` and the others held), taking the best each
- * time, and `decoded` the decoding pass's scores along `spec.generate.text` after the prompt
- * (only with that prompt); `changes` each chosen weight's { shape, values, before }, its
- * change in the step and its values before it; `types` each layer's type; `state` the weights
- * that are not trained (batch normalization's averages, which a model keeps in float32 in any
- * precision); `skipped` { step, run }, the steps that loss scaling skipped in each (null where the
- * model does not scale, as in any precision but float16).
+ * time, `decoded` the decoding pass's scores along `spec.generate.text` after the prompt (only
+ * with that prompt), `searched` the tokens a beam search of `spec.generate.beams` writes there,
+ * ended by `spec.generate.stop`, and `searchedAlong` the sums of log-probabilities along each of
+ * `spec.generate.candidates`, the reference's finished ones (with `beams` alone); `changes` each chosen weight's {
+ * shape, values, before }, its change in the step and its values before it; `types` each layer's
+ * type; `state` the weights that are not trained (batch normalization's averages, which a model
+ * keeps in float32 in any precision); `skipped` { step, run }, the steps that loss scaling
+ * skipped in each (null where the model does not scale, as in any precision but float16).
  */
 export async function runOn(resource, { make, initial, data: given, spec, precision, conv1d = false }) {
     const options = { "resources": [resource], "compile": precision === "float32" ? undefined : { precision } };
@@ -173,6 +194,10 @@ export async function runOn(resource, { make, initial, data: given, spec, precis
             const inputs = given.length > 1 ? given.map((x, index) => (index === at ? null : Array.from(x.values))) : undefined;
             result.written = await model.generate(Array.from(given[at].values), { "length": spec.generate.length, "temperature": 0, ...(inputs ? { inputs } : {}) });
             result.decoded = await decodedAlong(model, spec.generate.text, given[at].values.length, inputs);
+            if (spec.generate.beams) {
+                result.searched = await model.generate(Array.from(given[at].values), { "length": spec.generate.length, "beams": spec.generate.beams, "stop": spec.generate.stop, ...(inputs ? { inputs } : {}) });
+                result.searchedAlong = await sumsAlong(model, Array.from(given[at].values), spec.generate.candidates, inputs);
+            }
         }
         const before = await weightsOf(model, chosen);
         [result.loss] = await lossesOf(model, data.step, countOf(data.step.y));

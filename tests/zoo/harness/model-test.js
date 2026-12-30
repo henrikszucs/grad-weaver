@@ -70,8 +70,9 @@ export async function modelTest(title, { needs, spec, data, make, loss, onnx = f
         const precisions = precisionsOf(backends, { float16 }).filter((each) => float64 || each !== "float64");
         const pytorch = runPyTorch({ ...spec, ...named, precisions, "onnx": onnx && FINE_TUNING }, arrays);
         const changes = await pytorchChanges(pytorch);
-        // A language model's scores along a text are along the reference's (python/zoo.py).
-        const ourSpec = spec.generate ? { ...spec, "generate": { ...spec.generate, "text": pytorch.results.text } } : spec;
+        // A language model's scores along a text, and a beam search's along its finished candidates,
+        // are along the reference's (python/zoo.py).
+        const ourSpec = spec.generate ? { ...spec, "generate": { ...spec.generate, "text": pytorch.results.text, "candidates": pytorch.results.candidates } } : spec;
         for (const { backend, options, "skip": absent } of backends) {
             await context.test(`on "${backend}"`, { "skip": absent }, async (each) => {
                 const resource = await gw.backend.addResource({ backend, options });

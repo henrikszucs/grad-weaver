@@ -7,7 +7,8 @@
 // (harness/model-test.js; not float64, which a model of token ids does not calculate in). It also
 // writes, created with `generation: { input: target }` (step 13 of the porting plan): ten tokens
 // after BOS for the first pair's source, the best each time, beside PyTorch's greedy decoding
-// (python/translation.py), and the decoding pass's scores along the text float64 writes. The source
+// (python/translation.py), and by a beam search of 4 ended by EOS, beside transformers' beam search
+// over the model (python/beams.py); and the decoding pass's scores along the text float64 writes. The source
 // is held: encoded once, the attentions to it projecting their keys and values once. Dropout at 0. The
 // pairs start at the 7,000th short one: on those from the 5,000th, a decision within rounding at
 // step 18 of the run went otherwise on "vulkan" in float32 than in float64 (a near-tie, the plan's
@@ -15,7 +16,7 @@
 
 import gw from "../../src/index.js";
 import { modelTest } from "./harness/model-test.js";
-import { PAD, translationBatches } from "./harness/translation.js";
+import { EOS, PAD, translationBatches } from "./harness/translation.js";
 import { translator } from "./models/translation.js";
 
 const BATCH = 32;
@@ -36,7 +37,7 @@ await modelTest("A translator (torch.nn.Transformer) scores, takes a training st
         "ignoreClass": PAD,
         "labelSmoothing": 0.1,
         "predict": {},
-        "generate": { "length": 10, "input": 1 },
+        "generate": { "length": 10, "input": 1, "beams": 4, "stop": EOS },
         "step": { "learningRate": 0.1 },
         "run": { "batch": BATCH, "optimizer": { "name": "adamw", "learningRate": 0.001, "weightDecay": 0.0001 } }
     },

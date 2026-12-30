@@ -1,11 +1,11 @@
 // What the zoo compares of a model on one resource (runs.js) with the PyTorch side (pytorch.js):
-// the predictions (and a language model's tokens written), the training step's loss and each
-// chosen weight's change, and the run's losses, each
+// the predictions (and a language model's tokens written, the best each time and by a beam
+// search), the training step's loss and each chosen weight's change, and the run's losses, each
 // against PyTorch's float64 on the CPU by the yardstick of agreement.js: PyTorch's own runs in the
 // model's precision (float64 on CUDA; float32 on the CPU and on CUDA; bfloat16 under autocast).
 
 import gw from "../../../src/index.js";
-import { against, largestDifference, lossesAgainst, normDifference, writtenAgainst } from "./agreement.js";
+import { against, largestDifference, lossesAgainst, normDifference, searchedAgainst, writtenAgainst } from "./agreement.js";
 import { inOurLayout, pytorchKeyOf } from "./layout.js";
 
 // PyTorch's run that every other is measured from.
@@ -45,6 +45,11 @@ export function compareWithPyTorch(ours, pytorch, changes, precision, { conv1d =
     if (ours.written) {
         rows.push(against("the decoding pass's scores", ours.decoded, reference.decoded, yardsticks.map(({ decoded }) => decoded), largestDifference));
         rows.push(writtenAgainst("the tokens written", ours.written, reference, yardsticks));
+    }
+    if (ours.searched) {
+        const along = (sums) => sums.flat();
+        rows.push(against("a beam search's sums along the reference's candidates", along(ours.searchedAlong), along(reference.searchedAlong), yardsticks.map(({ searchedAlong }) => along(searchedAlong)), largestDifference));
+        rows.push(searchedAgainst("the tokens of a beam search", ours.searched, reference, yardsticks));
     }
     for (const [name, { shape, values, before }] of ours.changes) {
         const { key, kernel } = pytorchKeyOf(name, ours.types, (wanted) => changes.get(REFERENCE).has(wanted), conv1d);

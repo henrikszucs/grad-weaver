@@ -20,7 +20,7 @@ run }), fineTuning (with `onnx`, of the float64 and float32
 runs: the losses of `rounds` steps of SGD at `learningRate` on the step's batch in inference mode,
 as a model imported from ONNX trains), written, decoded }], text, onnx: { normalizations (the
 model's BatchNorm modules), folded and kept (the BatchNormalization nodes of model.onnx and of
-model-unfolded.onnx) } }.
+model-unfolded.onnx) }, and of a beam search the reference's candidates }.
 
 spec.json: { model ("module.function"), options (the function's), seed, inputs ("images": channels
 last, made channels first here; "images-and-steps": those and timesteps; "tokens" and "series": as
@@ -40,7 +40,9 @@ and length }: a language model's `written`, the tokens its write() gives after t
 the other inputs before the prompt and the length after; `text`, the prompt and the reference's
 tokens written; and `decoded`, the scores of a forward pass along that text after the prompt, a
 row per token, in decoded-<run>.bin as the predictions, which the decoding pass gives a step at a
-time) }.
+time), and with `beams` and `stop` (a token or a list of them) also a beam search's (beams.py):
+`searched`, the tokens it writes, `searchedAlong`, the sums of log-probabilities along the
+reference's finished candidates, and of the reference its `trace` and `candidates` }.
 
 A batch normalization's running_var is compared as PyTorch keeps it: the ports' take the batch's
 unbiased variance too (movingVariance "unbiased").
@@ -60,6 +62,7 @@ import torch.nn.functional as F
 from safetensors.torch import save_file
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from beams import searched_by  # noqa: E402
 
 DTYPES = {"float32": numpy.float32, "float64": numpy.float64, "int32": numpy.int32}
 
@@ -185,9 +188,10 @@ def step_changes(model, initial, chosen):
     return changes
 
 
-def compare(folder, spec, start, name, dtype, cast, device, text):
-    """A run's results; `text` the reference's prompt and tokens written (None for the reference,
-    which takes its own)."""
+def compare(folder, spec, start, name, dtype, cast, device, reference):
+    """A run's results; `reference` the reference's (None for the reference itself): the others'
+    scores along a text and a beam search's candidates are along its."""
+    text = reference.get("text") if reference else None
     model = copy.deepcopy(start).to(device=device, dtype=dtype)
     model.eval()
     x = inputs_of(folder, spec, spec["step"]["x"], dtype, device)
@@ -204,6 +208,7 @@ def compare(folder, spec, start, name, dtype, cast, device, text):
             text = text if text is not None else prompt[0].tolist() + written
             along = [torch.tensor([text], device=device) if index == at else each for index, each in enumerate(given)]
             decoded = model(*along)[0, prompt.shape[1] - 1:len(text) - 1]
+            searched = searched_by(model, given, at, spec["generate"], reference) if spec["generate"].get("beams") else {}
     file = "predictions-" + name + ".bin"
     predictions.double().cpu().contiguous().numpy().tofile(os.path.join(folder, file))
     predictions = file
@@ -252,7 +257,7 @@ def compare(folder, spec, start, name, dtype, cast, device, text):
     if spec.get("generate"):
         result["decoded"] = "decoded-" + name + ".bin"
         decoded.double().cpu().contiguous().numpy().tofile(os.path.join(folder, result["decoded"]))
-        result.update(written=written, text=text)
+        result.update(written=written, text=text, **searched)
     return result
 
 
@@ -314,10 +319,10 @@ def main(folder):
     # The reference runs first: the others' scores along a text are along its.
     runs = []
     for run in runs_here(spec["precisions"]):
-        runs.append(compare(folder, spec, start, *run, runs[0].get("text") if runs else None))
+        runs.append(compare(folder, spec, start, *run, runs[0] if runs else None))
     versions = {"torch": torch.__version__, "cuda": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None}
     with open(os.path.join(folder, "results.json"), "w", encoding="utf-8") as file:
-        json.dump({"versions": versions, "runs": runs, "text": runs[0].get("text"), "onnx": exported}, file)
+        json.dump({"versions": versions, "runs": runs, "text": runs[0].get("text"), "candidates": runs[0].get("candidates"), "onnx": exported}, file)
 
 
 if __name__ == "__main__":

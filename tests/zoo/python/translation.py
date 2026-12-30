@@ -5,9 +5,12 @@ own ("source_embedding", "target_embedding") with learned positions added ("sour
 padding masks on both sides (token 0), the decoder causal. Called on the source's tokens and the
 target's input [batch, steps] each. Dropout at 0. It also writes: write(source, prompt, length),
 the target's tokens after a prompt, the best each time, as the greedy decoding of PyTorch's
-translation tutorial over torch.nn.Transformer (the encoder once, the decoder on what was written)."""
+translation tutorial over torch.nn.Transformer (the encoder once, the decoder on what was written);
+and search(source, prompt, length, beams, stops), those transformers' beam search writes (beams.py)."""
 
 import torch
+
+from beams import beam_search
 
 
 class Translator(torch.nn.Module):
@@ -45,6 +48,13 @@ class Translator(torch.nn.Module):
             decoded = self.transformer.decoder(targets, memory, tgt_mask=causal, tgt_key_padding_mask=target == 0, memory_key_padding_mask=source == 0, tgt_is_causal=True)
             target = torch.cat([target, self.head(decoded[:, -1]).argmax(-1, keepdim=True)], dim=1)
         return target[0, prompt.shape[1]:]
+
+    def search(self, source, prompt, length, beams, stops, trace=False):
+        """The target's tokens after `prompt` [1, steps] for `source` [1, steps] by transformers' beam
+        search of `beams` (beams.py, its scores those of forward() on each beam's target so far),
+        without the stop token that ends it; with `trace`, also its record and candidates."""
+        source = source.long()
+        return beam_search(lambda rows: self(source.expand(rows.shape[0], -1), rows)[:, -1], prompt.long(), length, beams, stops, trace=trace)
 
 
 def translator(options):

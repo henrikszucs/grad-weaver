@@ -8,8 +8,7 @@
 import { load } from "../../../datasets/index.mjs";
 
 /** The tokens of no word: padding (also the class that counts no loss), the start and the end. */
-export const PAD = 0;
-const [BOS, EOS] = [1, 2];
+export const [PAD, BOS, EOS] = [0, 1, 2];
 
 // A sentence's tokens: its words and marks, lower-cased.
 const tokensOf = (sentence) => sentence.toLowerCase().match(/[\p{L}\p{N}'-]+|[^\s\p{L}\p{N}]/gu) ?? [];

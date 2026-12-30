@@ -11,12 +11,14 @@ transformers' own layers throughout: from_pretrained() would otherwise put kerne
 Face Hub in their place in training (use_kernels, on by default since transformers 5), downloading
 them. Dropout is 0 (a training step that draws cannot be compared). A language model also writes:
 write(ids, length), the tokens that transformers' generate() writes after a prompt, taking the
-best each time."""
+best each time; and search(ids, length, beams, stops), those its beam search writes (beams.py)."""
 
 import torch
 from safetensors.torch import load_file
 from transformers import BertConfig, BertForSequenceClassification, GPT2Config, GPT2LMHeadModel, LlamaConfig, LlamaForCausalLM
 from transformers.models.llama.modeling_llama import LlamaRotaryEmbedding
+
+from beams import beam_search, tokens_of
 
 
 def attention_renamed(state, prefix):
@@ -72,6 +74,20 @@ class LanguageModel(torch.nn.Module):
         written = self.inner.generate(input_ids=ids.long(), attention_mask=torch.ones_like(ids, dtype=torch.long), max_new_tokens=length,
                                       do_sample=False, num_beams=1, pad_token_id=self.inner.config.eos_token_id)
         return written[0, ids.shape[1]:]
+
+    def search(self, ids, length, beams, stops, trace=False):
+        """The tokens that generate() writes after `ids` [1, steps] by a beam search of `beams` (at
+        most `length`; fewer where its best ends at one of `stops`, which it leaves out), as a list;
+        with `trace`, beams.py's search and its record, whose tokens must be generate()'s."""
+        written = self.inner.generate(input_ids=ids.long(), attention_mask=torch.ones_like(ids, dtype=torch.long), max_new_tokens=length, do_sample=False,
+                                      num_beams=beams, length_penalty=1.0, early_stopping=False, eos_token_id=stops, pad_token_id=stops[0])
+        best = tokens_of(written[0, ids.shape[1]:], stops)
+        if not trace:
+            return best
+        found = beam_search(lambda rows: self.inner(input_ids=rows).logits[:, -1], ids.long(), length, beams, stops, trace=True)
+        if found[0] != best:
+            raise AssertionError(f"beams.py's search writes {found[0]} where generate() writes {best}")
+        return found
 
     def floating_state(self, *args, **kwargs):
         """The state_dict's floating tensors, without "inner." and without the output layer's
