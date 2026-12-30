@@ -1,4 +1,4 @@
-// What a training loop of one's own over a model costs (docs/plans/2026-12-30-training-loops-over-models.md):
+// What a training loop of one's own over a model costs (docs/plans/done/2026-12-30-training-loops-over-models.md):
 // a training step of the benchmarks' networks (workloads.mjs: mnist-cnn, cifar10-cnn, shakespeare)
 // and of ResNet-18 on CIFAR's 32 x 32 images, by fit() and by a loop, a Computation that writes
 // fit()'s step out (ops.update()), on each backend; a loop of PyTorch's own (forward, backward,

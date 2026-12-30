@@ -1,4 +1,4 @@
-// ops.weights(model) of a Computation's call() (docs/plans/2026-12-30-training-loops-over-models.md):
+// ops.weights(model) of a Computation's call() (docs/plans/done/2026-12-30-training-loops-over-models.md):
 // the weights that a model's optimizer trains, by the names that getWeights() gives them, as values
 // of the call; a weight kept with a float32 master gives its master, as the optimizer reads it. A
 // weight's value stands for the weight: ops.gradients() (gradients.js) takes the gradient through

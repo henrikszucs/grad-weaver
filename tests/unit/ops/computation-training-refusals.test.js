@@ -1,5 +1,5 @@
 // What a training loop over a model refuses (src/ops/eager/predict.js, loss.js, update.js,
-// model/computation-training.js; docs/plans/2026-12-30-training-loops-over-models.md), each with
+// model/computation-training.js; docs/plans/done/2026-12-30-training-loops-over-models.md), each with
 // a message that says what to do: ops.weights(), ops.loss() and ops.update() outside a
 // Computation's call(); a training pass of master weights; ops.loss() of values that are not a
 // training pass's, and of wrong targets; ops.update() of a model it cannot update yet, twice, of

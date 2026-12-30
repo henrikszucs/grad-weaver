@@ -1,4 +1,4 @@
-// What a Computation that trains a model reads of it (ops/eager/; docs/plans/2026-12-30-training-loops-over-models.md),
+// What a Computation that trains a model reads of it (ops/eager/; docs/plans/done/2026-12-30-training-loops-over-models.md),
 // besides its prediction pass (computation-side.js): its training pass, the weights its optimizer
 // trains, the parts of fit()'s objective and the objective's own arithmetic (build/finish.js), and
 // the optimizer's update emitted into the call's graph, its state the model's, under the names

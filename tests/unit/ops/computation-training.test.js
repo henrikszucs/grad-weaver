@@ -1,5 +1,5 @@
 // A training loop of one's own over a model in a Computation (src/ops/eager/predict.js, weights.js,
-// loss.js, update.js; docs/plans/2026-12-30-training-loops-over-models.md), on the CPU: a loop that
+// loss.js, update.js; docs/plans/done/2026-12-30-training-loops-over-models.md), on the CPU: a loop that
 // writes fit()'s step out leaves every variable that fit() leaves (weights, batch normalization's
 // statistics, masters, the optimizer's state) and the same count of training steps, bit for bit,
 // for every kind of layer at batches 1, 3 and 7, every optimizer in both forms with a schedule,

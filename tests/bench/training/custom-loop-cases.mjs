@@ -2,7 +2,7 @@
 // benchmarks' networks (workloads.mjs: mnist-cnn, cifar10-cnn, shakespeare) and of ResNet-18 (the
 // zoo's port of torchvision's, on CIFAR's 32 x 32 images) by fit() and by a loop of one's own, a
 // Computation that writes fit()'s step out (ops.predict() of the training pass, ops.loss(),
-// ops.gradients() of ops.weights(), ops.update(); docs/plans/2026-12-30-training-loops-over-models.md),
+// ops.gradients() of ops.weights(), ops.update(); docs/plans/done/2026-12-30-training-loops-over-models.md),
 // on random samples of their shapes. Each way has a model of its own. After a warm-up (each way
 // once, as it compiles; on a GPU both in turns for 8 s, so that the GPU is at its clocks), rounds
 // of `steps` steps of each way, in turns, the first way of a round the other one of the round

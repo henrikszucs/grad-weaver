@@ -17,7 +17,7 @@ export const NEWS = [
         "title": "GradWeaver 0.2.0",
         "date": "2026-12-30",
         "kind": "release",
-        "summary": "A build for browsers, ops that run on tensors right away, beam search for writing text, and more speed on GPUs."
+        "summary": "A build for browsers, ops that run on tensors right away, training loops of your own, beam search for writing text, and more speed on GPUs."
     },
     {
         "slug": "gradweaver-0-1-0",

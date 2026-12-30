@@ -1,5 +1,5 @@
 // ops.loss(model, outputs, targets, options) of a Computation's call()
-// (docs/plans/2026-12-30-training-loops-over-models.md): fit()'s objective for the outputs of a
+// (docs/plans/done/2026-12-30-training-loops-over-models.md): fit()'s objective for the outputs of a
 // training pass of the model in the call (predict.js): the model's losses, their nodes copied from
 // its graph (copy.js) onto the pass's outputs and the targets given, weighted as fit() weighs them,
 // plus what the layers of that pass added (regularizers, addLoss()), by fit()'s very ops

@@ -1,5 +1,5 @@
 // The model ops of a Computation's call() (docs/plans/done/2026-12-30-models-in-computations.md,
-// docs/plans/2026-12-30-training-loops-over-models.md): ops.predict(), ops.weights(), ops.loss() and
+// docs/plans/done/2026-12-30-training-loops-over-models.md): ops.predict(), ops.weights(), ops.loss() and
 // ops.update() of the Computation's models; and the end of a call, where the training passes'
 // assigns are emitted, one per variable, the last pass's values.
 

@@ -1,5 +1,5 @@
 // Gradients with respect to a model's weights in a Computation (ops.weights(), src/ops/eager/weights.js,
-// and ops.gradients() of a record, gradients.js; docs/plans/2026-12-30-training-loops-over-models.md),
+// and ops.gradients() of a record, gradients.js; docs/plans/done/2026-12-30-training-loops-over-models.md),
 // on the CPU: the interpreter's, bit for bit, on the graph that the call emits; within 1e-6 of
 // central differences in float64, through one training pass and through two; a record of the
 // trained weights by getWeights()'s names, masters where kept; and an array beside it.

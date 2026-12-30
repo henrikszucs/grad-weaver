@@ -1,5 +1,5 @@
 // What the model ops of one call of a Computation (predict.js, weights.js, loss.js, update.js;
-// docs/plans/done/2026-12-30-models-in-computations.md, docs/plans/2026-12-30-training-loops-over-models.md)
+// docs/plans/done/2026-12-30-models-in-computations.md, docs/plans/done/2026-12-30-training-loops-over-models.md)
 // make, for the call's step (step.js): the variables that the call's graph declares for its models
 // ("<place>/<name>", "<place>:average/<name>": place, the model's in `models`), their reads and
 // writes, the training passes so far, and the inputs that each run feeds (a model's count of

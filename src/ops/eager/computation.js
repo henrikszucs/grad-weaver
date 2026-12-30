@@ -3,7 +3,7 @@
 // with `models`, it runs those models too, with ops.predict(), where their weights are, each run in
 // their call queues (models.js; docs/plans/done/2026-12-30-models-in-computations.md), and trains them
 // with ops.update(), a run that updates a model one of its training steps
-// (docs/plans/2026-12-30-training-loops-over-models.md).
+// (docs/plans/done/2026-12-30-training-loops-over-models.md).
 
 import { defaultResource } from "../../backend/registry.js";
 import { getResource } from "../../backend/resources.js";

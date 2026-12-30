@@ -144,6 +144,17 @@ const optimizer = new gw.optimizers.Adam({ "lossScale": { "initial": 1024, "grow
     divide every batch instead.
 </p>
 
+<h2 class="h6" id="loop">In a training loop of your own</h2>
+<p>
+    A model's optimizer trains it outside <code>fit()</code> too: in a Computation,
+    <code>ops.update(model, gradients)</code> applies it to the gradients of the model's weights
+    that the call takes, with every option above, its schedule and its state, which stay in the
+    model (<a class="link" href="#/docs/tensor-ops/training">A training loop of one's own</a>).
+    A run that updates the model counts as one of its training steps, so <code>fit()</code> and
+    a checkpoint go on from where the loop left it. Not yet: <code>accumulationSteps</code> above
+    1, and loss scaling.
+</p>
+
 <h2 class="h6" id="own">Your own</h2>
 <p>
     An optimizer of your own extends <code>gw.optimizers.Optimizer</code>. Its

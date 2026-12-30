@@ -1,5 +1,5 @@
 // How the runs of a training loop over a model go (src/ops/eager/computation.js, step.js, model-ops.js;
-// model/computation-side.js, computation-training.js; docs/plans/2026-12-30-training-loops-over-models.md),
+// model/computation-side.js, computation-training.js; docs/plans/done/2026-12-30-training-loops-over-models.md),
 // on the CPU: the weights left out of an update and a frozen layer's keep their values and state;
 // two training passes in a call, and a training pass beside a prediction; writes that land when
 // the run ends; the count of training steps; a run's turn in the model's queue, and in a callback

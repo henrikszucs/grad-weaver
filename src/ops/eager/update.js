@@ -1,4 +1,4 @@
-// ops.update(model, gradients) of a Computation's call() (docs/plans/2026-12-30-training-loops-over-models.md):
+// ops.update(model, gradients) of a Computation's call() (docs/plans/done/2026-12-30-training-loops-over-models.md):
 // the model's own optimizer applied to the weights whose gradients are given, emitted into the
 // call's graph as fit() emits it (model/computation-training.js): its rule, its schedule's learning
 // rate (an input of the step, fed at each run, computation.js), clipping, weight decay, averages and

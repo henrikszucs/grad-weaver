@@ -3,7 +3,7 @@
 // fit()); `rateScale`, the learning rate's factor (monitor.js); `lastBatch` and `learningRate`, of
 // the last training step, for plan() and fit()'s logs. A checkpoint saves step, epoch and
 // rateScale. And a training step counted outside fit(): a Computation's run that updates the
-// model (ops/eager/update.js; docs/plans/2026-12-30-training-loops-over-models.md).
+// model (ops/eager/update.js; docs/plans/done/2026-12-30-training-loops-over-models.md).
 
 /** The counters, from those that a loaded model's file held (`training`), or from the start. */
 export function newCounters(training) {

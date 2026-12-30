@@ -5,7 +5,7 @@
 // "<place>:average/<name>" for options.weights "average"; record.js), which the step reads from
 // the model's store (models.js storesOf()). It gives what predict() gives: the first output for one
 // value, every output for an array. With { "training": true }, the training pass, as fit() runs it
-// (docs/plans/2026-12-30-training-loops-over-models.md): dropout on, batch normalization on the
+// (docs/plans/done/2026-12-30-training-loops-over-models.md): dropout on, batch normalization on the
 // batch's statistics, which the call assigns when its run ends.
 
 import { requireOptions } from "../../core/options.js";

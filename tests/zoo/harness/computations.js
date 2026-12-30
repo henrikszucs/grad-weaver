@@ -1,7 +1,7 @@
 // What a run of the zoo (runs.js) takes through a Computation: the gradient of an image model's
 // scores with respect to its images, through ops.predict() (docs/plans/done/2026-12-30-models-in-computations.md),
 // and a training step through a loop of one's own, ops.update() of the model's own optimizer on
-// fit()'s objective (docs/plans/2026-12-30-training-loops-over-models.md).
+// fit()'s objective (docs/plans/done/2026-12-30-training-loops-over-models.md).
 
 import gw from "../../../src/index.js";
 

@@ -1,4 +1,4 @@
-// A training loop of one's own over a model (docs/plans/2026-12-30-training-loops-over-models.md),
+// A training loop of one's own over a model (docs/plans/done/2026-12-30-training-loops-over-models.md),
 // for its unit tests (tests/unit/ops/computation-training*.test.js) and its GPU cases
 // (cases/webgpu/computation-training.js): networks of every kind of layer that training goes
 // through; two copies of one model, loaded from one checkpoint of it, one trained by fit() and one

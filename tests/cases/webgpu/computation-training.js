@@ -1,5 +1,5 @@
 // GPU cases: a training loop of one's own over a model in a Computation (ops.predict() of the
-// training pass, ops.weights(), ops.loss(), ops.update(); docs/plans/2026-12-30-training-loops-over-models.md).
+// training pass, ops.weights(), ops.loss(), ops.update(); docs/plans/done/2026-12-30-training-loops-over-models.md).
 // On a GPU, a loop that writes fit()'s step out leaves the weights and the optimizer's state of
 // fit()'s step on the GPU and of the loop on the CPU, within float32; a model in bfloat16 runs its
 // products on the matrix units where the device has them; the loop's step holds no more than

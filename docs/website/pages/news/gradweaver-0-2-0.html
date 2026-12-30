@@ -1,7 +1,8 @@
 <h1 class="h4">GradWeaver 0.2.0</h1>
 <p class="lead">
     The second version is on npm. It is still an early try, and it brings a build for browsers, ops
-    that run on tensors right away, beam search for writing text, and more speed on GPUs.
+    that run on tensors right away, training loops of your own, beam search for writing text, and
+    more speed on GPUs.
 </p>
 <pre><code class="language-sh">npm install gradweaver</code></pre>
 
@@ -24,6 +25,14 @@
     at a time with <code>gw.ops.eager</code>, or many as one step with
     <code>gw.ops.Computation</code>, which can also take gradients for a training loop of your own
     (<a class="link" href="#/docs/tensor-ops">Ops on tensors</a>).
+</p>
+<p>
+    A Computation can also use your models. It can take gradients through a trained model, to see
+    which pixels an answer depends on, or to make images that fool it. And it can train a model with
+    a loss that <code>fit()</code> cannot express, with the model's own optimizer: a new example
+    trains a network on images made to fool it, and the network is then fooled far less often
+    (<a class="link" href="#/docs/tensor-ops/training">A training loop of one's own</a>). Afterwards
+    <code>fit()</code> and saved checkpoints go on from where the loop left off.
 </p>
 
 <h2 class="h6" id="beams">Beam search</h2>
