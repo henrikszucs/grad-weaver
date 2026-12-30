@@ -2,7 +2,7 @@
 // 32 x 32 images and 10 classes) on one backend, in a process of its own, for input-gradients.mjs:
 // at each batch size, predict(), ops.predict() in a Computation alone, and ops.predict() with the
 // gradient of each image's score of a class with respect to the images
-// (docs/plans/2026-12-30-models-in-computations.md); each the median of calls awaited, its results
+// (docs/plans/done/2026-12-30-models-in-computations.md); each the median of calls awaited, its results
 // read on the host, and the first call of each Computation (its compilation) apart. Prints a line
 // of JSON per case.
 //

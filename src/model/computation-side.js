@@ -1,5 +1,5 @@
 // What a Computation that names a model reads of it (ops/eager/models.js, predict.js;
-// docs/plans/2026-12-30-models-in-computations.md): the nodes of its prediction pass, for a choice
+// docs/plans/done/2026-12-30-models-in-computations.md): the nodes of its prediction pass, for a choice
 // of weights; where its weights are, the primary's resource; its turn in the model's call queue,
 // as predict() takes one; the store its weights are read from (or the view of their averages); and
 // the training step count that a pass drawing random numbers is fed, as predict() feeds it.

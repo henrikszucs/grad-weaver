@@ -129,7 +129,7 @@ async function sumsAlong(model, prompt, candidates, inputs) {
 
 // The gradient, in inference mode, of the sum of each image's score of class `sample % classes` with
 // respect to `images` (an array): through ops.predict() in a Computation
-// (docs/plans/2026-12-30-models-in-computations.md), in float64.
+// (docs/plans/done/2026-12-30-models-in-computations.md), in float64.
 async function gradientOf(model, images, classes) {
     const x = tensorOf(images);
     const [batch] = images.shape;

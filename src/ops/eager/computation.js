@@ -1,7 +1,7 @@
 // gw.ops.Computation: a function of the op builder, compiled for each signature that it runs with
 // and kept, run on tensors where they are, a GPU's memory included (docs/plans/done/2026-12-28-eager-ops.md);
 // with `models`, it runs those models too, with ops.predict(), where their weights are, each run in
-// their call queues (models.js; docs/plans/2026-12-30-models-in-computations.md).
+// their call queues (models.js; docs/plans/done/2026-12-30-models-in-computations.md).
 
 import { defaultResource } from "../../backend/registry.js";
 import { getResource } from "../../backend/resources.js";

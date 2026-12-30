@@ -1,4 +1,4 @@
-// The models a Computation names (its option `models`; docs/plans/2026-12-30-models-in-computations.md):
+// The models a Computation names (its option `models`; docs/plans/done/2026-12-30-models-in-computations.md):
 // what it reads of each, through MODEL_SIDE, which a model implements (model/computation-side.js),
 // so that nothing here imports the model's modules; where a run of them goes, the models' primary
 // resource; a run in every model's call queue; and the view of their stores that its step reads.

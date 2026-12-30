@@ -1,5 +1,5 @@
 // ops.predict(model, inputs, options) of a Computation's call()
-// (docs/plans/2026-12-30-models-in-computations.md): a model's prediction pass, copied node by node
+// (docs/plans/done/2026-12-30-models-in-computations.md): a model's prediction pass, copied node by node
 // into the call's graph with the batch made concrete, its inputs the values given, its weights
 // variables of the call's graph under names of its own ("<place>/<name>", "<place>:average/<name>"
 // for options.weights "average"), which the step reads from the model's store (models.js

@@ -1,5 +1,5 @@
 """The gradient of a model's scores with respect to its images, which GradWeaver's ops.predict()
-in a Computation gives (docs/plans/2026-12-30-models-in-computations.md, step 3): in inference
+in a Computation gives (docs/plans/done/2026-12-30-models-in-computations.md, step 3): in inference
 mode, of the sum of each image's score of class `sample % classes`, channels last as the zoo's
 images are given."""
 

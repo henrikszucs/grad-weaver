@@ -1,4 +1,4 @@
-// Models that a Computation runs with ops.predict() (docs/plans/2026-12-30-models-in-computations.md),
+// Models that a Computation runs with ops.predict() (docs/plans/done/2026-12-30-models-in-computations.md),
 // for its unit tests (tests/unit/ops/computation-models*.test.js) and its GPU cases
 // (cases/webgpu/computation-models.js): one network of each kind of layer that a prediction goes
 // through, built on given resources and in a given dtype, trained a little so that batch

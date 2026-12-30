@@ -1,4 +1,4 @@
-// What a model in a Computation costs (docs/plans/2026-12-30-models-in-computations.md): ResNet-18
+// What a model in a Computation costs (docs/plans/done/2026-12-30-models-in-computations.md): ResNet-18
 // on CIFAR's 32 x 32 images, at batches of 1 and 32, by predict(), by ops.predict() in a
 // Computation, and by ops.predict() with the gradient of each image's score of a class with
 // respect to the images (a saliency map's, an adversarial example's), on each backend; PyTorch's

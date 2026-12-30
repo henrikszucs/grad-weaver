@@ -1,5 +1,5 @@
 // GPU cases: a model in a Computation, ops.predict() (src/ops/eager/predict.js;
-// docs/plans/2026-12-30-models-in-computations.md). On a GPU it gives predict()'s values, and the
+// docs/plans/done/2026-12-30-models-in-computations.md). On a GPU it gives predict()'s values, and the
 // CPU's within float32, its outputs on the resource; the input's gradient through it is the CPU's,
 // a second derivative too; a model in bfloat16 runs its products in bfloat16, on the matrix units
 // where the device has them; a step holds no copy of the weights, which it reads where the model
