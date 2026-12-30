@@ -10,6 +10,7 @@ Tasks with images as input, one folder each. An image is a tensor of shape `[hei
 | [diffusion/](diffusion/) | | a diffusion model on the MNIST digits: a small U-Net that takes noise out of images, averaged weights, and digits drawn from pure noise in 40 steps |
 | [gan/](gan/) | | a GAN on the MNIST digits: a generator and a discriminator trained against each other, as two phases of one model |
 | [adversarial/](adversarial/) | | what a trained network looks at, and how little it takes to fool it: the network run in a Computation with `ops.predict()`, gradients with respect to the image, a saliency map, and adversarial images (FGSM) that it gets wrong |
+| [adversarial-training/](adversarial-training/) | | a network that is harder to fool: two copies of one network, one trained by `fit()` and one by a training loop of one's own that adds images moved to fool it at each step (`ops.update()`, the model's own optimizer), both measured on moved test images |
 | [stable-diffusion/](stable-diffusion/) | | Stable Diffusion 1.5, pretrained: a sentence to a picture of 512 × 512 pixels, with three networks imported from their ONNX files (the model's files, 4.2 GB, are not downloaded; a GPU is needed) |
 | [super-resolution/](super-resolution/) | Regression | photos made twice as large, after ESRGAN: a generator trained for the pixels, against a discriminator, and for what a pretrained VGG19 sees |
 | [shapes/](shapes/) | Classification | circles, squares, triangles and crosses that the tutorial draws itself, so it needs no download |

@@ -232,8 +232,8 @@ jobs:
               with:
                   node-version: 24
             - run: npm install
-            # The three datasets of these examples (classification/iris, classification/penguins and
-            # image/adversarial's MNIST).
+            # The three datasets of these examples (classification/iris, classification/penguins, and
+            # the MNIST of image/adversarial and image/adversarial-training).
             - run: npm run dependency -- iris penguins mnist
             - uses: denoland/setup-deno@v2
               with:
@@ -266,6 +266,7 @@ jobs:
             - run: node examples/image/shapes/main.mjs
             - run: node examples/image/denoising/main.mjs
             - run: node examples/image/adversarial/main.mjs
+            - run: node examples/image/adversarial-training/main.mjs
             - run: node examples/video/motion/main.mjs
             - run: node examples/video/slow-motion/main.mjs
             - run: node examples/video/live-filter/main.mjs
