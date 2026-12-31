@@ -1,6 +1,6 @@
 // What the build of a model takes of the Nested layers it holds (layers/nested/;
-// docs/plans/2026-12-31-nested-models.md): where their weights start, the held models' values as
-// kept, read when the model is ready (`incoming`, as an imported model's values come: runner.js
+// docs/plans/done/2026-12-31-nested-models.md): where their weights start, the held models' values
+// as kept, read when the model is ready (`incoming`, as an imported model's values come: runner.js
 // ready()), so that none is drawn; and their layers as the model's description lists them
 // (summary(), importWeights()), each under the Nested layer node's name.
 

@@ -211,6 +211,54 @@ const dataset = new gw.data.Dataset(async (item) =&gt; ({
     "y": [new gw.data.Tensor(item.classes, [10]), new gw.data.Tensor([item.quality], [1])]
 }), { "batch": 16 });</code></pre>
 
+<h2 class="h6" id="nested">A model inside another</h2>
+<p>
+    A trained model can be a part of a new one. <code>gw.layers.Nested</code> holds it as a layer,
+    so that a network trained on much data gives a new model what it learned, and a new last layer
+    learns the new task from a few examples: transfer learning. The model it holds may be one made
+    with layers, or one imported from another tool's file
+    (<a class="link" href="#/docs/import/fine-tuning">fine-tuning an imported network</a>).
+</p>
+<pre><code class="language-js">// "trained" is a model of convolutions, then Dense layers that score its own classes.
+const input = new gw.layers.Input({ "shape": [32, 32, 3] });
+const features = new gw.layers.Nested({
+    "name": "network",
+    "model": trained,
+    "outputs": ["flatten"],  // cut after this layer: the layers after it are left out
+    "trainable": false       // its weights stay as they are
+}).connect(input);
+const scores = new gw.layers.Dense({ "units": 5, "name": "head" }).connect(features);
+
+const model = await gw.model.create({
+    "inputs": [input],
+    "outputs": [scores],
+    "losses": [new gw.losses.SparseSoftmaxCrossEntropy()],
+    "optimizer": new gw.optimizers.Adam()
+});
+await model.fit(fewPhotos, { "epochs": 5 });</code></pre>
+<p>Its options:</p>
+<ul>
+    <li><code>model</code>: the model it holds. Its weights are copied into the new model when that is created, and training the new model does not change it.</li>
+    <li><code>outputs</code>: the layers whose outputs it gives, by their names as the model's <code>summary()</code> lists them; the model is cut after them. By default, the model's outputs.</li>
+    <li><code>trainable</code>: <code>true</code> (the default), <code>false</code>, or a function of a weight's name that answers true or false, such as <code>(name) =&gt; name.startsWith("block4/")</code> to train only the last block.</li>
+    <li><code>training</code>: whether a training step runs the model as in training (dropout on, batch normalization on each batch's own statistics, its averages updated) or as in a prediction. By default as in a prediction where its weights are frozen, and as in training where they learn.</li>
+</ul>
+<p>
+    Cut where what the model computes is still general: after a convolutional network's
+    convolutions, rather than after the Dense layers that told its own classes apart, whose numbers
+    say little about other classes.
+</p>
+<p>
+    Its weights are the new model's own, named after the layer (<code>"network/conv1/kernel"</code>),
+    and <code>summary()</code> lists its layers as <code>"network/conv1"</code>. The new model saves
+    and loads as any model does, and exports to PyTorch and ONNX (Keras's and TensorFlow.js's
+    exports refuse it). To fine-tune it afterwards, every weight trained a little,
+    nest the new model in turn with <code>"trainable": true</code> and a smaller learning rate:
+    weights that the first model froze learn again. The
+    <a class="link" href="https://github.com/henrikszucs/grad-weaver/tree/main/examples/image/transfer-learning">transfer learning example</a>
+    does both, and compares them with the same network trained from scratch.
+</p>
+
 <h2 class="h6" id="phases">Training in phases</h2>
 <p>
     Some networks are trained as two that work against each other: a GAN's generator makes

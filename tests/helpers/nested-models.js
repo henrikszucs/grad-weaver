@@ -1,9 +1,9 @@
-// Models inside others (gw.layers.Nested, docs/plans/2026-12-31-nested-models.md), for the unit
-// tests (tests/unit/layers/nested*.test.js) and the GPU cases (cases/webgpu/nested-models.js): a
-// model of one Nested layer over a model, with an input per input of the held model that it takes;
-// the same layers in one model and nested beside a new last layer, with their batches; the weights
-// of a model by name, typed arrays; and the outputs of predict() as typed arrays. Free of Node, as
-// the GPU cases run in a browser too.
+// Models inside others (gw.layers.Nested, docs/plans/done/2026-12-31-nested-models.md), for the
+// unit tests (tests/unit/layers/nested*.test.js) and the GPU cases (cases/webgpu/nested-models.js):
+// a model of one Nested layer over a model, with an input per input of the held model that it
+// takes; the same layers in one model and nested beside a new last layer, with their batches; the
+// weights of a model by name, typed arrays; and the outputs of predict() as typed arrays. Free of
+// Node, as the GPU cases run in a browser too.
 
 import gw from "../../src/index.js";
 import { NESTED_SIDE } from "../../src/layers/nested/index.js";

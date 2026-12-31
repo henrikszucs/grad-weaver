@@ -1,5 +1,5 @@
 // Fine-tuning a trained network inside another (gw.layers.Nested; step 4 of
-// docs/plans/2026-12-31-nested-models.md): torchvision's MobileNetV3-Small with its published
+// docs/plans/done/2026-12-31-nested-models.md): torchvision's MobileNetV3-Small with its published
 // ImageNet weights, through PyTorch's ONNX export, imported and nested, cut at its pooled
 // features, under a new last layer of 100 scores (PyTorch's new nn.Linear, seeded), fine-tuned on
 // CIFAR-100's images made twice as large (64 x 64, ImageNet's normalization) beside PyTorch's

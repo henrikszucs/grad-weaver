@@ -68,3 +68,48 @@ await model.setWeights({ "hidden/kernel": kernel, "hidden/bias": tensors["fc.bia
 <li>A recurrent layer's <code>kernel</code> is <code>[features, gates × units]</code> and its <code>recurrentKernel</code> <code>[units, gates × units]</code>, Keras's gates in Keras's order (an LSTM's input, forget, candidate, output; a GRU's update, reset, candidate); a GRU with <code>resetAfter</code> has a bias <code>[2, 3 × units]</code>, its input bias, then its recurrent one.</li>
 <li>Images are channels last: <code>[batch, height, width, channels]</code>.</li>
 </ul>
+<h2 class="h6" id="fine-tuning">Fine-tuning an imported network</h2>
+<p>
+A network trained on a large dataset, such as an image classifier trained on ImageNet, can
+learn a new task from a few examples: keep what it computes up to its last layers, and train a
+new last layer on top (<a class="link" href="#/docs/models/nested">a model inside another</a>).
+An imported model is nested as one built with layers is. Its layers have the names that its
+file gives them, which <code>summary()</code> lists with the shapes of their outputs: cut it
+after the layer that gives the features you want, such as an image network's pooled features.
+</p>
+<pre><code class="language-js">const network = await gw.model.import(await readFile("mobilenet_v3_small.onnx"), { "channels": "last" });
+// The layer whose output is the pooled features, [batch, 576], whatever the exporter named it.
+const pooled = network.summary().layers.find(({ outputShapes }) =&gt;
+    outputShapes.length === 1 &amp;&amp; outputShapes[0].length === 2 &amp;&amp; outputShapes[0][1] === 576).name;
+
+// First the new layer alone, the network frozen.
+const input = new gw.layers.Input({ "shape": [224, 224, 3] });
+const features = new gw.layers.Nested({ "name": "backbone", "model": network, "outputs": [pooled], "trainable": false }).connect(input);
+const scores = new gw.layers.Dense({ "units": 10, "name": "head" }).connect(features);
+const model = await gw.model.create({
+    "inputs": [input],
+    "outputs": [scores],
+    "losses": [new gw.losses.SparseSoftmaxCrossEntropy()],
+    "optimizer": new gw.optimizers.SGD({ "learningRate": 0.01, "momentum": 0.9 })
+});
+await model.fit(images, { "epochs": 5 });
+
+// Then every weight, at a tenth of the rate: the model nested in turn, every weight trainable.
+const again = new gw.layers.Input({ "shape": [224, 224, 3] });
+const tuned = await gw.model.create({
+    "inputs": [again],
+    "outputs": [new gw.layers.Nested({ "name": "tuned", "model": model, "training": false }).connect(again)],
+    "losses": [new gw.losses.SparseSoftmaxCrossEntropy()],
+    "optimizer": new gw.optimizers.SGD({ "learningRate": 0.001, "momentum": 0.9 })
+});
+await tuned.fit(images, { "epochs": 2 });</code></pre>
+<p>
+An ONNX file's batch normalizations normalize with their averages in training too, as a
+PyTorch network does in <code>eval()</code> mode, and the averages stay as they are.
+PyTorch's exporter folds each of them into the convolution before it unless
+<code>torch.onnx.export()</code> is given <code>optimize=False</code>. Folded, the
+convolutions train with the normalization inside them; kept apart, its scale and shift train
+as weights of their own. The model zoo's tests fine-tune MobileNetV3-Small beside PyTorch, in
+float32 and bfloat16: frozen from the folded file, and whole from the file that keeps the
+normalizations apart, each within the zoo's rules.
+</p>

@@ -1,13 +1,13 @@
-// The zoo's fine-tuning (tests/zoo/fine-tuning.test.js; step 4 of docs/plans/2026-12-31-nested-models.md):
-// MobileNetV3-Small's ImageNet network as PyTorch's exporter writes it to ONNX (python/fine_tuning.py),
-// imported with gw.model.import() (channels last) and nested (gw.layers.Nested) cut at its pooled
-// features (`outputs`), under a new Dense layer "head" of the weights of PyTorch's new nn.Linear,
-// trained by fit() as PyTorch's side trains its network cut the same: frozen (the default export,
-// `trainable: false`, its inference pass by default) and whole (the export that keeps its batch
-// normalizations apart, `trainable: true`, `training: false`). Each run's losses, step by step,
-// and each trained weight's change over it, against PyTorch's float64 by the yardstick
-// (agreement.js); every other weight as it was, bit for bit; and where the network is frozen, no
-// gradient of a convolution in the training step's plan.
+// The zoo's fine-tuning (tests/zoo/fine-tuning.test.js; step 4 of
+// docs/plans/done/2026-12-31-nested-models.md): MobileNetV3-Small's ImageNet network as PyTorch's
+// exporter writes it to ONNX (python/fine_tuning.py), imported with gw.model.import() (channels
+// last) and nested (gw.layers.Nested) cut at its pooled features (`outputs`), under a new Dense
+// layer "head" of the weights of PyTorch's new nn.Linear, trained by fit() as PyTorch's side trains
+// its network cut the same: frozen (the default export, `trainable: false`, its inference pass by
+// default) and whole (the export that keeps its batch normalizations apart, `trainable: true`,
+// `training: false`). Each run's losses, step by step, and each trained weight's change over it,
+// against PyTorch's float64 by the yardstick (agreement.js); every other weight as it was, bit for
+// bit; and where the network is frozen, no gradient of a convolution in the training step's plan.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

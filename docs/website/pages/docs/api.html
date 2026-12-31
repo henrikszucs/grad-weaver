@@ -72,6 +72,7 @@
             <tr><td><code>SimpleRNN</code>, <code>LSTM</code>, <code>GRU</code></td><td>Read a sequence step by step and keep a state: <code>units</code>, <code>returnSequences</code>, <code>returnState</code>, <code>goBackwards</code>, a padding <code>mask</code></td></tr>
             <tr><td><code>Bidirectional</code></td><td>A recurrent <code>layer</code> forwards and a copy backwards, their outputs joined (<code>mergeMode</code>)</td></tr>
             <tr><td><code>TimeDistributed</code></td><td>Applies a <code>layer</code> to every step of a sequence, with the same weights</td></tr>
+            <tr><td><code>Nested</code></td><td>A trained <code>model</code>, made with layers or imported, as a layer of a new one: cut after the layers its <code>outputs</code> name, its weights frozen or trained (<code>trainable</code>), to fine-tune it</td></tr>
             <tr><td><code>Add</code>, <code>Subtract</code>, <code>Multiply</code>, <code>Average</code>, <code>Maximum</code>, <code>Minimum</code>, <code>Concatenate</code></td><td>Join the outputs of several layers</td></tr>
             <tr><td><code>Dot</code></td><td>The dot product of two inputs along an axis of each (<code>axes</code>), or their cosine with <code>normalize</code></td></tr>
         </tbody>

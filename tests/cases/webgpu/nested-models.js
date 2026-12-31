@@ -1,5 +1,5 @@
-// GPU cases: a model inside another (gw.layers.Nested, docs/plans/2026-12-31-nested-models.md). A
-// held model on the CPU is copied into an outer model on a GPU exactly, which predicts and trains
+// GPU cases: a model inside another, a Nested layer (docs/plans/done/2026-12-31-nested-models.md).
+// A held model on the CPU is copied into an outer model on a GPU exactly, which predicts and trains
 // within float32 of the same outer model on the CPU, for every kind of network; frozen under a new
 // last layer (held on a GPU too), its weights and averages stay, bit for bit, without state of the
 // optimizer; in bfloat16 its products run on the matrix units where the device has them; frozen,

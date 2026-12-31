@@ -1,10 +1,10 @@
-// What a Nested layer trains, and how (docs/plans/2026-12-31-nested-models.md, step 1), on the CPU,
-// bit for bit: frozen, its weights stay as they were, and its averages too in its inference pass
-// or as the held model's training pass updates them in its training pass; a cut by layer names;
-// `trainable` as a function, a weight the held model froze trained, a narrow one given a master;
-// share(); a model nested in a nested model, and one nested twice; the held model's terms of the
-// objective; the second stage of fine-tuning; the held model left as it was, and read after a fit()
-// of it that runs.
+// What a Nested layer trains, and how (docs/plans/done/2026-12-31-nested-models.md, step 1), on the
+// CPU, bit for bit: frozen, its weights stay as they were, and its averages too in its inference
+// pass or as the held model's training pass updates them in its training pass; a cut by layer
+// names; `trainable` as a function, a weight the held model froze trained, a narrow one given a
+// master; share(); a model nested in a nested model, and one nested twice; the held model's terms
+// of the objective; the second stage of fine-tuning; the held model left as it was, and read after
+// a fit() of it that runs.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

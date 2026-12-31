@@ -1,6 +1,6 @@
-// gw.layers.Nested: a model inside another (docs/plans/2026-12-31-nested-models.md). The passes of
-// the model it holds are copied node by node into the graph of the model that holds the layer
-// (pass.js), its layers' names kept under the layer's ("<layer>/<name>"); its weights become
+// gw.layers.Nested: a model inside another (docs/plans/done/2026-12-31-nested-models.md). The
+// passes of the model it holds are copied node by node into the graph of the model that holds the
+// layer (pass.js), its layers' names kept under the layer's ("<layer>/<name>"); its weights become
 // variables of that model (weights.js), which start from the held model's values as kept, read
 // when that model is created (model/build/nested.js). The layer reads the held model through
 // NESTED_SIDE, which a model implements (model/nested-side.js), so that nothing here imports the

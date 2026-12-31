@@ -1,5 +1,5 @@
-// gw.layers.Nested (docs/plans/2026-12-31-nested-models.md, step 1), on the CPU, bit for bit: a
-// model of one Nested layer predicts what the model it holds predicts, for every kind of network,
+// gw.layers.Nested (docs/plans/done/2026-12-31-nested-models.md, step 1), on the CPU, bit for bit:
+// a model of one Nested layer predicts what the model it holds predicts, for every kind of network,
 // at batches 1, 3 and 7; its summary lists the held model's layers under the layer's name; layers
 // nested beside a new last layer predict and train as the same layers in one model; and fit() of a
 // model of one Nested layer leaves every weight and average as the held model's own fit() does.

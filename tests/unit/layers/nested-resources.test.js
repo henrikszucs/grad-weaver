@@ -1,4 +1,4 @@
-// A model that holds a model in a Nested layer, in everything else a model does (docs/plans/
+// A model that holds a model in a Nested layer, in everything else a model does (docs/plans/done/
 // 2026-12-31-nested-models.md, step 2), on the CPU, bit for bit against the same layers in one
 // model: compile.precision of the outer model; gw.precision's plans over the nested weights by
 // their names, and suggest(); a held model with a plan of its own under the outer model's; several

@@ -1,8 +1,8 @@
-// What gw.layers.Nested refuses (docs/plans/2026-12-31-nested-models.md, step 1): something other
-// than a model; a model disposed before the model that holds it is created, or before its weights
-// are read; sources of the wrong count, shape or dtype, and a batch dimension merged with the
-// steps (TimeDistributed); options it does not have or of the wrong kind; and a pass that reads a
-// graph input that a Nested layer does not feed.
+// What gw.layers.Nested refuses (docs/plans/done/2026-12-31-nested-models.md, step 1): something
+// other than a model; a model disposed before the model that holds it is created, or before its
+// weights are read; sources of the wrong count, shape or dtype, and a batch dimension merged with
+// the steps (TimeDistributed); options it does not have or of the wrong kind; and a pass that reads
+// a graph input that a Nested layer does not feed.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

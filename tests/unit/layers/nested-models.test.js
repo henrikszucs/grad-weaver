@@ -1,8 +1,8 @@
-// gw.layers.Nested over every kind of model the library reads (docs/plans/2026-12-31-nested-models.md,
-// step 1), on the CPU, bit for bit: a model imported from a model file, from ONNX, Keras and
-// TensorFlow.js (files the library's own exports make); one with a precision plan (bfloat16 and
-// float16, with masters), whose master pass the outer model's follows; and one whose weights are
-// int8 and int4 codes, which never train.
+// gw.layers.Nested over every kind of model the library reads
+// (docs/plans/done/2026-12-31-nested-models.md, step 1), on the CPU, bit for bit: a model imported
+// from a model file, from ONNX, Keras and TensorFlow.js (files the library's own exports make); one
+// with a precision plan (bfloat16 and float16, with masters), whose master pass the outer model's
+// follows; and one whose weights are int8 and int4 codes, which never train.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

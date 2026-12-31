@@ -1,8 +1,8 @@
 """The PyTorch side of the zoo's fine-tuning (tests/zoo/fine-tuning.test.js; step 4 of
-docs/plans/2026-12-31-nested-models.md): torchvision's MobileNetV3-Small with its published ImageNet
-weights, exported to ONNX as PyTorch's exporter writes it, for GradWeaver to import and nest
-(model.onnx, its batch normalizations folded into the convolutions, and model-unfolded.onnx, with
-optimize=False, which keeps them apart: zoo.py's export_onnx()); its features and pooling, the
+docs/plans/done/2026-12-31-nested-models.md): torchvision's MobileNetV3-Small with its published
+ImageNet weights, exported to ONNX as PyTorch's exporter writes it, for GradWeaver to import and
+nest (model.onnx, its batch normalizations folded into the convolutions, and model-unfolded.onnx,
+with optimize=False, which keeps them apart: zoo.py's export_onnx()); its features and pooling, the
 network cut before its classifier, under a new nn.Linear of `classes` scores (seeded); and two runs
 on the run's batches, each with its optimizer, in each precision the test compares in (runs_here()):
 `frozen`, the network's weights fixed (requires_grad False) and only the new layer trained, and

@@ -7,7 +7,7 @@ import { castValues, getDType, isScaledWeight, valuesFrom } from "../core/dtype/
 import { formatShape, sameShape } from "../core/graph/shape.js";
 import { requireOptions } from "../core/options.js";
 import { Tensor } from "../core/tensor/index.js";
-import { saveParts } from "./build/index.js";
+import { saveParts } from "./build/saved.js";
 import { weightsOf } from "./checks.js";
 import { scaledValues } from "./quantize.js";
 import { copiesOf, giveTo, groupsOf } from "./values.js";

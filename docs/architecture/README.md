@@ -328,7 +328,9 @@ src/
                            (early stopping, reduceOnPlateau), queue.js (the order of calls), computation-side.js
                            (what a Computation reads of a model, ops.predict()) with computation-training.js
                            (what a loop of one's own over it takes: the training pass, the objective, the
-                           optimizer's update, its count), runner.js (passes, counters: counters.js) with runner-reports.js (distribution() and plan()) and runner-generation.js
+                           optimizer's update, its count), nested-side.js (what a Nested layer reads of the
+                           model it holds: its passes cut where `outputs` says, its weights, their values),
+                           runner.js (passes, counters: counters.js) with runner-reports.js (distribution() and plan()) and runner-generation.js
                            (generation's steps, the Computations it keeps, rows moved), steps.js (starting a step
                            or a prediction), sharing.js (how the resources share the work), replicas.js (making a model's
                            replicas, dropping removed ones), replica.js (a resource's steps and variables),
@@ -369,8 +371,9 @@ src/
                            it holds of a model that writes one of several inputs), saved.js (saveParts,
                            rebuildModel), description.js (a saved model's description: its passes, moving and
                            checking it), upgrade.js (nodes of older op versions upgraded), updates.js (a shared
-                           layer's state updates, one assignment per variable), options.js,
-                           scope.js
+                           layer's state updates, one assignment per variable), nested.js (where the
+                           weights of the models that Nested layers hold start: their values, `incoming`;
+                           their layers in the description), options.js, scope.js
         file/              the model.gw format: format.js, writer.js, reader.js
         pytorch/           export to PyTorch: index.js, module.js (model.py), forward.js, ops.js,
                            spatial.js (convolutions, pooling and resampling), helpers.js (Python), names.js,
@@ -430,6 +433,9 @@ src/
                            steps.js (a step of attention in the decoding pass: causal, or to held sequences)
         recurrent/         recurrent.js (Recurrent: the variables, the op of a whole sequence or the steps unrolled, masks), cells.js
                            (SimpleRNN, LSTM, GRU: one step each), bidirectional.js (Bidirectional)
+        nested/            index.js (Nested: a model inside another, its options and checks), pass.js (the
+                           held model's pass copied into the graph: core/graph/copy.js), weights.js (its
+                           weights as variables of the model that holds the layer)
     metrics/               metric.js (Metric), accuracy.js, top-k.js, class-counts.js (ClassCounts: the counts
                            per class that the next two follow from), precision-recall.js (Precision, Recall,
                            F1), iou.js (MeanIoU), auc.js, regression.js

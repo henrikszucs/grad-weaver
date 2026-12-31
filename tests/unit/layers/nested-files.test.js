@@ -1,11 +1,12 @@
-// A model that holds a model in a Nested layer, in files (docs/plans/2026-12-31-nested-models.md,
-// step 2), on the CPU, bit for bit: saved and imported, its summary's layers kept, and from a
-// checkpoint it trains on as it would have; the weights that freezing a layer froze stay noted in a
-// file, so that a model that nests the model read back trains them again, as one that nests the
-// model itself does; its ONNX export read back predicts as it, PyTorch's files hold the nested
-// model's layers as modules under the layer's, and Keras's and TensorFlow.js's exports refuse it,
-// naming the layer; importWeights() finds the nested layers' weights in GradWeaver's layout and in
-// PyTorch's, under the layer's name or where `names` puts it or one of its layers.
+// A model that holds a model in a Nested layer, in files
+// (docs/plans/done/2026-12-31-nested-models.md, step 2), on the CPU, bit for bit: saved and
+// imported, its summary's layers kept, and from a checkpoint it trains on as it would have; the
+// weights that freezing a layer froze stay noted in a file, so that a model that nests the model
+// read back trains them again, as one that nests the model itself does; its ONNX export read back
+// predicts as it, PyTorch's files hold the nested model's layers as modules under the layer's, and
+// Keras's and TensorFlow.js's exports refuse it, naming the layer; importWeights() finds the nested
+// layers' weights in GradWeaver's layout and in PyTorch's, under the layer's name or where `names`
+// puts it or one of its layers.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

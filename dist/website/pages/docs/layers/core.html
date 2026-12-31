@@ -1,6 +1,6 @@
 <h1 class="h4">Core, shapes and merging</h1>
 <p class="lead">
-Inputs, fully connected layers, layers that change the shape of each sample, and layers that join the outputs of others. Each runs on every backend unless a label says otherwise (<a class="link" href="#/docs/layers/labels">the labels</a>).
+Inputs, fully connected layers, layers that change the shape of each sample, layers that join the outputs of others, and a model inside another. Each runs on every backend unless a label says otherwise (<a class="link" href="#/docs/layers/labels">the labels</a>).
 </p>
 <h2 class="h6" id="inputs">Inputs and shapes</h2>
 <div class="scroll">
@@ -39,6 +39,15 @@ Inputs, fully connected layers, layers that change the shape of each sample, and
 <tr><td><code>Minimum</code></td><td>The smallest of two or more inputs, value by value (the <a class="link" href="#/docs/ops/arithmetic/choices">minimum</a> op).</td></tr>
 <tr><td><code>Dot</code></td><td>For each sample, the dot product of two inputs along an axis: the sum of their values multiplied pairwise (the <a class="link" href="#/docs/ops/products/matrix-products">matmul</a> op). With <code>normalize</code> it is the cosine of the angle between them: how alike they are. Options: <code>axes</code> (required: one axis for both inputs, or one for each, counting the batch as 0), <code>normalize</code>.</td></tr>
 <tr><td><code>Concatenate</code></td><td>Joins two or more inputs side by side along an axis (the <a class="link" href="#/docs/ops/values/shapes">concat</a> op). Options: <code>axis</code> (the last by default).</td></tr>
+</tbody>
+</table>
+</div>
+<h2 class="h6" id="nested">A model inside another</h2>
+<div class="scroll">
+<table class="stripes ops">
+<thead><tr><th>Layer</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>Nested</code></td><td>Computes a whole model, made with layers or imported, as one layer of a new model: a trained network's features under a new last layer (<a class="link" href="#/docs/models/nested">a model inside another</a>). Its weights become the new model's, named <code>"&lt;layer&gt;/&lt;name&gt;"</code>, and start from the model's. Options: <code>model</code> (required), <code>outputs</code> (the model's layers to cut it after, by their names in its <code>summary()</code>), <code>trainable</code> (true, false, or a function of a weight's name), <code>training</code> (its training pass in a training step, or its inference pass: by default the inference pass where it is frozen).</td></tr>
 </tbody>
 </table>
 </div>

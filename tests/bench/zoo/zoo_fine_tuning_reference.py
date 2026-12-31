@@ -1,11 +1,11 @@
 """MobileNetV3-Small fine-tuned in PyTorch, as zoo-fine-tuning.mjs times it in GradWeaver (step 4 of
-docs/plans/2026-12-31-nested-models.md): torchvision's network with its published ImageNet weights,
-cut before its classifier (its features and pooling, flattened) under a new nn.Linear of `classes`
-scores, in inference mode (eval()), on made-up images of `size` x `size` (as zoo_reference.py makes
-them): a training step with the network frozen (requires_grad False, the new layer alone trained),
-one with the whole of it trained, and a prediction, timed as zoo_reference.py times its networks.
-float32 without TF32; bfloat16 under autocast, the weights in float32. And the network as PyTorch's
-exporter writes it to ONNX, for GradWeaver's side to import:
+docs/plans/done/2026-12-31-nested-models.md): torchvision's network with its published ImageNet
+weights, cut before its classifier (its features and pooling, flattened) under a new nn.Linear of
+`classes` scores, in inference mode (eval()), on made-up images of `size` x `size` (as
+zoo_reference.py makes them): a training step with the network frozen (requires_grad False, the new
+layer alone trained), one with the whole of it trained, and a prediction, timed as zoo_reference.py
+times its networks. float32 without TF32; bfloat16 under autocast, the weights in float32. And the
+network as PyTorch's exporter writes it to ONNX, for GradWeaver's side to import:
 
     python tests/bench/zoo/zoo_fine_tuning_reference.py export <weights.pth> <size> <folder>
     python tests/bench/zoo/zoo_fine_tuning_reference.py time <spec.json>

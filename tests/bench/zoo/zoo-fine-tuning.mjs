@@ -1,4 +1,4 @@
-// Fine-tuning a trained network by the clock (step 4 of docs/plans/2026-12-31-nested-models.md):
+// Fine-tuning a trained network by the clock (docs/plans/done/2026-12-31-nested-models.md, step 4):
 // MobileNetV3-Small's ImageNet network as PyTorch's exporter writes it to ONNX, imported, nested
 // (gw.layers.Nested) cut at its pooled features under a new Dense layer of 100 scores, on made-up
 // 224 x 224 images, on every backend here beside PyTorch's network cut the same
@@ -9,8 +9,8 @@
 // PyTorch's does (fit() loads 77 MB of images at batch 128 while a step runs, which a frozen step,
 // about a prediction's work, waits for); and a prediction of the frozen model. float32 on every
 // backend (PyTorch's TF32 off), bfloat16 on the GPUs (compile.precision; PyTorch's autocast); a GPU
-// backend beside PyTorch on CUDA, a CPU one beside PyTorch on the CPU with as many threads;
-// "times" is how many times as long PyTorch takes (above 1: GradWeaver is faster).
+// backend beside PyTorch on CUDA, a CPU one beside PyTorch on the CPU with as many threads; "times"
+// is how many times as long PyTorch takes (above 1: GradWeaver is faster).
 //
 //   node tests/bench/zoo/zoo-fine-tuning.mjs                   every backend and precision here
 //   node tests/bench/zoo/zoo-fine-tuning.mjs --backends cuda,vulkan --precisions bfloat16

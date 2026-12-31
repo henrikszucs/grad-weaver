@@ -1,7 +1,7 @@
-// What a Nested layer (layers/nested/; docs/plans/2026-12-31-nested-models.md) reads of the model it
-// holds: its passes, as nodes of its graph, ended where the layer's `outputs` cut it (the layers
-// found by their scopes, as summary() finds them); the weights those read, each with whether it
-// could train; its layers as summary() lists them; and their values as kept, read in the model's
+// What a Nested layer (layers/nested/; docs/plans/done/2026-12-31-nested-models.md) reads of the
+// model it holds: its passes, as nodes of its graph, ended where the layer's `outputs` cut it (the
+// layers found by their scopes, as summary() finds them); the weights those read, each with whether
+// it could train; its layers as summary() lists them; and their values as kept, read in the model's
 // call queue a group at a time, for the model that holds the layer to start from.
 
 import { getDType } from "../core/dtype/index.js";
