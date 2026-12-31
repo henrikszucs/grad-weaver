@@ -245,7 +245,7 @@ Each step ends with its tests, the documents the change touches (AGENTS.md's "Wh
 3. **Gradients with respect to a model's weights** in a Computation, for Fisher information, influence functions, or a model trained by a loop of one's own: an `ops.weights(model)` that gives the reads as values `ops.gradients` takes. With [optimizers outside a model](2026-12-29-gradients-in-computations.md#open-questions) (open question 3 there), and a way to write the weights back. Answered (2026-12-30) by [a training loop of one's own over a model](2026-12-30-training-loops-over-models.md): `ops.weights(model)`, whose gradients `ops.gradients()` takes, and `ops.update(model, gradients)` with the model's own optimizer.
 4. **One step for models of one architecture.** Two models whose passes are equal (checkpoints of one run) have the same step graph. A signature by the pass's hash, with the stores given at each run, would compile it once.
 5. **The work kept twice.** A model in bfloat16 keeps its weights' casts in its prediction step and again in a Computation's step: half its weights' bytes. One kept part for several steps ([the work on weights kept](2026-12-29-work-on-weights-kept.md#open-questions), open question 3) would share them.
-6. **A model as a layer of another** (Keras's nested models), to fine-tune an imported backbone: a feature of its own, with training.
+6. **A model as a layer of another** (Keras's nested models), to fine-tune an imported backbone: a feature of its own, with training. Taken up by [a model inside another](../2026-12-31-nested-models.md) (proposed, 2026-12-31).
 7. **Models in sections:** the pass cut by sections, and run stage by stage.
 
 ## Risks
