@@ -22,6 +22,7 @@ import { cases as handedSteps } from "./handed-steps.js";
 import { cases as keptWork } from "./kept-work.js";
 import { cases as kernels } from "./kernels.js";
 import { cases as mathEdgeCases } from "./math-edge-cases.js";
+import { cases as nestedModels } from "./nested-models.js";
 import { cases as pixels } from "./pixels.js";
 import { cases as precision } from "./precision.js";
 import { cases as probe } from "./probe.js";
@@ -34,4 +35,4 @@ import { cases as training } from "./training.js";
 
 export { openDevices } from "./checks.js";
 
-export const cases = [...elementwise, ...mathEdgeCases, ...kernels, ...products, ...finishedConvolutions, ...finishedProducts, ...statistics, ...device, ...fallback, ...precision, ...training, ...distribution, ...tensors, ...tensorDatasets, ...pixels, ...applicationDevice, ...edgeCases, ...stepEdgeCases, ...handedSteps, ...keptWork, ...computations, ...computationModels, ...computationTraining, ...batchSizes, ...probe];
+export const cases = [...elementwise, ...mathEdgeCases, ...kernels, ...products, ...finishedConvolutions, ...finishedProducts, ...statistics, ...device, ...fallback, ...precision, ...training, ...distribution, ...tensors, ...tensorDatasets, ...pixels, ...applicationDevice, ...edgeCases, ...stepEdgeCases, ...handedSteps, ...keptWork, ...computations, ...computationModels, ...computationTraining, ...nestedModels, ...batchSizes, ...probe];
