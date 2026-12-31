@@ -1,8 +1,8 @@
 // The PyTorch side of a model of the zoo (python/zoo.py), in a process of its own: it is given a
 // folder with spec.json and the arrays of the batches as raw little-endian values, and writes there
 // the starting weights, each run's changes in the training step and results.json, which this
-// module reads back. The Python is .venvs/pytorch/'s (npm run dependency), or GRADWEAVER_PYTHON
-// (helpers/python.js).
+// module reads back; runScript(), the same for another script of python/ (fine_tuning.py). The
+// Python is .venvs/pytorch/'s (npm run dependency), or GRADWEAVER_PYTHON (helpers/python.js).
 
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -27,16 +27,12 @@ function float64sOf(file) {
 }
 
 /**
- * Runs the PyTorch side on `spec` (python/zoo.py says what it holds) and `arrays`, { name: { values,
- * shape } }. Gives { results, initial, steps, onnx }: results.json, each run's predictions (and a
- * language model's scores along a text, `decoded`, and the images' `gradient`) read from their
- * file (a Float64Array); the
- * starting weights, a safetensors file's bytes; each run's
- * changes in the training step, a safetensors file's bytes by the run's name; and with
- * `spec.onnx` the model's ONNX files' bytes, { folded, unfolded }: as the exporter writes it by
- * default, and with optimize=False (else null).
+ * Runs `script` (a file of python/) on a folder of `spec` (spec.json) and `arrays`, { name: {
+ * values, shape } } (each <name>.bin, with its dtype and shape in spec.json's `arrays`), and gives
+ * what `read(folder, results)` makes of what it wrote there, results.json read, before the folder
+ * is removed.
  */
-export function runPyTorch(spec, arrays) {
+export function runScript(script, spec, arrays, read) {
     const folder = mkdtempSync(join(tmpdir(), "gradweaver-zoo-"));
     try {
         const shapes = {};
@@ -49,14 +45,31 @@ export function runPyTorch(spec, arrays) {
         // PyTorch's exporter prints (an emoji) is written on Windows too; HF_HUB_OFFLINE:
         // transformers reads the files given and downloads nothing.
         const env = { ...process.env, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8", "HF_HUB_OFFLINE": "1" };
-        const run = spawnSync(PYTORCH.python, [SCRIPT, folder], { "encoding": "utf8", "timeout": 900000, "windowsHide": true, "maxBuffer": 64 * 1024 * 1024, env });
+        const run = spawnSync(PYTORCH.python, [script, folder], { "encoding": "utf8", "timeout": 900000, "windowsHide": true, "maxBuffer": 64 * 1024 * 1024, env });
         if (run.status !== 0) {
             // The exception, the last line Python writes, first: a report cut short (CI's
             // annotations keep 4 KB) still says what went wrong.
             const exception = (run.stderr ?? "").trim().split("\n").at(-1);
             throw new Error(`PyTorch's side failed (${run.error?.message ?? `status ${run.status}`}): ${exception}\n${run.stderr}`);
         }
-        const results = JSON.parse(readFileSync(join(folder, "results.json"), "utf8"));
+        return read(folder, JSON.parse(readFileSync(join(folder, "results.json"), "utf8")));
+    } finally {
+        rmSync(folder, { "recursive": true, "force": true });
+    }
+}
+
+/**
+ * Runs the PyTorch side on `spec` (python/zoo.py says what it holds) and `arrays`, { name: { values,
+ * shape } }. Gives { results, initial, steps, onnx }: results.json, each run's predictions (and a
+ * language model's scores along a text, `decoded`, and the images' `gradient`) read from their
+ * file (a Float64Array); the
+ * starting weights, a safetensors file's bytes; each run's
+ * changes in the training step, a safetensors file's bytes by the run's name; and with
+ * `spec.onnx` the model's ONNX files' bytes, { folded, unfolded }: as the exporter writes it by
+ * default, and with optimize=False (else null).
+ */
+export function runPyTorch(spec, arrays) {
+    return runScript(SCRIPT, spec, arrays, (folder, results) => {
         for (const run of results.runs) {
             run.predictions = float64sOf(join(folder, run.predictions));
             run.gradient = run.gradient && float64sOf(join(folder, run.gradient));
@@ -66,7 +79,5 @@ export function runPyTorch(spec, arrays) {
         const steps = Object.fromEntries(results.runs.map(({ name, step }) => [name, bytes(step.file)]));
         const onnx = spec.onnx ? { "folded": bytes("model.onnx"), "unfolded": bytes("model-unfolded.onnx") } : null;
         return { results, "initial": bytes("initial.safetensors"), steps, onnx };
-    } finally {
-        rmSync(folder, { "recursive": true, "force": true });
-    }
+    });
 }

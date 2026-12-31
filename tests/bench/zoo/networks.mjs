@@ -32,7 +32,7 @@ function madeUp(size) {
 }
 
 // A made-up image of `shape` and its class, of `classes`, for sample `index`.
-const imageSample = (gw, shape, classes) => (index) => ({
+export const imageSample = (gw, shape, classes) => (index) => ({
     "x": new gw.data.Tensor(madeUp(shape.reduce((a, b) => a * b, 1))[index % POOL], shape),
     "y": new gw.data.Tensor(Int32Array.of(index % classes), [], { "dtype": "int32" })
 });

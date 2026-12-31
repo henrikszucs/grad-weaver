@@ -1,0 +1,153 @@
+{
+    "date": "2026-12-31T09:35:13.877Z",
+    "options": {
+        "backends": [
+            "cuda",
+            "vulkan",
+            "webgpu",
+            "wasm"
+        ],
+        "precisions": [
+            "float32",
+            "bfloat16"
+        ],
+        "batches": 20,
+        "runs": 3,
+        "warmUp": 8,
+        "threads": 8,
+        "frameworks": [
+            "gradweaver",
+            "pytorch"
+        ]
+    },
+    "results": [
+        {
+            "framework": "gradweaver",
+            "version": "0.2.0",
+            "backend": "cuda",
+            "precision": "float32",
+            "batch": 128,
+            "onDevice": {
+                "frozen": 4.2461250000000295,
+                "whole": 25.65825499999992
+            },
+            "frozen": 29.346050000000105,
+            "prediction": 4.438535000000047,
+            "whole": 49.90255499999985
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.2.0",
+            "backend": "cuda",
+            "precision": "bfloat16",
+            "batch": 128,
+            "onDevice": {
+                "frozen": 3.818315000000439,
+                "whole": 18.74163000000044
+            },
+            "frozen": 29.461434999999618,
+            "prediction": 4.030894999999873,
+            "whole": 41.07678999999989
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.2.0",
+            "backend": "vulkan",
+            "precision": "float32",
+            "batch": 128,
+            "onDevice": {
+                "frozen": 4.076384999999936,
+                "whole": 24.413045000000057
+            },
+            "frozen": 22.9959350000001,
+            "prediction": 4.339969999999812,
+            "whole": 43.61704500000015
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.2.0",
+            "backend": "vulkan",
+            "precision": "bfloat16",
+            "batch": 128,
+            "onDevice": {
+                "frozen": 3.4905650000000605,
+                "whole": 16.62526500000022
+            },
+            "frozen": 24.037374999999884,
+            "prediction": 3.7410349999998287,
+            "whole": 37.614295000000126
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.2.0",
+            "backend": "webgpu",
+            "precision": "float32",
+            "batch": 128,
+            "onDevice": {
+                "frozen": 4.267550000000119,
+                "whole": 29.36918000000005
+            },
+            "frozen": 27.608305000000108,
+            "prediction": 4.978139999999985,
+            "whole": 34.46098500000007
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.2.0",
+            "backend": "webgpu",
+            "precision": "bfloat16",
+            "batch": 128,
+            "onDevice": {
+                "frozen": 6.704030000000057,
+                "whole": 34.13634999999995
+            },
+            "frozen": 28.844129999999858,
+            "prediction": 7.726580000000103,
+            "whole": 38.87271999999939
+        },
+        {
+            "framework": "gradweaver",
+            "version": "0.2.0",
+            "backend": "wasm",
+            "precision": "float32",
+            "batch": 8,
+            "onDevice": {
+                "frozen": 27.02867499999993,
+                "whole": 114.7579450000001
+            },
+            "frozen": 28.51818000000003,
+            "prediction": 26.880174999999873,
+            "whole": 119.79954499999985
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "precision": "float32",
+            "batch": 128,
+            "frozen": 7.689835000201128,
+            "whole": 32.33470499981195,
+            "prediction": 7.67848500108812
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "device": "cuda",
+            "precision": "bfloat16",
+            "batch": 128,
+            "frozen": 7.499465000000782,
+            "whole": 27.330215001711622,
+            "prediction": 6.328030000440776
+        },
+        {
+            "framework": "pytorch",
+            "version": "2.14.1+cu130",
+            "device": "cpu",
+            "precision": "float32",
+            "batch": 8,
+            "frozen": 9.21985000022687,
+            "whole": 48.402035000617616,
+            "prediction": 10.538595000980422
+        }
+    ]
+}

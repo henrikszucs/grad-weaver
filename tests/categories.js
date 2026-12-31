@@ -166,7 +166,7 @@ export const COVERS = [
     { "prefix": "src/backend/remote/", "run": ["unit/backends", "unit/model", "unit/api", "browser/browser.test.js"] },
     { "prefix": "src/layers/", "run": ["unit/layers", "unit/compiler", "unit/model", "reference", "zoo"] },
     // A model inside another (gw.layers.Nested): the layer, and the model's side of it.
-    { "prefix": "src/layers/nested/", "run": ["unit/layers", "unit/model", "reference/pytorch.test.js", "gpu/webgpu-nested-models.test.js", "vulkan/vulkan-nested-models.test.js", "cuda/cuda-nested-models.test.js", "browser/browser-webgpu.test.js", "browser/browser-webgl.test.js"] },
+    { "prefix": "src/layers/nested/", "run": ["unit/layers", "unit/model", "reference/pytorch.test.js", "gpu/webgpu-nested-models.test.js", "vulkan/vulkan-nested-models.test.js", "cuda/cuda-nested-models.test.js", "browser/browser-webgpu.test.js", "browser/browser-webgl.test.js", "zoo/fine-tuning.test.js"] },
     { "prefix": "src/activations/", "run": ["unit/layers", "unit/compiler", "unit/model"] },
     { "prefix": "src/initializers/", "run": ["unit/layers", "unit/model", "reference/keras-initializers.test.js"] },
     { "prefix": "src/regularizers/", "run": ["unit/training", "unit/layers", "unit/model", "reference/keras-regularizers.test.js"] },
@@ -174,8 +174,8 @@ export const COVERS = [
     { "prefix": "src/metrics/", "run": ["unit/training", "unit/layers", "unit/model"] },
     { "prefix": "src/optimizers/", "run": ["unit/training", "unit/model", "reference/keras-optimizers.test.js", "reference/pytorch-optimizers.test.js", "zoo"] },
     { "prefix": "src/model/", "run": ["unit"] },
-    { "prefix": "src/model/nested-side.js", "run": ["unit/layers", "unit/model", "gpu/webgpu-nested-models.test.js", "vulkan/vulkan-nested-models.test.js", "cuda/cuda-nested-models.test.js", "browser/browser-webgpu.test.js", "browser/browser-webgl.test.js"] },
-    { "prefix": "src/model/build/nested.js", "run": ["unit/layers", "unit/model", "gpu/webgpu-nested-models.test.js", "vulkan/vulkan-nested-models.test.js", "cuda/cuda-nested-models.test.js", "browser/browser-webgpu.test.js", "browser/browser-webgl.test.js"] },
+    { "prefix": "src/model/nested-side.js", "run": ["unit/layers", "unit/model", "gpu/webgpu-nested-models.test.js", "vulkan/vulkan-nested-models.test.js", "cuda/cuda-nested-models.test.js", "browser/browser-webgpu.test.js", "browser/browser-webgl.test.js", "zoo/fine-tuning.test.js"] },
+    { "prefix": "src/model/build/nested.js", "run": ["unit/layers", "unit/model", "gpu/webgpu-nested-models.test.js", "vulkan/vulkan-nested-models.test.js", "cuda/cuda-nested-models.test.js", "browser/browser-webgpu.test.js", "browser/browser-webgl.test.js", "zoo/fine-tuning.test.js"] },
     // What a Computation reads of a model (ops.predict()), on the CPU and the GPUs.
     { "prefix": "src/model/computation-side.js", "run": ["unit/ops", "gpu/webgpu-computation-models.test.js", "gpu/webgpu-computation-training.test.js", "vulkan/vulkan-computation-models.test.js", "vulkan/vulkan-computation-training.test.js", "cuda/cuda-computation-models.test.js", "cuda/cuda-computation-training.test.js", "browser/browser-webgpu.test.js", "browser/browser-webgl.test.js"] },
     // What a training loop over a model in a Computation reads and writes of it (ops.update()).
