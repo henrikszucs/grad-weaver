@@ -117,7 +117,7 @@ More: [backends and devices](https://gradweaver.org/#/docs/backends), [platforms
 Tutorials by task in [examples/](examples/README.md). In a clone of this repository, run one with Node.js, as `node examples/getting-started/01-first-model.mjs`; those that train on a well-known dataset need it downloaded first, with `npm run dependency -- --datasets`.
 
 - [Getting started](examples/getting-started/): a first model, saving and loading, backends, several devices, custom layers and ops, smaller models, a network from PyTorch, ops on tensors
-- [Image](examples/image/): MNIST, CIFAR-10, a VAE, a GAN, a diffusion model, Stable Diffusion
+- [Image](examples/image/): MNIST, CIFAR-10, a VAE, a GAN, a diffusion model, Stable Diffusion, a network reused for new classes
 - [Video](examples/video/): the direction of a movement, slow motion, a live filter
 - [NLP](examples/nlp/): whether a review is positive, a small Transformer and an LSTM that write like Shakespeare, GPT-2
 - [Classification](examples/classification/) and [regression](examples/regression/): Iris, penguins, house prices and more
