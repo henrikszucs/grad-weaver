@@ -29,16 +29,17 @@ const isReference = (input) => Array.isArray(input) && input.length === 2 && inp
 
 /**
  * The graph as plain data:
- * { format, dtypes: [{ name, bits, levels: { bytes } }], variables: [{ name, shape, dtype, masterDType, trainable }],
+ * { format, dtypes: [{ name, bits, levels: { bytes } }], variables: [{ name, shape, dtype, masterDType, trainable, frozen }],
  *   nodes: [{ op, version, inputs: [[node index, output index]], attrs, scope }] }
  * `dtypes` lists the codebook dtypes in use, with their levels as float32 bytes; the names of
- * all other dtypes say everything. `bytes` is base64 text.
+ * all other dtypes say everything. `bytes` is base64 text. `frozen` is there only where true (a
+ * reader that does not know it keeps the variable from training, as it is).
  */
 export function serializeGraph(graph) {
     return {
         "format": GRAPH_FORMAT,
         "dtypes": codebooksOf(graph),
-        "variables": [...graph.variables.values()].map(({ name, shape, dtype, masterDType, trainable }) => ({ name, "shape": [...shape], dtype, masterDType, trainable })),
+        "variables": [...graph.variables.values()].map(({ name, shape, dtype, masterDType, trainable, frozen }) => ({ name, "shape": [...shape], dtype, masterDType, trainable, ...(frozen ? { frozen } : {}) })),
         "nodes": graph.nodes.map((node) => ({
             "op": node.op,
             "version": node.version,
@@ -106,11 +107,11 @@ export function deserializeGraph(data, starts) {
         throw new TypeError("A graph must be stored with an array of nodes and an array of variables.");
     }
     const graph = new Graph();
-    for (const { name, shape, dtype, masterDType, trainable } of data.variables) {
+    for (const { name, shape, dtype, masterDType, trainable, frozen = false } of data.variables) {
         if (typeof dtype !== "string" || typeof masterDType !== "string") {
             throw new TypeError(`Variable "${String(name)}": the dtype and the master dtype must be stored as names.`);
         }
-        graph.addVariable(name, shape, { dtype, masterDType, trainable, ...starts?.get(name) });
+        graph.addVariable(name, shape, { dtype, masterDType, trainable, frozen, ...starts?.get(name) });
     }
     for (const [index, node] of data.nodes.entries()) {
         // Data from a file or a peer: what is not a node is damage, said so, not a TypeError of

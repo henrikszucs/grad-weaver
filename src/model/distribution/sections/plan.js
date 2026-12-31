@@ -17,7 +17,7 @@ import { costsOf } from "./costs.js";
 import { cutModel } from "./cut.js";
 import { chooseParts, partitionInParts } from "./parts.js";
 import { partition } from "./partition.js";
-import { bytesOfValue, layersOf } from "./place.js";
+import { bytesOfValue, layersOf, placedLayers } from "./place.js";
 
 // How often the estimate of the memory is corrected before the model counts as too large.
 const ATTEMPTS = 10;
@@ -55,18 +55,16 @@ function memoryIn(replica, section, cut, variables, batch) {
 
 /**
  * Divides a model among `resources` and compiles its sections.
- * - layers: layer name -> the resource it must be on; the others go where they are best
+ * - layers: layer name -> the resource it must be on (a Nested layer's: each of the layers it
+ *           holds, placedLayers()); the others go where they are best
  * - batch:  the batch size its memory is planned for
  * Resolves to { replicas, cut, parts, sections }: the sections' replicas in the order of the model's
  * layers, what cutModel() made, the parts a batch is cut into (`microbatches`, chosen for "auto"),
  * and per section { layers, memory } (the names, and the planned bytes).
  */
-export async function makeSections(built, resources, compile, { layers: given, batch, microbatches = 1 }) {
+export async function makeSections(built, resources, compile, { layers: named, batch, microbatches = 1 }) {
     const names = layersOf(built);
-    const unknown = Object.keys(given).filter((name) => !names.includes(name));
-    if (unknown.length > 0) {
-        throw new RangeError(`"distribution.layers" names ${unknown.map((name) => `"${name}"`).join(", ")}, but the model's layers that calculate are: ${names.join(", ")}.`);
-    }
+    const given = placedLayers(named, names);
     // With microbatches, the training step is split in two (microbatches.js).
     const steps = stepsOf(built, built.split || built.phases?.[0].split ? STEPS.primary : STEPS.single);
     const { layers, crossing } = costsOf(built.graph, steps.train ?? steps["train:0"] ?? steps.gradients ?? steps["gradients:0"] ?? steps.predict, names, batch);

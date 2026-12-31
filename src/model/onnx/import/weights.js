@@ -70,8 +70,10 @@ export class ImportedWeights {
             const dtype = tensor.dtype;
             // A narrow float trains in a float32 master, as the layers' weights do.
             const masterDType = getDType(dtype).kind === "float" && getDType(dtype).bits < 32 ? "float32" : dtype;
-            const trainable = !state && getDType(dtype).kind === "float" && (typeof this.#trainable === "function" ? Boolean(this.#trainable(name)) : this.#trainable);
-            made = { variable, permutation, "object": this.#graph.addVariable(variable, permutation.map((axis) => tensor.dims[axis]), { dtype, masterDType, trainable }) };
+            const parameter = !state && getDType(dtype).kind === "float";
+            const trainable = parameter && (typeof this.#trainable === "function" ? Boolean(this.#trainable(name)) : this.#trainable);
+            // A parameter that `trainable` leaves out is frozen: a model that nests this one may train it.
+            made = { variable, permutation, "object": this.#graph.addVariable(variable, permutation.map((axis) => tensor.dims[axis]), { dtype, masterDType, trainable, "frozen": parameter && !trainable }) };
             this.#made.set(name, made);
             this.sources[variable] = { name, permutation };
         }

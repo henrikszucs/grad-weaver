@@ -36,6 +36,10 @@ export async function* writeTfjs(built, entries) {
     if (!built.layers?.every(({ layer }) => layer !== undefined)) {
         throw new TypeError("Exporting to TensorFlow.js: the model has no layers (it was imported from a GradWeaver file or an ONNX file); TensorFlow.js's configuration is made of them.");
     }
+    const nested = built.layers.find((row) => row.nested !== undefined);
+    if (nested !== undefined) {
+        throw new TypeError(`Exporting to TensorFlow.js: layer "${nested.nested}" holds a model (gw.layers.Nested), which this export does not write. Export the model in GradWeaver's format, ONNX or PyTorch's.`);
+    }
     const { config, layers } = modelConfig(built.layers, built.outputLayers);
     const byName = new Map(entries.map((entry) => [entry.name, entry]));
     const names = [...byName.keys()];

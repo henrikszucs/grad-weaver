@@ -9,6 +9,33 @@ import { dequantizeValues } from "../quantize.js";
 export const at = (prefix, name) => (prefix === "" ? name : `${prefix}.${name}`);
 
 /**
+ * The parts of a name split at "/" ("backbone/dense_1/kernel"), as { head, rest }: `head` the prefix
+ * that `names` (layer name -> prefix of its keys) gives for the longest leading part of them that it
+ * names, at most `most` parts ("backbone/dense_1", else "backbone": the layers of a model that a
+ * Nested layer holds, named under it), and `rest` the parts after it; or head null and every part.
+ */
+export function namedHead(name, names, most) {
+    const parts = name.split("/");
+    for (let count = Math.min(most, parts.length); count > 0; count--) {
+        const leading = parts.slice(0, count).join("/");
+        if (Object.hasOwn(names, leading)) {
+            return { "head": names[leading], "rest": parts.slice(count) };
+        }
+    }
+    return { "head": null, "rest": parts };
+}
+
+/**
+ * The module of a layer's weights in PyTorch's layouts, for its `prefix`: what `names` gives (for it,
+ * or for a Nested layer that holds it, namedHead()), followed by the rest; else the prefix with "."
+ * for each "/", as the module of a model nested in another is a submodule of the other's.
+ */
+export function moduleOf(prefix, names) {
+    const { head, rest } = namedHead(prefix, names, Infinity);
+    return head === null ? rest.join(".") : rest.reduce(at, head);
+}
+
+/**
  * Values of a tensor of `shape` with its axes in another order: axis i of the result is axis
  * order[i] of the tensor. In the typed array of the values.
  */

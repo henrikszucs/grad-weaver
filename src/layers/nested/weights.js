@@ -12,8 +12,8 @@ import { masterOf } from "../layer.js";
  * planOf()), trained where it could train and `rule` says so (true, false, or a function of the
  * weight's name in the held model). A narrow weight that trains is kept in a master as
  * Layer.addVariable() keeps one; one the held model keeps in a master stays so. A weight that could
- * train and does not is noted in `building.frozen`, so that a model that holds this one may train
- * it again. Returns the held model's names -> the variables.
+ * train and does not is frozen (Variable.frozen), so that a model that nests this one may train it
+ * again. Returns the held model's names -> the variables.
  */
 export function declareWeights(layer, building, plan, prefix, rule) {
     const weights = new Map();
@@ -23,11 +23,9 @@ export function declareWeights(layer, building, plan, prefix, rule) {
             "dtype": variable.dtype,
             "masterDType": variable.masterDType !== variable.dtype ? variable.masterDType : masterOf(getDType(variable.dtype), trains),
             "trainable": trains,
+            "frozen": couldTrain && !trains,
             "seedName": `${building.seedName}/${variable.name}`
         });
-        if (couldTrain && !trains) {
-            building.frozen.add(declared.name);
-        }
         weights.set(variable.name, declared);
     }
     return weights;

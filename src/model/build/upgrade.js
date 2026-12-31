@@ -54,8 +54,8 @@ export function upgradeGraph(data) {
     }
     const original = deserializeGraph(data);
     const graph = new Graph();
-    for (const { name, shape, dtype, masterDType, trainable } of original.variables.values()) {
-        graph.addVariable(name, shape, { dtype, masterDType, trainable });
+    for (const { name, shape, dtype, masterDType, trainable, frozen } of original.variables.values()) {
+        graph.addVariable(name, shape, { dtype, masterDType, trainable, frozen });
     }
     const ops = createBuilder(graph);
     // Original value -> its value now; original node -> the node in its place.

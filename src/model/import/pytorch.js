@@ -1,7 +1,8 @@
 // PyTorch's layouts, for importWeights() with { layout: "pytorch" } (index.js): for each layer type
 // whose work a torch.nn module does, where that module's state_dict keeps each of the layer's
 // weights, and how (convert.js). A layer's module is at a prefix of the keys: its name, or what
-// the option `names` gives for it ("" for a module saved on its own, whose keys have none). The
+// the option `names` gives for it ("" for a module saved on its own, whose keys have none); a layer
+// of a model that a Nested layer holds is a submodule of the Nested layer's ("backbone.dense_1"). The
 // table is in the docs, on the page of models; a layer's class may add to it (`static
 // pytorchLayout`, a custom layer's). A Dense tied to an Embedding (`tiedTo`) has no
 // kernel of its own: its module's `weight` is the Embedding's table, which is read from there
@@ -10,7 +11,7 @@
 // layers that read one as it is, since a square matrix cannot tell its layout.
 
 import { TIED } from "../../layers/layer.js";
-import { as, at, blocks, columnBlock, firstRows, kernel, squeezed, stacked, summed, vectorBlocks } from "./convert.js";
+import { as, at, blocks, columnBlock, firstRows, kernel, moduleOf, squeezed, stacked, summed, vectorBlocks } from "./convert.js";
 
 // nn.Linear and the convolutions: a kernel and a bias.
 const projection = (module) => ({ "kernel": kernel(at(module, "weight")), "bias": as(at(module, "bias")) });
@@ -185,12 +186,12 @@ export function pytorchPlan(layers, weights, has, names, conv1d = false) {
         }
         (COUNTERS[type]?.(module, has) ?? []).forEach((name) => consumed.add(at(module, name)));
     };
-    const moduleOf = (prefix) => names[prefix] ?? prefix;
+    const moduleAt = (prefix) => moduleOf(prefix, names);
     const seen = new Set();
     for (const layer of layers) {
         if (!seen.has(layer.prefix)) {
             seen.add(layer.prefix);
-            walk(layer, moduleOf(layer.prefix), "_l0");
+            walk(layer, moduleAt(layer.prefix), "_l0");
         }
     }
     const unknown = Array.isArray(conv1d) ? conv1d.filter((name) => !dense.has(name)) : [];
@@ -203,9 +204,11 @@ export function pytorchPlan(layers, weights, has, names, conv1d = false) {
     for (const { prefix, layer } of layers) {
         const embedding = layer?.[TIED] ?? null;
         if (embedding !== null) {
-            const table = `${embedding.name}/embeddings`;
-            const tied = at(moduleOf(prefix), "weight");
-            if (has(tied) && conversions.has(table) && !has(at(moduleOf(embedding.name), "weight"))) {
+            // In the model a Nested layer holds, the Embedding is named under it as the Dense is.
+            const own = `${prefix.slice(0, prefix.lastIndexOf("/") + 1)}${embedding.name}`;
+            const table = `${own}/embeddings`;
+            const tied = at(moduleAt(prefix), "weight");
+            if (has(tied) && conversions.has(table) && !has(at(moduleAt(own), "weight"))) {
                 conversions.set(table, as(tied));
             } else {
                 consumed.add(tied);

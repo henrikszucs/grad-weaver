@@ -67,10 +67,9 @@ export { optimizerUpdate } from "./scope.js";
 /**
  * Builds the graph of a model. Returns everything the model needs to run its steps (see
  * finishModel()), `layers` (for summary(): { name, type, shapes } of each layer node, in order;
- * a model built from a saved form has none), `frozen` (the names of the weights that freezing a
- * layer froze, which a Nested layer that holds the model may train again), `incoming` where Nested
- * layers' weights start from the models they hold (nested.js), and `release`. With `parallel`
- * (several resources), its training step is split into a gradient step and an update step (split.js).
+ * a model built from a saved form has none), `incoming` where Nested layers' weights start from
+ * the models they hold (nested.js), and `release`. With `parallel` (several resources), its training
+ * step is split into a gradient step and an update step (split.js).
  *
  * A layer object belongs to one model at a time: its variables live in that model's graph.
  * `release()` gives the layers back, so that they can be used for another model; the model
@@ -167,9 +166,8 @@ function build({ inputs, outputs: modelOutputs, losses, metrics, lossWeights, sa
     }));
 
     // Emits the ops of every layer, in order. Returns the model outputs and the extra loss
-    // terms that layers added. `frozen`: the variables that freezing a layer froze (forward.js).
-    const frozen = new Set();
-    const layers = { order, placeholders, outputs, predictions, seedNames, streamNames, taken, frozen };
+    // terms that layers added.
+    const layers = { order, placeholders, outputs, predictions, seedNames, streamNames, taken };
     const forward = (training, prefill = null) => emitPass(graph, ops, layers, training, prefill);
 
     requireUnowned(order);
@@ -239,5 +237,5 @@ function build({ inputs, outputs: modelOutputs, losses, metrics, lossWeights, sa
     const outputLayers = modelOutputs.map((output, index) => predictions?.[index] ?? output);
     // The weights of Nested layers start from the models they hold (nested.js).
     const incoming = nestedIncoming(taken);
-    return { ...finishModel(graph, ops, parts, phases?.map((phase) => phase.optimizer) ?? optimizer, { parallel }), "layers": described, outputLayers, frozen, ...(incoming === null ? {} : { incoming }) };
+    return { ...finishModel(graph, ops, parts, phases?.map((phase) => phase.optimizer) ?? optimizer, { parallel }), "layers": described, outputLayers, ...(incoming === null ? {} : { incoming }) };
 }

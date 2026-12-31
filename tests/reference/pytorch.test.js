@@ -804,6 +804,27 @@ test("in PyTorch: TimeDistributed, its layer's weights a submodule of its own", 
     await model.dispose();
 });
 
+test("in PyTorch: a model inside another (gw.layers.Nested), its layers submodules of the layer's, nested twice too", { skip }, async () => {
+    const L = gw.layers;
+    const image = new Input({ "shape": [6, 6, 2] });
+    const features = new L.BatchNormalization({ "name": "norm" }).connect(new L.Conv2D({ "name": "conv", "filters": 3, "kernelSize": 3, "activation": "relu" }).connect(image));
+    const held = await create([image], [new Dense({ "name": "dense", "units": 4 }).connect(new L.Flatten({ "name": "flat" }).connect(features))]);
+    await trainBriefly(held, [[6, 6, 2]], [[4]]);
+    const again = new Input({ "shape": [6, 6, 2] });
+    const outer = await create([again], [new Dense({ "name": "head", "units": 2 }).connect(new L.Nested({ "name": "backbone", "model": held, "trainable": false }).connect(again))]);
+    await trainBriefly(outer, [[6, 6, 2]], [[2]]);
+    const source = (await exported(outer))["model.py"];
+    for (const line of ["self.backbone = nn.Module()", "self.backbone.conv = nn.Module()", "self.backbone.norm.register_buffer(\"movingMean\"", "self.head.kernel = nn.Parameter"]) {
+        assert.ok(source.includes(line), line);
+    }
+    await agrees(outer, [[numbers(144, 12), [2, 6, 6, 2]]], { "tolerance": 1e-4 });
+    const third = new Input({ "shape": [6, 6, 2] });
+    const twice = await create([third], [new L.Nested({ "name": "whole", "model": outer }).connect(third)]);
+    assert.ok((await exported(twice))["model.py"].includes("self.whole.backbone.conv.kernel = nn.Parameter"));
+    await agrees(twice, [[numbers(144, 13), [2, 6, 6, 2]]], { "tolerance": 1e-4 });
+    await Promise.all([held.dispose(), outer.dispose(), twice.dispose()]);
+});
+
 test("in PyTorch: recurrent layers both ways, with a padding mask, their weights submodules of their own", { skip }, async () => {
     const L = gw.layers;
     const tokens = new Input({ "shape": [5], "dtype": "int32" });

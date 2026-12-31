@@ -47,8 +47,8 @@ export function nestedSide(model, { built, runner, queue }, layer) {
  * - accumulate: the graph's `accumulate` (build/index.js)
  * - weights: the variables the passes read or assign, in the graph's order, each { variable,
  *            trains (whether the model trains it), couldTrain }: a float weight that the model
- *            trains, or that freezing a layer froze; never its training pass's state (what it
- *            assigns), integers, or a quantized weight's codes and scale
+ *            trains, or that freezing a layer froze (Variable.frozen); never its training pass's
+ *            state (what it assigns), integers, or a quantized weight's codes and scale
  * - rows:    the layers the passes go through, as the model's summary() lists them, but its inputs:
  *            { name, type, shapes, prefix, inner, layer }
  */
@@ -149,13 +149,13 @@ function passOf({ parts }, pass, ends) {
 }
 
 // The weights `read` (names), in the graph's order, each with whether it could train (planOf()).
-function weightsOf({ graph, parts, frozen }, read) {
+function weightsOf({ graph, parts }, read) {
     const assigned = new Set(parts.trainingAssigns.map((node) => node.attrs.variable));
     const scales = new Set(graph.nodes.filter((node) => node.op === "dequantize" && node.inputs[1].node.op === "read").map((node) => node.inputs[1].node.attrs.variable));
     return [...graph.variables.values()].filter(({ name }) => read.has(name)).map((variable) => ({
         variable,
         "trains": variable.trainable,
-        "couldTrain": (variable.trainable || frozen?.has(variable.name) === true) && getDType(variable.masterDType).kind === "float"
+        "couldTrain": (variable.trainable || variable.frozen) && getDType(variable.masterDType).kind === "float"
             && !assigned.has(variable.name) && !scales.has(variable.name)
     }));
 }

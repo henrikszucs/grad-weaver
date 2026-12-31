@@ -333,7 +333,11 @@ export namespace model {
 
     export interface SectionsOptions {
         mode: "sections";
-        /** Layer name -> the id of the resource that holds it. The library places the others. */
+        /**
+         * Layer name -> the id of the resource that holds it. The library places the others. A
+         * Nested layer's name places every layer of the model it holds ("backbone/dense_1" as
+         * "backbone" is), but one named for itself.
+         */
         layers?: Record<string, string>;
         /**
          * The batch size the memory is planned for: the largest the model will get. Default: 32.
@@ -516,7 +520,10 @@ export namespace model {
         /**
          * Of a safetensors or PyTorch file, layer name -> the prefix of the keys of its weights, such as
          * `{ conv_1: "features.0" }`; "" for a module saved on its own, whose keys have none.
-         * Default: each layer's own name.
+         * Default: each layer's own name. The layers of a model in a Nested layer are under the
+         * Nested layer's ("backbone.dense_1"), and its name gives their prefix (`{ backbone:
+         * "features" }`, or "" for the model saved on its own); a name of one of them
+         * ("backbone/dense_1") wins over it.
          */
         names?: Record<string, string>;
         /**
@@ -684,8 +691,8 @@ export namespace model {
          * "model.keras", which Keras 3's `keras.saving.load_model()` reads: the model's layers as
          * Keras's configuration (each under its Keras class, with its options), their weights in
          * Keras's layout; no compile settings. It needs the model's layers, so a model imported
-         * from a GradWeaver or an ONNX file is refused; a layer or an activation Keras has no
-         * counterpart for, by name. Takes no option. "tfjs": TensorFlow.js's layers format, which
+         * from a GradWeaver or an ONNX file is refused, and so is one with a Nested layer; a layer
+         * or an activation Keras has no counterpart for, by name. Takes no option. "tfjs": TensorFlow.js's layers format, which
          * `tf.loadLayersModel()` reads: "model.json" (the model's Keras configuration and its
          * weights' manifest), then "group1-shard1of1.bin" (the weights); the same layers as "keras",
          * but those whose weights TensorFlow.js keeps in parts (Bidirectional, TimeDistributed,

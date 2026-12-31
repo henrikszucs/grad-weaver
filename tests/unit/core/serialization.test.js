@@ -94,6 +94,23 @@ test("the hash changes with the graph, and broken data is rejected", () => {
     assert.throws(() => deserializeGraph(extra), /Op "mul" has no attribute "extra"/);
 });
 
+test("a variable's note that freezing froze it survives serialization, written only where true", () => {
+    const { graph, ops } = newGraph();
+    const frozen = graph.addVariable("layer/kernel", [2], { "trainable": false, "frozen": true });
+    const state = graph.addVariable("layer/average", [2], { "trainable": false });
+    ops.add(ops.read(frozen), ops.read(state));
+    const data = serializeGraph(graph);
+    assert.deepEqual(data.variables.map((variable) => variable.frozen), [true, undefined]);
+    assert.ok(!("frozen" in data.variables[1]), "a variable that is not frozen is written as before");
+    const restored = deserializeGraph(JSON.parse(JSON.stringify(data)));
+    assert.deepEqual([...restored.variables.values()].map((variable) => [variable.trainable, variable.frozen]), [[false, true], [false, false]]);
+    // A frozen variable does not train, and the note is true or false.
+    assert.throws(() => graph.addVariable("other", [1], { "frozen": true }), /Variable "other": a frozen variable is not trainable/);
+    const damaged = structuredClone(data);
+    damaged.variables[0].frozen = "yes";
+    assert.throws(() => deserializeGraph(damaged), /Variable "layer\/kernel": "frozen" must be true or false/);
+});
+
 // An op of the user's own or of a plugin (gw.ops.define) that the loading process has not defined
 // (tests/unit/api/extensions.test.js defines such ops, through the public package).
 test("a saved graph with an op this process does not know says to define it", () => {

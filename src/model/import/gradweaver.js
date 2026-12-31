@@ -6,15 +6,16 @@
 
 import { identifierOf } from "../pytorch/names.js";
 import { quantizedNames } from "../quantize.js";
-import { as, at, dequantized } from "./convert.js";
+import { as, at, dequantized, namedHead } from "./convert.js";
 
-// The keys a variable may be at, in the order they are looked for: its layer (the first part of
-// its name) at the prefix `names` gives for it, or at its own name.
+// The keys a variable may be at, in the order they are looked for: its layer at the prefix `names`
+// gives for it, or for a Nested layer that holds it (namedHead()), or at its own name (the first
+// part of its name).
 function keysOf(name, names) {
-    const [layer, ...rest] = name.split("/");
-    const heads = Object.hasOwn(names, layer) ? [names[layer]] : [layer, identifierOf(layer)];
-    const tails = [rest.join("."), rest.map(identifierOf).join(".")];
-    return [...new Set(heads.flatMap((head) => tails.map((tail) => at(head, tail))))];
+    const { head, rest } = namedHead(name, names, name.split("/").length - 1);
+    const [heads, parts] = head !== null ? [[head], rest] : [[rest[0], identifierOf(rest[0])], rest.slice(1)];
+    const tails = [parts.join("."), parts.map(identifierOf).join(".")];
+    return [...new Set(heads.flatMap((each) => tails.map((tail) => at(each, tail))))];
 }
 
 /**

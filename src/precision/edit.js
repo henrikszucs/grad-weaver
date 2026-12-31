@@ -120,8 +120,8 @@ export function applyPlan(saved, plan) {
     const plannedRead = (node) => (node.op === "read" && plan.weights.has(node.attrs.variable) && !masterOnly.has(node.id) ? node.attrs.variable : undefined);
 
     const graph = new Graph();
-    for (const { name, shape, dtype, masterDType, trainable } of variables) {
-        graph.addVariable(name, shape, { dtype, masterDType, trainable });
+    for (const { name, shape, dtype, masterDType, trainable, frozen = false } of variables) {
+        graph.addVariable(name, shape, { dtype, masterDType, trainable, frozen });
     }
     const add = (op, inputs, attrs, version, scope) => {
         graph.scope = scope;

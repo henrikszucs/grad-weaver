@@ -206,9 +206,9 @@ export class Layer {
             throw new Error(`Layer "${original.name}": addVariable() can only be called inside build().`);
         }
         const dtype = getDType(options.dtype ?? "float32");
-        // A frozen layer freezes all of its variables; `building.frozen` notes those it froze, which
-        // a Nested layer that holds the model may train again. Only float variables are trained:
-        // a gradient does not exist for integers and booleans.
+        // A frozen layer freezes all of its variables, and notes those it froze (`frozen`), which a
+        // Nested layer that holds the model may train again. Only float variables are trained: a
+        // gradient does not exist for integers and booleans.
         const declared = requireBoolean(original, `trainable" of "${name}`, options.trainable ?? true) && dtype.kind === "float";
         const trainable = original.trainable && declared;
         const regularizer = requireRegularizer(original, `regularizer" of "${name}`, options.regularizer);
@@ -217,11 +217,9 @@ export class Layer {
             "masterDType": masterOf(dtype, trainable),
             "initializer": (options.initializer ?? null) === null ? null : requireInitializer(original, `initializer" of "${name}`, options.initializer),
             trainable,
+            "frozen": declared && !trainable,
             "seedName": `${building.seedName}/${name}`
         });
-        if (declared && !trainable) {
-            building.frozen.add(variable.name);
-        }
         if (regularizer !== null && trainable) {
             building.regularized.push({ variable, regularizer });
         }

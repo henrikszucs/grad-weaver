@@ -48,9 +48,11 @@ export function importWeightsOptions(options) {
     return { strict, layout, names, format, key, files, conv1d };
 }
 
-// The names of a model's layers that hold weights: those `names` may name.
+// The names of a model's layers that hold weights: those `names` may name, with the Nested layers
+// that hold them (each leading part of a prefix made under one, "backbone/dense_1").
 function layerNames(built, weights) {
-    return new Set(built.layers?.map(({ prefix }) => prefix) ?? [...weights.keys()].map((name) => name.split("/")[0]));
+    const prefixes = built.layers?.map(({ prefix }) => prefix) ?? [...weights.keys()].map((name) => name.split("/").slice(0, -1).join("/"));
+    return new Set(prefixes.flatMap((prefix) => prefix.split("/").map((_, index, parts) => parts.slice(0, index + 1).join("/"))));
 }
 
 // How a layout's plan fits a file: { conversions, reasons, extra, mismatch }, `reasons` the weights

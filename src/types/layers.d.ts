@@ -1487,8 +1487,9 @@ export namespace layers {
          * Which of the model's weights train: true (the default), false, or a function of a
          * weight's name in the model ("block4/conv/kernel") that returns true or false. It decides
          * for every weight the model trains, and those that freezing a layer froze (a frozen layer's,
-         * or a Nested layer's that `trainable` left out); running averages, integers and quantized
-         * weights never train.
+         * a Nested layer's that `trainable` left out, or an ONNX file's that the import's `trainable`
+         * left out), which a model's file notes, so that a model read back counts them too; running
+         * averages, integers and quantized weights never train.
          */
         trainable?: boolean | ((name: string) => boolean);
         /**

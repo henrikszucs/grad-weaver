@@ -26,10 +26,18 @@ export class Variable {
      *                then round the master to `dtype` (see Graph.masterReads). Default: `dtype`.
      *                A float master of a signed integer `dtype` makes a scaled weight
      *                (core/dtype/scaled.js): codes with a scale per channel of its last axis.
+     * - frozen:      true for a weight that is not trained only because its layer was frozen (or
+     *                an import's `trainable` left it out): a model that nests this one may train
+     *                it again (layers/nested/). Never with `trainable`.
      */
-    constructor(name, shape, { dtype = "float32", masterDType = null, trainable = true, initializer = null, initialValue = null, seedName = null } = {}) {
-        if (typeof trainable !== "boolean") {
-            throw new TypeError(`Variable "${name}": "trainable" must be true or false.`);
+    constructor(name, shape, { dtype = "float32", masterDType = null, trainable = true, frozen = false, initializer = null, initialValue = null, seedName = null } = {}) {
+        for (const [option, value] of [["trainable", trainable], ["frozen", frozen]]) {
+            if (typeof value !== "boolean") {
+                throw new TypeError(`Variable "${name}": "${option}" must be true or false.`);
+            }
+        }
+        if (trainable && frozen) {
+            throw new TypeError(`Variable "${name}": a frozen variable is not trainable.`);
         }
         this.name = name;
         this.shape = validateShape(shape);
@@ -44,6 +52,7 @@ export class Variable {
             throw new TypeError(`Variable "${name}": master weights are for floats (and scaled weights, of a signed integer kept in a float), but the variable is ${this.dtype} and its master ${this.masterDType}.`);
         }
         this.trainable = trainable;
+        this.frozen = frozen;
         // A variable starts from its initializer (see src/initializers/), else from
         // `initialValue` (a typed array or an array of numbers), else from zeros.
         this.initializer = initializer;

@@ -32,6 +32,29 @@ export function layersOf({ parts }) {
     return [...new Set(nodes.map((node) => node.scope).filter((scope) => scope !== null))];
 }
 
+/**
+ * The resources that "distribution.layers" (`given`: layer name -> resource) gives `names`, the layers
+ * that calculate (layersOf()): a layer's own, or that of the longest leading part of its name that
+ * `given` names, a Nested layer, whose layers are named under it ("backbone/dense_1" goes with
+ * "backbone"). A name that is no layer, and holds none, is refused.
+ */
+export function placedLayers(given, names) {
+    const leading = (name) => name.split("/").map((_, index, parts) => parts.slice(0, index + 1).join("/"));
+    const known = new Set(names.flatMap(leading));
+    const unknown = Object.keys(given).filter((name) => !known.has(name));
+    if (unknown.length > 0) {
+        throw new RangeError(`"distribution.layers" names ${unknown.map((name) => `"${name}"`).join(", ")}, but the model's layers that calculate are: ${names.join(", ")}.`);
+    }
+    const placed = {};
+    for (const name of names) {
+        const named = leading(name).reverse().find((part) => Object.hasOwn(given, part));
+        if (named !== undefined) {
+            placed[name] = given[named];
+        }
+    }
+    return placed;
+}
+
 // The section that a node's layer says, or the layer of the node it differentiates; undefined for
 // a node of no layer.
 function sectionByLayer(node, sectionOf) {

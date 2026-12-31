@@ -11,7 +11,7 @@ import { NESTED_SIDE } from "../../../src/layers/nested/index.js";
 import { inputsOf, KINDS, numbers, trainedModel } from "../../helpers/computation-models.js";
 import { generationModel, STEPS, VOCABULARY } from "../../helpers/generation-models.js";
 import { assertSameValues } from "../../helpers/helpers.js";
-import { nestedModel, predictionsOf, weightsOf } from "../../helpers/nested-models.js";
+import { bodyBatches, flatAndNested, inBody, nestedModel, predictionsOf, weightsOf } from "../../helpers/nested-models.js";
 import { adversaries } from "../../helpers/phased-models.js";
 import { batchesOf, disposeBatches, fitOn, modelOf, trainingState } from "../../helpers/training-loops.js";
 
@@ -76,32 +76,10 @@ test("its summary lists the held model's layers under the layer's name, with the
     await Promise.all([held.dispose(), outer.dispose()]);
 });
 
-// A network of a Dense layer and batch normalization, named, its last layer `head` where given.
-function bodyOf(head) {
-    const input = new L.Input({ "name": "x", "shape": [6] });
-    const normal = new L.BatchNormalization({ "name": "bn" }).connect(new L.Dense({ "name": "a", "units": 8, "activation": "tanh" }).connect(input));
-    const top = new L.Dense({ "name": "b", "units": 5, "activation": "relu" }).connect(normal);
-    return { "inputs": [input], "outputs": [head ? new L.Dense({ "name": "head", "units": 3 }).connect(top) : top] };
-}
-
 const adam = () => new gw.optimizers.Adam({ "learningRate": 0.01 });
 
-// Batches of { x, y } for bodyOf(true): `count` of 4 samples.
-function bodyBatches(count) {
-    return Array.from({ "length": count }, (_, step) => ({
-        "x": [new gw.data.Tensor(numbers(24, 50 + step), [4, 6])],
-        "y": [new gw.data.Tensor(numbers(12, 70 + step), [4, 3])]
-    }));
-}
-
 test("layers nested beside a new last layer predict and train as the same layers in one model, every variable bit for bit", async () => {
-    const flat = await gw.model.create({ ...bodyOf(true), "losses": [new gw.losses.MeanSquaredError()], "optimizer": adam() });
-    const held = await gw.model.create({ ...bodyOf(false), "losses": [new gw.losses.MeanSquaredError()], "optimizer": adam() });
-    const start = await flat.getWeights();
-    await held.setWeights(Object.fromEntries(Object.entries(start).filter(([name]) => !name.startsWith("head/"))));
-    const outer = await nestedModel(held, {}, { "name": "body", "optimizer": adam(), "head": (layer) => new L.Dense({ "name": "head", "units": 3 }).connect(layer) });
-    await outer.setWeights({ "head/kernel": start["head/kernel"], "head/bias": start["head/bias"] });
-    Object.values(start).forEach((tensor) => tensor.dispose());
+    const { flat, held, outer } = await flatAndNested();
     const x = new gw.data.Tensor(numbers(42, 3), [7, 6]);
     assertSameValues((await predictionsOf(outer, x))[0], (await predictionsOf(flat, x))[0], "prediction");
     const batches = bodyBatches(3);
@@ -112,14 +90,9 @@ test("layers nested beside a new last layer predict and train as the same layers
     await fitOn(outer, batches);
     const [mine, theirs] = [await trainingState(flat), await trainingState(outer)];
     assert.equal(theirs.step, mine.step);
-    const renamed = (name) => {
-        const weight = (each) => (each.startsWith("head/") ? each : `body/${each}`);
-        const named = name.startsWith("optimizer/") ? `optimizer/${weight(name.slice("optimizer/".length))}` : weight(name);
-        return named in theirs.variables ? named : name;
-    };
     for (const [name, values] of Object.entries(mine.variables)) {
-        assert.ok(renamed(name) in theirs.variables, `no ${renamed(name)}`);
-        assertSameValues(theirs.variables[renamed(name)], values, name);
+        assert.ok(inBody(name) in theirs.variables, `no ${inBody(name)}`);
+        assertSameValues(theirs.variables[inBody(name)], values, name);
     }
     assertSameValues((await predictionsOf(outer, x))[0], (await predictionsOf(flat, x))[0], "prediction after training");
     disposeBatches(batches);
