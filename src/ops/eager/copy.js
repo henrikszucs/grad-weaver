@@ -1,11 +1,9 @@
-// A model's pass copied into the call's graph of a Computation (predict.js, loss.js): the values
-// given for the model's inputs, checked as predict() checks them, and the pass's nodes added again
-// through the registry (graph.addNode()), with the op's version and the layer's scope, their
-// shapes made concrete at the call's batch, their reads of variables the call's.
+// The values given for a model's inputs in a Computation (predict.js), checked as predict() checks
+// them, and the batch they hold: what a model's pass is copied onto, its nodes added again by
+// copyNodes() (core/graph/copy.js), their shapes made concrete at that batch.
 
 import { SymbolicTensor } from "../../core/graph/graph.js";
-import { formatShape, resolveShape } from "../../core/graph/shape.js";
-import { getOp } from "../registry.js";
+import { formatShape } from "../../core/graph/shape.js";
 import { describeArgument } from "./signature.js";
 
 /**
@@ -67,43 +65,4 @@ export function batchOf(values, what) {
         throw new RangeError(`${what}: the batch, the values' first dimension, must hold at least one sample.`);
     }
     return sizes[0];
-}
-
-/**
- * Adds `nodes` of a model's graph (in its order) to the call's: each of the model's values mapped
- * to the call's in `copied`, which holds the values given for the pass's inputs and gains those
- * added; a node whose values it holds already is not added again. `read(name)` gives the call's
- * value for a read of the model's variable `name`; `stream`, where given, follows the name of every
- * random stream drawn from (a further training pass of the model, whose numbers are its own).
- */
-export function copyNodes(graph, nodes, copied, batch, { read, stream = null }) {
-    const scope = graph.scope;
-    try {
-        for (const node of nodes) {
-            if (node.outputs.length > 0 && node.outputs.every((value) => copied.has(value))) {
-                continue;
-            }
-            graph.scope = node.scope;
-            const outputs = node.op === "read" ? [read(node.attrs.variable)] : copyNode(graph, node, node.inputs.map((value) => copied.get(value)), batch, stream);
-            node.outputs.forEach((value, index) => copied.set(value, outputs[index]));
-        }
-    } finally {
-        graph.scope = scope;
-    }
-}
-
-// A node of a model's pass added to the call's graph, on `inputs`, its shapes concrete at `batch`.
-function copyNode(graph, node, inputs, batch, stream) {
-    const op = getOp(node.op, node.version);
-    const attrs = { ...node.attrs };
-    for (const [name, spec] of Object.entries(op.attrs)) {
-        if (spec.type === "shape" && Array.isArray(attrs[name])) {
-            attrs[name] = resolveShape(attrs[name], batch);
-        }
-    }
-    if (stream !== null && typeof attrs.stream === "string") {
-        attrs.stream = `${attrs.stream}${stream}`;
-    }
-    const add = () => graph.addNode(node.op, inputs, attrs, node.version);
-    return node.recomputed ? graph.recompute(add) : add();
 }

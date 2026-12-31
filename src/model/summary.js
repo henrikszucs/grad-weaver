@@ -11,8 +11,8 @@ import { weightVariables } from "./weights.js";
 
 const INPUT = "input:";
 
-// The nodes of the passes through the layers, in order.
-function passNodes({ outputs, predictions, extraLosses, trainingAssigns }) {
+/** The nodes of the passes through the layers (`parts` of build/index.js), in order. */
+export function passNodes({ outputs, predictions, extraLosses, trainingAssigns }) {
     const predicted = Object.values(predictions ?? {}).flatMap((list) => list ?? []).filter((value) => value !== null);
     const values = [...PASSES.flatMap((pass) => outputs[pass] ?? []), ...predicted, ...extraLosses];
     return [...neededNodes(values, trainingAssigns)].sort((a, b) => a.id - b.id);
@@ -27,12 +27,34 @@ function layerOf(node, inputNames) {
 }
 
 /**
- * The layers of a model without layer objects, as `built.layers` has them, their `type` null: the
- * inputs, and every layer that calculates. A layer's outputs are its values that another layer
- * uses, or that are model outputs, in the first pass that has any (a Dropout layer calculates in
- * the training pass alone).
+ * The outputs of each layer in a pass that ends in `values` (a model's outputs of that pass), of a
+ * model whose inputs are `inputNames` and whose nodes `nodes`: name -> its values that another layer
+ * uses, or that are among `values`, in the graph's order. A layer that calculates nothing in the
+ * pass (a Dropout layer at inference) has none.
  */
-function layersInGraph({ parts }, nodes) {
+export function layerOutputs(inputNames, nodes, values) {
+    const used = new Set(values);
+    for (const node of neededNodes(values, [])) {
+        node.inputs.filter((input) => input.node.scope !== node.scope).forEach((input) => used.add(input));
+    }
+    const found = new Map();
+    for (const value of [...used].sort((a, b) => a.node.id - b.node.id || a.index - b.index)) {
+        const name = layerOf(value.node, inputNames);
+        // A layer that is a model input and calculates has outputs of its own.
+        const ofInput = value.node.op === "input" && nodes.some((node) => node.scope === name);
+        if (name !== null && !ofInput) {
+            found.set(name, [...found.get(name) ?? [], value]);
+        }
+    }
+    return found;
+}
+
+/**
+ * The layers of a model without layer objects, as `built.layers` has them, their `type` null: the
+ * inputs, and every layer that calculates. A layer's outputs are those of layerOutputs(), in the
+ * first pass that has any (a Dropout layer calculates in the training pass alone).
+ */
+export function layersInGraph({ parts }, nodes) {
     const shapes = new Map();
     for (const node of nodes) {
         const name = layerOf(node, parts.inputNames);
@@ -41,23 +63,9 @@ function layersInGraph({ parts }, nodes) {
         }
     }
     for (const pass of PASSES) {
-        const values = parts.outputs[pass] ?? [];
-        const used = new Set(values);
-        for (const node of neededNodes(values, [])) {
-            node.inputs.filter((input) => input.node.scope !== node.scope).forEach((input) => used.add(input));
-        }
-        const found = new Map();
-        for (const value of [...used].sort((a, b) => a.node.id - b.node.id || a.index - b.index)) {
-            const name = layerOf(value.node, parts.inputNames);
-            // A layer that is a model input and calculates has outputs of its own.
-            const ofInput = value.node.op === "input" && nodes.some((node) => node.scope === name);
-            if (name !== null && !ofInput) {
-                found.set(name, [...found.get(name) ?? [], value.shape]);
-            }
-        }
-        for (const [name, list] of found) {
+        for (const [name, values] of layerOutputs(parts.inputNames, nodes, parts.outputs[pass] ?? [])) {
             if (shapes.get(name).length === 0) {
-                shapes.set(name, list);
+                shapes.set(name, values.map((value) => value.shape));
             }
         }
     }

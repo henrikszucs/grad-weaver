@@ -11,6 +11,7 @@ export { Embedding, PositionEmbedding } from "./embedding.js";
 export { Layer } from "./layer.js";
 export { PaddingMask } from "./mask.js";
 export { Add, Average, Concatenate, Dot, Maximum, Minimum, Multiply, Subtract } from "./merging.js";
+export { Nested } from "./nested/index.js";
 export { AlphaDropout, GaussianDropout, GaussianNoise } from "./noise.js";
 export { ClassToken, LayerScale } from "./parameters.js";
 export { BatchNormalization, GroupNormalization, LayerNormalization, RMSNormalization, UnitNormalization } from "./normalization/index.js";

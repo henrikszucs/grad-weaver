@@ -1,6 +1,6 @@
 // ops.predict(model, inputs, options) of a Computation's call()
 // (docs/plans/done/2026-12-30-models-in-computations.md): a model's prediction pass, copied node by node
-// into the call's graph with the batch made concrete (copy.js), its inputs the values given, its
+// into the call's graph with the batch made concrete (core/graph/copy.js), its inputs the values given, its
 // weights variables of the call's graph under names of its own ("<place>/<name>",
 // "<place>:average/<name>" for options.weights "average"; record.js), which the step reads from
 // the model's store (models.js storesOf()). It gives what predict() gives: the first output for one
@@ -8,8 +8,9 @@
 // (docs/plans/done/2026-12-30-training-loops-over-models.md): dropout on, batch normalization on the
 // batch's statistics, which the call assigns when its run ends.
 
+import { copyNodes } from "../../core/graph/copy.js";
 import { requireOptions } from "../../core/options.js";
-import { batchOf, copyNodes, inputsOf } from "./copy.js";
+import { batchOf, inputsOf } from "./copy.js";
 import { cachedRead, declare, feedInput, placeOf, prefixOf } from "./record.js";
 
 /** ops.predict() of a call: `sides`, the Computation's models; `record`, the call's (record.js). */
@@ -45,7 +46,7 @@ export function predictOf(graph, sides, record, model, given, options = {}) {
 
 // The prediction pass: each variable read once in the call, whatever the number of passes.
 function inferencePass(graph, record, { pass, prefix, copied, batch }) {
-    copyNodes(graph, pass.nodes, copied, batch, { "read": (name) => cachedRead(graph, record, prefix, pass.graph.getVariable(name)) });
+    copyNodes(graph, pass.nodes, copied, batch, { "read": (node) => cachedRead(graph, record, prefix, pass.graph.getVariable(node.attrs.variable)) });
     return pass.fetches.map((fetch) => copied.get(fetch));
 }
 
@@ -64,15 +65,15 @@ function trainingPass(graph, record, { place, pass, prefix, copied, batch }) {
     if (pass.accumulate !== null && graph.accumulate === null) {
         graph.accumulate = pass.accumulate;
     }
-    const read = (name) => {
-        const variable = pass.graph.getVariable(name);
+    const read = (node) => {
+        const variable = pass.graph.getVariable(node.attrs.variable);
         const named = declare(graph, record, prefix, variable);
         if (record.pending.has(named)) {
             return record.pending.get(named);
         }
         return variable.trainable ? graph.addNode("read", [], { "variable": named })[0] : cachedRead(graph, record, prefix, variable);
     };
-    copyNodes(graph, pass.nodes, copied, batch, { read, "stream": passes.length === 0 ? null : `/${passes.length + 1}` });
+    copyNodes(graph, pass.nodes, copied, batch, { read, "stream": passes.length === 0 ? null : (name) => `${name}/${passes.length + 1}` });
     for (const { variable, value } of pass.assigns) {
         record.pending.set(declare(graph, record, prefix, pass.graph.getVariable(variable)), copied.get(value));
     }

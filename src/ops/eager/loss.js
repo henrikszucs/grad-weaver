@@ -1,14 +1,14 @@
 // ops.loss(model, outputs, targets, options) of a Computation's call()
 // (docs/plans/done/2026-12-30-training-loops-over-models.md): fit()'s objective for the outputs of a
 // training pass of the model in the call (predict.js): the model's losses, their nodes copied from
-// its graph (copy.js) onto the pass's outputs and the targets given, weighted as fit() weighs them,
+// its graph (core/graph/copy.js) onto the pass's outputs and the targets given, weighted as fit() weighs them,
 // plus what the layers of that pass added (regularizers, addLoss()), by fit()'s very ops
 // (model/computation-training.js), so that a loop that minimises it trains as fit() does.
 
+import { copyNodes } from "../../core/graph/copy.js";
 import { SymbolicTensor } from "../../core/graph/graph.js";
 import { formatShape } from "../../core/graph/shape.js";
 import { requireOptions } from "../../core/options.js";
-import { copyNodes } from "./copy.js";
 import { cachedRead, placeOf } from "./record.js";
 import { describeArgument } from "./signature.js";
 
@@ -29,7 +29,7 @@ export function lossOf(graph, ops, sides, record, model, outputs, targets, optio
     } else if (sampleWeight !== null) {
         throw new TypeError("ops.loss(): this model takes no sample weights: create it with \"sampleWeights\": true.");
     }
-    copyNodes(graph, parts.nodes, copied, pass.batch, { "read": (name) => cachedRead(graph, record, pass.prefix, side.trainingPass().graph.getVariable(name)) });
+    copyNodes(graph, parts.nodes, copied, pass.batch, { "read": (node) => cachedRead(graph, record, pass.prefix, side.trainingPass().graph.getVariable(node.attrs.variable)) });
     const losses = parts.losses.map(({ name, training, weight }) => ({ name, "training": copied.get(training), "weight": weight === null ? null : copied.get(weight) }));
     return side.objective(graph, ops, losses, pass.extras) ?? ops.constant(0, [], "float32");
 }

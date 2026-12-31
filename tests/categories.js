@@ -131,6 +131,8 @@ export const CATEGORIES = [
 // (*.md) runs nothing wherever it is.
 export const COVERS = [
     { "prefix": "src/core/", "run": ["unit", "conformance"] },
+    // A pass copied into another graph: ops.predict() and ops.loss() in a Computation, a Nested layer.
+    { "prefix": "src/core/graph/copy.js", "run": ["unit", "conformance", "gpu/webgpu-computation-models.test.js", "gpu/webgpu-computation-training.test.js", "vulkan/vulkan-computation-models.test.js", "vulkan/vulkan-computation-training.test.js", "cuda/cuda-computation-models.test.js", "cuda/cuda-computation-training.test.js", "browser/browser-webgpu.test.js", "browser/browser-webgl.test.js"] },
     // Products finished by the work after them: those of the matrix units on "vulkan" and "cuda", the
     // convolutions and products of float32 on the three GPU backends.
     { "prefix": "src/core/compiler/epilogues.js", "run": ["unit/compiler", "vulkan/vulkan-finished.test.js", "cuda/cuda-finished.test.js", "gpu/webgpu-finished-convolutions.test.js", "vulkan/vulkan-finished-convolutions.test.js", "cuda/cuda-finished-convolutions.test.js", "gpu/webgpu-finished-products.test.js", "vulkan/vulkan-finished-products.test.js", "cuda/cuda-finished-products.test.js", "browser/browser-webgpu.test.js"] },

@@ -1,9 +1,8 @@
-// The Model class, which gw.model.create() and import() resolve to. It runs its methods as calls
-// in its call queue (queue.js), which orders them and frees the model once it is disposed; its
-// runner (runner.js) holds the compiled steps, the variables and the training counters, and runs
-// them. fit() is in fit.js, saving in save.js, copying weights from a file in import-model.js, reading
-// and setting them in weights.js, the summary in summary.js, the diagnostics in notes.js, and
-// generation in generation/.
+// The Model class, which gw.model.create() and import() resolve to. It runs its methods as calls in
+// its call queue (queue.js), which orders them and frees the model once it is disposed; its runner
+// (runner.js) holds the compiled steps, the variables and the training counters, and runs them. fit()
+// is in fit.js, saving in save.js, copying weights from a file in import-model.js, reading and setting
+// them in weights.js, the summary in summary.js, the diagnostics in notes.js, generation in generation/.
 
 import { requireDataset, requireLosses, requireResourceId, requireTraining, stepFor, weightsOf } from "./checks.js";
 import { fit } from "./fit.js";
@@ -14,6 +13,7 @@ import { setObjectiveWeights } from "./objective-weights.js";
 import { predictInputs, predictOutputs } from "./predict-inputs.js";
 import { MODEL_SIDE } from "../ops/eager/models.js";
 import { computationSide } from "./computation-side.js";
+import { NESTED_SIDE, nestedSide } from "./nested-side.js";
 import { CallQueue } from "./queue.js";
 import { Runner } from "./runner.js";
 import { exportTo } from "./save.js";
@@ -77,8 +77,7 @@ export class Model {
             const averaged = await this.#runner.averagedFor(weights, "evaluate()");
             const result = await this.#runner.pass(dataset, { "evaluation": stepFor(this.#built, "evaluate", weights), averaged, "stopped": () => this.#stopped() });
             if (result === null) {
-                // Without a signal, only dispose() stops a pass: from a callback of fit(),
-                // while this evaluation was waiting for its data.
+                // Without a signal, only dispose() stops a pass: from a callback of fit(), while this one waited for data.
                 throw new Error("This model was disposed during evaluate().");
             }
             return result;
@@ -134,8 +133,7 @@ export class Model {
             try {
                 await importWeights(this.#built, this.#runner.variables, source, options);
             } finally {
-                // Weights are placed as they are read: a file that fails part of the way through
-                // has set those before, which the replicas must have too.
+                // Weights are placed as they are read: a file that fails part way has set those before, as the replicas must.
                 this.#runner.weightsChanged();
             }
         });
@@ -223,9 +221,14 @@ export class Model {
         return this.#runner.ready();
     }
 
-    // What a Computation that names the model reads of it (ops/eager/models.js).
+    // What a Computation that names the model reads of it (ops/eager/models.js), and a Nested layer
+    // that holds it (layers/nested/).
     [MODEL_SIDE]() {
         return computationSide(this, { "built": this.#built, "runner": this.#runner, "queue": this.#queue, "compile": this.#compile });
+    }
+
+    [NESTED_SIDE](layer) {
+        return nestedSide(this, { "built": this.#built, "runner": this.#runner, "queue": this.#queue }, layer);
     }
 
     // For gw.precision: the model's parts, and its queue, to read them while no step runs.

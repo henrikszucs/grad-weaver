@@ -57,7 +57,8 @@ src/
                            a radix sort of float32 bits)
         graph/             graph.js (Graph, SymbolicTensor, Variable), builder.js (the op builder), shape.js,
                            batch.js; serialize.js with encoding.js and codebooks.js; decomposition.js (a
-                           composite op's decomposition, as a graph of its own)
+                           composite op's decomposition, as a graph of its own); copy.js (a model's pass
+                           copied into another graph: a Computation's call, a model that nests it)
         compiler/          autodiff.js, fusion.js with fusion-order.js (the groups, and which needs which),
                            epilogues.js (products finished by the fused work after them), prologues.js
                            (reductions that read through the fused work before them), statistics.js
@@ -99,8 +100,8 @@ src/
                            `models`: what it reads of each, where it runs them, their call queues, the view
                            of their stores), model-ops.js (the model ops of a call, and its pending writes),
                            record.js (what they make in one call: the variables, reads, inputs fed at each
-                           run, training passes, writes), copy.js (a pass's nodes copied into the call's
-                           graph at its batch), predict.js (ops.predict: a model's prediction or training
+                           run, training passes, writes), copy.js (the values given for a model's inputs,
+                           checked, and their batch), predict.js (ops.predict: a model's prediction or training
                            pass), weights.js (ops.weights: the trained weights, and the reads a gradient
                            goes through), loss.js (ops.loss: fit()'s objective of a training pass),
                            update.js (ops.update: the model's optimizer, its state the model's)

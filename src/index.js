@@ -26,7 +26,7 @@ import {
     Dense, DepthToSpace, DepthwiseConv1D, DepthwiseConv2D, Dot, Dropout, ELU, Embedding, Flatten, GaussianDropout, GaussianNoise, GlobalAveragePooling1D,
     GlobalAveragePooling2D, GlobalAveragePooling3D, GlobalMaxPooling1D, GlobalMaxPooling2D, GlobalMaxPooling3D, GroupNormalization, GroupQueryAttention, GRU,
     Input, Layer, LayerNormalization, LayerScale, LeakyReLU, LSTM, MaxPooling1D, MaxPooling2D, MaxPooling3D, Maximum, Minimum, MultiHeadAttention, Multiply,
-    PaddingMask, Permute, PositionEmbedding, PReLU, ReLU, RepeatVector, Reshape, Resize, RMSNormalization, SeparableConv1D, SeparableConv2D, SimpleRNN,
+    Nested, PaddingMask, Permute, PositionEmbedding, PReLU, ReLU, RepeatVector, Reshape, Resize, RMSNormalization, SeparableConv1D, SeparableConv2D, SimpleRNN,
     Softmax, SpaceToDepth, SpatialDropout1D, SpatialDropout2D, SpatialDropout3D, StochasticDepth, Subtract, TimeDistributed, UnitNormalization,
     ZeroPadding1D, ZeroPadding2D, ZeroPadding3D
 } from "./layers/index.js";
@@ -74,7 +74,7 @@ export const layers = {
     GaussianNoise, GaussianDropout, AlphaDropout, BatchNormalization, LayerNormalization, GroupNormalization, RMSNormalization,
     UnitNormalization, LayerScale, Embedding, PositionEmbedding, ClassToken, Concatenate, Add, Subtract, Multiply, Average, Maximum, Minimum, Dot,
     MultiHeadAttention, GroupQueryAttention, Attention, AdditiveAttention, PaddingMask, SimpleRNN, LSTM, GRU, Bidirectional,
-    TimeDistributed, Resize, SpaceToDepth, DepthToSpace, Cropping1D, Cropping2D, Cropping3D, ZeroPadding1D, ZeroPadding2D, ZeroPadding3D
+    TimeDistributed, Resize, SpaceToDepth, DepthToSpace, Cropping1D, Cropping2D, Cropping3D, ZeroPadding1D, ZeroPadding2D, ZeroPadding3D, Nested
 };
 export const losses = {
     Loss, MeanSquaredError, "MeanAbsoluteError": MeanAbsoluteErrorLoss, Huber, LogCosh, MeanSquaredLogarithmicError, MeanAbsolutePercentageError, CosineSimilarity,

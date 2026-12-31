@@ -10,11 +10,13 @@ import { Graph } from "../../core/graph/graph.js";
 import { formatShape } from "../../core/graph/shape.js";
 import { typeNameOf } from "../../core/naming.js";
 import { layerState, sourceReference } from "../../layers/layer.js";
+import { Nested } from "../../layers/nested/index.js";
 import { finishModel } from "./finish.js";
 import { emitPass } from "./forward.js";
 import { checkLayers, orderLayers, randomStreamNames, requireUnowned } from "./layers.js";
 import { emitLosses, emitMetrics, metricTargets, SAMPLE_WEIGHT, targetFormats } from "./losses-metrics.js";
 import { emitDecodingPass, prefillCollector, writtenInput } from "./decoding.js";
+import { nestedIncoming, nestedRows } from "./nested.js";
 import { checkOptions } from "./options.js";
 import { phaseParts } from "./phases.js";
 import { assignsOf, withMasterReads } from "./scope.js";
@@ -65,8 +67,10 @@ export { optimizerUpdate } from "./scope.js";
 /**
  * Builds the graph of a model. Returns everything the model needs to run its steps (see
  * finishModel()), `layers` (for summary(): { name, type, shapes } of each layer node, in order;
- * a model built from a saved form has none), and `release`. With `parallel` (several resources), its training step is
- * split into a gradient step and an update step (split.js).
+ * a model built from a saved form has none), `frozen` (the names of the weights that freezing a
+ * layer froze, which a Nested layer that holds the model may train again), `incoming` where Nested
+ * layers' weights start from the models they hold (nested.js), and `release`. With `parallel`
+ * (several resources), its training step is split into a gradient step and an update step (split.js).
  *
  * A layer object belongs to one model at a time: its variables live in that model's graph.
  * `release()` gives the layers back, so that they can be used for another model; the model
@@ -163,8 +167,9 @@ function build({ inputs, outputs: modelOutputs, losses, metrics, lossWeights, sa
     }));
 
     // Emits the ops of every layer, in order. Returns the model outputs and the extra loss
-    // terms that layers added.
-    const layers = { order, placeholders, outputs, predictions, seedNames, streamNames, taken };
+    // terms that layers added. `frozen`: the variables that freezing a layer froze (forward.js).
+    const frozen = new Set();
+    const layers = { order, placeholders, outputs, predictions, seedNames, streamNames, taken, frozen };
     const forward = (training, prefill = null) => emitPass(graph, ops, layers, training, prefill);
 
     requireUnowned(order);
@@ -220,15 +225,19 @@ function build({ inputs, outputs: modelOutputs, losses, metrics, lossWeights, sa
     // For model.summary(): each layer node, in order, with its type and its outputs' shapes; and
     // for importWeights() with PyTorch's layout (model/import/), the layer whose variables it uses
     // (`prefix`: they are "<prefix>/<name>") and the layers inside it, each { prefix, type, inner,
-    // layer }, `layer` the layer object (a custom layer's class may say its layout).
+    // layer }, `layer` the layer object (a custom layer's class may say its layout). A Nested
+    // layer node is the layers of the model it holds, each with `nested`, the node's name (nested.js).
     const innerOf = (outer) => taken.filter((state) => state.wrapper === outer)
         .map((state) => ({ "prefix": state.prefix, "type": typeNameOf(state.original), "inner": innerOf(state.original), "layer": state.original }));
-    const described = order.map((layer, index) => {
+    const described = order.flatMap((layer, index) => {
         const { original } = layerState(layer);
-        return { "name": layer.name, "type": typeNameOf(original), "shapes": trainingPass.result.shapes[index], "prefix": original.name, "inner": innerOf(original), layer };
+        return original instanceof Nested ? nestedRows(layer)
+            : [{ "name": layer.name, "type": typeNameOf(original), "shapes": trainingPass.result.shapes[index], "prefix": original.name, "inner": innerOf(original), layer }];
     });
     // What predict() reads, as layers or layer outputs (an output's prediction where it has one):
     // the outputs of an export that writes layers (Keras's).
     const outputLayers = modelOutputs.map((output, index) => predictions?.[index] ?? output);
-    return { ...finishModel(graph, ops, parts, phases?.map((phase) => phase.optimizer) ?? optimizer, { parallel }), "layers": described, outputLayers };
+    // The weights of Nested layers start from the models they hold (nested.js).
+    const incoming = nestedIncoming(taken);
+    return { ...finishModel(graph, ops, parts, phases?.map((phase) => phase.optimizer) ?? optimizer, { parallel }), "layers": described, outputLayers, frozen, ...(incoming === null ? {} : { incoming }) };
 }

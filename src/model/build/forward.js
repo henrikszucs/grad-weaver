@@ -118,10 +118,11 @@ function regularizerTerm(ops, { variable, regularizer }) {
  * - outputs:      the model outputs, as { layer, index }
  * - seedNames, streamNames: the names of their random streams (randomStreamNames())
  * - taken:        the layers the build has taken; a layer that this pass builds is added
+ * - frozen:       the names of the variables that freezing a layer froze (Layer.addVariable())
  * With `prefill` (the inference pass of a model that generates), each layer's context.prefill(name,
  * value) calls prefill(layer, name, value).
  */
-export function emitPass(graph, ops, { order, placeholders, outputs, predictions = null, seedNames, streamNames, taken }, training, prefill = null) {
+export function emitPass(graph, ops, { order, placeholders, outputs, predictions = null, seedNames, streamNames, taken, frozen }, training, prefill = null) {
     const extraLosses = [];
     const addLoss = (value) => {
         if (!(value instanceof SymbolicTensor) || value.shape.length !== 0 || getDType(value.dtype).kind !== "float") {
@@ -153,7 +154,7 @@ export function emitPass(graph, ops, { order, placeholders, outputs, predictions
         const originalState = layerState(state.original);
         if (!originalState.built) {
             // `taken`: a layer that holds another builds it into the model too (buildInner()).
-            originalState.building = { graph, "seedName": seedNames.get(state.original), taken, regularized };
+            originalState.building = { graph, "seedName": seedNames.get(state.original), taken, regularized, frozen };
             // Taken before build() runs: if it fails, the layer is given back.
             originalState.built = true;
             taken.push(originalState);

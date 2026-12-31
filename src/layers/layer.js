@@ -7,10 +7,11 @@
 import { getDType } from "../core/dtype/index.js";
 import { validateShape } from "../core/graph/shape.js";
 import { isBuiltInScope, nameOr, typeNameOf } from "../core/naming.js";
-import { Initializer } from "../initializers/index.js";
 import { requireClassOptions, requireOptions } from "../core/options.js";
-import { Regularizer } from "../regularizers/index.js";
-import { notStepwise, requireBoolean } from "./options.js";
+import { notStepwise, requireBoolean, requireInitializer, requireRegularizer } from "./options.js";
+
+// The checks of an initializer and a regularizer option, for the built-in layers.
+export { requireInitializer, requireRegularizer } from "./options.js";
 
 // The wiring of a layer node. Kept under a symbol, not in private fields, because share()
 // creates a node whose prototype is the original layer, and private fields do not follow
@@ -58,24 +59,6 @@ export function sourceReference(value) {
         return { "layer": value.layer, "index": value.index };
     }
     return null;
-}
-
-// For built-in layers: checks an option that must be an initializer, and returns it. `example`
-// names one for the message.
-export function requireInitializer(layer, option, value, example = "HeNormal") {
-    if (!(value instanceof Initializer)) {
-        throw new TypeError(`Layer "${layer.name}": "${option}" must be an initializer, e.g. new gw.initializers.${example}().`);
-    }
-    return value;
-}
-
-// For built-in layers: checks an option that must be a regularizer, or none (undefined or null), and
-// returns it, or null.
-export function requireRegularizer(layer, option, value) {
-    if (value !== undefined && value !== null && !(value instanceof Regularizer)) {
-        throw new TypeError(`Layer "${layer.name}": "${option}" must be a regularizer, e.g. new gw.regularizers.L2({ "l2": 0.0001 }).`);
-    }
-    return value ?? null;
 }
 
 export class Layer {
@@ -223,28 +206,38 @@ export class Layer {
             throw new Error(`Layer "${original.name}": addVariable() can only be called inside build().`);
         }
         const dtype = getDType(options.dtype ?? "float32");
-        // A frozen layer freezes all of its variables. Only float variables are trained:
+        // A frozen layer freezes all of its variables; `building.frozen` notes those it froze, which
+        // a Nested layer that holds the model may train again. Only float variables are trained:
         // a gradient does not exist for integers and booleans.
-        const trainable = original.trainable && requireBoolean(original, `trainable" of "${name}`, options.trainable ?? true) && dtype.kind === "float";
-        // Master weights: a trained variable in a float narrower than float32 is kept and
-        // updated in float32 (float64 for a packed float wider than float32), and every read
-        // rounds it to its own dtype. An update smaller than the gap between two values of the
-        // narrow dtype would otherwise be lost when it is stored.
-        let masterDType = null;
-        if (trainable && dtype.name !== "float32" && dtype.name !== "float64") {
-            masterDType = dtype.packed ? dtype.widen : "float32";
-        }
+        const declared = requireBoolean(original, `trainable" of "${name}`, options.trainable ?? true) && dtype.kind === "float";
+        const trainable = original.trainable && declared;
         const regularizer = requireRegularizer(original, `regularizer" of "${name}`, options.regularizer);
         const variable = building.graph.addVariable(`${building.prefix ?? original.name}/${name}`, shape, {
             "dtype": dtype.name,
-            masterDType,
+            "masterDType": masterOf(dtype, trainable),
             "initializer": (options.initializer ?? null) === null ? null : requireInitializer(original, `initializer" of "${name}`, options.initializer),
             trainable,
             "seedName": `${building.seedName}/${name}`
         });
+        if (declared && !trainable) {
+            building.frozen.add(variable.name);
+        }
         if (regularizer !== null && trainable) {
             building.regularized.push({ variable, regularizer });
         }
         return variable;
     }
+}
+
+/**
+ * The master dtype of a variable of `dtype` (a dtype object), or null for none. A trained variable
+ * in a float narrower than float32 is kept and updated in float32 (float64 for a packed float wider
+ * than float32), and every read rounds it to its own dtype: an update smaller than the gap between
+ * two values of the narrow dtype would otherwise be lost when it is stored.
+ */
+export function masterOf(dtype, trainable) {
+    if (!trainable || dtype.name === "float32" || dtype.name === "float64") {
+        return null;
+    }
+    return dtype.packed ? dtype.widen : "float32";
 }

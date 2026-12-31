@@ -1,10 +1,13 @@
-// The checks of the options that the built-in layers share: true or false, a count, a positive
-// number, a number from 0 up, an integer. Each refuses anything else with a TypeError that names
-// the layer and the option, where the layer is created, and returns the value.
+// The checks of the options that the built-in layers share: an initializer, a regularizer, true or
+// false, a count, a positive number, a number from 0 up, an integer. Each refuses anything else
+// with a TypeError that names the layer and the option, where the layer is created, and returns
+// the value.
 // And for decode(): notStepwise(), the error of a layer that cannot work one step at a time,
 // and requireStepsApart(), whether a layer's axes leave a sequence's steps alone.
 
 import { typeNameOf } from "../core/naming.js";
+import { Initializer } from "../initializers/index.js";
+import { Regularizer } from "../regularizers/index.js";
 
 // Marks the error of a layer that cannot decode (notStepwise()), which the model's build names.
 export const NOT_STEPWISE = Symbol("gradweaver.layer.notStepwise");
@@ -13,6 +16,25 @@ export const NOT_STEPWISE = Symbol("gradweaver.layer.notStepwise");
 export function notStepwise(layer, why) {
     return Object.assign(new TypeError(`layer "${layer.name}" (${typeNameOf(layer)}) ${why}`), { [NOT_STEPWISE]: true });
 }
+
+// For built-in layers: checks an option that must be an initializer, and returns it. `example`
+// names one for the message.
+export function requireInitializer(layer, option, value, example = "HeNormal") {
+    if (!(value instanceof Initializer)) {
+        throw new TypeError(`Layer "${layer.name}": "${option}" must be an initializer, e.g. new gw.initializers.${example}().`);
+    }
+    return value;
+}
+
+// For built-in layers: checks an option that must be a regularizer, or none (undefined or null), and
+// returns it, or null.
+export function requireRegularizer(layer, option, value) {
+    if (value !== undefined && value !== null && !(value instanceof Regularizer)) {
+        throw new TypeError(`Layer "${layer.name}": "${option}" must be a regularizer, e.g. new gw.regularizers.L2({ "l2": 0.0001 }).`);
+    }
+    return value ?? null;
+}
+
 
 /** An option that must be true or false: nothing else is taken for one of them ("false", 0). */
 export function requireBoolean(layer, option, value) {

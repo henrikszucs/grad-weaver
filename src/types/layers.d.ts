@@ -2,11 +2,13 @@
 // a graph and what `call` receives; then the built-in layers and their options (input, flatten,
 // reshaping and dense; convolution in one, two and three axes, transposed, depthwise and
 // separable, and pooling; activation layers; dropout and noise; normalization; embedding and the merging
-// layers; and for sequences, positions, attention, its padding mask and TimeDistributed).
+// layers; for sequences, positions, attention, its padding mask and TimeDistributed; and Nested, a
+// model inside another).
 // It stays one block in one file, as every namespace does (see src/index.d.ts), hence its length.
 
 import { activations } from "./activations.js";
 import { initializers } from "./initializers.js";
+import { model } from "./model.js";
 import { ops } from "./ops.js";
 import { regularizers } from "./regularizers.js";
 import { DTypeLike, Shape } from "./shared.js";
@@ -1466,5 +1468,45 @@ export namespace layers {
      */
     export class TimeDistributed extends Layer {
         constructor(options: TimeDistributedOptions);
+    }
+
+    export interface NestedOptions extends Omit<LayerOptions, "trainable" | "shape" | "dtype"> {
+        /**
+         * The model this layer computes, made by gw.model.create() or gw.model.import(). Its weights
+         * are copied when the model that holds this layer is created; that model's training does
+         * not change it.
+         */
+        model: model.Model;
+        /**
+         * The layers whose outputs this layer gives, by their names in the model as its summary()
+         * lists them, in this order: the model cut after them. Default: the model's outputs (for
+         * an import whose predict() gives probabilities, the scores its losses read).
+         */
+        outputs?: string[];
+        /**
+         * Which of the model's weights train: true (the default), false, or a function of a
+         * weight's name in the model ("block4/conv/kernel") that returns true or false. It decides
+         * for every weight the model trains, and those that freezing a layer froze (a frozen layer's,
+         * or a Nested layer's that `trainable` left out); running averages, integers and quantized
+         * weights never train.
+         */
+        trainable?: boolean | ((name: string) => boolean);
+        /**
+         * Whether a training step runs the model's training pass (dropout, batch normalization on
+         * the batch's statistics and its averages updated) or its inference pass (dropout off, the
+         * averages used and kept). Default: false where `trainable` is false, else true.
+         */
+        training?: boolean;
+    }
+
+    /**
+     * A model inside another: the passes of `model` as a layer, its weights the outer model's own,
+     * named "<layer>/<name>" (the model's names, as its getWeights() gives them), and its layers'
+     * names in summary() "<layer>/<name>". It takes one input per input of the model that its
+     * outputs need, in the model's order, and gives one output per output (`layer.output(index)`
+     * for the others). A model that generates cannot hold one yet.
+     */
+    export class Nested extends Layer {
+        constructor(options: NestedOptions);
     }
 }
